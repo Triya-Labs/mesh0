@@ -36,7 +36,10 @@ function CameraRig() {
       c.setLookAt(center.x + d.x, center.y + d.y, center.z + d.z, center.x, center.y, center.z, false)
       didInitial.current = true
     }
-    void c.fitToBox(box, !first, { paddingLeft: 0.12, paddingRight: 0.12, paddingTop: 0.12, paddingBottom: 0.12 })
+    // fitToBox would snap to the nearest axis-aligned view; fitToSphere keeps the current orientation
+    const sphere = box.getBoundingSphere(new THREE.Sphere())
+    sphere.radius *= 1.08
+    void c.fitToSphere(sphere, !first)
   }, [focusRequest, bbox, camera])
   return <CameraControls ref={controls} makeDefault smoothTime={0.18} draggingSmoothTime={0.08} dollyToCursor infinityDolly={false} minDistance={0.001} />
 }

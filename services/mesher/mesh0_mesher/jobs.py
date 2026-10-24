@@ -207,7 +207,8 @@ class JobManager:
             self._log(job, line, "debug")
             return
         level = {"Info": "info", "Warning": "warning", "Error": "error", "Debug": "debug"}[m.group(1)]
-        text = m.group(2)
+        # never leak server-side paths into the user-facing log
+        text = re.sub(r"'(/[^']*/)([^'/]+)'", r"\2", m.group(2))
         self._log(job, text, level)
         for key, lo, hi, label in PHASES:
             if text.startswith(key) and job.progress < hi:

@@ -92,7 +92,8 @@ function StatsTab() {
         <Line k="Elements" v={fmtInt(m.num_elements)} />
         <Line k="Nodes" v={fmtInt(m.num_nodes)} />
         {Object.entries(m.element_counts).map(([k, v]) => <Line key={k} k={<span className="mono">{k}</span>} v={fmtInt(v)} />)}
-        <Line k="Skin triangles" v={fmtInt((m as unknown as { skin_triangles?: number }).skin_triangles)} />
+        <Line k="Skin triangles" v={fmtInt(m.skin_triangles)} />
+        <Line k="gmsh time" v={fmtDuration(m.mesh_seconds)} />
       </div>
       <div>
         <div className="section-title mb-2">Per body</div>

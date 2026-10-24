@@ -1,0 +1,33 @@
+# Roadmap
+
+## Done in this prototype
+- Geometry import (STEP/IGES/BREP/STL), healing with visible options, conformal assemblies, topology report,
+  small-feature detection, display tessellation.
+- Global + local meshing controls (sizing, curvature, growth, inflation layers, regions, named selections,
+  virtual topology, body suppression), tet/hex/shell, linear/quadratic.
+- Quality metrics, histograms, worst elements, interior section cuts.
+- CalculiX `.inp` with sets and surfaces (node ordering verified), msh/vtk/unv/bdf.
+- Transparent pricing: published rates, pre-run estimate, metered receipt, ledger.
+- Dashboard, workspace UI, live job logs, tests, Docker packaging.
+
+## Next (mesher)
+1. **Virtual topology UI**: merge small faces / short edges from the Issues tab in one click (backend
+   `setCompound` already wired), with a preview of the merged face.
+2. **Proximity capture**: cells-across-gap refinement using a distance field between opposing faces
+   (medial-axis approximation) — currently labelled "soon" in the UI and not applied.
+3. **Mapped / swept hex meshing** on sweepable bodies (gmsh transfinite + extrude) and hex-dominant
+   recombination with quality guards, as an alternative to subdivision hexes.
+4. **Partial-face prism layers** with proper trimming of adjacent faces (today: tetrahedral layers).
+5. **Mesh-based named selections** (select element faces by angle/flood on the mesh) and mesh-only
+   workflows for STL input (remesh with mmg).
+6. **Mesh convergence helper**: generate 3 fineness levels, report element counts and cost, hand the set to the
+   solver stage.
+7. Large-model path: chunked buffer streaming, server-side section cuts, level-of-detail skin.
+8. Units: read STEP units (`Geometry.OCCTargetUnit`) and show them; unit conversion on export.
+
+## Platform
+- Accounts, OIDC login, workspaces, Stripe credit purchases, monthly free credits, budget caps.
+- Queue + worker pool (Kubernetes jobs or Nomad), per-job resource limits, autoscaling on queue depth.
+- Solver stage: CalculiX run service with the same estimate → run → receipt pattern; results viewer
+  (deformation, stress) reusing the viewport; Code_Aster adapter writing `.med` + `.comm` from the same mesh.
+- Collaboration: share links, comments on faces/meshes, versioned mesh settings.

@@ -279,6 +279,8 @@ class MeshSummary(BaseModel):
     exports: list[str]
     warnings: list[str] = []
     bbox: list[float] = []
+    skin_triangles: int = 0
+    mesh_seconds: float = 0.0
 
 
 # --------------------------------------------------------------------------------------

@@ -183,6 +183,8 @@ export interface MeshSummary {
   exports: string[]
   warnings: string[]
   bbox: number[]
+  skin_triangles?: number
+  mesh_seconds?: number
 }
 
 export interface GeometryState {

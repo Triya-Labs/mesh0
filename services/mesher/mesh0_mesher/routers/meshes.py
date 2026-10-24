@@ -102,6 +102,7 @@ def create_mesh(pid: str, body: MeshRequest) -> Job:
                 num_nodes=s["num_nodes"], num_elements=s["num_elements"], element_counts=s["element_counts"], per_body=s["per_body"],
                 quality=s["quality"], worst_elements=s["worst_elements"], wall_seconds=j.wall_seconds, cpu_cores=j.cpu_cores,
                 cost_credits=credits, exports=s["exports"], warnings=s.get("warnings", []), bbox=s.get("bbox", []),
+                skin_triangles=s.get("skin_triangles", 0), mesh_seconds=s.get("mesh_seconds", 0.0),
             )
             store.save_mesh_summary(summary)
             proj.mesh_ids.append(mid)
