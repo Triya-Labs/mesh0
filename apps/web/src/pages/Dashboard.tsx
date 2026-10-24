@@ -110,11 +110,12 @@ function PricingCard({ account }: { account: Account | null }) {
         <>
           <div className="grid grid-cols-2 gap-3">
             <Stat label="1 credit" value={fmtUsd(rates.credit_usd)} />
-            <Stat label="Meshing" value={`${rates.mesh_credits_per_core_second} cr`} sub={`per core·second (${fmtUsd(rates.mesh_usd_per_core_hour)}/core·h)`} />
+            <Stat label="Meshing" value={`${rates.mesh_credits_per_core_hour ?? (rates.mesh_credits_per_core_second * 3600).toFixed(1)} cr`} sub={`per core·hour (${fmtUsd(rates.mesh_usd_per_core_hour)}) · billed per second`} />
             <Stat label="Minimum per job" value={fmtCredits(rates.mesh_min_credits)} />
             <Stat label="Free each month" value={fmtCredits(rates.free_credits_per_month)} />
           </div>
           <div className="rounded-md bg-bg-1 border border-line-1 p-2.5 text-[11.5px] text-fg-3 mono">{rates.formula}</div>
+          {rates.billing_charter && <ul className="text-[11.5px] text-fg-3 flex flex-col gap-0.5 list-disc pl-4">{rates.billing_charter.map((r) => <li key={r}>{r}</li>)}</ul>}
           <div className="text-[11px] text-fg-4">Typical quadratic tet meshes on 4 cores:</div>
           <div className="grid grid-cols-3 gap-2">
             {rates.examples?.map((e) => (

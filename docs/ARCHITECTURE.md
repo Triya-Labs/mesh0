@@ -111,8 +111,10 @@ The estimate mode runs only the 1D/2D mesh with the same size field and extrapol
 ### Pricing model
 
 ```
-credits = max(0.05, wall_seconds × cores × 0.004)     1 credit = $0.10   (→ $1.44 per core-hour)
+credits = max(1, wall_seconds × cores × 12/3600)      1 credit = $0.01   (→ 12 credits = $0.12 per core-hour)
 ```
+The rate is about 2.7× AWS on-demand vCPU cost; meshing is deliberately close to free, solver time is where
+revenue lives (see docs/RESEARCH.md, pricing section).
 The estimate uses the same formula on the predicted duration. The ledger stores seconds, cores and the rate
 used so any line can be recomputed by hand. Storage is quoted per GB-month (not yet metered in the prototype).
 

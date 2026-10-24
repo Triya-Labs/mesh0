@@ -64,10 +64,11 @@ through the real volume elements, not just the skin).
 `*SURFACE, TYPE=ELEMENT` with correct S1…S6 face ids, gmsh→Abaqus node reordering for C3D10/C3D20/C3D15
 (verified against gmsh's own writer in the tests); plus `.msh`, `.vtk`, `.unv`, `.bdf`.
 
-**Transparent pricing** — published constants (`/api/pricing`): 1 credit = $0.10, meshing 0.004 credits per
-core-second ($1.44 per core-hour), 0.05 credit floor per job. A pre-run **estimate** (elements, nodes, time,
-credits) is produced by a fast surface-mesh probe and the same formula that bills the real job on measured
-wall-clock × cores. Every charge lands in an itemised ledger.
+**Transparent pricing** — published constants (`/api/pricing`): 1 credit = $0.01, meshing 12 credits per
+core-hour ($0.12, billed per second), 1 credit floor per job, 500 free credits a month. A pre-run **estimate**
+(elements, nodes, time, credits) is produced by a fast surface-mesh probe and the same formula that bills the
+real job on measured wall-clock × cores. Every charge lands in an itemised ledger with seconds, cores and rate.
+The research behind the numbers (every incumbent hides its unit price) is in [docs/RESEARCH.md](docs/RESEARCH.md).
 
 ## Repository layout
 
@@ -85,7 +86,7 @@ services/mesher/
   mesh0_mesher/routers/   projects & geometry, meshes & jobs, account & pricing, SSE events
   samples/                generated sample parts (bracket, flange, housing assembly, tiny_features)
   tests/                  node-ordering self-check, pipeline, API
-docs/                     ARCHITECTURE.md, ROADMAP.md, DECISIONS.md, RESEARCH.md
+docs/                     ARCHITECTURE.md, ROADMAP.md, DECISIONS.md, RESEARCH.md (+ research/*.json)
 ```
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design, [docs/ROADMAP.md](docs/ROADMAP.md) for the path

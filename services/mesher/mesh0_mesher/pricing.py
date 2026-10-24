@@ -17,12 +17,20 @@ THROUGHPUT = {"hxt": 14_000.0, "delaunay": 9_000.0, "frontal": 4_000.0}
 def rates() -> dict[str, Any]:
     return {
         "credit_usd": settings.credit_usd,
-        "mesh_credits_per_core_second": settings.mesh_credits_per_core_second,
+        "mesh_credits_per_core_second": round(settings.mesh_credits_per_core_second, 6),
+        "mesh_credits_per_core_hour": round(settings.mesh_credits_per_core_second * 3600, 3),
         "mesh_usd_per_core_hour": round(settings.mesh_credits_per_core_second * 3600 * settings.credit_usd, 4),
         "mesh_min_credits": settings.mesh_min_credits,
         "storage_credits_per_gb_month": settings.storage_credits_per_gb_month,
         "free_credits_per_month": settings.free_credits_per_month,
         "formula": "credits = max(min_credits, wall_seconds x cores x credits_per_core_second)",
+        "billing_charter": [
+            "One published rate card; every price is shown as credits and dollars.",
+            "Meshing is metered from worker start to result upload; queueing is never billed.",
+            "The pre-run estimate uses the same formula as the bill.",
+            "Every job has a receipt with seconds, cores and the rate used.",
+            "Deleting data stops its storage charge immediately.",
+        ],
     }
 
 
@@ -66,7 +74,8 @@ def estimate(elements: int, nodes: int, surface_elements: int, cores: int, algor
     return {
         "elements": int(elements), "nodes": int(nodes), "surface_elements": int(surface_elements), "seconds": pred["seconds"],
         "cores": cores, "credits": credits, "usd": usd(credits),
-        "breakdown": {**pred["breakdown"], "rate_credits_per_core_second": settings.mesh_credits_per_core_second,
-                      "memory_gb": round(max(0.2, elements * (0.9 if order == 2 else 0.5) / 1e6), 2)},
+        "breakdown": {**pred["breakdown"], "rate_credits_per_core_second": round(settings.mesh_credits_per_core_second, 6),
+                      # measured RSS growth: ~200 B/tet (HXT), ~600 B/tet (Delaunay/Frontal) + export buffers + 2nd-order nodes
+                      "memory_gb": round(0.25 + elements * ((0.25 if algorithm_3d == "hxt" else 0.65) + (0.2 if order == 2 else 0.0)) / 1e6, 2)},
         "warnings": w, "too_large": too_large,
     }

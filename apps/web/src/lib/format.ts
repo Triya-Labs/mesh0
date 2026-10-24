@@ -26,7 +26,7 @@ export function fmtDuration(s: number | null | undefined): string {
   return `${h}h ${(m % 60).toString().padStart(2, '0')}m`
 }
 
-export const fmtCredits = (c: number | null | undefined) => (c == null ? '–' : `${c.toFixed(c < 1 ? 3 : 2)} cr`)
+export const fmtCredits = (c: number | null | undefined) => (c == null ? '–' : `${c >= 100 ? Math.round(c).toLocaleString('en-US') : c.toFixed(c < 1 ? 3 : 2)} cr`)
 export const fmtUsd = (u: number | null | undefined) => (u == null ? '–' : u < 0.01 ? `$${u.toFixed(4)}` : `$${u.toFixed(2)}`)
 
 export function fmtBytes(b: number | null | undefined): string {

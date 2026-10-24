@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 from typing import Any
 
 import gmsh
@@ -124,6 +125,28 @@ def _remove_stray_entities() -> None:
                 gmsh.model.removeEntities(stray, recursive=False)
             except Exception:
                 pass
+
+
+_UNIT_PATTERNS = [
+    (re.compile(r"SI_UNIT\s*\(\s*\.MILLI\.\s*,\s*\.METRE\.\s*\)", re.I), "mm"),
+    (re.compile(r"SI_UNIT\s*\(\s*\.CENTI\.\s*,\s*\.METRE\.\s*\)", re.I), "cm"),
+    (re.compile(r"SI_UNIT\s*\(\s*\$\s*,\s*\.METRE\.\s*\)", re.I), "m"),
+    (re.compile(r"CONVERSION_BASED_UNIT\s*\(\s*'INCH'", re.I), "in"),
+    (re.compile(r"CONVERSION_BASED_UNIT\s*\(\s*'FOOT'", re.I), "ft"),
+]
+
+
+def detect_step_units(path: str) -> str | None:
+    """Read the length unit declared in a STEP file header (gmsh exposes no API for it)."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(2_000_000).decode("latin-1")
+    except OSError:
+        return None
+    for pat, unit in _UNIT_PATTERNS:
+        if pat.search(head):
+            return unit
+    return None
 
 
 def model_bbox() -> tuple[list[float], float]:

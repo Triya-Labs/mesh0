@@ -9,7 +9,8 @@ import numpy as np
 
 # metric name -> (label, higher_is_better, range, acceptance threshold)
 METRICS: dict[str, tuple[str, bool, tuple[float, float], float]] = {
-    "sicn": ("Element quality (SICN)", True, (0.0, 1.0), 0.1),
+    "element_quality": ("Element quality (Ansys)", True, (0.0, 1.0), 0.05),
+    "sicn": ("SICN (gmsh)", True, (0.0, 1.0), 0.1),
     "gamma": ("Gamma (radius ratio)", True, (0.0, 1.0), 0.15),
     "aspect": ("Aspect ratio", False, (1.0, 10.0), 8.0),
     "skewness": ("Skewness", False, (0.0, 1.0), 0.95),
@@ -27,12 +28,50 @@ def _safe(tags: np.ndarray, name: str) -> np.ndarray:
         return np.full(len(tags), np.nan)
 
 
-def compute_metrics(type_blocks: list[dict[str, Any]], order: int) -> tuple[dict[str, np.ndarray], list[str]]:
-    """type_blocks: [{gmsh_type, tags(np.ndarray), dim}]. Returns per-element arrays in global order."""
+# Ansys Element Quality: 2D  C * area / sum(L^2);  3D  C * volume / sqrt(sum(L^2))^3
+_EQ_CONST = {2: 6.92820323, 3: 4.0, 9: 6.92820323, 16: 4.0, 10: 4.0, 4: 124.70765802, 11: 124.70765802, 5: 41.56921938, 17: 41.56921938,
+             12: 41.56921938, 6: 62.35382905, 18: 62.35382905, 13: 62.35382905, 7: 96.0, 19: 96.0, 14: 96.0}
+_EDGES = {
+    "tet": [(0, 1), (1, 2), (2, 0), (0, 3), (1, 3), (2, 3)],
+    "hex": [(0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6), (6, 7), (7, 4), (0, 4), (1, 5), (2, 6), (3, 7)],
+    "wedge": [(0, 1), (1, 2), (2, 0), (3, 4), (4, 5), (5, 3), (0, 3), (1, 4), (2, 5)],
+    "pyr": [(0, 1), (1, 2), (2, 3), (3, 0), (0, 4), (1, 4), (2, 4), (3, 4)],
+    "tri": [(0, 1), (1, 2), (2, 0)],
+    "quad": [(0, 1), (1, 2), (2, 3), (3, 0)],
+}
+_FAMILY = {4: "tet", 11: "tet", 5: "hex", 17: "hex", 12: "hex", 6: "wedge", 18: "wedge", 13: "wedge", 7: "pyr", 19: "pyr", 14: "pyr",
+           2: "tri", 9: "tri", 3: "quad", 16: "quad", 10: "quad"}
+
+
+def ansys_element_quality(gmsh_type: int, corners: np.ndarray, coords: np.ndarray, measure: np.ndarray) -> np.ndarray:
+    """corners: (E, c) 0-based node indices; measure: element area (2D) or volume (3D) from gmsh."""
+    fam = _FAMILY.get(gmsh_type)
+    if fam is None or corners.size == 0:
+        return np.full(len(corners), np.nan)
+    sum_l2 = np.zeros(len(corners))
+    for a, b in _EDGES[fam]:
+        d = coords[corners[:, a]] - coords[corners[:, b]]
+        sum_l2 += np.einsum("ij,ij->i", d, d)
+    c = _EQ_CONST[gmsh_type]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        if fam in ("tri", "quad"):
+            q = c * np.abs(measure) / sum_l2
+        else:
+            q = c * np.abs(measure) / np.sqrt(sum_l2) ** 3
+    return np.clip(np.nan_to_num(q, nan=0.0), 0.0, 1.0)
+
+
+def compute_metrics(type_blocks: list[dict[str, Any]], order: int, coords: np.ndarray | None = None) -> tuple[dict[str, np.ndarray], list[str]]:
+    """type_blocks: [{gmsh_type, tags(np.ndarray), dim, corners?}]. Returns per-element arrays in global order."""
     warnings: list[str] = []
     out = {k: [] for k in METRICS}
     for blk in type_blocks:
         tags = blk["tags"]
+        measure = _safe(tags, "volume")
+        if coords is not None and "corners" in blk:
+            eq = ansys_element_quality(blk["gmsh_type"], blk["corners"], coords, measure)
+        else:
+            eq = np.full(len(tags), np.nan)
         sicn = _safe(tags, "minSICN")
         gamma = _safe(tags, "gamma")
         emin = _safe(tags, "minEdge")
@@ -43,13 +82,13 @@ def compute_metrics(type_blocks: list[dict[str, Any]], order: int) -> tuple[dict
         is_tet = blk["gmsh_type"] in (4, 11)
         is_tri = blk["gmsh_type"] in (2, 9)
         if is_tet:  # tets: equivolume skewness (Ansys/Fluent definition)
-            vol = _safe(tags, "volume")
+            vol = measure
             rout = _safe(tags, "outerRadius")
             with np.errstate(divide="ignore", invalid="ignore"):
                 videal = (8.0 * math.sqrt(3.0) / 27.0) * rout ** 3
                 skew = np.clip(1.0 - np.abs(vol) / videal, 0.0, 1.0)
         elif is_tri:  # triangles: equiarea skewness
-            area = _safe(tags, "volume")
+            area = measure
             rout = _safe(tags, "outerRadius")
             with np.errstate(divide="ignore", invalid="ignore"):
                 aideal = (3.0 * math.sqrt(3.0) / 4.0) * rout ** 2
@@ -66,6 +105,7 @@ def compute_metrics(type_blocks: list[dict[str, Any]], order: int) -> tuple[dict
                 jac = np.where(dmax > 0, dmin / dmax, 0.0)
         else:
             jac = sj
+        out["element_quality"].append(eq)
         out["sicn"].append(sicn)
         out["gamma"].append(gamma)
         out["aspect"].append(aspect)
@@ -90,11 +130,16 @@ def summarize(arrays: dict[str, np.ndarray]) -> list[dict[str, Any]]:
         clipped = np.clip(finite, lo, hi)
         counts, _ = np.histogram(clipped, bins=BINS, range=(lo, hi))
         below = int(np.sum(finite < thr)) if hib else int(np.sum(finite > thr))
-        result.append({
+        entry = {
             "name": key, "label": label, "min": float(finite.min()), "max": float(finite.max()), "mean": float(finite.mean()),
             "range_min": lo, "range_max": hi, "counts": [int(c) for c in counts], "threshold": thr,
             "below_threshold": below, "higher_is_better": hib,
-        })
+        }
+        if key == "skewness":  # official Ansys/Fluent bands
+            edges = [0, 0.25, 0.5, 0.75, 0.9, 1.0001]
+            names = ["excellent", "good", "fair", "poor", "bad"]
+            entry["bands"] = [{"label": n, "lo": edges[i], "hi": edges[i + 1], "count": int(np.sum((finite >= edges[i]) & (finite < edges[i + 1])))} for i, n in enumerate(names)]
+        result.append(entry)
     return result
 
 

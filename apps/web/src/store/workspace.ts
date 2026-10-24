@@ -358,6 +358,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   async generateMesh(name) {
     const { projectId, settings, meshes } = get()
     if (!projectId) return
+    if (isBusy(get())) { get().toast({ kind: 'warning', title: 'A job is already running', detail: 'Wait for it to finish or cancel it first.' }); return }
     await get().saveSettings()
     try {
       const job = await api.createMesh(projectId, name ?? `Mesh ${meshes.length + 1}`, settings)
@@ -389,7 +390,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
           else if (j.status === 'failed') get().toast({ kind: 'error', title: 'Geometry processing failed', detail: j.error ?? undefined })
         } else if (j.kind === 'estimate') {
           if (j.status === 'succeeded') set({ estimate: (j.result as { estimate: Estimate }).estimate, estimateStale: false })
-          else if (j.status === 'failed') get().toast({ kind: 'error', title: 'Estimate failed', detail: j.error ?? undefined })
+          else if (j.status === 'failed') { set({ estimateStale: false }); get().toast({ kind: 'error', title: 'Estimate failed', detail: j.error ?? undefined }) }
+          else if (j.status === 'cancelled' && get().estimateJobId === j.id) set({ estimateStale: false })
         } else if (j.kind === 'mesh') {
           if (j.status === 'succeeded') {
             const mid = (j.result as { mesh_id?: string })?.mesh_id

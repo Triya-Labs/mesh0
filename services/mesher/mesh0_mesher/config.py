@@ -25,13 +25,13 @@ class Settings(BaseSettings):
     # Hard guard: refuse to start a mesh whose estimate exceeds this many elements
     max_elements: int = 12_000_000
 
-    # transparent pricing (published constants; see pricing.py)
-    credit_usd: float = 0.10                 # 1 credit = $0.10
-    mesh_credits_per_core_second: float = 0.004   # $0.0004/core-s = $1.44/core-hour
-    mesh_min_credits: float = 0.05           # floor per job (covers worker spin-up)
-    storage_credits_per_gb_month: float = 2.0
-    free_credits_per_month: float = 50.0
-    demo_balance_credits: float = 250.0
+    # transparent pricing (published constants; see pricing.py and docs/DECISIONS.md)
+    credit_usd: float = 0.01                      # 1 credit = $0.01 -> prices read "X credits ($Y)"
+    mesh_credits_per_core_second: float = 12 / 3600  # 12 credits per core-hour = $0.12/core-hour (~2.7x AWS on-demand)
+    mesh_min_credits: float = 1.0                 # floor per job (covers worker spin-up)
+    storage_credits_per_gb_month: float = 25.0    # $0.25 per GB-month
+    free_credits_per_month: float = 500.0         # ~40 core-hours of meshing
+    demo_balance_credits: float = 5000.0          # $50 demo workspace
 
     # CORS
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:4173"]

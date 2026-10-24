@@ -1,0 +1,1065 @@
+{
+ "gmsh_version_verified": "4.15.2 python wheel; BuildOptions include OpenCASCADE 7.8 (CAF), Hxt, Netgen, Mmg, Blossom, DomHex, TetGen/BR, OptHom, OpenMP, QuadMeshingTools, Untangle, WinslowUntangler",
+ "options": [
+  {
+   "name": "Mesh.MeshSizeFactor",
+   "default": 1.0,
+   "meaning": "Factor applied to all mesh element sizes (after clamping to [MeshSizeMin,MeshSizeMax])",
+   "ui": "yes (global resolution slider)"
+  },
+  {
+   "name": "Mesh.MeshSizeMin",
+   "default": 0.0,
+   "meaning": "Minimum mesh element size; floor on all sizing sources",
+   "ui": "yes"
+  },
+  {
+   "name": "Mesh.MeshSizeMax",
+   "default": 1e+22,
+   "meaning": "Maximum mesh element size",
+   "ui": "yes"
+  },
+  {
+   "name": "Mesh.MeshSizeFromCurvature",
+   "default": 0,
+   "meaning": "If >0, compute sizes from curvature with value = target number of elements per 2*pi radians; alias Mesh.MinimumElementsPerTwoPi (verified two-way)",
+   "ui": "yes (curvature capture, default 12-20)"
+  },
+  {
+   "name": "Mesh.MeshSizeFromCurvatureIsotropic",
+   "default": 0,
+   "meaning": "Force isotropic curvature estimation",
+   "ui": "advanced"
+  },
+  {
+   "name": "Mesh.MeshSizeFromPoints",
+   "default": 1,
+   "meaning": "Use sizes attached to geometry points (mesh.setSize on dim-0 entities)",
+   "ui": "internal (disable when fields fully control sizing)"
+  },
+  {
+   "name": "Mesh.MeshSizeFromParametricPoints",
+   "default": 0,
+   "meaning": "Sizes at points defining parametric curves",
+   "ui": "no"
+  },
+  {
+   "name": "Mesh.MeshSizeExtendFromBoundary",
+   "default": 1,
+   "meaning": "0 never; 1 for surfaces and volumes; 2 same but smallest surface edge length in 3D Delaunay; -2 surfaces only; -3 volumes only. Per-surface override mesh.setSizeFromBoundary(2,tag,val)",
+   "ui": "advanced"
+  },
+  {
+   "name": "Mesh.Algorithm",
+   "default": 6,
+   "meaning": "1 MeshAdapt, 2 Automatic (Delaunay on planes, MeshAdapt elsewhere), 3 Initial mesh only, 5 Delaunay, 6 Frontal-Delaunay, 7 BAMG, 8 Frontal-Delaunay for Quads, 9 Packing of Parallelograms, 11 Quasi-structured Quad; per-surface mesh.setAlgorithm(2,tag,val)",
+   "ui": "yes (surface algorithm)"
+  },
+  {
+   "name": "Mesh.AlgorithmSwitchOnFailure",
+   "default": 1,
+   "meaning": "Switch 2D Delaunay-based algorithms to MeshAdapt on failure",
+   "ui": "no"
+  },
+  {
+   "name": "Mesh.Algorithm3D",
+   "default": 1,
+   "meaning": "1 Delaunay, 3 Initial mesh only, 4 Frontal (Netgen), 7 MMG3D, 9 R-tree, 10 HXT (11 Parallel Delaunay only in 5.0 WIP)",
+   "ui": "yes (volume algorithm: HXT default, Delaunay fallback)"
+  },
+  {
+   "name": "Mesh.Optimize",
+   "default": 1,
+   "meaning": "Gmsh tet optimizer passes (also passed to HXT as optimize flag)",
+   "ui": "yes (toggle)"
+  },
+  {
+   "name": "Mesh.OptimizeNetgen",
+   "default": 0,
+   "meaning": "Netgen optimizer passes; skipped for hybrid meshes; fragile",
+   "ui": "advanced"
+  },
+  {
+   "name": "Mesh.OptimizeThreshold",
+   "default": 0.3,
+   "meaning": "Optimize tets with quality below this (also HXT quality.min)",
+   "ui": "advanced"
+  },
+  {
+   "name": "Mesh.OptimizePyramids",
+   "default": 0,
+   "meaning": "Pyramid optimization (exists in 4.15.2)",
+   "ui": "no"
+  },
+  {
+   "name": "Mesh.Smoothing",
+   "default": 1,
+   "meaning": "Laplace smoothing steps on surface meshes; per-surface mesh.setSmoothing(2,tag,n)",
+   "ui": "advanced"
+  },
+  {
+   "name": "Mesh.SmoothRatio",
+   "default": 1.8,
+   "meaning": "Size ratio between nodes of an edge (BAMG only)",
+   "ui": "no"
+  },
+  {
+   "name": "Mesh.ElementOrder",
+   "default": 1,
+   "meaning": "Element order (or mesh.setOrder(n) after generate)",
+   "ui": "yes"
+  },
+  {
+   "name": "Mesh.SecondOrderIncomplete",
+   "default": 0,
+   "meaning": "Serendipity elements: 8-node quads, 20-node hexes, 15-node prisms, 13-node pyramids",
+   "ui": "yes (forced 1 for CalculiX when hex/prism present)"
+  },
+  {
+   "name": "Mesh.SecondOrderLinear",
+   "default": 0,
+   "meaning": "Create mid-side (and subdivision) nodes by linear interpolation instead of CAD projection",
+   "ui": "advanced (straight-sided quadratic)"
+  },
+  {
+   "name": "Mesh.HighOrderOptimize",
+   "default": 0,
+   "meaning": "0 none, 1 optimization, 2 elastic+optimization, 3 elastic, 4 fast curving",
+   "ui": "yes (fix curved elements)"
+  },
+  {
+   "name": "Mesh.HighOrderPassMax/IterMax/NumLayers/ThresholdMin/ThresholdMax/DistCAD/PoissonRatio/FixBoundaryNodes",
+   "default": "25/100/6/0.1/2.0/0/0.33/0",
+   "meaning": "High-order optimizer controls",
+   "ui": "advanced"
+  },
+  {
+   "name": "Mesh.RecombinationAlgorithm",
+   "default": 1,
+   "meaning": "0 simple, 1 blossom, 2 simple full-quad, 3 blossom full-quad",
+   "ui": "advanced"
+  },
+  {
+   "name": "Mesh.RecombineAll",
+   "default": 0,
+   "meaning": "Recombine triangles into quads on all surfaces (per-surface mesh.setRecombine(2,tag,angle=45))",
+   "ui": "yes (shell quad-dominant)"
+  },
+  {
+   "name": "Mesh.Recombine3DAll",
+   "default": 0,
+   "meaning": "Experimental 3D recombination on all volumes",
+   "ui": "no"
+  },
+  {
+   "name": "Mesh.Recombine3DLevel",
+   "default": 0,
+   "meaning": "0 hex, 1 hex+prisms, 2 hex+prism+pyramids (experimental)",
+   "ui": "no"
+  },
+  {
+   "name": "Mesh.Recombine3DConformity",
+   "default": 0,
+   "meaning": "0 nonconforming, 1 trihedra, 2 pyramids+trihedra, 3 pyramids+hexSplit+trihedra, 4 hexSplit+trihedra (experimental)",
+   "ui": "no"
+  },
+  {
+   "name": "Mesh.RecombineOptimizeTopology/NodeRepositioning/MinimumQuality",
+   "default": "5/1/0.01",
+   "meaning": "Quad recombination post-processing",
+   "ui": "advanced"
+  },
+  {
+   "name": "Mesh.SubdivisionAlgorithm",
+   "default": 0,
+   "meaning": "0 none, 1 all quadrangles, 2 all hexahedra (each tet -> 4 hexes), 3 barycentric",
+   "ui": "yes (all-hex subdivided)"
+  },
+  {
+   "name": "Mesh.QualityType",
+   "default": 2,
+   "meaning": "0 SICN, 1 SIGE, 2 gamma (vol/sum_face/max_edge), 3 Disto (minJ/maxJ); drives GUI and read-only Mesh.MinQuality",
+   "ui": "yes (viewer metric; compute via getElementQualities)"
+  },
+  {
+   "name": "Mesh.AnisoMax",
+   "default": 1e+33,
+   "meaning": "Maximum anisotropy (BAMG)",
+   "ui": "no"
+  },
+  {
+   "name": "Mesh.ToleranceInitialDelaunay",
+   "default": 1e-12,
+   "meaning": "Tolerance of initial 3D Delaunay / boundary recovery (also passed to HXT)",
+   "ui": "internal retry knob"
+  },
+  {
+   "name": "Mesh.ToleranceEdgeLength",
+   "default": 0,
+   "meaning": "Skip model edges shorter than this tolerance during meshing (0 = off)",
+   "ui": "advanced (defeature tiny edges)"
+  },
+  {
+   "name": "Mesh.ToleranceReferenceElement",
+   "default": 1e-06,
+   "meaning": "Reference element tolerance",
+   "ui": "no"
+  },
+  {
+   "name": "Mesh.AngleToleranceFacetOverlap",
+   "default": 0.1,
+   "meaning": "Connected facets considered overlapping when dihedral angle (deg) is smaller",
+   "ui": "advanced"
+  },
+  {
+   "name": "Mesh.AngleSmoothNormals / Mesh.SmoothNormals",
+   "default": "30 / 0",
+   "meaning": "Display normal smoothing",
+   "ui": "no"
+  },
+  {
+   "name": "Mesh.AllowSwapAngle",
+   "default": 10,
+   "meaning": "Max angle (deg) between face normals allowing an edge swap",
+   "ui": "no"
+  },
+  {
+   "name": "Mesh.MinimumCirclePoints",
+   "default": 7,
+   "meaning": "Minimum nodes on circles/ellipses (active in 4.15.2, deprecated in master)",
+   "ui": "advanced"
+  },
+  {
+   "name": "Mesh.MinimumCurvePoints",
+   "default": 3,
+   "meaning": "Minimum nodes on other curved curves",
+   "ui": "advanced"
+  },
+  {
+   "name": "Mesh.MinimumElementsPerTwoPi",
+   "default": 0,
+   "meaning": "Alias of MeshSizeFromCurvature",
+   "ui": "no"
+  },
+  {
+   "name": "Mesh.MinimumLineNodes",
+   "default": 2,
+   "meaning": "Minimum nodes on straight lines",
+   "ui": "no"
+  },
+  {
+   "name": "General.NumThreads",
+   "default": 1,
+   "meaning": "OpenMP threads (0 = OMP_NUM_THREADS); coarse-grained over curves/surfaces, fine-grained inside HXT",
+   "ui": "yes (plan cores)"
+  },
+  {
+   "name": "Mesh.MaxNumThreads1D/2D/3D",
+   "default": 0,
+   "meaning": "Per-stage thread override (0 = General.NumThreads)",
+   "ui": "no"
+  },
+  {
+   "name": "Mesh.MaxRetries",
+   "default": 10,
+   "meaning": "Retries on curves/surfaces with pending mesh; recursion depth for self-intersecting 1D meshes",
+   "ui": "no"
+  },
+  {
+   "name": "Mesh.MaxIterDelaunay3D",
+   "default": 0,
+   "meaning": "Max point insertions in 3D Delaunay (0 unlimited); Algorithm3D=1 only; truncates silently",
+   "ui": "internal budget guard"
+  },
+  {
+   "name": "Mesh.RandomFactor / RandomFactor3D / RandomSeed",
+   "default": "1e-9 / 1e-12 / 1",
+   "meaning": "Perturbation; raise RandomFactor when RandomFactor*size(triangle)/size(model) nears machine precision",
+   "ui": "no"
+  },
+  {
+   "name": "Mesh.Renumber",
+   "default": 1,
+   "meaning": "Continuous node/element numbering after generation",
+   "ui": "no"
+  },
+  {
+   "name": "Mesh.ReparamMaxTriangles",
+   "default": 250000,
+   "meaning": "Max triangles per parametrization patch (compound/STL)",
+   "ui": "no"
+  },
+  {
+   "name": "Mesh.CompoundClassify",
+   "default": 1,
+   "meaning": "0 classify compound mesh on new discrete surface; 1 on original surfaces (incompatible with high order)",
+   "ui": "internal (0 when order 2 + compounds)"
+  },
+  {
+   "name": "Mesh.CompoundMeshSizeFactor",
+   "default": 0.5,
+   "meaning": "Size factor for the compound's underlying mesh",
+   "ui": "no"
+  },
+  {
+   "name": "Mesh.BoundaryLayerFanElements",
+   "default": 5,
+   "meaning": "Elements per pi radians in 2D BL fans",
+   "ui": "advanced (2D)"
+  },
+  {
+   "name": "Mesh.StlLinearDeflection / StlLinearDeflectionRelative / StlAngularDeflection",
+   "default": "0.001 / 1 / 0.3",
+   "meaning": "OCC STL tessellation used for display, bounds (OCCBoundsUseStl) and classification",
+   "ui": "advanced (preview quality)"
+  },
+  {
+   "name": "Mesh.SaveAll",
+   "default": 0,
+   "meaning": "Save all elements even without physical groups",
+   "ui": "internal"
+  },
+  {
+   "name": "Mesh.SaveGroupsOfNodes",
+   "default": 0,
+   "meaning": "NSET per physical group (UNV/INP/Tochnog); negative = per-dimension digit mask (-100 surfaces only; -1010 volumes+curves); digit 2 writes per-entity NSETs",
+   "ui": "internal (1 for CalculiX)"
+  },
+  {
+   "name": "Mesh.SaveGroupsOfElements",
+   "default": 1,
+   "meaning": "ELSET per physical group (UNV/INP); negative digit mask; for INP a 0 digit skips writing elements of that dimension (-1000 = volume elements only)",
+   "ui": "internal (-1000 for CalculiX)"
+  },
+  {
+   "name": "Mesh.SaveElementTagType",
+   "default": 1,
+   "meaning": "1 elementary, 2 physical, 3 partition tag in formats without physical ids",
+   "ui": "internal"
+  },
+  {
+   "name": "Mesh.Binary / MshFileVersion / Format / ScalingFactor",
+   "default": "0 / 4.1 / 10 / 1",
+   "meaning": "Export format controls; ScalingFactor scales saved coordinates",
+   "ui": "internal"
+  },
+  {
+   "name": "Mesh.FlexibleTransfinite",
+   "default": 0,
+   "meaning": "Allow transfinite constraints to be modified by recombination or size factor",
+   "ui": "advanced"
+  },
+  {
+   "name": "Geometry.Tolerance",
+   "default": 1e-08,
+   "meaning": "Geometric tolerance; also the tolerance of import-time healing",
+   "ui": "advanced"
+  },
+  {
+   "name": "Geometry.ToleranceBoolean",
+   "default": 0,
+   "meaning": "Fuzzy tolerance for boolean ops (0 exact)",
+   "ui": "advanced (imprecise assemblies)"
+  },
+  {
+   "name": "Geometry.OCCFixDegenerated",
+   "default": 0,
+   "meaning": "Import-time: remove degenerated edges/faces (ShapeBuild_ReShape + ShapeFix_Face)",
+   "ui": "yes (import healing preset)"
+  },
+  {
+   "name": "Geometry.OCCFixSmallEdges",
+   "default": 0,
+   "meaning": "Import-time: ShapeFix_Wire + drop edges shorter than tolerance + ShapeFix_Wireframe",
+   "ui": "yes"
+  },
+  {
+   "name": "Geometry.OCCFixSmallFaces",
+   "default": 0,
+   "meaning": "Import-time: ShapeFix_FixSmallFace (spot/strip faces)",
+   "ui": "yes"
+  },
+  {
+   "name": "Geometry.OCCSewFaces",
+   "default": 0,
+   "meaning": "Import-time: BRepBuilderAPI_Sewing(tolerance)",
+   "ui": "yes"
+  },
+  {
+   "name": "Geometry.OCCMakeSolids",
+   "default": 0,
+   "meaning": "Import-time: shells -> solids (MakeSolid + BRepCheck + ShapeFix_Shape + OrientClosedSolid)",
+   "ui": "yes"
+  },
+  {
+   "name": "Geometry.OCCUnionUnrefinedEdges",
+   "default": "n/a",
+   "meaning": "Does not exist in 4.15.2; Geometry.OCCUnionUnify=1 exists (deprecated)",
+   "ui": "no"
+  },
+  {
+   "name": "Geometry.OCCImportLabels",
+   "default": 1,
+   "meaning": "0 no, 1 import STEP labels/colors, 2 slow workaround for bad shape locations (needs CAF build)",
+   "ui": "internal (on)"
+  },
+  {
+   "name": "Geometry.OCCScaling",
+   "default": 1,
+   "meaning": "Scale imported STEP/IGES/BREP by factor (applied before healing)",
+   "ui": "yes (unit override)"
+  },
+  {
+   "name": "Geometry.OCCTargetUnit",
+   "default": "\"\"",
+   "meaning": "String unit for STEP/IGES import ('M','MM','CM','IN',...), set before importShapes; empty = file units",
+   "ui": "yes (target unit selector)"
+  },
+  {
+   "name": "Geometry.OCCParallel",
+   "default": 0,
+   "meaning": "Multi-threaded OCC booleans",
+   "ui": "advanced"
+  },
+  {
+   "name": "Geometry.OCCBoundsUseStl",
+   "default": 0,
+   "meaning": "Use STL for shape bounds (accurate, slower); needed for tight bbox selections",
+   "ui": "internal"
+  },
+  {
+   "name": "Geometry.OCCAutoFix",
+   "default": 1,
+   "meaning": "Auto-fix orientation of wires/faces/shells/volumes on creation",
+   "ui": "no"
+  },
+  {
+   "name": "Geometry.OCCAutoEmbed",
+   "default": 1,
+   "meaning": "Auto-embed OCC 'internal' entities",
+   "ui": "no"
+  },
+  {
+   "name": "Geometry.OCCBooleanPreserveNumbering",
+   "default": 1,
+   "meaning": "Try to keep tags through booleans",
+   "ui": "no"
+  },
+  {
+   "name": "Geometry.OCCBooleanGlue",
+   "default": 0,
+   "meaning": "0 off, 1 partial overlaps, 2 only full coincidence (speeds fragment of touching bodies)",
+   "ui": "advanced"
+  },
+  {
+   "name": "Geometry.OCCBooleanSimplify",
+   "default": 1,
+   "meaning": "0 none, 1 unions only, 2 all boolean ops",
+   "ui": "no"
+  },
+  {
+   "name": "Geometry.OCCBooleanCheckInverted / OCCBooleanNonDestructive",
+   "default": "1 / 0",
+   "meaning": "Boolean input checks",
+   "ui": "no"
+  },
+  {
+   "name": "Geometry.OCCUseGenericClosestPoint",
+   "default": 0,
+   "meaning": "Generic projection (faster, less robust)",
+   "ui": "no"
+  },
+  {
+   "name": "Geometry.OCCFastUnbind",
+   "default": 1,
+   "meaning": "Fast unbinding in transformations (1) and booleans (2)",
+   "ui": "no"
+  },
+  {
+   "name": "Geometry.OCCBrepFormatVersion / OCCThruSectionsDegree / OCCExportOnlyVisible",
+   "default": "1 / -1 / 0",
+   "meaning": "Export/construction controls",
+   "ui": "no"
+  },
+  {
+   "name": "Geometry.AutoCoherence",
+   "default": 1,
+   "meaning": "Built-in kernel duplicate removal (no effect with OCC)",
+   "ui": "no"
+  },
+  {
+   "name": "Geometry.SnapPoints",
+   "default": 1,
+   "meaning": "Snap points to curves beyond tolerance (OCC)",
+   "ui": "no"
+  },
+  {
+   "name": "Geometry.ReparamOnFaceRobust",
+   "default": 0,
+   "meaning": "Projection-based reparametrization of curve points on faces",
+   "ui": "internal retry knob"
+  },
+  {
+   "name": "Geometry.OrientedPhysicals / MatchGeomAndMesh",
+   "default": "1 / 0",
+   "meaning": "Misc",
+   "ui": "no"
+  },
+  {
+   "name": "General.Verbosity",
+   "default": 5,
+   "meaning": "0 silent,1 +errors,2 +warnings,3 +direct,4 +info,5 +status,99 +debug; progress meter needs >=4",
+   "ui": "internal"
+  },
+  {
+   "name": "General.AbortOnError",
+   "default": "0 (API initialize sets 2)",
+   "meaning": "0 no,1 abort meshing,2 throw unless GUI,3 always throw,4 exit",
+   "ui": "internal (2)"
+  },
+  {
+   "name": "General.Terminal",
+   "default": "0 (API initialize sets 1)",
+   "meaning": "Print to terminal",
+   "ui": "internal"
+  },
+  {
+   "name": "General.ProgressMeterStep",
+   "default": 10,
+   "meaning": "Percent step of progress meter",
+   "ui": "internal (5)"
+  },
+  {
+   "name": "General.ExpertMode",
+   "default": 0,
+   "meaning": "Suppress novice messages",
+   "ui": "no"
+  }
+ ],
+ "element_type_map": [
+  {
+   "gmsh_type": 1,
+   "name": "line2",
+   "nodes": 2,
+   "inp": "T3D2",
+   "perm_inp_to_gmsh": "identity",
+   "calculix": "truss (avoid)"
+  },
+  {
+   "gmsh_type": 8,
+   "name": "line3",
+   "nodes": 3,
+   "inp": "T3D3",
+   "perm_inp_to_gmsh": "identity",
+   "calculix": "truss"
+  },
+  {
+   "gmsh_type": 2,
+   "name": "tri3",
+   "nodes": 3,
+   "inp": "CPS3",
+   "perm_inp_to_gmsh": "identity",
+   "calculix": "plane stress (do not export faces as elements)"
+  },
+  {
+   "gmsh_type": 9,
+   "name": "tri6",
+   "nodes": 6,
+   "inp": "CPS6",
+   "perm_inp_to_gmsh": "identity",
+   "calculix": "plane stress"
+  },
+  {
+   "gmsh_type": 3,
+   "name": "quad4",
+   "nodes": 4,
+   "inp": "CPS4",
+   "perm_inp_to_gmsh": "identity",
+   "calculix": "plane stress"
+  },
+  {
+   "gmsh_type": 16,
+   "name": "quad8",
+   "nodes": 8,
+   "inp": "CPS8",
+   "perm_inp_to_gmsh": "identity",
+   "calculix": "plane stress"
+  },
+  {
+   "gmsh_type": 10,
+   "name": "quad9",
+   "nodes": 9,
+   "inp": "not verified",
+   "perm_inp_to_gmsh": "n/a",
+   "calculix": "none"
+  },
+  {
+   "gmsh_type": 4,
+   "name": "tet4",
+   "nodes": 4,
+   "inp": "C3D4",
+   "perm_inp_to_gmsh": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "calculix": "C3D4"
+  },
+  {
+   "gmsh_type": 11,
+   "name": "tet10",
+   "nodes": 10,
+   "inp": "C3D10",
+   "perm_inp_to_gmsh": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    9,
+    8
+   ],
+   "calculix": "C3D10 (gmsh edge nodes 8:(2,3) and 9:(1,3) swapped to Abaqus order)"
+  },
+  {
+   "gmsh_type": 5,
+   "name": "hex8",
+   "nodes": 8,
+   "inp": "C3D8",
+   "perm_inp_to_gmsh": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+   ],
+   "calculix": "C3D8 (C3D8I/C3D8R by renaming)"
+  },
+  {
+   "gmsh_type": 17,
+   "name": "hex20",
+   "nodes": 20,
+   "inp": "C3D20",
+   "perm_inp_to_gmsh": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    11,
+    13,
+    9,
+    16,
+    18,
+    19,
+    17,
+    10,
+    12,
+    14,
+    15
+   ],
+   "calculix": "C3D20 (C3D20R by renaming)"
+  },
+  {
+   "gmsh_type": 12,
+   "name": "hex27",
+   "nodes": 27,
+   "inp": "C3D27",
+   "perm_inp_to_gmsh": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    11,
+    13,
+    9,
+    16,
+    18,
+    19,
+    17,
+    10,
+    12,
+    14,
+    15,
+    26,
+    20,
+    25,
+    21,
+    23,
+    24,
+    22
+   ],
+   "calculix": "NOT supported -> use SecondOrderIncomplete=1"
+  },
+  {
+   "gmsh_type": 6,
+   "name": "prism6",
+   "nodes": 6,
+   "inp": "C3D6",
+   "perm_inp_to_gmsh": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "calculix": "C3D6"
+  },
+  {
+   "gmsh_type": 18,
+   "name": "prism15",
+   "nodes": 15,
+   "inp": "C3D15",
+   "perm_inp_to_gmsh": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    9,
+    7,
+    12,
+    14,
+    13,
+    8,
+    10,
+    11
+   ],
+   "calculix": "C3D15"
+  },
+  {
+   "gmsh_type": 13,
+   "name": "prism18",
+   "nodes": 18,
+   "inp": "written as 'C3D6' with 18 node ids (corrupt)",
+   "perm_inp_to_gmsh": "identity",
+   "calculix": "NOT supported -> SecondOrderIncomplete=1"
+  },
+  {
+   "gmsh_type": 7,
+   "name": "pyr5",
+   "nodes": 5,
+   "inp": "C3D5",
+   "perm_inp_to_gmsh": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "calculix": "NOT supported"
+  },
+  {
+   "gmsh_type": 19,
+   "name": "pyr13",
+   "nodes": 13,
+   "inp": "C3D13",
+   "perm_inp_to_gmsh": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    8,
+    10,
+    6,
+    7,
+    9,
+    11,
+    12
+   ],
+   "calculix": "NOT supported"
+  },
+  {
+   "gmsh_type": 14,
+   "name": "pyr14",
+   "nodes": 14,
+   "inp": "warning 'No INP type found for P2 pyramid with 14 nodes' -> C3D5 (corrupt)",
+   "perm_inp_to_gmsh": "n/a",
+   "calculix": "NOT supported"
+  },
+  {
+   "gmsh_type": 15,
+   "name": "point",
+   "nodes": 1,
+   "inp": "not written",
+   "perm_inp_to_gmsh": "n/a",
+   "calculix": "n/a"
+  }
+ ],
+ "inp_export": {
+  "calculix_preset": {
+   "Mesh.SaveAll": 0,
+   "Mesh.SaveGroupsOfElements": -1000,
+   "Mesh.SaveGroupsOfNodes": 1,
+   "Mesh.SecondOrderIncomplete": "1 when ElementOrder=2 and any hex/prism/pyramid present",
+   "Mesh.ScalingFactor": "unit conversion if needed"
+  },
+  "verified_output": "*ELEMENT, type=C3D4, ELSET=Volume1 only; *ELSET,ELSET=Body_1; *NSET,NSET=fixed / load_face / Body_1 (spaces -> underscores; unnamed -> PhysicalSurface<n>)",
+  "default_behaviour": "surface physical groups become '*ELEMENT, type=CPS3, ELSET=Surface<n>' blocks which CalculiX treats as plane-stress elements",
+  "other_formats": {
+   "unv": "getVertexUNV maps for tet10 {0,4,1,5,2,6,7,9,8,3}, hex20 {0,8,1,11,2,13,3,9,10,12,14,15,4,16,5,18,6,19,7,17}, prism15 {0,6,1,9,2,7,8,10,11,3,12,4,14,5,13}; UNV types hex8 115, hex20 116, prism6 112, prism15 113",
+   "bdf": "CTETRA/CHEXA/CPENTA/CPYRAM with getVertexBDF maps (tet10 same swap as INP; hex20 {0,1,2,3,4,5,6,7,8,11,13,9,10,12,14,15,16,18,19,17})",
+   "msh": "gmsh native ordering (manual 'Node ordering' section); 4.1 binary 0.7 s / 90 MB at 2M tets"
+  }
+ },
+ "bl_api": {
+  "extrudeBoundaryLayer": {
+   "signature": "gmsh.model.geo.extrudeBoundaryLayer(dimTags, numElements=[1], heights=[], recombine=False, second=False, viewIndex=-1) -> outDimTags",
+   "semantics": "Extrude along mesh normals creating discrete BL entities; numElements per layer; heights cumulative; negative heights go against the normal (inward for outward-oriented solid faces); recombine=True gives prisms/hexes; second=True builds a second BL from same entities; viewIndex>=0 supplies normals (vector view) or scales them (scalar view). Returned list: for each input entity [top entity, volume, lateral faces...] (top = entry preceding each dim-3 entry).",
+   "recipe_3d_solid": "occ.importShapes -> occ.synchronize -> record faces -> occ.remove([(3,vol)]) (keep faces) -> occ.synchronize -> geo.extrudeBoundaryLayer(all faces, [1]*N, cumulative negative heights, True) -> geo.synchronize -> top=[ext[i-1] for i if ext[i][0]==3] -> geo.addSurfaceLoop([t[1] for t in top]) -> geo.addVolume -> geo.synchronize -> mesh.generate(3) (Algorithm3D 1 or 10) -> mesh.removeDuplicateNodes()",
+   "verified": "box: 2124 prisms + 1521 tets (Delaunay) / 1413 (HXT); cylinder: 1644 prisms + 1152 tets; 16 duplicate corner nodes before removeDuplicateNodes; prism min SICN 0.09 at sharp corners; setOrder(2)+SecondOrderIncomplete=1 -> C3D15/C3D10",
+   "gotchas": [
+    "partial face sets fail: one face -> 'Invalid boundary mesh (overlapping facets) on surface 3 surface 21'; two adjacent faces -> same; cylinder lateral only -> 'PLC Error: A segment and a facet intersect'",
+    "no fans in 3D; corner normals averaged -> skewed prisms at sharp dihedral angles",
+    "heights/numElements mandatory: 'Element layers are required for boundary layer extrusion'",
+    "'Different boundary layers cannot touch each other', 'Cannot generate simplicial and non-simplicial boundary layers together', 'Topological error in 3D boundary layer generation', 'Skipping boundary layer extrusion of degenerate curve %d'",
+    "the original OCC volume must be removed or it is meshed too; the core volume must be rebuilt through the built-in (geo) kernel",
+    "set Geometry.OCCBoundsUseStl=1 before bbox selections of curved BL faces (official example)"
+   ]
+  },
+  "BoundaryLayerField_2D": {
+   "activate": "f=gmsh.model.mesh.field.add('BoundaryLayer'); ...; gmsh.model.mesh.field.setAsBoundaryLayer(f)",
+   "options": {
+    "CurvesList": "curves to grow from",
+    "PointsList": "points where the layer ends",
+    "FanPointsList": "points with fans",
+    "FanPointsSizesList": "fan elements per point (default Mesh.BoundaryLayerFanElements per pi)",
+    "Size": "0.1 wall-normal size",
+    "SizesList": "per-point normal sizes (overrides Size)",
+    "Ratio": "1.1 growth",
+    "SizeFar": "1 size far from curves",
+    "Thickness": "0.01 maximal thickness",
+    "Quads": "0/1 recombined layer",
+    "IntersectMetrics": "0",
+    "AnisoMax": "1e10",
+    "BetaLaw": "0 (1 = beta law instead of geometric)",
+    "Beta": "1.01",
+    "NbLayers": "10 (beta law)",
+    "ExcludedSurfacesList": "surfaces where BL is not built"
+   },
+   "deprecated_aliases": [
+    "hwall_n",
+    "hwall_n_nodes",
+    "ratio",
+    "hfar",
+    "thickness",
+    "EdgesList",
+    "NodesList",
+    "FanNodesList",
+    "ExcludedFaceList"
+   ],
+   "note": "2D only; the 3D BoundaryLayer field was removed as non-functional (issue #811)"
+  }
+ },
+ "healing": {
+  "healShapes": "gmsh.model.occ.healShapes(dimTags=[], tolerance=1e-8, fixDegenerated=True, fixSmallEdges=True, fixSmallFaces=True, sewFaces=True, makeSolids=True) -> outDimTags; collects shapes into a compound, unbinds all tags, heals, rebinds (tags change)",
+  "log_lines": [
+   "Healing shapes (tolerance: %g)",
+   " - Fixing degenerated edges and faces",
+   " - Fixing small edges",
+   " . No small edges found / . Some small edges fixed / . Failed to fix some small edges",
+   " - Fixing spot and strip faces",
+   " - Sewing faces / . Could not sew",
+   " - Making solids / . Could not make solid",
+   "Done healing shapes (Wall %gs, CPU %gs): before/after counts and surface area"
+  ],
+  "tolerance_window_verified": "tiny_features.step: tol<=0.05 no change; 0.16 (> smallest edge 0.15) removed 6 edges/2 faces/4 points; 0.225 -> synchronize() raised 'Could not fix wire in surface 3'",
+  "import_time": "importShapes applies the same _healShape with Geometry.Tolerance and OCCFixDegenerated/OCCFixSmallEdges/OCCFixSmallFaces/OCCSewFaces/OCCMakeSolids after OCCScaling; STEP reader: read.step.ideas=1, read.step.nonmanifold=1; OCCTargetUnit -> xstep.cascade.unit",
+  "multi_body": "occ.fragment([v0],[v1..]) or occ.removeAllDuplicates() makes touching bodies share faces (housing.step: 0 -> 3 shared faces, 273 -> 0 duplicate nodes), keeps names, renumbers lower-dim entities; Geometry.OCCBooleanGlue=2 for coincident-only contacts",
+  "names": "getEntityName(dim,tag) returns 'Shapes/<product>/<n>/<name>' paths for volumes; empty for faces and for bodies of multibody parts (issues #2897, #2437); getPhysicalName(dim,tag) for groups"
+ },
+ "progress": {
+  "logger": "gmsh.logger.start(); msgs=gmsh.logger.get() -> 'Info: ...', 'Warning: ...', 'Error: ...', 'Progress: Meshing 2D...' (no percent; one line per General.ProgressMeterStep); logger.getLastError(), getMemory() MB RSS, getTotalMemory(), getWallTime(), getCpuTime(); logger persists across finalize/initialize",
+  "terminal_or_logfile": "General.Terminal=1 & Verbosity>=4 prints 'Info    : [ 60%] Meshing curve 7 (Line)' (CR-terminated) to stdout even when piped; gmsh.initialize(['gmsh','-log','job.log']) writes the same to a file that is flushed progressively",
+  "regexes": {
+   "stage": "^Info\\s*: (Meshing [123]D\\.\\.\\.|Done meshing [123]D|Optimizing mesh\\.\\.\\.|Done optimizing mesh|(\\d+) nodes (\\d+) elements)",
+   "percent": "\\[\\s*(\\d+)%\\] (Meshing (curve|surface) (\\d+))",
+   "delaunay3d": "It\\. (\\d+) - (\\d+) nodes created - worst tet radius ([0-9.e+-]+)",
+   "hxt": "Delaunay of\\s+(\\d+) points on\\s+(\\d+) threads - mesh\\.nvert: (\\d+)|Final tet\\. mesh contains (\\d+) tetrahedra",
+   "components": "3D Meshing (\\d+) volumes? with (\\d+) connected component"
+  },
+  "3d_progress_estimate": "nodes_created (Delaunay) or mesh.nvert (HXT) / est_nodes, where est_nodes = est_tets/5.7; Delaunay loop ends when worst tet radius ~1.0",
+  "stage_weights": {
+   "1D": 0.02,
+   "2D": 0.2,
+   "3D": 0.65,
+   "optimize": 0.08,
+   "export": 0.05
+  }
+ },
+ "element_count_guard": {
+  "measured_constants": {
+   "tets_per_V_over_h3": {
+    "HXT": "3.9-4.1",
+    "Delaunay": "4.5-4.7",
+    "Frontal": "8.0"
+   },
+   "tets_per_node": "5.6-6.0",
+   "tris_per_A_over_h2": "~2.3 (= 1/0.433)",
+   "bytes_per_tet_rss": {
+    "HXT": "190-225",
+    "Delaunay": "510-630",
+    "Frontal": "~760"
+   },
+   "ascii_export_bytes_per_tet": {
+    "msh": "45",
+    "inp": "58",
+    "unv": "170",
+    "bdf": "65",
+    "vtk_binary": "32"
+   }
+  },
+  "estimator": "after generate(2): h_i = sqrt(A_i/0.433) per triangle; h_rms = sqrt(A_total/(0.433*N_tri)); N_tet = C*V/h_rms^3 (C=4.5 Delaunay, 4.0 HXT) + sum over interior refinement regions C*V_region/VIn^3; N_nodes = N_tet/5.7; mem_MB = N_tet*(650 or 250)/1e6 + export; compare with plan budget before generate(3)",
+  "hard_stops": [
+   "Mesh.MaxIterDelaunay3D = 1.2*node_budget (Algorithm3D=1 only; silent truncation: verified 3000 -> 11220 nodes instead of 32773; detect via '3D refinement terminated (N nodes total)' or node count)",
+   "Mesh.MeshSizeMin >= bbox_diag/K (K ~2000 free tier) especially with MeshSizeFromCurvature",
+   "parent-process watchdog: psutil RSS and wall-time limits, SIGKILL worker; gmsh cannot be interrupted from inside generate()",
+   "post-check N_tet > budget -> reject and report"
+  ]
+ },
+ "measurements": {
+  "hxt": "0.49M tets 1.1 s (1 thr) / 0.75 s (4 thr); 1.98M tets 3.1 s (4 thr), 424 MB RSS",
+  "delaunay": "0.56M tets 14.7 s; 2.28M tets 101 s, 1216 MB RSS",
+  "frontal": "64k tets 1.1 s",
+  "quality_2M_tets_s": {
+   "minSICN": 0.52,
+   "gamma": 0.31,
+   "minSJ": 0.67,
+   "minIsotropy": 1.8,
+   "minEdge": 0.4,
+   "volume": 0.28
+  },
+  "export_2M_tets": {
+   "msh_bin": "0.69 s/90 MB",
+   "msh_ascii": "1.46 s/91 MB",
+   "inp": "3.8 s/116 MB",
+   "vtk_bin": "0.9 s/64 MB",
+   "unv": "6.9 s/337 MB",
+   "bdf": "2.7 s/130 MB"
+  }
+ },
+ "pitfalls": [
+  {
+   "id": "lock",
+   "text": "GenerateMesh sets CTX lock=1; Mesh1D/2D clear it before throwing, 3D-stage errors (HXT 'only supports triangles', boundary recovery, etc.) do not; later generate() logs \"I'm busy! Ask me that later...\" and returns 0 elements; gmsh.clear() does not reset; finalize()+initialize() does",
+   "mitigation": "one process per job; never reuse a process after any exception"
+  },
+  {
+   "id": "threads",
+   "text": "Single global state (CTX::instance, GModel::current); isInitialized() true across threads; forked workers share state (#2433, #2904); logger vector unprotected",
+   "mitigation": "multiprocessing with spawn; no concurrent API calls; parse log file in parent"
+  },
+  {
+   "id": "logger-persist",
+   "text": "gmsh.logger survives finalize/initialize ('Logger already started - ignoring') and accumulates",
+   "mitigation": "logger.stop() before finalize or rely on fresh process"
+  },
+  {
+   "id": "open-shell-silent",
+   "text": "Delaunay/Frontal return 0 tets without error for non-watertight volumes; HXT raises 'HXT 3D mesh failed'",
+   "mitigation": "assert every volume has elements; check shells before meshing"
+  },
+  {
+   "id": "hxt-limits",
+   "text": "Triangles-only boundaries, scalar sizes only (no anisotropy), linear only (setOrder(2) afterwards OK, HXT optimizer refuses P2), 4.6.0 memory runaway with fields (#950, fixed), fails on discontinuous STL (#1691)",
+   "mitigation": "fallback to Algorithm3D=1 when quads/pyramids/BL lateral quads present"
+  },
+  {
+   "id": "netgen",
+   "text": "'Skipping Netgen optimizer for hybrid mesh'; maintainer: 'quite crash-happy'; off by default",
+   "mitigation": "advanced opt-in only, run in worker"
+  },
+  {
+   "id": "second-order-hybrid",
+   "text": "SecondOrderIncomplete=0 -> C3D27 (not CalculiX), prism18 written as 'C3D6' with 18 ids (corrupt), pyr14 'No INP type found'; pyramids unsupported by CalculiX",
+   "mitigation": "force SecondOrderIncomplete=1; avoid pyramids for CalculiX"
+  },
+  {
+   "id": "inp-surface-elements",
+   "text": "surface physical groups exported as CPS3/CPS6 element blocks by default",
+   "mitigation": "SaveGroupsOfElements=-1000, SaveGroupsOfNodes=1"
+  },
+  {
+   "id": "compound-p2",
+   "text": "setCompound + setOrder(2) with CompoundClassify=1 -> 632/1923 inverted P2 tets; CompoundClassify=0 -> 9 inverted but physical groups must target discrete surface 100000+tag",
+   "mitigation": "CompoundClassify=0 + optimize('HighOrder') + remap selections"
+  },
+  {
+   "id": "heal-window",
+   "text": "healShapes tolerance must exceed feature size; too large -> 'Could not fix wire in surface N' at synchronize; tags are rebound",
+   "mitigation": "tolerance ladder in disposable process; keep pre-heal BREP; re-inspect"
+  },
+  {
+   "id": "multibody",
+   "text": "touching bodies import non-conformal (duplicate interface nodes) until fragment/removeAllDuplicates; fragment renumbers points/curves",
+   "mitigation": "fragment before storing selections"
+  },
+  {
+   "id": "step-names",
+   "text": "names are 'Shapes/...' paths, empty for multibody bodies and faces; colors unreliable",
+   "mitigation": "parse last segment; fallback 'Body n'"
+  },
+  {
+   "id": "curvature-explosion",
+   "text": "MeshSizeFromCurvature on tiny fillets without MeshSizeMin explodes counts; curvature missed on badly parametrized surfaces (#1410)",
+   "mitigation": "MeshSizeMin floor; estimator gate"
+  },
+  {
+   "id": "units",
+   "text": "STEP usually mm; OCCTargetUnit must be set before importShapes; OCCScaling applied before healing",
+   "mitigation": "unit selector at upload, re-import on change"
+  },
+  {
+   "id": "maxiter-silent",
+   "text": "Mesh.MaxIterDelaunay3D truncation produces a coarser mesh with no warning",
+   "mitigation": "detect and report budget hit"
+  },
+  {
+   "id": "setsize-points-only",
+   "text": "mesh.setSize only accepts points; per-face sizes need Constant/Restrict fields; Extend in 4.15.2 has DistMax/SizeMax/Power (no VolumesList/Ratio)",
+   "mitigation": "field-based sizing layer"
+  },
+  {
+   "id": "sigint",
+   "text": "gmsh.initialize(interruptible=True) resets SIGINT to SIG_DFL",
+   "mitigation": "interruptible=False or reinstall handlers in worker"
+  },
+  {
+   "id": "bbox-select",
+   "text": "getEntitiesInBoundingBox on curved faces needs Geometry.OCCBoundsUseStl=1 for tight boxes",
+   "mitigation": "enable before selections"
+  }
+ ],
+ "api_snippets": {
+  "worker_skeleton": "import gmsh, signal\\ngmsh.initialize(['gmsh','-log',log_path], interruptible=False)\\ngmsh.option.setNumber('General.Terminal',0); gmsh.option.setNumber('General.Verbosity',5); gmsh.option.setNumber('General.AbortOnError',2); gmsh.option.setNumber('General.NumThreads',cores)\\ntry: ... gmsh.model.mesh.generate(2); est=estimate(); gmsh.model.mesh.generate(3); ...\\nfinally: gmsh.finalize(); os._exit(0)",
+  "import": "gmsh.option.setString('Geometry.OCCTargetUnit','MM'); gmsh.option.setNumber('Geometry.OCCImportLabels',1); v=gmsh.model.occ.importShapes(path, highestDimOnly=True); gmsh.model.occ.fragment([v[0]], v[1:]) if len(v)>1; gmsh.model.occ.synchronize()",
+  "local_sizing": "c=field.add('Constant'); field.setNumbers(c,'SurfacesList',faces); field.setNumber(c,'VIn',h); field.setNumber(c,'VOut',1e22); e=field.add('Extend'); field.setNumbers(e,'SurfacesList',all_faces); field.setNumbers(e,'CurvesList',all_curves); field.setNumber(e,'DistMax',d); field.setNumber(e,'SizeMax',hmax); field.setNumber(e,'Power',1); m=field.add('Min'); field.setNumbers(m,'FieldsList',[c,e]); field.setAsBackgroundMesh(m); option Mesh.MeshSizeFromPoints=0",
+  "named_selection": "tag=gmsh.model.addPhysicalGroup(2, face_tags, name='load_face'); nodes=gmsh.model.mesh.getNodesForPhysicalGroup(2,tag)",
+  "quality": "tags=gmsh.model.mesh.getElements(3)[1][0]; q=gmsh.model.mesh.getElementQualities(tags,'minSICN')",
+  "calculix_export": "for k,v in {'Mesh.SaveAll':0,'Mesh.SaveGroupsOfElements':-1000,'Mesh.SaveGroupsOfNodes':1,'Mesh.SecondOrderIncomplete':1}.items(): gmsh.option.setNumber(k,v); gmsh.write('job.inp')",
+  "second_order": "gmsh.option.setNumber('Mesh.SecondOrderIncomplete',1); gmsh.model.mesh.setOrder(2); gmsh.option.setNumber('Mesh.HighOrderOptimize',2); gmsh.model.mesh.optimize('HighOrderElastic'); gmsh.model.mesh.optimize('HighOrder')",
+  "all_hex_subdivided": "gmsh.option.setNumber('Mesh.SubdivisionAlgorithm',2); generate(3) -> C3D8 (C3D20 with order 2 + SecondOrderIncomplete=1)",
+  "small_features": "for d,t in gmsh.model.getEntities(1): L=gmsh.model.occ.getMass(1,t); faces=gmsh.model.getAdjacencies(1,t)[0]  # edge length + owning faces; areas via getMass(2,t); curvature via gmsh.model.getCurvature(2,t,[u,v])"
+ }
+}

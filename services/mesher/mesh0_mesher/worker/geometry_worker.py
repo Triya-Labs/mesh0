@@ -18,7 +18,7 @@ import numpy as np
 from ..models import HealingSettings
 from . import ipc
 from .binary import pack
-from .geometry_io import entity_name, init_gmsh, load_geometry, model_bbox
+from .geometry_io import detect_step_units, entity_name, init_gmsh, load_geometry, model_bbox
 
 
 def _mass(dim: int, tag: int) -> float:
@@ -40,7 +40,7 @@ def _center(dim: int, tag: int) -> list[float]:
         return [(bb[0] + bb[3]) / 2, (bb[1] + bb[4]) / 2, (bb[2] + bb[5]) / 2]
 
 
-def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: dict) -> dict:
+def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: dict, source_path: str = "") -> dict:
     import gmsh
 
     bbox, diag = model_bbox()
@@ -138,10 +138,16 @@ def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: d
         "estimated_elements_default": int(total_volume / (0.14 * (sugg_max * 0.65) ** 3)) if total_volume > 0 else 0,
     }
 
+    units = detect_step_units(source_path) if fmt in (".step", ".stp") else None
+    if units is None:
+        units = "mm"
+        warnings_extra = ["No length unit declared in the file; assuming millimetres."] if fmt in (".step", ".stp") else []
+    else:
+        warnings_extra = []
     return {
         "source_filename": filename,
         "format": fmt,
-        "units": "mm",
+        "units": units,
         "bbox": bbox,
         "diagonal": diag,
         "bodies": bodies,
@@ -157,7 +163,7 @@ def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: d
             "source_kind": notes.get("source_kind", "cad"),
         },
         "suggested": suggested,
-        "warnings": list(notes.get("warnings", [])),
+        "warnings": list(notes.get("warnings", [])) + warnings_extra,
     }
 
 
@@ -289,7 +295,7 @@ def main(job_dir: str) -> None:
         for w in notes.get("warnings", []):
             ipc.log(w, "warning")
         ipc.progress(35, "topology", "Analysing topology")
-        topo = analyze_topology(inp["filename"], notes["format"], healing, notes)
+        topo = analyze_topology(inp["filename"], notes["format"], healing, notes, inp["source_path"])
         ipc.log(f"Topology: {topo['stats']['bodies']} bodies, {topo['stats']['faces']} faces, {topo['stats']['edges']} edges, "
                 f"{topo['stats']['small_features']} small features flagged")
         ipc.progress(55, "tessellate", "Tessellating for display")

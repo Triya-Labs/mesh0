@@ -130,21 +130,22 @@ function QualityTab() {
   if (!m) return <EmptyState title="No mesh selected">Quality histograms (SICN, aspect ratio, skewness, Jacobian) appear here after meshing.</EmptyState>
   return (
     <div className="h-full overflow-y-auto p-3 flex gap-4">
-      <div className="grid grid-cols-5 gap-3 flex-1 min-w-0">
+      <div className="grid grid-cols-3 xl:grid-cols-6 gap-3 flex-1 min-w-0">
         {m.quality.map((q) => {
           const active = metric === q.name
           const binW = (q.range_max - q.range_min) / q.counts.length
           const hb = hoverBin?.name === q.name ? hoverBin.i : null
           return (
             <button key={q.name} className={clsx('text-left rounded-lg border p-2.5 flex flex-col gap-1 transition-colors min-w-0', active ? 'border-accent/50 bg-accent-soft/40' : 'border-line-1 bg-bg-1 hover:border-line-3')} onClick={() => setDisplay({ qualityMetric: active ? null : q.name })}>
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-[12px] font-medium truncate">{q.label}</span>
+              <div className="flex items-start justify-between gap-1">
+                <span className="text-[11.5px] font-medium leading-tight">{q.label}</span>
                 {q.below_threshold > 0 ? <Badge tone="danger">{fmtInt(q.below_threshold)}</Badge> : <Badge tone="success">ok</Badge>}
               </div>
               <Histogram counts={q.counts} rangeMin={q.range_min} rangeMax={q.range_max} threshold={q.threshold} higherIsBetter={q.higher_is_better} height={56} onHover={(i) => setHoverBin(i == null ? null : { name: q.name, i })} />
               <div className="flex justify-between text-[10px] text-fg-4 mono"><span>{q.range_min}</span>{hb != null ? <span className="text-fg-2">{fmtNum(q.range_min + hb * binW, 2)}–{fmtNum(q.range_min + (hb + 1) * binW, 2)}: {fmtInt(q.counts[hb])}</span> : <span>{q.higher_is_better ? '↑ better' : '↓ better'}</span>}<span>{q.range_max}</span></div>
               <div className="grid grid-cols-3 text-[10.5px] mono text-fg-3"><span>min {fmtNum(q.min, 2)}</span><span className="text-center">mean {fmtNum(q.mean, 2)}</span><span className="text-right">max {fmtNum(q.max, 2)}</span></div>
               <div className="text-[10px] text-fg-4">threshold {q.higher_is_better ? '≥' : '≤'} {q.threshold} · {fmtNum(100 - (q.below_threshold / Math.max(1, m.num_elements)) * 100, 3)}% pass</div>
+              {q.bands && <div className="flex h-1.5 rounded overflow-hidden mt-0.5" title={q.bands.map((b) => `${b.label}: ${fmtInt(b.count)}`).join(' · ')}>{q.bands.map((b, i) => <div key={b.label} style={{ width: `${(b.count / Math.max(1, m.num_elements)) * 100}%`, background: ['#2dd4bf', '#34d399', '#fbbf24', '#f97316', '#f87171'][i] }} />)}</div>}
             </button>
           )
         })}

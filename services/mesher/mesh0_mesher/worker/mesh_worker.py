@@ -362,8 +362,13 @@ def main(job_dir: str) -> None:
         coords, ntags_sorted, blocks, dim = _collect_mesh(order)
         if not blocks:
             raise RuntimeError("Mesher produced no elements")
-        type_blocks = [{"gmsh_type": b["gmsh_type"], "tags": b["tags"], "dim": b["dim"]} for b in blocks]
-        arrays, qwarn = compute_metrics(type_blocks, order)
+        if want_volume:
+            for _, v in gmsh.model.getEntities(3):
+                et_v, _, _ = gmsh.model.mesh.getElements(3, v)
+                if len(et_v) == 0:
+                    warnings.append(f"Volume {v} produced no elements (open shell or failed boundary recovery); check the geometry for gaps.")
+        type_blocks = [{"gmsh_type": b["gmsh_type"], "tags": b["tags"], "dim": b["dim"], "corners": b["conn"][:, : b["corners"]]} for b in blocks]
+        arrays, qwarn = compute_metrics(type_blocks, order, coords)
         warnings += qwarn
         n_elem = sum(len(b["tags"]) for b in blocks)
         # centroids on corner nodes

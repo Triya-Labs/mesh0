@@ -1,0 +1,1098 @@
+{
+ "defaults": {
+  "ansys_meshing": {
+   "element_size": {
+    "rule": "Default = Bounding Box Factor x bounding-box diagonal for solid-only models (Use Adaptive Sizing = No)",
+    "bounding_box_factor": 0.05,
+    "surface_area_factor_sheets": 0.125,
+    "adaptive_resolution_range": "0-7 (Program Controlled)",
+    "note": "With Use Adaptive Sizing = Yes the factor combines Physics Preference and Initial Size Seed (Assembly/Part)"
+   },
+   "size_factors_x_element_size": {
+    "mechanical_min_size_factor": 0.01,
+    "cfd_min_size_factor": 0.01,
+    "explicit_min_size_factor": 0.5,
+    "mechanical_defeature_size_factor": 0.005,
+    "cfd_defeature_size_factor": 0.005,
+    "explicit_defeature_size_factor": 0.1,
+    "local_defeature_size": "min(global Defeature Size, 0.5 x local Element/Curvature/Proximity Min Size)",
+    "curvature_min_size": "Min Size Factor x Element Size",
+    "proximity_min_size": "= Min Size"
+   },
+   "physics_preference_table": {
+    "columns": [
+     "Mechanical (MAPDL)",
+     "Nonlinear Mechanical",
+     "Electromagnetics",
+     "CFD (CFX)",
+     "CFD (Fluent)",
+     "CFD (Polyflow)",
+     "Explicit"
+    ],
+    "element_order": [
+     "Program Controlled",
+     "Program Controlled",
+     "Quadratic",
+     "Linear",
+     "Linear",
+     "Linear",
+     "Linear"
+    ],
+    "sizing_mode": [
+     "Use Adaptive Sizing=Yes (Capture Curvature for shells)",
+     "Capture Curvature=Yes",
+     "Use Adaptive Sizing=Yes",
+     "Capture Curvature=Yes",
+     "Capture Curvature=Yes",
+     "Capture Curvature=Yes",
+     "Capture Curvature=Yes solids / No sheets"
+    ],
+    "transition_growth_rate": [
+     "Fast / 1.85",
+     "N/A / 1.5",
+     "Fast / 1.85",
+     "N/A / 1.2",
+     "N/A / 1.2",
+     "N/A / 1.2",
+     "N/A / 1.5"
+    ],
+    "span_angle_center_curvature_normal_angle_deg": [
+     "Coarse / 70.395",
+     "N/A / 60",
+     "Coarse / 70.395",
+     "N/A / 18",
+     "N/A / 18",
+     "N/A / 18",
+     "N/A / 72"
+    ],
+    "span_angle_center_ranges": "Coarse 91-60 deg, Medium 75-24 deg, Fine 36-12 deg",
+    "error_limits": [
+     "Standard Mechanical",
+     "Nonlinear Mechanical",
+     "Electromagnetics",
+     "CFD",
+     "CFD",
+     "CFD",
+     "Explicit"
+    ],
+    "smoothing": [
+     "Medium",
+     "N/A",
+     "Medium",
+     "Medium",
+     "Medium",
+     "Medium",
+     "High"
+    ],
+    "inflation_algorithm": "Pre (all)",
+    "collision_avoidance": [
+     "Stair Stepping",
+     "Stair Stepping",
+     "Stair Stepping",
+     "Stair Stepping",
+     "Layer Compression",
+     "Stair Stepping",
+     "Stair Stepping"
+    ],
+    "transition_ratio": [
+     0.272,
+     0.272,
+     0.272,
+     0.77,
+     0.272,
+     0.272,
+     0.272
+    ],
+    "rigid_body_behavior": "Dimensionally Reduced (Explicit: Full Mesh)",
+    "mesh_quality_workflow_targets": [
+     "Element Quality",
+     "Skewness + Jacobian Ratio (Corner Nodes)",
+     "Element Quality",
+     "Skewness",
+     "Skewness",
+     "Skewness",
+     "Element Quality, Aspect Ratio (Explicit), Characteristic Length (LS-DYNA)"
+    ]
+   },
+   "proximity": {
+    "capture_proximity_default": "No",
+    "proximity_gap_factor_num_cells_across_gap": 3,
+    "range": "0-100",
+    "lt_1_behavior": "controls aspect ratio in gap (0.25 -> AR 4)",
+    "proximity_size_function_sources": [
+     "Faces and Edges",
+     "Faces",
+     "Edges"
+    ]
+   },
+   "inflation": {
+    "use_automatic_inflation": [
+     "None",
+     "Program Controlled",
+     "All Faces in Chosen Named Selection"
+    ],
+    "inflation_option_default": "Smooth Transition",
+    "smooth_transition": {
+     "transition_ratio": 0.272,
+     "transition_ratio_cfx": 0.77,
+     "maximum_layers_solid": 5,
+     "maximum_layers_sheet": 2,
+     "maximum_layers_explicit": 1,
+     "growth_rate": 1.2,
+     "first_layer_formula": "H_last = TransitionRatio x local avg edge length; h_first = H_last / g^(n-1)"
+    },
+    "total_thickness": [
+     "Number of Layers",
+     "Growth Rate",
+     "Maximum Thickness"
+    ],
+    "first_layer_thickness": [
+     "First Layer Height",
+     "Maximum Layers",
+     "Growth Rate"
+    ],
+    "first_aspect_ratio": [
+     "First Aspect Ratio",
+     "Maximum Layers",
+     "Growth Rate"
+    ],
+    "last_aspect_ratio": [
+     "First Layer Height",
+     "Maximum Layers",
+     "Aspect Ratio (Base/Height)"
+    ],
+    "inflation_algorithm": "Pre (default) | Post (Patch Independent only)",
+    "collision_avoidance": "Stair Stepping (default) | Layer Compression (CFD+Fluent default) | None",
+    "advanced": {
+     "gap_factor": 0.5,
+     "maximum_height_over_base": 1,
+     "growth_rate_type": "Geometric | Exponential | Linear (Geometric default, reported)",
+     "maximum_angle_deg": "140 (reported in training material; valid 140-180)",
+     "fillet_ratio": "1 (reported)",
+     "use_post_smoothing": "Yes (reported)",
+     "smoothing_iterations": "5 (reported)"
+    }
+   },
+   "quality": {
+    "check_mesh_quality": [
+     "No",
+     "Yes, Errors",
+     "Yes, Errors and Warnings"
+    ],
+    "error_limits_mechanical": [
+     "Standard Mechanical (Jacobian at Gauss points)",
+     "Aggressive Mechanical (Jacobian at corner nodes)"
+    ],
+    "target_element_quality_warning": 0.05,
+    "target_element_quality_explicit": 0.2,
+    "target_skewness_warning": 0.9,
+    "target_jacobian_corner_nodes_nonlinear_warning": 0.04,
+    "errors": {
+     "element_quality_3d": "< 5e-4",
+     "element_quality_2d": "< 0.01 standard / < 0.02 aggressive",
+     "element_quality_1d": "< 0.75 standard / < 0.85 aggressive",
+     "jacobian_gauss": "< 0.025 (Standard, Nonlinear)",
+     "jacobian_corner": "< 0.025 (Aggressive) / < 0.001 (Nonlinear, Explicit)",
+     "element_volume": "< 0 (Mechanical) / < 1e-30 (EMag) / < 1e-32 (CFD)",
+     "orthogonal_quality_cfd": "<= 0 error; <= 0.05 warning (assembly meshing)",
+     "warping_factor_emag": "> 0.4",
+     "face_angle_emag": "> 150 deg",
+     "aspect_ratio_height_explicit_warning": "> 5"
+    },
+    "smoothing": [
+     "Low",
+     "Medium",
+     "High"
+    ],
+    "mesh_metric_options": [
+     "None",
+     "Element Quality",
+     "Aspect Ratio",
+     "Jacobian Ratio (MAPDL)",
+     "Jacobian Ratio (Corner Nodes)",
+     "Jacobian Ratio (Gauss Points)",
+     "Warping Factor",
+     "Warping Angle",
+     "Parallel Deviation",
+     "Maximum Corner Angle",
+     "Skewness",
+     "Orthogonal Quality",
+     "Characteristic Length",
+     "Min/Max Tri Angle",
+     "Min/Max Quad Angle",
+     "Tet Collapse",
+     "Min/Max Element Edge Length"
+    ],
+    "element_quality_constants": {
+     "tri": 6.92820323,
+     "quad": 4.0,
+     "tet": 124.70765802,
+     "hex": 41.56921938,
+     "wedge": 62.35382905,
+     "pyramid": 96
+    }
+   },
+   "mesh_metric_graph": {
+    "number_of_bars": 10,
+    "y_axis_option": [
+     "Number of Elements (default)",
+     "Percent of Volume/Area"
+    ],
+    "details_stats": [
+     "Min",
+     "Max",
+     "Average",
+     "Standard Deviation"
+    ],
+    "interaction": "bars colored per element shape; click bar -> only those elements shown (rest transparent); Ctrl+click multi; Alt+drag zoom; Range min/max; element-type checkboxes",
+    "display_style": [
+     "Use Geometry Setting (default)",
+     "Body Color",
+     "Element Quality",
+     "Aspect Ratio",
+     "Skewness",
+     "Orthogonal Quality",
+     "..."
+    ],
+    "mesh_quality_worksheet": "Show Contours highlights warning (yellow) and failed (red) elements"
+   },
+   "virtual_topology": {
+    "method": [
+     "Automatic",
+     "Repair"
+    ],
+    "behavior": [
+     "Low",
+     "Medium",
+     "High",
+     "Edges Only",
+     "Custom"
+    ],
+    "custom_defaults": {
+     "gauss_curvature_angle_deg": 60,
+     "feature_angle_deg": 40,
+     "aspect_ratio": 1,
+     "contact_angle_deg": 360,
+     "edge_angle_deg": 80,
+     "shared_boundary_ratio": 0
+    },
+    "repair_defaults": {
+     "max_edge_length": "0.5 x Min Size",
+     "max_face_area": "(0.5 x Min Size)^2",
+     "max_sliver_width": "0.5 x Min Size"
+    },
+    "statistics": [
+     "Virtual Faces",
+     "Virtual Edges",
+     "Virtual Split Edges",
+     "Virtual Split Faces",
+     "Virtual Hard Vertices"
+    ],
+    "manual_ops": [
+     "Merge Cells (Ctrl+M)",
+     "Virtual Split Edge at +",
+     "Virtual Split Face at Vertices",
+     "Virtual Hard Vertex",
+     "Close Vertices finder"
+    ]
+   },
+   "repair_topology": {
+    "operations": [
+     "Merge Faces",
+     "Suppress Edges",
+     "Remove Thin Faces",
+     "Collapse Short Edges",
+     "Remove Sharp Angle Faces",
+     "Pinch Faces",
+     "Fill Hole"
+    ],
+    "sharp_angle_deg": 10,
+    "feature_angle_deg": 30,
+    "thin_face_width": "= Connection Tolerance",
+    "pinch_tolerance": "= Connection Tolerance",
+    "diagnostics": [
+     "Find Unconnected Edges",
+     "Find Overlapping Faces"
+    ],
+    "mesh_defeaturing_default": "Yes"
+   },
+   "local_controls": [
+    "Method",
+    "Sizing (Body/Face/Edge/Vertex)",
+    "Contact Sizing",
+    "Refinement",
+    "Face Meshing",
+    "Mesh Copy",
+    "Match Control (Cyclic/Arbitrary)",
+    "Pinch",
+    "Inflation",
+    "Gasket",
+    "Feature Suppress",
+    "Weld",
+    "Deviation",
+    "Geometry Fidelity",
+    "Repair Topology",
+    "Connect",
+    "Quad Layer"
+   ],
+   "sizing_types": {
+    "types": [
+     "Element Size (default)",
+     "Sphere of Influence (Hard)",
+     "Body of Influence (Soft)",
+     "Number of Divisions (edges)",
+     "Factor of Global Size"
+    ],
+    "behavior": [
+     "Soft (default)",
+     "Hard"
+    ],
+    "bias_option": [
+     "No Bias",
+     "Bias Factor",
+     "Smooth Transition (Growth Rate = BiasFactor^(1/(n-1)))"
+    ],
+    "blend_to_neighbors": "Yes",
+    "influence_volume": "No"
+   },
+   "mesh_methods": [
+    "Automatic (Patch Conforming/Sweeping)",
+    "Tetrahedrons: Patch Conforming (default) | Patch Independent",
+    "Hex Dominant",
+    "Sweep (General/Thin)",
+    "MultiZone",
+    "Cartesian",
+    "Layered Tetrahedrons",
+    "Automatic (PrimeMesh) [surfaces]"
+   ],
+   "selection_ux": {
+    "filters": [
+     "Vertex (Ctrl+P)",
+     "Edge (Ctrl+E)",
+     "Face (Ctrl+F)",
+     "Body (Ctrl+B)",
+     "Node (Ctrl+N)",
+     "Element Face (Ctrl+K)",
+     "Element (Ctrl+L)"
+    ],
+    "modes": [
+     "Single Select",
+     "Box Select",
+     "Box Volume Select",
+     "Lasso Select",
+     "Lasso Volume Select"
+    ],
+    "context_menu": "Right-click in Geometry window > Insert > Sizing/Face Meshing/Inflation/...; 'Inflate This Method'; Create Named Selection; Hide/Show",
+    "actions": [
+     "Generate Mesh",
+     "Preview Surface Mesh",
+     "Preview Inflation",
+     "Show Mesh",
+     "Section Plane",
+     "Mesh Metric graph toggle"
+    ]
+   },
+   "mapdl_shape_checking_SHPP": {
+    "aspect_ratio": "warn 20 / error 1e6",
+    "max_corner_angle_tri_deg": "warn 165 / error 179.9",
+    "max_corner_angle_quad_deg": "warn 155 / error 179.9 (table value, not re-verified)",
+    "parallel_deviation_deg": "warn 70 / error 150 (table value, not re-verified)",
+    "jacobian_ratio_corner_nodes": "warn 30 / error 1000 (default sampling)",
+    "jacobian_ratio_integration_points": "warn 10 / error 40"
+   }
+  },
+  "spaceclaim_repair": {
+   "solidify": [
+    "Stitch",
+    "Gaps",
+    "Missing Faces"
+   ],
+   "fix": [
+    "Split Edges",
+    "Duplicates",
+    "Extra Edges",
+    "Bad Faces"
+   ],
+   "adjust": [
+    "Merge Faces",
+    "Small Faces",
+    "Tangency",
+    "Simplify",
+    "Inexact Edges",
+    "Relax",
+    "Straighten"
+   ],
+   "fix_curves": [
+    "Gaps",
+    "Small Curves",
+    "Duplicate Curves",
+    "Fit Curves"
+   ],
+   "prepare": [
+    "Volume Extract",
+    "Midsurface",
+    "Imprint",
+    "Remove Faces",
+    "Fill",
+    "Simplify",
+    "Small Faces",
+    "Faces",
+    "Fillets/Rounds",
+    "Holes"
+   ],
+   "pattern": "Tool finds problems -> markers in viewport + count -> options (tolerance/max distance) -> Complete / fix individually"
+  },
+  "hypermesh": {
+   "check_elements_definitions": {
+    "aspect_ratio": "longest edge / (shortest edge or minimal normalized height); guideline <= 5:1",
+    "warpage": "angle between normals of two triangles from quad diagonal split; <= 5 deg guideline (criteria files 15-25 deg)",
+    "skew_tria": "90 deg - smallest angle between node-to-opposite-midside vector and adjacent midside vector",
+    "jacobian": "min/max det J at Gauss points or corner nodes; >= 0.7 acceptable",
+    "chordal_deviation": "max distance edge midpoint to surface",
+    "taper": "1 - min(corner tri area / half quad area)",
+    "interior_angles": "min/max separately for tria and quad",
+    "min_size": "shortest edge or minimal normalized height (tri: min height x 2/sqrt3)",
+    "tet_collapse": "min over nodes of (height / sqrt(opposite face area)) / 1.24; 0 collapsed .. 1 perfect",
+    "vol_aspect_ratio": "tet: longest edge / shortest node-to-face height",
+    "volume_skew": "1 - volume / volume of equilateral tet with same circumradius",
+    "others": [
+     "Equia Skew",
+     "Cell Squish",
+     "Orthogonality (1 good, 0 worst)",
+     "Neighbor Size Ratio (< 0.2 abrupt)"
+    ]
+   },
+   "quality_index": {
+    "levels": [
+     "Ideal",
+     "Good",
+     "Warn",
+     "Fail",
+     "Worst"
+    ],
+    "penalties": {
+     "good": "0-0.79",
+     "warn": "0.8-0.99",
+     "fail": "1.0-10 scaled",
+     "worst": "10 flat"
+    },
+    "colors": {
+     "ideal_good": "default element color",
+     "warn": "cyan",
+     "fail": "yellow",
+     "worst": "red"
+    },
+    "warn_rule": "warn = 80% of the way from good to fail",
+    "criteria_file": {
+     "min_size_fail": "40% of target element size",
+     "max_size_fail": "175% of target element size",
+     "chordal_deviation": "ignored in batch/QI meshing",
+     "weights": "keep defaults; only an order of magnitude matters",
+     "columns": [
+      "tag",
+      "switch",
+      "weight",
+      "ideal",
+      "good",
+      "warn",
+      "failed",
+      "worst",
+      "method"
+     ],
+     "tags": [
+      "min length",
+      "max length",
+      "aspect ratio",
+      "warpage",
+      "max angle quad",
+      "min angle quad",
+      "max angle tria",
+      "min angle tria",
+      "skew",
+      "jacobian",
+      "chordal dev",
+      "taper",
+      "% trias"
+     ]
+    },
+    "typical_crash_nvh_fail_values_unverified": {
+     "aspect_ratio": 5,
+     "warpage_deg": 15,
+     "skew_deg": 60,
+     "jacobian": 0.7,
+     "quad_angle_deg": "45-135",
+     "tria_angle_deg": "20-120",
+     "pct_trias": 10
+    }
+   },
+   "check_elems_panel_modes": [
+    "Standard (highlight failed, status bar summary)",
+    "Assign Plot (contour by criterion, cutting plane)",
+    "Histogram (% elements vs deviation)",
+    "Save Failed (user mark)"
+   ],
+   "volume_mesh_controls": {
+    "growth_rate": {
+     "Standard": 1.2,
+     "Aggressive": 1.35,
+     "Gradual": 1.08,
+     "Interpolate": 1.08
+    },
+    "tet_quality": [
+     "Normal",
+     "Optimize Speed",
+     "Optimize Quality"
+    ],
+    "tet_method": [
+     "Delaunay (recommended)",
+     "Advancing Front (legacy)",
+     "Octree Based"
+    ],
+    "element_quality_target": [
+     "Volume Skew",
+     "Tetra Collapse",
+     "Cell Squish"
+    ],
+    "recommended": {
+     "max_cell_skewness": "0.8-0.95",
+     "min_normalized_jacobian": "0.05-0.2",
+     "max_bl_compression": "0-0.6",
+     "min_imprint_angle_deg": "6-10",
+     "min_tetcore_final_layer_ratio": 1.3
+    },
+    "bl": {
+     "first_layer_thickness_method": [
+      "Constant",
+      "As Factor of Base 2D Elements"
+     ],
+     "growth_method": [
+      "Constant",
+      "Acceleration",
+      "Aspect Ratio Based"
+     ],
+     "stopping": [
+      "Chop Off Layers",
+      "Keep Growing Gr=1"
+     ],
+     "hexa_transition": [
+      "Simple Pyramid",
+      "All Prism",
+      "All Tetras",
+      "Boundary Layer Only"
+     ],
+     "core_mesh": [
+      "Tetra",
+      "Hex Dominant",
+      "Octree Dominant"
+     ]
+    },
+    "surface_deviation_span_angle_default_deg": 25,
+    "vertex_angle_default_deg": 30
+   },
+   "geometry_cleanup_vocabulary": {
+    "topology_colors": {
+     "free_edge": "red",
+     "shared_edge": "green",
+     "t_junction": "yellow",
+     "suppressed_edge": "dashed (blue/yellow)"
+    },
+    "tools": [
+     "Quick Edit (F11)",
+     "Edge Edit (equivalence tolerance, toggle, replace, suppress, unsuppress)",
+     "Surface Edit (trim, extend, offset)",
+     "Defeature (pinholes by diameter, edge fillets by radius, surface fillets, duplicates, symmetry)",
+     "Midsurface",
+     "Autocleanup (criteria file: equivalence, small surfaces, pinholes, edge fillets, washers)",
+     "Features (holes 2D/3D, fillets, flanges, logos)",
+     "Stitch / Suppress",
+     "Split > Interactive",
+     "Small Features",
+     "Solid Edit / Boolean"
+    ],
+    "automesh_panel": {
+     "subpanels": [
+      "size and bias",
+      "QI optimize",
+      "edge deviation",
+      "surface deviation",
+      "rigid body mesh"
+     ],
+     "mesh_type": [
+      "mixed",
+      "quads",
+      "trias",
+      "R-trias",
+      "quads only"
+     ],
+     "modes": [
+      "interactive",
+      "automatic"
+     ],
+     "edge_deviation_params": [
+      "min elem size",
+      "max elem size",
+      "max deviation",
+      "max angle"
+     ],
+     "options": [
+      "link opposite edges",
+      "map as rectangle/triangle/pentagon/free",
+      "flow align",
+      "elems to surf comp / current comp",
+      "first order / second order",
+      "keep connectivity / break connectivity"
+     ]
+    }
+   },
+   "ui_2025": [
+    "Ribbons (Geometry/Topology/2D/3D/...)",
+    "Model Browser",
+    "Entity Editor",
+    "Mesh Controls Browser (Model/Local/Volume selector controls)",
+    "Entity selectors + advanced selection",
+    "Element Quality View with QI Range legend slider",
+    "context menus: show/hide/isolate"
+   ]
+  },
+  "simscale": {
+   "standard_mesher": {
+    "sizing": [
+     "Automatic (Fineness 1 very coarse .. 10 very fine, default 5)",
+     "Manual (Maximum edge length, Minimum edge length)"
+    ],
+    "curvature": [
+     "Automatic (default)",
+     "Relative: nodes/cells per circle"
+    ],
+    "automatic_boundary_layers": {
+     "default_layers": 3,
+     "params": [
+      "Number of layers",
+      "Overall relative thickness (>= 0.25 recommended)",
+      "Layer gradation: Growth rate | First layer thickness | First + total thickness"
+     ],
+     "growth_rate_example": "1.5 = 50% per layer"
+    },
+    "physics_based_meshing": "toggle; uses BCs/materials; refines inlets/outlets; auto cell zones",
+    "hex_element_core": "CFD only, on by default",
+    "advanced": {
+     "small_feature_suppression": "model-dependent default (tutorial values 0.001 m, 0.0005 m); 0 = resolve everything",
+     "gap_refinement_factor": 0.05,
+     "global_gradation_rate": 1.22,
+     "gradation_range": "1-3"
+    },
+    "automatic_extrusion_meshing": {
+     "max_layers": 500,
+     "min_layers": 2,
+     "surface_element_type": "Quad (default) | Triangles"
+    },
+    "refinements": [
+     "Surface Custom Sizing (Automatic fineness | Custom max/min size, curvature)",
+     "Volume Custom Sizing (Inside | Distance)",
+     "Inflate Boundary Layer (faces)",
+     "Extrusion Mesh Refinement (sweep by count or thickness)"
+    ],
+    "overlap_rule": "finest refinement wins",
+    "fea_element_order": "2nd order (10-node tet) default for static analysis; 1st order selectable",
+    "estimates": "cell/node count, time, core-hours shown at top/bottom of mesh panel"
+   },
+   "mesh_quality_view": {
+    "metrics": [
+     "Aspect ratio",
+     "Non-orthogonality",
+     "Volume ratio",
+     "Tet edge ratio",
+     "Skewness",
+     "quadMaxAngle",
+     "triMaxAngle",
+     "triMinAngle"
+    ],
+    "tools": [
+     "Mesh quality color field",
+     "Isovolume filter (min/max sliders)",
+     "Cutting Planes (+)",
+     "Solid Color / Show mesh toggles",
+     "Meshing Log (min/max/avg/std/median, 99.9th percentile check, overall quality score, red flags)"
+    ]
+   },
+   "workbench_ux": {
+    "tree": [
+     "Geometries",
+     "Simulations > Geometry, Materials, Initial/Boundary conditions, Numerics, Simulation control, Result control, Mesh, Simulation Runs"
+    ],
+    "named_selections": "Topological entity sets (Saved Selections)",
+    "viewer_selection": [
+     "Solid",
+     "Face",
+     "Edge",
+     "Node",
+     "Box select (b)",
+     "Invert selection",
+     "Right-click Hide selection"
+    ],
+    "cad_mode_ops": [
+     "Delete face (Heal/Cap/Leave Open)",
+     "Move",
+     "Extrude (Add/Merge/Remove)",
+     "Delete body",
+     "Close Sheet (Cap/Grow)",
+     "Facet Split (30 deg)",
+     "Imprint",
+     "Scale",
+     "Split",
+     "Boolean Union/Intersect/Subtract",
+     "Translate/Rotate",
+     "Simplify (box/cylinder)",
+     "Wrap Surface (Resolution 1-10)",
+     "Fix Interferences",
+     "Flow Volume external/internal",
+     "Internal Caps",
+     "Box/Cylinder primitives",
+     "Interference check",
+     "Gap detection (max distance)"
+    ],
+    "import_formats": [
+     "STEP (recommended)",
+     "IGES",
+     "Parasolid x_t/x_b",
+     "ACIS",
+     "STL",
+     "SolidWorks",
+     "Inventor",
+     "Rhino 4-8",
+     "CATIA",
+     "Creo",
+     "NX",
+     "Solid Edge",
+     "Revit",
+     "nTop",
+     "Onshape via connector"
+    ]
+   }
+  },
+  "gmsh_4_15_2": {
+   "mesh_options": {
+    "Algorithm": "6 Frontal-Delaunay (1 MeshAdapt, 2 Automatic, 3 Initial only, 5 Delaunay, 7 BAMG, 8 Frontal-Delaunay for Quads, 9 Packing of Parallelograms, 11 Quasi-structured Quad)",
+    "Algorithm3D": "1 Delaunay (3 Initial only, 4 Frontal, 7 MMG3D, 9 R-tree, 10 HXT, 11 Parallel Delaunay)",
+    "ElementOrder": 1,
+    "SecondOrderIncomplete": 0,
+    "SecondOrderLinear": 0,
+    "MeshSizeFactor": 1,
+    "MeshSizeMin": 0,
+    "MeshSizeMax": 1e+22,
+    "MeshSizeFromCurvature": "0 (value = elements per 2*pi)",
+    "MeshSizeFromCurvatureIsotropic": 0,
+    "MeshSizeFromPoints": 1,
+    "MeshSizeExtendFromBoundary": "1 (0 never, 2 smallest edge in 3D, -2 surfaces only, -3 volumes only)",
+    "MinCircleNodes": 7,
+    "MinCurveNodes": 3,
+    "MinLineNodes": 2,
+    "Optimize": 1,
+    "OptimizeNetgen": 0,
+    "OptimizeThreshold": 0.3,
+    "HighOrderOptimize": "0 (1 opt, 2 elastic+opt, 3 elastic, 4 fast curving)",
+    "HighOrderThresholdMin": 0.1,
+    "HighOrderThresholdMax": 2.0,
+    "Smoothing": 1,
+    "SmoothRatio": 1.8,
+    "QualityType": "2 gamma (0 SICN, 1 SIGE, 3 Disto)",
+    "RecombinationAlgorithm": "1 Blossom (0 simple, 2 simple full-quad, 3 blossom full-quad)",
+    "RecombineAll": 0,
+    "SubdivisionAlgorithm": "0 (1 all quads, 2 all hexas)",
+    "AngleToleranceFacetOverlap": 0.1,
+    "AllowSwapAngle": 10,
+    "AnisoMax": 1e+33,
+    "BoundaryLayerFanElements": 5,
+    "ToleranceInitialDelaunay": 1e-12,
+    "StlAngularDeflection": 0.3,
+    "StlLinearDeflection": 0.001,
+    "StlLinearDeflectionRelative": 1,
+    "StlRemoveDuplicateTriangles": 0,
+    "StlOneSolidPerSurface": 0,
+    "AngleSmoothNormals": 30,
+    "RandomFactor": 1e-09,
+    "MaxNumThreads1D/2D/3D": "0 (= General.NumThreads, default 1)",
+    "SaveAll": 0,
+    "Binary": 0,
+    "CompoundMeshSizeFactor": 0.5,
+    "ReparamMaxTriangles": 250000
+   },
+   "geometry_options": {
+    "Tolerance": 1e-08,
+    "ToleranceBoolean": 0,
+    "OCCFixDegenerated": 0,
+    "OCCFixSmallEdges": 0,
+    "OCCFixSmallFaces": 0,
+    "OCCSewFaces": 0,
+    "OCCMakeSolids": 0,
+    "OCCScaling": 1,
+    "OCCImportLabels": 1,
+    "OCCAutoFix": 1,
+    "OCCBoundsUseStl": 0,
+    "OCCParallel": 0,
+    "OCCBooleanPreserveNumbering": 1,
+    "OCCBooleanGlue": 0,
+    "OCCBooleanCheckInverted": 1,
+    "OCCBooleanSimplify": 1,
+    "OCCTargetUnit": "'' (e.g. 'M' or 'MM' to convert STEP units)",
+    "AutoCoherence": 1,
+    "MatchMeshTolerance": 1e-06,
+    "OCCBrepFormatVersion": 1
+   },
+   "api": {
+    "import": "occ.importShapes(fileName, highestDimOnly=True, format='brep'|'step'|'iges')",
+    "heal": "occ.healShapes(dimTags=[], tolerance=1e-8, fixDegenerated=True, fixSmallEdges=True, fixSmallFaces=True, sewFaces=True, makeSolids=True)",
+    "defeature": "occ.defeature(volumeTags, surfaceTags, removeVolume=True)",
+    "dedupe": "occ.removeAllDuplicates(); occ.fragment(obj, tool) for conformal assemblies",
+    "measure": "occ.getMass(dim,tag) -> length/area/volume; occ.getDistance(d1,t1,d2,t2); model.getBoundingBox(-1,-1)",
+    "stl": "mesh.classifySurfaces(angle, boundary=True, forReparametrization=False, curveAngle=pi); mesh.createGeometry()",
+    "local_size": "mesh.setSize(pointDimTags, size); fields: Ball, Box, Cylinder, Distance(Sampling 20), Threshold(SizeMin 0.1, SizeMax 1, DistMin 1, DistMax 10, Sigmoid 0, StopAtDistMax 0), Restrict, Min, Max, Constant, MathEval, Extend(DistMax 1), Curvature, AutomaticMeshSizeField, Octree, Structured; field.setAsBackgroundMesh",
+    "size_callback": "mesh.setSizeCallback(f(dim,tag,x,y,z,lc)) for growth-rate style gradation",
+    "virtual_topology": "mesh.setCompound(dim, tags)",
+    "named_selections": "model.addPhysicalGroup(dim, tags, name=...)",
+    "order": "mesh.setOrder(2); Mesh.SecondOrderIncomplete=1 for 20-node hex / 15-node wedge / 8-node quad",
+    "boundary_layer_2d": "field BoundaryLayer: Size 0.1, SizeFar 1, Ratio 1.1, Thickness 0.01, NbLayers 10, Quads 0, CurvesList/PointsList/FanPointsList/ExcludedSurfacesList, BetaLaw 0, IntersectMetrics 0",
+    "boundary_layer_3d": "geo.extrudeBoundaryLayer(dimTags, numElements=[1], heights=[], recombine=False, second=False)",
+    "mapped": "mesh.setTransfiniteAutomatic(dimTags, cornerAngle=2.35, recombine=True); setTransfiniteCurve/Surface/Volume; setRecombine",
+    "optimize": "mesh.optimize(method='' | 'Netgen' | 'HighOrder' | 'HighOrderElastic' | 'HighOrderFastCurving' | 'Laplace2D' | 'Relocate2D' | 'Relocate3D' | 'QuadQuasiStructured' | 'UntangleMeshGeometry', force, niter, dimTags)",
+    "quality": "mesh.getElementQualities(elementTags, qualityName='minSICN' | 'minSIGE' | 'gamma' | 'minIsotropy' | 'angleShape' | 'minEdge' | 'maxEdge' | 'volume' | 'minDetJac' | 'maxDetJac' | 'minSJ' | 'innerRadius' | 'outerRadius')",
+    "refine": "mesh.refine() (uniform split, resets order)"
+   },
+   "mapping_from_ansys_vocabulary": {
+    "Element Size": "Mesh.MeshSizeMax (+ MeshSizeMin = Min Size)",
+    "Capture Curvature / Curvature Normal Angle": "Mesh.MeshSizeFromCurvature = round(360/angle); 18->20, 36->10, 60->6, 70.395->5",
+    "Curvature Min Size": "Mesh.MeshSizeMin",
+    "Growth Rate": "no global knob; emulate with Threshold/Distance fields or setSizeCallback gradation; Mesh.MeshSizeExtendFromBoundary=1 approximates smooth transition",
+    "Capture Proximity / cells across gap": "Distance field from opposing faces + Threshold with SizeMin = gap/N (compute gaps via occ.getDistance)",
+    "Body/Face/Edge Sizing": "Restrict(Constant) field per entity list, combined by Min field; Edge Number of Divisions -> setTransfiniteCurve(n, 'Progression', bias)",
+    "Sphere of Influence": "Ball field (Radius, Thickness, VIn, VOut)",
+    "Body of Influence": "Box field or Restrict on the influence volume after fragment",
+    "Face Meshing (mapped)": "setTransfiniteSurface + setRecombine",
+    "Element Order": "mesh.setOrder(1|2)",
+    "Defeature Size / Mesh Defeaturing": "Geometry.OCCFixSmallEdges/OCCFixSmallFaces + occ.healShapes(tolerance) + occ.defeature for selected faces",
+    "Virtual Topology": "mesh.setCompound",
+    "Named Selection": "physical group",
+    "Inflation": "BoundaryLayer field (2D) / geo.extrudeBoundaryLayer (3D)",
+    "Mesh Metric": "getElementQualities + numpy for skewness/aspect/Jacobian ratio",
+    "Smoothing / Optimize": "Mesh.Smoothing, Mesh.Optimize, mesh.optimize('Netgen')"
+   }
+  },
+  "fluent_meshing_watertight_workflow": {
+   "tasks": [
+    "Import Geometry",
+    "Add Local Sizing",
+    "Generate the Surface Mesh",
+    "Describe Geometry",
+    "Update Boundaries",
+    "Update Regions",
+    "Add Boundary Layers",
+    "Generate the Volume Mesh"
+   ],
+   "boundary_layer_offset_methods": [
+    "smooth-transition",
+    "last-ratio",
+    "aspect-ratio",
+    "uniform"
+   ],
+   "bl_inputs": [
+    "Number of Layers",
+    "Growth Rate",
+    "Transition Ratio",
+    "First Cell Height",
+    "First Aspect Ratio"
+   ],
+   "surface_mesh_defaults": "Min Size, Max Size, Growth Rate 1.2, Size Functions Curvature & Proximity, Curvature Normal Angle 18, Cells Per Gap, Scope Proximity To edges/faces"
+  }
+ },
+ "quality_thresholds": {
+  "skewness_ansys_official": {
+   "0": "equiangular",
+   "0-0.25": "excellent",
+   "0.25-0.5": "good",
+   "0.5-0.75": "fair",
+   "0.75-0.9": "poor",
+   "0.9-<1": "bad (sliver)",
+   "1": "degenerate",
+   ">1": "non-convex",
+   "typical_good_mesh": "~0.1 (2D), ~0.4 (3D)",
+   "ansys_mechanical_target_warning": 0.9,
+   "cfd_rule_of_thumb": "max skewness < 0.9 (Ansys staff); 0.95 often cited as hard CFD limit"
+  },
+  "orthogonal_quality_ansys_training": {
+   "0-0.001": "unacceptable",
+   "0.001-0.14": "bad",
+   "0.15-0.20": "acceptable",
+   "0.20-0.69": "good",
+   "0.70-0.95": "very good",
+   "0.95-1.00": "excellent",
+   "fluent_recommendation": "min OQ > 0.1 (older guidance > 0.01); Ansys Meshing CFD error OQ <= 0, warning <= 0.05"
+  },
+  "element_quality_ansys": {
+   "range": "0-1 (1 = perfect square/cube)",
+   "warning_default": 0.05,
+   "error_3d": "5e-4",
+   "error_2d": "0.01 (standard) / 0.02 (aggressive)",
+   "explicit_warning": 0.2
+  },
+  "jacobian_ratio": {
+   "ansys_corner_nodes_error": "< 0.025 (Aggressive) / < 0.001 (Nonlinear, Explicit)",
+   "ansys_gauss_error": "< 0.025",
+   "ansys_nonlinear_corner_warning": "< 0.04",
+   "mapdl_shpp_corner": "warn 30 / error 1000 (ratio max/min det J)",
+   "mapdl_shpp_integration_points": "warn 10 / error 40",
+   "hypermesh_min_over_max_detJ": ">= 0.7 acceptable (Gauss); corner-node evaluation stricter",
+   "hypermesh_volume_recommended_min_normalized_jacobian": "0.05-0.2",
+   "gmsh": "minSICN < 0 = inverted; Mesh.HighOrderThresholdMin 0.1 for curved elements"
+  },
+  "aspect_ratio": {
+   "hypermesh_guideline": "<= 5:1",
+   "mapdl_shpp": "warn 20 / error 1e6",
+   "ansys_explicit_height_warning": "> 5",
+   "simscale_fea_max": "30 (hex) / 16 (tet)",
+   "cfd_common": "< 100 in boundary layers acceptable; < 40 core"
+  },
+  "warpage": {
+   "hypermesh_check_guideline": "<= 5 deg",
+   "hypermesh_criteria_file": "15-25 deg (15 may over-constrain)",
+   "ansys_emag_error_warping_factor": "> 0.4"
+  },
+  "angles": {
+   "hypermesh_quad_typical": "45-135 deg",
+   "hypermesh_tria_typical": "20-120 deg (NVH 30-120)",
+   "mapdl_tri_max_corner": "warn 165 / error 179.9",
+   "mapdl_quad_max_corner": "warn 155 / error 179.9",
+   "simscale_quadMaxAngle": "90-135 acceptable",
+   "simscale_triMaxAngle": "ideal 60, worst 180"
+  },
+  "tet_collapse_hypermesh": {
+   "range": "0 (collapsed) .. 1 (perfect), normalized by 1.24",
+   "common_fail": "< 0.1-0.3 (criteria dependent)"
+  },
+  "volume_skew_hypermesh": {
+   "range": "0 perfect .. 1 worst",
+   "recommended_max_cell_skewness": "0.8-0.95"
+  },
+  "non_orthogonality_simscale_openfoam": {
+   "keep_below": 70,
+   "improve_above": 80,
+   "divergence_likely_above": 85,
+   "hard_max": 88,
+   "non_orthogonal_correctors": "0 (<75), 1 (75-82), 2 (82-85)"
+  },
+  "skewness_openfoam_simscale": {
+   "ideal": 0,
+   "fea_max": 10,
+   "openfoam_checkMesh_default": "< 4"
+  },
+  "gmsh_native": {
+   "gamma": "inscribed/circumscribed radius ratio; Mesh.OptimizeThreshold 0.3 (optimize tets with gamma < 0.3)",
+   "SICN": "signed inverse condition number, 1 perfect, < 0 inverted",
+   "SIGE": "signed inverse gradient error",
+   "minIsotropy": "0-1",
+   "angleShape": "0-1"
+  },
+  "display_patterns": {
+   "ansys": "Mesh Metric bar graph (10 bars, per element type colors, click to isolate, Min/Max/Avg/StdDev) + Display Style contour + Mesh Quality Worksheet (warning yellow, failed red)",
+   "hypermesh": "Check Elems Standard highlight / Assign Plot contour / Histogram / Save Failed; QI Range legend slider (warn cyan, fail yellow, worst red); Element Quality View thresholds from Fail column",
+   "simscale": "color field per metric, isovolume filter sliders, cutting planes, log with min/max/avg/std/median + 99.9th percentile + overall score, red flags",
+   "openfoam_checkMesh": "text report with max non-orthogonality, max skewness, max aspect ratio, failed cell sets"
+  }
+ },
+ "feature_tiers": {
+  "must_have": {
+   "geometry": [
+    "Upload STEP (.step/.stp) primary, IGES, BREP, STL (CAD formats listed per SimScale: Parasolid/SLDPRT/IPT/3dm/CATPart later)",
+    "Unit detection (Geometry.OCCTargetUnit) + bounding box, diagonal, volume, surface area, body/face/edge/vertex counts",
+    "Automatic healing on import (occ.healShapes: Stitch/Sew faces, Fix degenerated, Fix small edges, Fix small faces, Make solids) with tolerance",
+    "Topology inspection: free edges, shared edges, T-junctions, duplicate/overlapping faces, close vertices, minimum edge length, small-feature list with thresholds 0.5 x Min Size (edges) and (0.5 x Min Size)^2 (faces)",
+    "Entity picking by Vertex / Edge / Face / Body with hover highlight, box select, hide/show/isolate",
+    "Named Selections (SimScale: Topological entity sets; HyperMesh: sets/components) from selection, renameable, exported as node/element/surface sets"
+   ],
+   "global_mesh": [
+    "Physics Preference (Mechanical | Nonlinear Mechanical | CFD) presets",
+    "Element Order: Program Controlled | Linear | Quadratic",
+    "Element Size (Default = 0.05 x bbox diagonal) + Max Size + Min Size",
+    "Growth Rate (1.2 default)",
+    "Capture Curvature + Curvature Normal Angle + Curvature Min Size",
+    "Capture Proximity + Proximity Min Size + Num Cells Across Gap (3)",
+    "Mesh Defeaturing + Defeature Size (0.005 x size)",
+    "Fineness slider 1-10 (SimScale) as the simple mode writing Element Size",
+    "Smoothing Low/Medium/High",
+    "Statistics: nodes, elements, per-type counts, bounding box diagonal, average surface area, minimum edge length"
+   ],
+   "local_controls": [
+    "Body Sizing",
+    "Face Sizing",
+    "Edge Sizing (Element Size | Number of Divisions, Bias Type, Bias Factor)",
+    "Vertex Sizing / Sphere of Influence",
+    "Behavior Soft/Hard",
+    "Local Capture Curvature / Proximity",
+    "Local Defeature Size"
+   ],
+   "workflow": [
+    "Generate Mesh button, cancel, progress bar, streamed log (gmsh verbose), job status/ETA, element count + cost estimate before generation",
+    "Preview Surface Mesh",
+    "Mesh display: surface, wireframe, element edges, per-body color, section plane"
+   ],
+   "quality": [
+    "Mesh Metric picker: Element Quality, Aspect Ratio, Skewness, Jacobian Ratio (Corner Nodes), Orthogonal Quality, Min/Max Tri Angle, Tet Collapse, Min/Max Edge Length",
+    "Min/Max/Average/StdDev + histogram (10 bars default, per element type, click-to-isolate)",
+    "Color contour by metric (Display Style)",
+    "Worst-N elements list with fly-to",
+    "Check Mesh Quality: Target Element Quality 0.05, Target Skewness 0.9, hard errors (negative volume, Element Quality < 5e-4)"
+   ],
+   "export": [
+    "CalculiX .inp (C3D4/C3D10/C3D8/C3D20R) with *NSET/*ELSET/*SURFACE from Named Selections",
+    "Gmsh .msh v4.1, VTK/VTU for viewer, STL of surface mesh"
+   ]
+  },
+  "should_have": {
+   "geometry": [
+    "Virtual Topology: Automatic (Behavior Low/Medium/High/Edges Only/Custom; Gauss Curvature Angle 60, Feature Angle 40) + manual Merge Faces/Merge Edges (gmsh compound)",
+    "Repair Topology: Merge Faces, Suppress Edges, Remove Thin Faces, Collapse Short Edges, Remove Sharp Angle Faces (10 deg), Pinch, Fill Hole",
+    "Defeature: remove fillets/holes by selection or by radius/diameter threshold (occ.defeature), SpaceClaim 'Small Faces' / 'Extra Edges' / 'Duplicates' finders",
+    "Assembly handling: imprint/fragment for conformal shared faces, interference check, gap detection (max distance)",
+    "STL path: classifySurfaces angle (40 deg default) + createGeometry; remesh"
+   ],
+   "mesh": [
+    "Inflation / boundary layers: Smooth Transition (0.272, 5 layers, 1.2), First Layer Thickness, Total Thickness, First Aspect Ratio; Collision Avoidance Stair Stepping; Preview Inflation (3D via extrudeBoundaryLayer, flagged Beta)",
+    "Face Meshing (mapped quads/hex via transfinite + recombine)",
+    "Body of Influence (box/cylinder refinement regions = SimScale Volume Custom Sizing / Region refinement)",
+    "Refinement levels (uniform split)",
+    "Mesh Method control: Tetrahedrons Patch Conforming (default) | Hex Dominant | Sweep | MultiZone (transfinite)",
+    "Optimize passes: Netgen, HighOrder optimize for quadratic elements",
+    "Physics-based presets (CFD: linear, curvature 18, inflation on walls; Structural: quadratic, curvature 36-60)"
+   ],
+   "ux": [
+    "Right-click context menu in viewport: Insert Sizing/Face Meshing/Inflation, Create Named Selection, Hide/Isolate",
+    "Details-panel 'Program Controlled' chips showing the computed value",
+    "Mesh Quality Worksheet with warning (yellow) / failed (red) counts and Show Contours",
+    "Mesh estimates panel (elements, memory, time, price) updated when sizing changes",
+    "Clipping/section plane with whole-element display; isovolume-style metric filter"
+   ]
+  },
+  "later": {
+   "geometry": [
+    "Midsurface extraction + shell meshing",
+    "Feature recognition (holes, fillets, flanges, logos) a la HyperMesh Features",
+    "Flow volume extraction / enclosure creation (SimScale CAD mode)",
+    "Wrap/shrink-wrap, interference fix, geometry transforms/booleans",
+    "Parasolid/SLDPRT/CATIA native import"
+   ],
+   "mesh": [
+    "Match Control (periodic/cyclic), Mesh Copy, Contact Sizing, Weld/Washer, Gasket, Pull/extrude mesh, Deviation control",
+    "HyperMesh-style interactive mesh editing: node optimize, element optimize, swap edges, split/combine, place node, smooth",
+    "QI-optimized remeshing with criteria files (min size 40%, max size 175% of target, warn at 80%)",
+    "Hex core / polyhedra / quasi-structured quads (Mesh.Algorithm 11)",
+    "Batch meshing API and mesh-independence study helper",
+    "Mixed-order meshes, high-order curving (HighOrderOptimize 2)"
+   ],
+   "quality": [
+    "Full HyperMesh check set for shells: warpage, chordal deviation, taper, % trias, min size, Jacobian at Gauss vs corner",
+    "Composite Quality Index with weights",
+    "OpenFOAM checkMesh-style report for future CFD solver",
+    "Per-metric acceptance presets per solver (CalculiX vs Code_Aster vs CFD)"
+   ]
+  }
+ }
+}

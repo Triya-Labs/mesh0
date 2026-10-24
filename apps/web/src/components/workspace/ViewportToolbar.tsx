@@ -37,7 +37,7 @@ export function ViewportToolbar() {
           <Tooltip label="Transparent"><button className={clsx('icon-btn', display.transparent && 'active')} onClick={() => setDisplay({ transparent: !display.transparent })}>{display.transparent ? <EyeOff size={13} /> : <Eye size={13} />}</button></Tooltip>
           <Tooltip label="Grid"><button className={clsx('icon-btn', display.showGrid && 'active')} onClick={() => setDisplay({ showGrid: !display.showGrid })}><Layers2 size={13} /></button></Tooltip>
           <Tooltip label={<span>Section cut <Kbd>X</Kbd></span>}><button className={clsx('icon-btn', display.clip.enabled && 'active')} onClick={() => setClip({ enabled: !display.clip.enabled })}><Scissors size={13} /></button></Tooltip>
-          <Tooltip label="Color by quality"><button className={clsx('icon-btn', display.qualityMetric && 'active')} disabled={!meshBuffers} onClick={() => setDisplay({ qualityMetric: display.qualityMetric ? null : 'sicn' })}><Palette size={13} /></button></Tooltip>
+          <Tooltip label="Color by quality"><button className={clsx('icon-btn', display.qualityMetric && 'active')} disabled={!meshBuffers} onClick={() => setDisplay({ qualityMetric: display.qualityMetric ? null : 'element_quality' })}><Palette size={13} /></button></Tooltip>
           <div className="w-px h-5 bg-line-2 mx-0.5" />
           <Tooltip label={<span>Fit view <Kbd>F</Kbd></span>}><button className="icon-btn" onClick={() => focus(topology?.bbox ?? null)}><Maximize size={13} /></button></Tooltip>
         </div>

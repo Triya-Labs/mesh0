@@ -216,10 +216,18 @@ function GlobalPanel() {
   const units = topology?.units ?? 'mm'
   const diag = topology?.diagonal ?? 100
   const autoMax = diag * Math.exp(Math.log(0.08) + gs.fineness * (Math.log(0.012) - Math.log(0.08)))
+  const presets: { label: string; title: string; p: Partial<GlobalMeshSettings> }[] = [
+    { label: 'Mechanical', title: 'Ansys Mechanical-like: quadratic tets, growth 1.5, curvature 36°', p: { element_type: 'tetrahedral', element_order: 2, growth_rate: 1.5, curvature_normal_angle: 36, capture_curvature: true } },
+    { label: 'Nonlinear', title: 'Nonlinear / contact: quadratic tets, growth 1.5, curvature 60°', p: { element_type: 'tetrahedral', element_order: 2, growth_rate: 1.5, curvature_normal_angle: 60, capture_curvature: true } },
+    { label: 'CFD-grade', title: 'Fine surface capture: linear tets, growth 1.2, curvature 18°', p: { element_type: 'tetrahedral', element_order: 1, growth_rate: 1.2, curvature_normal_angle: 18, capture_curvature: true } },
+  ]
   return (
     <div className="flex flex-col">
       <Header title="Global mesh settings" subtitle="Apply to every body unless a local control overrides them" icon={<Hexagon size={15} />} />
       <Collapsible title="Elements">
+        <Field label="Physics preference" hint="Presets set element order, growth rate and curvature angle; everything stays editable">
+          <div className="flex gap-1.5">{presets.map((pr) => <button key={pr.label} title={pr.title} className="btn-secondary btn-sm flex-1" onClick={() => updateGlobal(pr.p)}>{pr.label}</button>)}</div>
+        </Field>
         <Field label="Element shape"><Segmented value={gs.element_type} onChange={(v) => updateGlobal({ element_type: v })} options={ELEMENT_TYPES} className="w-full" /></Field>
         <Field label="Element order" hint="Quadratic elements (C3D10 / C3D20) capture bending and stress gradients far better; linear tets are stiff.">
           <Segmented value={gs.element_order} onChange={(v) => updateGlobal({ element_order: v })} options={[{ value: 1, label: 'Linear' }, { value: 2, label: 'Quadratic' }]} className="w-full" />
@@ -229,10 +237,10 @@ function GlobalPanel() {
       </Collapsible>
       <Collapsible title="Sizing">
         <Field label="Size mode">
-          <Segmented value={gs.size_mode} onChange={(v) => updateGlobal({ size_mode: v, max_size: v === 'manual' && !gs.max_size ? Number(autoMax.toPrecision(3)) : gs.max_size, min_size: v === 'manual' && !gs.min_size ? Number((autoMax / 10).toPrecision(3)) : gs.min_size })} options={[{ value: 'auto', label: 'Automatic' }, { value: 'manual', label: 'Manual' }]} className="w-full" />
+          <Segmented value={gs.size_mode} onChange={(v) => updateGlobal({ size_mode: v, max_size: v === 'manual' && !gs.max_size ? Number(autoMax.toPrecision(3)) : gs.max_size, min_size: v === 'manual' && !gs.min_size ? Number((autoMax / 20).toPrecision(3)) : gs.min_size })} options={[{ value: 'auto', label: 'Automatic' }, { value: 'manual', label: 'Manual' }]} className="w-full" />
         </Field>
         {gs.size_mode === 'auto' ? (
-          <Field label={<span>Fineness <span className="text-fg-4 font-normal">· max {fmtNum(autoMax)} {units}, min {fmtNum(autoMax / 10)} {units}</span></span>}>
+          <Field label={<span>Fineness <span className="text-fg-4 font-normal">· max {fmtNum(autoMax)} {units}, min {fmtNum(autoMax / 20)} {units}</span></span>}>
             <Slider value={gs.fineness} onChange={(v) => updateGlobal({ fineness: v })} marks={['Coarse', 'Medium', 'Fine', 'Very fine']} />
           </Field>
         ) : (
@@ -422,7 +430,7 @@ function MeshPanel({ id }: { id: string }) {
   useEffect(() => setName(m?.name ?? ''), [m?.name])
   if (!m || !projectId) return <GlobalPanel />
   const gs = m.settings.global_settings
-  const sicn = m.quality.find((q) => q.name === 'sicn')
+  const sicn = m.quality.find((q) => q.name === 'element_quality') ?? m.quality.find((q) => q.name === 'sicn')
   return (
     <div>
       <Header title={m.name} subtitle={`${timeAgo(m.created_at)} · ${fmtDuration(m.wall_seconds)} on ${m.cpu_cores} cores · ${fmtCredits(m.cost_credits)}`} icon={<Hexagon size={15} />}
@@ -433,7 +441,7 @@ function MeshPanel({ id }: { id: string }) {
         <div className="grid grid-cols-2 gap-3">
           <Stat label="Elements" value={fmtInt(m.num_elements)} sub={Object.entries(m.element_counts).map(([k, v]) => `${k} ${fmtInt(v)}`).join(' · ')} />
           <Stat label="Nodes" value={fmtInt(m.num_nodes)} sub={gs.element_order === 2 ? 'quadratic' : 'linear'} />
-          <Stat label="Min quality (SICN)" value={sicn ? fmtNum(sicn.min, 3) : '–'} sub={sicn ? `${fmtInt(sicn.below_threshold)} below ${sicn.threshold}` : ''} />
+          <Stat label="Min element quality" value={sicn ? fmtNum(sicn.min, 3) : '–'} sub={sicn ? `${fmtInt(sicn.below_threshold)} below ${sicn.threshold}` : ''} />
           <Stat label="Cost" value={fmtCredits(m.cost_credits)} sub={`${m.wall_seconds.toFixed(1)} s × ${m.cpu_cores} cores`} />
         </div>
         {m.warnings.length > 0 && <div className="flex flex-col gap-1">{m.warnings.map((w, i) => <div key={i} className="text-[11.5px] text-warning flex gap-1.5"><AlertTriangle size={12} className="shrink-0 mt-0.5" />{w}</div>)}</div>}

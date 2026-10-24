@@ -1,0 +1,789 @@
+{
+ "design_tokens": {
+  "format_note": "Define as Tailwind v4 @theme variables; hex given with computed OKLCH equivalents. Hue ~258 (cool near-neutral) so steel-blue CAD bodies and cyan selection feel native.",
+  "colors": {
+   "bg": {
+    "canvas": {
+     "hex": "#0B0E13",
+     "oklch": "oklch(16.3% 0.012 260.6)",
+     "use": "app shell / deepest layer, behind viewport gradient edges"
+    },
+    "base": {
+     "hex": "#11151B",
+     "oklch": "oklch(19.4% 0.014 258.4)",
+     "use": "panels (tree, inspector, dock)"
+    },
+    "surface": {
+     "hex": "#171C23",
+     "oklch": "oklch(22.5% 0.016 256.8)",
+     "use": "cards, inputs, tab strips"
+    },
+    "elevated": {
+     "hex": "#1D232C",
+     "oklch": "oklch(25.4% 0.019 258.4)",
+     "use": "popovers, floating toolbar (at 80% alpha + backdrop-blur 12px), menus"
+    },
+    "overlay": {
+     "hex": "#242B35",
+     "oklch": "oklch(28.7% 0.021 257.3)",
+     "use": "tooltips, dragged items, command palette"
+    },
+    "hover": "rgba(255,255,255,0.04)",
+    "active": "rgba(255,255,255,0.07)",
+    "selected_row": "color-mix(in oklch, #4F8EF7 14%, transparent)",
+    "scrim": "rgba(5,7,10,0.6)"
+   },
+   "border": {
+    "subtle": "rgba(255,255,255,0.06)",
+    "default": "rgba(255,255,255,0.10)",
+    "strong": "rgba(255,255,255,0.16)",
+    "focus": "#4F8EF7",
+    "reference": "Geist gray-alpha dark 100/200/300 = #ffffff0f/#ffffff17/#ffffff21; Radix gray a3/a5/a7 = #ffffff12/#ffffff22/#ffffff3b"
+   },
+   "text": {
+    "primary": {
+     "hex": "#E6EAF0",
+     "oklch": "oklch(93.6% 0.009 258.3)",
+     "contrast_on_base": 15.2
+    },
+    "secondary": {
+     "hex": "#A3ACB9",
+     "oklch": "oklch(74.1% 0.021 257.5)",
+     "contrast_on_base": 8.0
+    },
+    "tertiary": {
+     "hex": "#6B7484",
+     "oklch": "oklch(55.7% 0.027 262.0)",
+     "contrast_on_base": 3.9,
+     "note": "metadata/placeholder only (below 4.5:1)"
+    },
+    "disabled": {
+     "hex": "#4A5260",
+     "oklch": "oklch(43.7% 0.025 261.7)"
+    },
+    "on_accent": {
+     "hex": "#0B0E13",
+     "contrast_on_accent": 6.0
+    },
+    "link": "#6CA0F9"
+   },
+   "accent": {
+    "default": {
+     "hex": "#4F8EF7",
+     "oklch": "oklch(65.6% 0.170 260.0)",
+     "contrast_on_base": 5.7
+    },
+    "hover": {
+     "hex": "#6CA0F9",
+     "oklch": "oklch(70.8% 0.142 260.6)"
+    },
+    "pressed": "#3B7BE6",
+    "subtle_bg": "color-mix(in oklch, #4F8EF7 14%, transparent)",
+    "subtle_border": "color-mix(in oklch, #4F8EF7 40%, transparent)"
+   },
+   "status": {
+    "success": {
+     "hex": "#34D399",
+     "oklch": "oklch(77.3% 0.153 163.2)",
+     "bg": "rgba(52,211,153,0.12)"
+    },
+    "warning": {
+     "hex": "#F5A524",
+     "oklch": "oklch(78.2% 0.158 72.3)",
+     "bg": "rgba(245,165,36,0.12)"
+    },
+    "danger": {
+     "hex": "#F87171",
+     "oklch": "oklch(71.1% 0.166 22.2)",
+     "bg": "rgba(248,113,113,0.12)"
+    },
+    "info": {
+     "hex": "#60A5FA",
+     "oklch": "oklch(71.4% 0.143 254.6)",
+     "bg": "rgba(96,165,250,0.12)"
+    },
+    "running": "#4F8EF7 (pulsing dot)",
+    "queued": "#A3ACB9"
+   },
+   "selection_3d": {
+    "hover_face": {
+     "hex": "#FBBF24",
+     "oklch": "oklch(83.7% 0.164 84.4)",
+     "mix_into_body": 0.45,
+     "emissive": 0.15
+    },
+    "hover_edge": {
+     "hex": "#FCD34D",
+     "oklch": "oklch(87.9% 0.153 91.6)",
+     "line_px": 2
+    },
+    "selected_face": {
+     "hex": "#22D3EE",
+     "oklch": "oklch(79.7% 0.134 211.5)",
+     "mix_into_body": 0.65,
+     "emissive": 0.25
+    },
+    "selected_edge": {
+     "hex": "#67E8F9",
+     "oklch": "oklch(86.5% 0.115 207.1)",
+     "line_px": 2
+    },
+    "selected_vertex": {
+     "hex": "#A5F3FC",
+     "size_px": 6
+    },
+    "occluded_selected_outline": "#67E8F9 @ 30% alpha, depthTest false",
+    "box_select_contained": {
+     "stroke": "#4F8EF7",
+     "fill": "rgba(79,142,247,0.12)"
+    },
+    "box_select_crossing": {
+     "stroke": "#FBBF24",
+     "fill": "rgba(251,191,36,0.12)",
+     "dash": "4 3"
+    },
+    "isolate_dim_opacity": 0.15,
+    "industry_reference": {
+     "onshape_selected": "#ffc107",
+     "onshape_sketch_hover": "#f3bf8e",
+     "blender_select": "#ED5700",
+     "blender_active": "#FFA028",
+     "blender_face_select": "#FFA300 @ 20%",
+     "simscale": "red=selection, blue=assignment, pink=contact slave"
+    }
+   },
+   "quality_ramp": {
+    "poor": "#F87171",
+    "acceptable": "#FBBF24",
+    "good": "#2DD4BF",
+    "continuous_alternative": "Turbo colormap",
+    "ansys_skewness_bands": {
+     "excellent": "0-0.25",
+     "good": "0.25-0.5",
+     "fair": "0.5-0.75",
+     "poor": "0.75-0.9",
+     "bad_sliver": "0.9-<1",
+     "degenerate": "1"
+    }
+   },
+   "element_types": {
+    "tet": "#5B9BF8",
+    "hex": "#A78BFA",
+    "prism": "#34D399",
+    "pyramid": "#FB923C",
+    "quad": "#60A5FA",
+    "tri": "#F472B6"
+   },
+   "named_selection_palette": [
+    "#5B9BF8",
+    "#A78BFA",
+    "#F472B6",
+    "#34D399",
+    "#FB923C",
+    "#A3E635",
+    "#FB7185",
+    "#818CF8"
+   ],
+   "reference_palettes": {
+    "geist_dark_gray_100_1000": [
+     "#1A1A1A",
+     "#1F1F1F",
+     "#292929",
+     "#2E2E2E",
+     "#454545",
+     "#878787",
+     "#8F8F8F",
+     "#7D7D7D",
+     "#A1A1A1",
+     "#EDEDED"
+    ],
+    "geist_dark_background": {
+     "100": "#0A0A0A",
+     "200": "#000000"
+    },
+    "radix_slate_dark_1_12": [
+     "#111113",
+     "#18191b",
+     "#212225",
+     "#272a2d",
+     "#2e3135",
+     "#363a3f",
+     "#43484e",
+     "#5a6169",
+     "#696e77",
+     "#777b84",
+     "#b0b4ba",
+     "#edeef0"
+    ],
+    "tailwind_v4_oklch": {
+     "slate-950": "oklch(12.9% 0.042 264.695)",
+     "slate-900": "oklch(20.8% 0.042 265.755)",
+     "slate-800": "oklch(27.9% 0.041 260.031)",
+     "zinc-950": "oklch(14.1% 0.005 285.823)",
+     "zinc-900": "oklch(21% 0.006 285.885)",
+     "cyan-400": "oklch(78.9% 0.154 211.53)",
+     "amber-400": "oklch(82.8% 0.189 84.429)",
+     "teal-400": "oklch(77.7% 0.152 181.912)",
+     "emerald-400": "oklch(76.5% 0.177 163.223)",
+     "red-400": "oklch(70.4% 0.191 22.216)"
+    },
+    "blender_4_2": {
+     "viewport": "#3D3D3D",
+     "widget_inner": "#545454",
+     "widget_sel": "#4772B3",
+     "text": "#E6E6E6",
+     "menu_back": "#181818",
+     "tab_active": "#303030",
+     "tab_inactive": "#1D1D1D"
+    },
+    "linear": {
+     "bg_panel_css_var": "#161718",
+     "reported_bg": "#08090a",
+     "reported_text": "#f7f8f8",
+     "reported_tertiary": "#8a8f98",
+     "indigo": "#5e6ad2"
+    }
+   }
+  },
+  "typography": {
+   "ui_family": "'Inter Variable', Inter, system-ui, sans-serif",
+   "display_family": "'Inter Display' or Geist (dashboard hero/marketing only)",
+   "mono_family": "'JetBrains Mono Variable', 'Geist Mono', ui-monospace, monospace",
+   "features_ui": "font-feature-settings: 'cv11','ss02','calt','liga'",
+   "features_numeric": "font-variant-numeric: tabular-nums slashed-zero (Inter tnum + zero)",
+   "scale_px": {
+    "2xs": 10,
+    "xs": 11,
+    "sm": 12,
+    "base": 13,
+    "md": 14,
+    "lg": 16,
+    "xl": 20,
+    "2xl": 24,
+    "3xl": 32
+   },
+   "line_heights": {
+    "base": "20px",
+    "sm": "16px",
+    "md": "20px",
+    "lg": "24px",
+    "xl": "28px"
+   },
+   "weights": {
+    "regular": 400,
+    "medium": 500,
+    "semibold": 600
+   },
+   "letter_spacing": {
+    "ge_14px": "-0.01em",
+    "le_12px": "0",
+    "caps_labels": "0.04em"
+   },
+   "roles": {
+    "tree_row": "13/20 regular",
+    "tree_meta": "11/16 tertiary mono",
+    "inspector_label": "12/16 secondary",
+    "inspector_value": "13/20 mono tnum",
+    "section_header": "11/16 semibold uppercase tracking 0.04em",
+    "panel_title": "13/20 semibold",
+    "stat_number": "20/24 mono semibold",
+    "toast": "13/20"
+   }
+  },
+  "radii_px": {
+   "xs": 3,
+   "sm": 4,
+   "md": 6,
+   "lg": 8,
+   "xl": 12,
+   "pill": 9999,
+   "mapping": {
+    "checkbox/badge": 3,
+    "buttons/inputs": 6,
+    "cards/panels": 8,
+    "floating toolbar/popover/dialog": 12
+   }
+  },
+  "spacing_px": [
+   2,
+   4,
+   6,
+   8,
+   12,
+   16,
+   20,
+   24,
+   32,
+   40,
+   48,
+   64
+  ],
+  "shadows": {
+   "ring": "0 0 0 1px rgba(255,255,255,0.06)",
+   "sm": "0 1px 2px rgba(0,0,0,0.40)",
+   "md": "0 0 0 1px rgba(255,255,255,0.06), 0 4px 12px -2px rgba(0,0,0,0.5)",
+   "popover": "0 0 0 1px rgba(255,255,255,0.08), 0 1px 1px rgba(0,0,0,0.3), 0 8px 24px -6px rgba(0,0,0,0.6)",
+   "modal": "0 0 0 1px rgba(255,255,255,0.08), 0 8px 16px -4px rgba(0,0,0,0.4), 0 24px 48px -12px rgba(0,0,0,0.7)",
+   "floating_toolbar": "0 0 0 1px rgba(255,255,255,0.08), 0 2px 8px rgba(0,0,0,0.45), 0 12px 32px -12px rgba(0,0,0,0.7)",
+   "focus_ring": "0 0 0 2px var(--bg-base), 0 0 0 4px var(--accent)",
+   "inset_input": "inset 0 1px 0 rgba(255,255,255,0.03)"
+  },
+  "motion": {
+   "duration_ms": {
+    "instant": 80,
+    "fast": 120,
+    "highlight_fade": 150,
+    "normal": 200,
+    "panel": 260,
+    "slow": 400
+   },
+   "easing": {
+    "standard": "cubic-bezier(0.2, 0, 0, 1)",
+    "enter": "cubic-bezier(0.16, 1, 0.3, 1)",
+    "exit": "cubic-bezier(0.4, 0, 1, 1)"
+   },
+   "spring_toolbar": {
+    "type": "spring",
+    "stiffness": 500,
+    "damping": 40,
+    "mass": 1
+   },
+   "status_pulse": "1.6s ease-in-out infinite opacity .4\u21921",
+   "skeleton_shimmer": "1.4s linear infinite, gradient surface\u2192elevated\u2192surface",
+   "reduced_motion": "all durations 0, keep opacity fades"
+  }
+ },
+ "layout_spec": {
+  "app_bar": {
+   "height": 48,
+   "contents": "logo, project \u203a study breadcrumb, stage segmented control (Geometry | Mesh | Setup | Solve | Results), right: credits/cost pill, share, run status pill, avatar"
+  },
+  "tool_strip": {
+   "height": 36,
+   "contents": "stage-contextual commands (Import, Heal, Defeature, Auto-mesh, Add sizing, Inflation, Named selection)",
+   "collapsible": true
+  },
+  "left_outline": {
+   "default": 280,
+   "min": 220,
+   "max": 480,
+   "rail_when_collapsed": 36,
+   "row_height": 28,
+   "indent": 16,
+   "icon": 16,
+   "sections": [
+    "Geometry > Bodies > Faces/Edges (lazy, virtualised)",
+    "Mesh > Global settings, Local controls, Inflation",
+    "Named selections",
+    "Issues"
+   ],
+   "affordances": "visibility eye, lock, color swatch, status dot, count badge; multi-select with shift/ctrl; drag onto controls"
+  },
+  "right_inspector": {
+   "default": 320,
+   "min": 280,
+   "max": 520,
+   "rail_when_collapsed": 36,
+   "header": 40,
+   "field_row": 28,
+   "label_col": 112,
+   "gutter": 12,
+   "footer_actions": 44,
+   "behavior": "opens/updates on tree node or viewport selection; sticky Apply/Cancel footer; Enter applies, Esc cancels (SimScale)"
+  },
+  "bottom_dock": {
+   "default": 240,
+   "min": 120,
+   "max": "50vh",
+   "collapsed_tab_strip": 28,
+   "tabs": [
+    "Log (stream, autoscroll + jump-to-latest)",
+    "Mesh statistics",
+    "Quality histogram",
+    "Issues/Warnings"
+   ],
+   "toggle": "Ctrl+J"
+  },
+  "status_bar": {
+   "height": 24,
+   "contents": "units, selection readout, element/node count, worker sparkline, backend latency, version"
+  },
+  "viewport": {
+   "floating_toolbar": {
+    "height": 36,
+    "button": 32,
+    "gap": 4,
+    "top_offset": 12,
+    "position": "top-center",
+    "radius": 12,
+    "groups": [
+     "select filter 1-4 + box",
+     "fit/views/normal-to",
+     "display style",
+     "section cut",
+     "measure",
+     "isolate/hide/show-all"
+    ]
+   },
+   "viewcube": {
+    "size": 96,
+    "position": "bottom-right, 16px inset",
+    "home_button": "left of cube"
+   },
+   "selection_readout": {
+    "position": "bottom-left, 12px inset",
+    "style": "pill, mono"
+   },
+   "section_plane_hud": {
+    "position": "right-center mini panel 220px when active"
+   },
+   "checklist_popover": {
+    "width": 300,
+    "position": "under stage control",
+    "pattern": "Luminary per-stage checklist with red-dot errors"
+   }
+  },
+  "splitters": {
+   "visual_px": 1,
+   "hit_area_px": 8,
+   "double_click": "reset to default",
+   "keyboard": "arrow keys resize 16px when focused"
+  },
+  "panel_toggles": {
+   "left": "Ctrl+B",
+   "right": "Ctrl+.",
+   "bottom": "Ctrl+J",
+   "minimize_ui": "Ctrl+\\",
+   "persist": "localStorage per user"
+  },
+  "breakpoints": {
+   "lt_1280": "right inspector overlays viewport as 320px sheet",
+   "lt_1024": "left tree overlays; bottom dock becomes drawer",
+   "lt_768": "read-only viewer + job status (no editing)"
+  },
+  "command_palette": {
+   "width": 560,
+   "max_height": 420,
+   "trigger": "Ctrl+K"
+  },
+  "dialog": {
+   "sm": 420,
+   "md": 560,
+   "lg": 760
+  }
+ },
+ "component_list": [
+  {
+   "name": "SegmentedControl",
+   "use": "stage switcher, element order Linear/Quadratic, display style",
+   "lib": "radix ToggleGroup / Base UI"
+  },
+  {
+   "name": "NumericField",
+   "use": "sizes with unit suffix, expression parsing ('2.5 mm'), stepper arrows, Shift\u00d710, Alt\u00d70.1, scrub-drag on label",
+   "lib": "custom + Base UI NumberField"
+  },
+  {
+   "name": "SliderWithField",
+   "use": "growth rate, curvature angle, inflation thickness; slider + mono field",
+   "lib": "radix Slider"
+  },
+  {
+   "name": "Toggle/Switch",
+   "use": "inflation on/off, capture curvature, proximity",
+   "lib": "radix Switch"
+  },
+  {
+   "name": "Select/Dropdown",
+   "use": "algorithm (Delaunay/Frontal/HXT), element type, metric",
+   "lib": "radix Select"
+  },
+  {
+   "name": "TreeView",
+   "use": "outline with checkboxes, eye visibility, lock, color swatch, status dot, inline rename, drag-drop onto controls; virtualised",
+   "lib": "@tanstack/react-virtual + custom"
+  },
+  {
+   "name": "Tabs",
+   "use": "bottom dock, inspector sections",
+   "lib": "radix Tabs"
+  },
+  {
+   "name": "Toast",
+   "use": "job events; progress toast expands into log",
+   "lib": "sonner"
+  },
+  {
+   "name": "ProgressWithLog",
+   "use": "meshing job: determinate/indeterminate bar, stage chips (Heal\u2192Surface\u2192Volume\u2192Optimize\u2192Export), streaming log via SSE",
+   "lib": "custom"
+  },
+  {
+   "name": "HistogramChart",
+   "use": "quality metric buckets (Ansys bands), click-to-select elements, log-scale toggle",
+   "lib": "custom SVG or visx"
+  },
+  {
+   "name": "Sparkline",
+   "use": "status bar worker load, job rate",
+   "lib": "custom SVG 48\u00d716"
+  },
+  {
+   "name": "Badge/Pill",
+   "use": "status (Queued/Meshing/Done/Failed), counts, units, cost estimate",
+   "lib": "custom"
+  },
+  {
+   "name": "CommandPalette",
+   "use": "actions, bodies, named selections, 'go to stage'",
+   "lib": "cmdk"
+  },
+  {
+   "name": "ContextMenu",
+   "use": "viewport right-click: Invert, Select other, Expand (tangent/same area/same radius), Hide, Isolate, Add to named selection, Add local sizing",
+   "lib": "radix ContextMenu"
+  },
+  {
+   "name": "Tooltip",
+   "use": "every icon button with key hint",
+   "lib": "radix Tooltip, 400ms delay, 0 skip-delay in groups"
+  },
+  {
+   "name": "Dialog/Sheet",
+   "use": "import options, section-cut settings, export, confirm destructive",
+   "lib": "radix Dialog"
+  },
+  {
+   "name": "Popover",
+   "use": "color picker, view presets, checklist",
+   "lib": "radix Popover"
+  },
+  {
+   "name": "EmptyState",
+   "use": "no geometry / no mesh / no named selections, with primary CTA and sample parts",
+   "lib": "custom"
+  },
+  {
+   "name": "DropZone",
+   "use": "STEP/IGES/BREP/STL upload with progress, format detection, size limit, cost estimate",
+   "lib": "custom (react-dropzone optional)"
+  },
+  {
+   "name": "ResizablePanels",
+   "use": "shell layout",
+   "lib": "react-resizable-panels 4.x"
+  },
+  {
+   "name": "StatTile",
+   "use": "nodes, elements, min/avg quality, worst element jump-to",
+   "lib": "custom"
+  },
+  {
+   "name": "KeyHint/Kbd",
+   "use": "shortcut chips in tooltips and help modal",
+   "lib": "custom"
+  },
+  {
+   "name": "Skeleton",
+   "use": "tree rows, stat tiles, viewport placeholder",
+   "lib": "custom"
+  },
+  {
+   "name": "ColorSwatch",
+   "use": "named selection color, body color override",
+   "lib": "custom"
+  },
+  {
+   "name": "StatusDot",
+   "use": "tree node readiness (red/amber/blue/emerald)",
+   "lib": "custom"
+  },
+  {
+   "name": "ViewportToolbar",
+   "use": "floating pill with grouped icon buttons",
+   "lib": "custom + motion"
+  },
+  {
+   "name": "ViewCube/Gizmo",
+   "use": "orientation + home",
+   "lib": "drei GizmoHelper + GizmoViewcube"
+  },
+  {
+   "name": "SectionCutHUD",
+   "use": "plane axis/offset/flip/caps toggle",
+   "lib": "custom + drei PivotControls"
+  },
+  {
+   "name": "MeasureOverlay",
+   "use": "distance/area/angle labels",
+   "lib": "drei Html"
+  },
+  {
+   "name": "Icons",
+   "use": "16px, 1.5px stroke",
+   "lib": "lucide-react"
+  }
+ ],
+ "shortcuts": {
+  "F": "Fit all",
+  "Shift+F": "Fit selection",
+  "S": "Select tool",
+  "B": "Box select",
+  "1/2/3/4": "Filter body/face/edge/vertex",
+  "M": "Mesh (run)",
+  "X": "Toggle section cut",
+  "Shift+X": "Section cut settings",
+  "N": "View normal to hovered face",
+  "Shift+1..7": "Front/Back/Left/Right/Top/Bottom/Iso",
+  "Y": "Hide selected",
+  "Shift+Y": "Show all",
+  "I": "Isolate selected",
+  "W": "Wireframe",
+  "E": "Toggle feature edges",
+  "G": "Toggle grid",
+  "Q": "Quality overlay",
+  "T": "Transparent selected",
+  "Ctrl+K": "Command palette",
+  "Shift+/": "Shortcut help",
+  "Esc": "Clear selection / cancel",
+  "Enter": "Apply",
+  "Delete": "Remove control",
+  "Ctrl+Z / Ctrl+Y": "Undo / redo",
+  "Ctrl+click": "Toggle add to selection",
+  "Shift+drag": "Box select (L\u2192R contained, R\u2192L crossing)",
+  "Alt+click": "Select through transparent",
+  "Ctrl+Shift+N": "New named selection from selection",
+  "Ctrl+B / Ctrl+. / Ctrl+J": "Toggle left / right / bottom panel",
+  "Ctrl+\\": "Minimize UI",
+  "Arrows": "Rotate 15\u00b0 (Ctrl 5\u00b0, Shift 90\u00b0)",
+  "sources": "Onshape (f, w, n, shift+1..7, y/shift+y, shift+i, shift+t, shift+x, s, shift+/); SimScale (B, H, A, Enter/Esc); Blender (1/2/3 element modes, H hide); Linear/Vercel (Ctrl+K)"
+ },
+ "viewport_colors": {
+  "background": {
+   "type": "CSS radial-gradient behind alpha canvas",
+   "css": "radial-gradient(ellipse at 50% 40%, #1B2029 0%, #0A0D12 100%)",
+   "center_oklch": "oklch(24.3% 0.019 262.1)",
+   "edge_oklch": "oklch(15.8% 0.012 260.6)",
+   "industry_reference": {
+    "blender": "#3D3D3D flat",
+    "figma_canvas": "#1E1E1E"
+   }
+  },
+  "grid": {
+   "component": "drei Grid infiniteGrid",
+   "cell": "#1F2630",
+   "section": "#2B3441",
+   "cell_size": "10 (model units)",
+   "section_size": "100",
+   "fade": "fadeDistance \u2248 8\u00d7bbox diagonal, fadeStrength 1",
+   "axes": {
+    "x": "#FF3352",
+    "y": "#8BDC00",
+    "z": "#2890FF"
+   }
+  },
+  "body": {
+   "material": "MeshStandardMaterial",
+   "color": "#B9C3CF",
+   "oklch": "oklch(81.3% 0.020 252.9)",
+   "metalness": 0.15,
+   "roughness": 0.55,
+   "envMapIntensity": 0.7,
+   "environment": "drei Environment neutral studio HDR",
+   "lights": {
+    "hemisphere": {
+     "sky": "#DDE6F0",
+     "ground": "#3A4048",
+     "intensity": 0.6
+    },
+    "key": {
+     "color": "#FFFFFF",
+     "intensity": 1.2,
+     "follows_camera": true
+    }
+   },
+   "toneMapping": "ACESFilmic, exposure 1.0",
+   "alternative": "MeshMatcapMaterial with brushed-steel matcap for deterministic look",
+   "per_body_variation": "\u00b13% lightness from body index so adjacent bodies separate; override via color swatch",
+   "industry_reference": {
+    "fusion_default": "Steel - Satin",
+    "onshape": "8-color cycle starting with gray/blue"
+   }
+  },
+  "feature_edges": {
+   "color": "#262C35",
+   "thresholdAngle_deg": 25,
+   "line_px": 1,
+   "component": "drei Edges",
+   "silhouette": "drei Outlines thickness 1.5 #1C2129"
+  },
+  "mesh": {
+   "face": "#A9B8C9",
+   "wire": "#10141A @ 0.55",
+   "wire_px": 1,
+   "boundary_layer_tint": "#9FB0C4",
+   "note": "cooler than CAD body so mode change is obvious"
+  },
+  "hover": {
+   "face": "#FBBF24 (mix 0.45, emissive 0.15)",
+   "edge": "#FCD34D 2px",
+   "vertex": "#FDE68A 5px",
+   "cursor": "crosshair via useCursor"
+  },
+  "selected": {
+   "face": "#22D3EE (mix 0.65, emissive 0.25)",
+   "edge": "#67E8F9 2px (Line2 fat lines)",
+   "vertex": "#A5F3FC 6px",
+   "occluded_outline": "#67E8F9 @ 0.3 depthTest false"
+  },
+  "named_selection_overlay": "set color at mix 0.5 + 1.5px outline; legend chips in tree",
+  "section_cut": {
+   "cap": "body color darkened 10% (#A3ADB9) with optional 45\u00b0 hatch",
+   "cut_edge": "#67E8F9 1.5px",
+   "plane_handle": "#FBBF24 hover / #4F8EF7 idle, 0.08 alpha fill",
+   "method": "renderer.localClippingEnabled + stencil caps"
+  },
+  "quality_overlay": {
+   "ramp": [
+    "#F87171",
+    "#FBBF24",
+    "#2DD4BF"
+   ],
+   "worst_elements_outline": "#F87171 2px",
+   "legend": "vertical 12\u00d7160 gradient bottom-right above viewcube"
+  },
+  "small_feature_markers": {
+   "sliver_face": "#F87171 @ 0.6",
+   "short_edge": "#FB923C 2px",
+   "tiny_body": "#F472B6 pulse"
+  },
+  "transparency": {
+   "isolate_others": 0.15,
+   "ghost_mode": 0.35,
+   "x_ray_mesh": 0.25
+  },
+  "gizmo": {
+   "viewcube_face": "#1D232C",
+   "viewcube_face_hover": "#2B3441",
+   "viewcube_text": "#A3ACB9",
+   "axis_hues": "Blender X/Y/Z"
+  }
+ },
+ "library_versions_2026_10_24": {
+  "three": "0.186.1",
+  "@react-three/fiber": "9.8.2",
+  "@react-three/drei": "10.7.9",
+  "@react-three/postprocessing": "3.2.2",
+  "motion": "14.6.0",
+  "radix-ui": "1.8.1",
+  "@base-ui-components/react": "1.0.0-rc.0",
+  "cmdk": "1.1.1",
+  "sonner": "2.0.8",
+  "react-resizable-panels": "4.14.8",
+  "@tanstack/react-virtual": "3.14.22",
+  "lucide-react": "1.61.0",
+  "geist": "1.8.2",
+  "@fontsource-variable/inter": "5.3.0",
+  "@fontsource-variable/jetbrains-mono": "5.3.0"
+ }
+}

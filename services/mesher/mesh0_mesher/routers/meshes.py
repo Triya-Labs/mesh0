@@ -15,6 +15,7 @@ from ..config import settings
 from ..jobs import manager
 from ..models import Estimate, Job, LedgerEntry, MeshSettings, MeshSummary, new_id, utcnow
 from ..worker.mesh_worker import EXPORTS
+from .projects import check_id
 
 router = APIRouter(prefix="/api", tags=["meshes"])
 
@@ -25,6 +26,7 @@ class MeshRequest(BaseModel):
 
 
 def _project(pid: str):
+    check_id(pid)
     p = store.get_project(pid)
     if not p:
         raise HTTPException(404, "Project not found")
@@ -54,6 +56,8 @@ def _payload(p, ms: MeshSettings, out_dir: Path, mode: str, name: str) -> dict[s
 def estimate(pid: str, body: MeshRequest) -> Job:
     p = _project(pid)
     ms = body.settings or p.mesh_settings
+    for old in manager.running(pid, "estimate"):  # a newer estimate supersedes a running one
+        manager.cancel(old.id)
     job = Job(project_id=pid, kind="estimate", cpu_cores=ms.global_settings.threads)
     manager.create(job)
     out_dir = store.jobs_dir(pid) / job.id / "out"
@@ -84,6 +88,8 @@ def create_mesh(pid: str, body: MeshRequest) -> Job:
     acc = store.get_account()
     if acc.balance_credits <= 0:
         raise HTTPException(402, "Insufficient credits")
+    if manager.running(pid, "mesh"):
+        raise HTTPException(409, "A mesh job is already running for this project")
     mid = new_id("msh")
     name = body.name or f"Mesh {len(p.mesh_ids) + 1}"
     job = Job(project_id=pid, kind="mesh", cpu_cores=ms.global_settings.threads)
@@ -122,6 +128,7 @@ def create_mesh(pid: str, body: MeshRequest) -> Job:
 
 @router.get("/projects/{pid}/meshes")
 def list_meshes(pid: str) -> list[MeshSummary]:
+    check_id(pid)
     if not store.get_project(pid):
         raise HTTPException(404, "Project not found")
     return store.list_mesh_summaries(pid)
@@ -129,6 +136,7 @@ def list_meshes(pid: str) -> list[MeshSummary]:
 
 @router.get("/projects/{pid}/meshes/{mid}")
 def get_mesh(pid: str, mid: str) -> MeshSummary:
+    check_id(pid), check_id(mid)
     s = store.get_mesh_summary(pid, mid)
     if not s:
         raise HTTPException(404, "Mesh not found")
@@ -137,6 +145,7 @@ def get_mesh(pid: str, mid: str) -> MeshSummary:
 
 @router.patch("/projects/{pid}/meshes/{mid}")
 def rename_mesh(pid: str, mid: str, body: dict[str, Any]) -> MeshSummary:
+    check_id(pid), check_id(mid)
     s = store.get_mesh_summary(pid, mid)
     if not s:
         raise HTTPException(404, "Mesh not found")
@@ -148,11 +157,13 @@ def rename_mesh(pid: str, mid: str, body: dict[str, Any]) -> MeshSummary:
 
 @router.delete("/projects/{pid}/meshes/{mid}", status_code=204)
 def delete_mesh(pid: str, mid: str) -> None:
+    check_id(pid), check_id(mid)
     store.delete_mesh(pid, mid)
 
 
 @router.get("/projects/{pid}/meshes/{mid}/buffer")
 def mesh_buffer(pid: str, mid: str) -> Any:
+    check_id(pid), check_id(mid)
     f = store.mesh_dir(pid, mid) / "mesh.m0b"
     if not f.exists():
         raise HTTPException(404, "Mesh buffer not found")
@@ -163,6 +174,7 @@ def mesh_buffer(pid: str, mid: str) -> Any:
 def export_mesh(pid: str, mid: str, fmt: str) -> Any:
     if fmt not in EXPORTS:
         raise HTTPException(400, f"Unknown format {fmt}. Available: {', '.join(EXPORTS)}")
+    check_id(pid), check_id(mid)
     s = store.get_mesh_summary(pid, mid)
     f = store.mesh_dir(pid, mid) / EXPORTS[fmt]
     if not s or not f.exists():

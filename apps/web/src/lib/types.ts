@@ -161,6 +161,7 @@ export interface QualityMetric {
   threshold: number
   below_threshold: number
   higher_is_better: boolean
+  bands?: { label: string; lo: number; hi: number; count: number }[]
 }
 
 export interface WorstElement { index: number; type: string; sicn: number; aspect: number | null; skewness: number; centroid: number[] }
@@ -230,6 +231,8 @@ export interface PricingRates {
   storage_credits_per_gb_month: number
   free_credits_per_month: number
   formula: string
+  mesh_credits_per_core_hour?: number
+  billing_charter?: string[]
   examples?: { label: string; seconds: number; credits: number; usd: number }[]
 }
 
@@ -268,9 +271,9 @@ export const DEFAULT_GLOBAL: GlobalMeshSettings = {
   fineness: 0.5,
   max_size: null,
   min_size: null,
-  growth_rate: 1.2,
+  growth_rate: 1.5,
   capture_curvature: true,
-  curvature_normal_angle: 18,
+  curvature_normal_angle: 36,
   capture_proximity: false,
   algorithm_2d: 'frontal_delaunay',
   algorithm_3d: 'hxt',

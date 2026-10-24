@@ -1,0 +1,484 @@
+{
+ "versions_verified_2026_10_24": {
+  "three": "0.186.1 (r186; exports 'three/webgpu', 'three/tsl', 'three/addons/*'; WebGL2-only)",
+  "@react-three/fiber": "9.8.2 (peer react >=19 <19.4, react-dom >=19 <19.4, three >=0.156); v10 alpha exists, not for production",
+  "@react-three/drei": "10.7.9 (peer fiber ^9.0.0, react ^19, three >=0.159; deps camera-controls ^3.1.0, three-mesh-bvh ^0.8.3, three-stdlib ^2.35.6, maath ^0.10.8, zustand ^5)",
+  "camera-controls": "3.1.2 (peer three >=0.126.1)",
+  "three-mesh-bvh": "0.9.16 (peer three >=0.159.0)",
+  "@react-three/postprocessing": "3.2.2 (peer fiber >=9.7.0, react ^19, three >=0.156, postprocessing ^6.36; dep n8ao ^2)",
+  "@types/three": "0.186.x (three-ts-types tracks r186)"
+ },
+ "binary_layouts": {
+  "decision": "Custom little-endian container 'M0B1' for both CAD tessellation and FE meshes. Rejected: glTF/GLB (uint32 SHOULD NOT be used for vertex attributes, custom attributes must be '_'-prefixed and get lowercased by GLTFLoader, no volume connectivity, no benefit for a single-consumer pipeline), Draco (lossy 11-bit default quantization, edgebreaker reorders vertices, WASM decode), meshopt (exact but extra decoder; brotli on raw buffers is enough for a prototype). Offer GLB export as a secondary feature only.",
+  "container": {
+   "endianness": "little-endian",
+   "header_16_bytes": [
+    "bytes 0-3 magic ASCII 'M0B1'",
+    "bytes 4-7 u32 version = 1",
+    "bytes 8-11 u32 jsonByteLength (JSON UTF-8, space-padded to a multiple of 8)",
+    "bytes 12-15 u32 flags (bit0 = coordinates recentered by header.origin)"
+   ],
+   "json_header": {
+    "kind": "'cad' | 'fem'",
+    "units": "'mm' | 'm' | ...",
+    "origin": "[ox, oy, oz] subtracted on the backend (add back for UI readouts) to protect Float32 precision",
+    "bbox": {
+     "min": "[x,y,z]",
+     "max": "[x,y,z]"
+    },
+    "sections": "{ name: { dtype: 'u8'|'u16'|'u32'|'i32'|'f32'|'f16', itemSize, count, byteOffset (absolute, multiple of 8), byteLength } }",
+    "cad": "{ bodies:[{id,name,faceIds[]}], faces:[{id,body,type,area,triStart,triCount}], edges:[{id,faces[],length,segStart,segCount}], vertices:[{id,edges[]}] }",
+    "fem": "{ nodeCount, blocks:[{type:'tet4'|'tet10'|'hex8'|'hex20'|'wedge6'|'pyramid5'|'tri3'|'quad4', gmshType, nodesPerElem, count, elemIdBase, connectivity:'conn_tet4', group:'grp_tet4'}], surface:{triCount, edgeCount}, quality:{metrics:['sicn','sige','gamma','aspect','skew','minAngle'], ranges:{...}} }"
+   },
+   "alignment_rule": "every section byteOffset is a multiple of 8 and padded with zeros; typed-array views require byteOffset % BYTES_PER_ELEMENT == 0",
+   "transport": "Content-Encoding br/gzip; Accept-Ranges so the client can fetch header + surface sections first and connectivity on demand"
+  },
+  "cad_tessellation_sections": [
+   {
+    "name": "position",
+    "dtype": "f32",
+    "itemSize": 3,
+    "note": "vertices split per B-rep face (no vertex shared by two faces) so faceId is constant per triangle and face boundaries are hard"
+   },
+   {
+    "name": "normal",
+    "dtype": "f32",
+    "itemSize": 3,
+    "note": "optional; omit and use flatShading or shader derivatives for faceted look"
+   },
+   {
+    "name": "faceId",
+    "dtype": "i32",
+    "itemSize": 1,
+    "note": "per vertex; BufferAttribute.gpuType = THREE.IntType; GLSL 'attribute int faceId' (Int32Array so the shader type is int)"
+   },
+   {
+    "name": "index",
+    "dtype": "u32",
+    "itemSize": 3,
+    "note": "triangles sorted by faceId; faces[].triStart/triCount allow faceIndex\u2192faceId by binary search without reading attributes"
+   },
+   {
+    "name": "edgePosition",
+    "dtype": "f32",
+    "itemSize": 3,
+    "note": "discretized B-rep edges (gmsh 1D mesh of curves)"
+   },
+   {
+    "name": "edgeIndex",
+    "dtype": "u32",
+    "itemSize": 2,
+    "note": "segments sorted by edgeId; edges[].segStart/segCount"
+   },
+   {
+    "name": "edgeId",
+    "dtype": "i32",
+    "itemSize": 1,
+    "note": "per edge vertex; for the GPU id pass"
+   },
+   {
+    "name": "vertexPosition",
+    "dtype": "f32",
+    "itemSize": 3,
+    "note": "topological vertices for vertex picking (Points, gl_PointSize ~9 in pick pass)"
+   },
+   {
+    "name": "vertexId",
+    "dtype": "i32",
+    "itemSize": 1
+   }
+  ],
+  "fe_mesh_sections": [
+   {
+    "name": "nodes",
+    "dtype": "f32",
+    "itemSize": 3,
+    "note": "gmsh float64 converted after recentering"
+   },
+   {
+    "name": "conn_<type>",
+    "dtype": "u32",
+    "itemSize": "nodesPerElem",
+    "note": "0-based node ids per element block; lazy-fetched (needed for sectioning / element inspection only)"
+   },
+   {
+    "name": "grp_<type>",
+    "dtype": "u16",
+    "itemSize": 1,
+    "note": "physical group / region id per element (optional)"
+   },
+   {
+    "name": "surfTri",
+    "dtype": "u32",
+    "itemSize": 3,
+    "note": "boundary faces triangulated (quad \u2192 2 tris), computed on the backend with numpy (sort+unique of face keys)"
+   },
+   {
+    "name": "surfTriElem",
+    "dtype": "u32",
+    "itemSize": 1,
+    "note": "owner element id per boundary triangle (global id = elemIdBase + local)"
+   },
+   {
+    "name": "surfTriEdgeMask",
+    "dtype": "u8",
+    "itemSize": 1,
+    "note": "bit0 edge v0-v1, bit1 v1-v2, bit2 v2-v0 are real element edges; clears the quad diagonal"
+   },
+   {
+    "name": "surfEdge",
+    "dtype": "u32",
+    "itemSize": 2,
+    "note": "optional unique boundary element edges for a LineSegments overlay sharing the soup positions"
+   },
+   {
+    "name": "q_<metric>",
+    "dtype": "f32 or f16",
+    "itemSize": 1,
+    "note": "per element, one metric per fetch; uploaded as DataTexture, never as a vertex attribute"
+   }
+  ],
+  "gpu_derivation_in_worker": "surfTri + nodes \u2192 non-indexed soup Float32Array(triCount*9) (36 B/tri). Per-tri \u2192 per-element indirection and per-element scalars live in DataTextures; the only vertex attribute is position (plus u8 edgeMask if quads exist).",
+  "size_estimates_5M_tet4": {
+   "nodes": "~1M nodes = 12 MB",
+   "connectivity": "20M u32 = 80 MB (lazy)",
+   "boundary": "~0.4-1.5M tris; soup 15-55 MB GPU; surfTri 5-18 MB on the wire",
+   "quality": "20 MB f32 / 10 MB f16 / 5 MB u8 per metric",
+   "all_internal_faces": "~10M tris \u2248 360 MB soup \u2192 not viable; motivates crinkle clip"
+  },
+  "loader_snippet_ts": [
+   "const buf = await (await fetch(url)).arrayBuffer(); // or in a worker, then postMessage(buf, [buf])",
+   "const dv = new DataView(buf); if (dv.getUint32(0, true) !== 0x3142304d) throw new Error('bad magic'); // 'M0B1' LE",
+   "const jsonLen = dv.getUint32(8, true); const hdr = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 16, jsonLen)));",
+   "const view = (s) => new ({u8:Uint8Array,u16:Uint16Array,u32:Uint32Array,i32:Int32Array,f32:Float32Array})[s.dtype](buf, s.byteOffset, s.count * s.itemSize); // zero-copy",
+   "const g = new THREE.BufferGeometry();",
+   "g.setAttribute('position', new THREE.BufferAttribute(view(hdr.sections.position), 3));",
+   "const fid = new THREE.BufferAttribute(view(hdr.sections.faceId), 1); fid.gpuType = THREE.IntType; g.setAttribute('faceId', fid);",
+   "g.setIndex(new THREE.BufferAttribute(view(hdr.sections.index), 1)); // Uint32 indices are native in WebGL2",
+   "g.boundingBox = new THREE.Box3(new THREE.Vector3(...hdr.bbox.min), new THREE.Vector3(...hdr.bbox.max)); g.boundingBox.getBoundingSphere(g.boundingSphere = new THREE.Sphere());",
+   "// R3F: either a Loader subclass (load(url,onLoad,onProgress,onError) using THREE.FileLoader responseType 'arraybuffer') with useLoader(M0BLoader, url) and Suspense, or a zustand store fed by the worker (preferred for mutable job results)."
+  ]
+ },
+ "fe_render_shader": {
+  "material": "THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, side: THREE.DoubleSide, clipping: true, uniforms: { uTriElem, uScalar, uLut, uKeep, uMin, uMax, uBands, uLinePx, uEdgeColor, uHoverElem, uSelMask, uTexW } })",
+  "vertex_glsl": [
+   "flat out int vTri; out vec3 vBary; out vec3 vWorldPos; flat out int vMask;",
+   "in uint edgeMask; // optional u8 attribute (gpuType IntType) for quad diagonals",
+   "void main(){ int k = gl_VertexID % 3; vTri = gl_VertexID / 3; vBary = vec3(k==0, k==1, k==2); vMask = int(edgeMask);",
+   "  vec4 wp = modelMatrix * vec4(position,1.0); vWorldPos = wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp;",
+   "  #include <clipping_planes_vertex> }"
+  ],
+  "fragment_glsl": [
+   "uniform usampler2D uTriElem; uniform sampler2D uScalar; uniform sampler2D uLut; uniform usampler2D uKeep; uniform usampler2D uSelMask;",
+   "uniform float uMin, uMax, uBands, uLinePx; uniform vec3 uEdgeColor; uniform int uHoverElem; uniform int uTexW;",
+   "ivec2 tc(int i){ return ivec2(i % uTexW, i / uTexW); }",
+   "void main(){ #include <clipping_planes_fragment>",
+   "  int elem = int(texelFetch(uTriElem, tc(vTri), 0).r); if (texelFetch(uKeep, tc(elem), 0).r == 0u) discard; // crinkle keep-mask",
+   "  float s = texelFetch(uScalar, tc(elem), 0).r; float t = clamp((s - uMin) / (uMax - uMin), 0.0, 1.0); if (uBands > 0.0) t = (floor(t * uBands) + 0.5) / uBands;",
+   "  vec3 base = texture(uLut, vec2(t, 0.5)).rgb; vec3 n = normalize(cross(dFdx(vWorldPos), dFdy(vWorldPos))); // flat normal, no attribute",
+   "  float ndl = 0.35 + 0.65 * abs(dot(n, normalize(cameraPosition - vWorldPos))); vec3 col = base * ndl;",
+   "  vec3 d = fwidth(vBary); vec3 a = smoothstep(vec3(0.0), d * uLinePx, vBary); if ((vMask & 1) == 0) a.z = 1.0; if ((vMask & 2) == 0) a.x = 1.0; if ((vMask & 4) == 0) a.y = 1.0; // hide diagonals",
+   "  float edge = 1.0 - min(min(a.x, a.y), a.z); col = mix(col, uEdgeColor, edge);",
+   "  uint sel = texelFetch(uSelMask, tc(elem), 0).r; if (sel == 1u) col = mix(col, vec3(1.0, 0.55, 0.0), 0.6); if (elem == uHoverElem) col = mix(col, vec3(0.3, 0.8, 1.0), 0.5);",
+   "  pc_fragColor = vec4(col, 1.0); }"
+  ],
+  "textures_ts": [
+   "const W = Math.min(4096, gl.capabilities.maxTextureSize); const H = (n) => Math.ceil(n / W);",
+   "const triElem = new THREE.DataTexture(padTo(surfTriElem, W*H(nTri)), W, H(nTri), THREE.RedIntegerFormat, THREE.UnsignedIntType); triElem.internalFormat = 'R32UI';",
+   "const scalar = new THREE.DataTexture(padTo(q, W*H(nElem)), W, H(nElem), THREE.RedFormat, THREE.FloatType); scalar.internalFormat = 'R32F'; // or HalfFloatType/R16F",
+   "const keep = new THREE.DataTexture(new Uint8Array(W*H(nElem)).fill(1), W, H(nElem), THREE.RedIntegerFormat, THREE.UnsignedByteType); keep.internalFormat = 'R8UI';",
+   "for (const t of [triElem, scalar, keep]) { t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true; }",
+   "const lut = new THREE.CanvasTexture(new Lut('cooltowarm', 256).createCanvas()); lut.colorSpace = THREE.SRGBColorSpace; lut.minFilter = lut.magFilter = THREE.LinearFilter; lut.wrapS = THREE.ClampToEdgeWrapping;"
+  ],
+  "edges_alternative": "LineSegments(new BufferGeometry with the SAME position attribute + surfEdge index) \u2014 1px hairlines, zero extra vertex memory, needs polygonOffset {factor:1, units:1} on the fill; barycentric is preferred because it keeps clipping/keep-mask consistent in one material and supports constant-pixel width",
+  "colormaps": {
+   "from_three_Lut": [
+    "rainbow",
+    "cooltowarm",
+    "blackbody",
+    "grayscale"
+   ],
+   "add_custom": "Lut.addColorMap('viridis', [[0,0x440154],[0.25,0x3b528b],[0.5,0x21918c],[0.75,0x5ec962],[1,0xfde725]])",
+   "bands_default": 9,
+   "threshold_mode": "uBands=0 and a two-stop LUT (good/bad) with uMin=uMax=threshold"
+  }
+ },
+ "picking_approach": {
+  "cad_faces": {
+   "method": "CPU raycast with three-mesh-bvh (import 0.9.16 directly; do not also wrap in drei <Bvh> to avoid double prototype patching)",
+   "build": "worker: new MeshBVH(geometry, { strategy: SAH, maxLeafTris: 10, maxDepth: 40 }) \u2192 MeshBVH.serialize \u2192 main: MeshBVH.deserialize(data, geometry); or GenerateMeshBVHWorker / ParallelMeshBVHWorker from 'three-mesh-bvh/worker'",
+   "use": "mesh.raycast = acceleratedRaycast; mesh.geometry.boundsTree = bvh; raycaster.firstHitOnly = true (Canvas raycaster={{ firstHitOnly: true }}); hit.faceIndex \u2192 faceId via Int32Array faceId[index[faceIndex*3]] or binary search in faces[].triStart; hit.point gives the exact 3D probe point",
+   "why_not_gpu_only": "need exact world hit point for measure/probe/plane placement and sub-pixel precision; BVH also serves distance queries later"
+  },
+  "cad_edges_vertices_fe_elements_box_select": {
+   "method": "GPU id-buffer pass (three.js webgl_interactive_cubes_gpu technique)",
+   "render_target": "new THREE.WebGLRenderTarget(N, N, { type: THREE.IntType, format: THREE.RGBAIntegerFormat, internalFormat: 'RGBA32I', depthBuffer: true, samples: 0 })",
+   "aperture": "N = 1 for faces, 9 for edges/vertices (\u00b14 px CAD pick tolerance), up to 256x256 downsampled for box select",
+   "encoding": "out ivec4: R = entity type (1 vertex, 2 edge, 3 face, 4 element, 5 node), G = entity id, B = body id; clear color THREE.Color(-1,-1,-1) = no hit",
+   "steps_ts": [
+    "const dpr = gl.getPixelRatio(); const x = Math.floor((e.clientX - rect.left) * dpr) - (N >> 1); const y = Math.floor((e.clientY - rect.top) * dpr) - (N >> 1);",
+    "camera.setViewOffset(gl.domElement.width, gl.domElement.height, x, y, N, N);",
+    "gl.setRenderTarget(pickRT); gl.setClearColor(noHit); gl.clear(); gl.render(pickScene, camera); camera.clearViewOffset(); gl.setRenderTarget(null);",
+    "const px = new Int32Array(N * N * 4); await gl.readRenderTargetPixelsAsync(pickRT, 0, 0, N, N, px);",
+    "// choose by priority vertex > edge > face, then by distance to aperture center; filter by active selection mode before rendering (only render layers of that type)"
+   ],
+   "pick_scene": "parallel scene via R3F createPortal (or imperative) whose meshes share the display geometries (no extra GPU memory) with GLSL3 pick materials: 'attribute int faceId; flat varying int vId;' \u2192 'layout(location=0) out ivec4 outId;'; copy clippingPlanes so clipped fragments are not pickable; edges drawn as gl.LINES (1px) and vertices as Points with gl_PointSize = 9.0",
+   "cost": "one extra pass over visible geometry per throttled pointer event (vertex-bound, tiny fill); throttle to \u2264 1 pick per frame; integer targets cannot be multisampled"
+  },
+  "highlighting": {
+   "selection_mask_texture": "R8UI DataTexture (RedIntegerFormat, UnsignedByteType, internalFormat 'R8UI', NearestFilter), W = min(4096, maxTextureSize), H = ceil(n/W); value 0 none / 1 selected / 2 preselect; shader: texelFetch(uSelMask, ivec2(id % W, id / W), 0).r; update: mask[id] = 1; tex.needsUpdate = true; invalidate()",
+   "hover": "int uniform uHoverId updated on pointermove (no texture upload); hover color mix 0.5, selection mix 0.6; edges hovered \u2192 swap to LineSegments2 fat line (3-4 px) for that edge only",
+   "cad_material": "MeshStandardMaterial + onBeforeCompile: prepend 'attribute int faceId; flat varying int vFaceId;' to vertex (assign in <begin_vertex>) and 'flat varying int vFaceId; uniform usampler2D uSelMask; uniform int uHoverId; uniform int uTexW;' to fragment, inject after '#include <color_fragment>'; set material.customProgramCacheKey; three's GLSL3 prefix maps attribute/varying to in/out",
+   "rejected": [
+    "uniform int selected[256] loops (O(n) per fragment, bounded by MAX_FRAGMENT_UNIFORM_VECTORS)",
+    "rewriting per-vertex color attribute (12 B \u00d7 1M vertices per change)",
+    "geometry.groups + multi-material (one draw call per face)"
+   ]
+  },
+  "selection_filter_modes": {
+   "modes": [
+    "vertex",
+    "edge",
+    "face",
+    "body",
+    "node",
+    "element",
+    "elementFace"
+   ],
+   "hotkeys_ansys_mechanical": {
+    "Ctrl+P": "vertex",
+    "Ctrl+E": "edge",
+    "Ctrl+F": "face",
+    "Ctrl+B": "body",
+    "Ctrl+N": "node",
+    "Ctrl+L": "element",
+    "Ctrl+K": "element face",
+    "Ctrl+A": "select all of active filter"
+   },
+   "modifiers": {
+    "Ctrl+click": "toggle add/remove",
+    "Shift+drag": "box select (visible-only via id pass)",
+    "Esc": "clear",
+    "double-click face": "select whole body"
+   },
+   "body_pick": "faceId \u2192 faces[faceId].body (no separate pass)"
+  }
+ },
+ "clipping_approach": {
+  "three_api": {
+   "enable": "<Canvas gl={{ localClippingEnabled: true, stencil: true }}> (R3F applies non-constructor keys as renderer properties; or set gl.localClippingEnabled = true in onCreated)",
+   "plane": "const plane = new THREE.Plane(new THREE.Vector3(0,0,-1), 0) // world space; points with negative signed distance are cut; mutate plane.normal/constant then invalidate()",
+   "material": "material.clippingPlanes = [plane]; material.clipIntersection = false; material.clipShadows = true; ShaderMaterial needs clipping: true and the clipping_planes_* chunks",
+   "avoid": "renderer.clippingPlanes (global) \u2014 would clip grid, gizmo, section-plane helper",
+   "limits": "plane count is a compile-time define (NUM_CLIPPING_PLANES); 1-3 planes is trivial; each plane is one vec4 uniform"
+  },
+  "cad_bodies": {
+   "default": "GPU clipping via material.clippingPlanes on the CAD face material and edge material (hollow shell look)",
+   "optional_caps": "webgl_clipping_stencil recipe: per plane a stencil group (same geometry; BackSide IncrementWrapStencilOp + FrontSide DecrementWrapStencilOp; depthTest/depthWrite/colorWrite false; stencilWrite true; AlwaysStencilFunc; renderOrder i+1) and a cap PlaneGeometry (stencilWrite, stencilRef 0, NotEqualStencilFunc, ReplaceStencilOp, clippingPlanes = other planes, renderOrder i+1.1, onAfterRender \u2192 renderer.clearStencil()), colored body renderOrder last; requires gl stencil:true; known regressions after r170 and z-fighting reports \u2192 keep behind a toggle"
+  },
+  "fe_mesh_recommended": {
+   "name": "crinkle clip (ParaView term; keeps whole elements) computed in a Web Worker + GPU keep-mask",
+   "precompute_once_per_mesh_in_worker": [
+    "centroid[e] (f32x3) and boundingRadius[e] (f32) from connectivity (O(N), ~60+20 MB for 5M tets, stays in the worker)"
+   ],
+   "per_cut": [
+    "1. keep[e] = (dot(n, centroid[e]) + d) >= 0 \u2192 Uint8Array(nElem); transfer to main; upload as R8UI texture (5 MB for 5M); shell shader discards triangles whose owner is not kept (no CPU work on the shell)",
+    "2. band = elements with |dot(n, centroid[e]) + d| < 2 * boundingRadius[e] (few % of N)",
+    "3. hash the faces of band elements (sorted node-id key); a face appearing twice with keep[A] != keep[B] is an exposed internal face \u2192 emit its triangles oriented outward from the kept element into a Float32 soup (+ owner id so the same shader colors/picks it)",
+    "4. transfer soup; write into a preallocated DynamicDrawUsage position attribute; setDrawRange(0, count) and addUpdateRange; invalidate()"
+   ],
+   "cost": "~50-150 ms per cut for 5M tets in JS (band hashing only); debounce to \u226410 Hz while dragging, exact update on release; show the GPU-clipped shell meanwhile",
+   "why": "shows true element shapes at the cut (what Ansys/ParaView users expect for mesh inspection); avoids rendering ~2 internal faces per tet"
+  },
+  "fe_mesh_alternatives": {
+   "gpu_clip_shell_only": "material.clippingPlanes on the boundary soup \u2192 hollow shell; acceptable fallback for < 1 s preview",
+   "all_internal_faces": "render every element face with clipping (DoubleSide) \u2014 ~4 tris/tet before dedup, ~2 after; only for < 300k elements",
+   "exact_planar_cut": "marching-tetrahedra style plane/element intersection polygons colored by element scalar (ParaView Clip with crinkle off) \u2014 later milestone",
+   "clip_box_multi_plane": "clipIntersection with up to 6 planes \u2014 later"
+  },
+  "ui": "drei PivotControls (or TransformControls) attached to a THREE.PlaneHelper; presets \u00b1X/\u00b1Y/\u00b1Z normal, flip button, offset slider in model units, 'show whole elements' (crinkle) toggle, 'cap' toggle for CAD; keyboard arrows nudge offset by 1% of bbox diagonal"
+ },
+ "camera_ux": {
+  "controls": "drei <CameraControls makeDefault dollyToCursor smoothTime={0.15} draggingSmoothTime={0.08} minDistance={1e-4*R} maxDistance={100*R} mouseButtons={{ left: ACTION.NONE, middle: ACTION.ROTATE, right: ACTION.TRUCK, wheel: isOrtho ? ACTION.ZOOM : ACTION.DOLLY }} touches={{ one: TOUCH_ROTATE, two: TOUCH_DOLLY_TRUCK, three: TOUCH_TRUCK }} />; drei wrapper runs update(delta) in useFrame(-1) and invalidates on control events (frameloop demand safe); OrbitControls rejected (no smooth fit/transitions, no zoom-to-cursor for ortho, no truck on right button without hacks)",
+  "fit": "controls.fitToBox(mesh | Box3, true, { paddingLeft: 0.05, paddingRight: 0.05, paddingTop: 0.05, paddingBottom: 0.05 }) or controls.fitToSphere(sphere, true); drei <Bounds fit clip observe margin={1.2}> + useBounds().refresh(obj).clip().fit() (requires makeDefault controls)",
+  "standard_views": {
+   "+X": "rotateTo(Math.PI/2, Math.PI/2)",
+   "-X": "rotateTo(-Math.PI/2, Math.PI/2)",
+   "+Y": "rotateTo(Math.PI, Math.PI/2) in Z-up world",
+   "-Y": "rotateTo(0, Math.PI/2)",
+   "+Z(top)": "rotateTo(az, 0.0001)",
+   "-Z(bottom)": "rotateTo(az, Math.PI - 0.0001)",
+   "iso": "rotateTo(Math.PI/4, Math.atan(Math.SQRT2)) // azimuth 45\u00b0, polar 54.74\u00b0 (elevation 35.26\u00b0)"
+  },
+  "z_up": [
+   "THREE.Object3D.DEFAULT_UP.set(0, 0, 1) at module load, before <Canvas>",
+   "Canvas camera={{ up: [0,0,1], fov: 35 }}",
+   "<Grid rotation={[Math.PI/2, 0, 0]} /> (lies in XY)",
+   "<GizmoViewcube faces={['Right','Left','Back','Front','Top','Bottom']} /> (default order is +X,-X,+Y,-Y,+Z,-Z)",
+   "ContactShadows group rotated likewise"
+  ],
+  "orthographic_toggle": "two drei cameras <PerspectiveCamera makeDefault={!ortho}/> <OrthographicCamera makeDefault={ortho}/>; remount <CameraControls key={ortho ? 'o' : 'p'} camera={activeCam} makeDefault/>; copy position/target via controls.setLookAt(...); ortho.zoom = (size.height / 2) / (dist * Math.tan(THREE.MathUtils.degToRad(persp.fov) / 2)) (drei OrthographicCamera uses pixel-sized frustum); wheel action must be ZOOM for ortho",
+  "near_far": "near = Math.max(R * 1e-3, 1e-4); far = dist + 4 * R; camera.updateProjectionMatrix(); or Bounds clip; optionally gl={{ reversedDepthBuffer: true }} (r186 WebGLRenderer option) for depth precision on mm-scale assemblies",
+  "view_cube": "<GizmoHelper alignment='bottom-right' margin={[72, 72]} renderPriority={1}><GizmoViewcube color='#1f2733' hoverColor='#3b82f6' textColor='#e5e7eb' strokeColor='#334155' opacity={0.95} /></GizmoHelper>; makeDefault controls means no onTarget/onUpdate needed; tween speed is fixed 2\u03c0 rad/s",
+  "grid": "<Grid infiniteGrid fadeDistance={diag * 6} fadeStrength={1.5} cellSize={section/10} sectionSize={section} cellColor='#1e293b' sectionColor='#334155' side={THREE.DoubleSide} raycast={() => null} /> with section = 10 ** Math.floor(Math.log10(diag / 4))",
+  "lighting": "<Environment files='/hdr/studio_small_03_1k.hdr' environmentIntensity={0.9} /> (self-hosted; presets use a GitHub CDN and are documented as not for production) + directionalLight parented to the camera (headlight, intensity ~1.5) + hemisphereLight; CAD MeshStandardMaterial roughness 0.6, metalness 0.05; background via CSS radial gradient behind the transparent canvas (Canvas alpha is true by default); ContactShadows optional with frames={1} and key={meshVersion}",
+  "tone_mapping": "<Canvas flat> (NoToneMapping) so LUT/legend colors are exact; keep sRGB output",
+  "anti_aliasing": "default MSAA (gl antialias:true; sample count chosen by browser). With post effects: <EffectComposer multisampling={4}> (default 4) + <N8AO/> optional; low-end fallback <EffectComposer multisampling={0}><SMAA preset={SMAAPreset.HIGH}/></EffectComposer> inside Suspense; choose via <PerformanceMonitor onDecline>"
+ },
+ "recommended_components": {
+  "@react-three/fiber": [
+   "Canvas (frameloop='demand', flat, dpr=[1,2], gl={{ antialias:true, stencil:true, localClippingEnabled:true, powerPreference:'high-performance' }}, raycaster={{ firstHitOnly:true }}, onCreated for context-loss listeners, onPointerMissed to clear selection)",
+   "useThree (gl, camera, size, invalidate, performance, controls, get/set)",
+   "useFrame (priority -1 for per-frame uniform sync; never setState inside)",
+   "createPortal (pick scene / HUD)",
+   "extend + ThreeElement typing for custom materials",
+   "invalidate()"
+  ],
+  "@react-three/drei": [
+   "CameraControls (makeDefault, mouseButtons, dollyToCursor, fitToBox/rotateTo/setLookAt)",
+   "PerspectiveCamera / OrthographicCamera (makeDefault swap)",
+   "Bounds + useBounds",
+   "GizmoHelper + GizmoViewcube (and GizmoViewport as alt)",
+   "Grid",
+   "Environment (files, self-hosted HDR)",
+   "ContactShadows (frames=1, optional)",
+   "PivotControls / TransformControls (section plane gizmo)",
+   "Html (probe labels, measurement readouts)",
+   "AdaptiveDpr, AdaptiveEvents, PerformanceMonitor",
+   "useCursor",
+   "Preload",
+   "Stats / StatsGl (dev only)",
+   "Line (simple polylines e.g. measurement)"
+  ],
+  "@react-three/postprocessing": [
+   "EffectComposer (multisampling 4)",
+   "SMAA (multisampling 0 fallback)",
+   "N8AO (optional depth cue)"
+  ],
+  "three/addons": [
+   "math/Lut.js (color maps)",
+   "lines/LineSegments2 + LineSegmentsGeometry + LineMaterial (hovered/selected fat edges only)",
+   "utils/BufferGeometryUtils.js (mergeGeometries for tiny bodies)",
+   "helpers: PlaneHelper, Box3Helper"
+  ],
+  "three-mesh-bvh": [
+   "MeshBVH (SAH), computeBoundsTree/disposeBoundsTree, acceleratedRaycast, MeshBVH.serialize/deserialize, GenerateMeshBVHWorker / ParallelMeshBVHWorker ('three-mesh-bvh/worker'), MeshBVHHelper (debug)"
+  ],
+  "avoid_or_limit": [
+   "drei Edges/Outlines on large meshes (EdgesGeometry hashing, mesh inflation)",
+   "drei Select/SelectionBox on FE meshes (CPU raycast over millions of tris)",
+   "drei Bvh wrapper when also importing three-mesh-bvh 0.9 (double prototype patching) \u2014 pick one",
+   "OrbitControls",
+   "Environment preset in production (CDN)",
+   "ContactShadows without frames={1}",
+   "Draco / GLTFLoader for job results",
+   "renderer.clippingPlanes (global)",
+   "WebGPURenderer for now (no ShaderMaterial/onBeforeCompile, no pmndrs EffectComposer, labeled experimental)"
+  ]
+ },
+ "performance_rules": [
+  "frameloop='demand': every mutation that is invisible to React (controls, plane drag, hover id, texture.needsUpdate, worker results, camera swap) must call invalidate(); invalidate only requests a frame",
+  "dpr={[1, 2]} by default; <AdaptiveDpr pixelated/> + performance.regress() on controls 'control' events; cap dpr at 1.5 when triangle count > 1.5M; <PerformanceMonitor onDecline> drops N8AO/SMAA then edges",
+  "Draw calls: one per element block / per CAD body (merge bodies with < 2k tris); total well under 1000; no per-face meshes ever",
+  "Attributes: Float32 only (Float64Array is not renderable), Int32Array + gpuType IntType for ids, Uint32 indices; set geometry.boundingBox/boundingSphere from header; StaticDrawUsage default, DynamicDrawUsage + addUpdateRange + setDrawRange for crinkle caps; usage cannot change after first upload",
+  "Textures instead of attributes for anything per-element (scalar, keep, selection): 4-20 MB uploads per change instead of re-uploading geometry",
+  "Workers own the heavy arrays (connectivity, centroids, BVH build, surface expansion); transfer ArrayBuffers (postMessage(buf, [buf])); main thread wraps zero-copy views",
+  "Disposal: rely on R3F auto-dispose on unmount (dispose={null} to opt out); <primitive> is not auto-disposed; explicitly dispose replaced geometries, DataTextures, pick render targets and MeshBVH; dispose textures before replacing material uniforms",
+  "Events: raycast={() => null} on FE meshes, grid, helpers; CAD meshes only with BVH and firstHitOnly; R3F raycasts only during interaction, call state.events.update() after programmatic camera moves if hover must refresh; use eventSource on the viewport wrapper so DOM overlays (toolbars) do not swallow pointer events",
+  "Never allocate three objects in render (new THREE.Plane/Color/Vector3 in JSX props re-creates each render); hoist to module scope or useMemo; use refs/zustand subscribe for per-frame data",
+  "Picking: \u2264 1 GPU pick per animation frame, async readback (readRenderTargetPixelsAsync); skip picks while controls are moving (controlstart/controlend)",
+  "Context loss: do not free CPU arrays via onUpload for anything that must survive restore; one <Canvas> per app; listeners in onCreated; invalidate() after webglcontextrestored; test with gl.forceContextLoss()",
+  "StrictMode/React 19: all GL resources created in useEffect/useMemo must have cleanup (dispose, worker.terminate, removeEventListener); ref callbacks may return cleanup; expect one dev-only Canvas teardown/rebuild under StrictMode in R3F v9",
+  "Lines: single batched LineSegments (gl.LINES, 1px) sharing the fill position buffer; LineSegments2 only for a handful of highlighted edges",
+  "Screenshots/thumbnails: gl.render(scene, camera) then gl.domElement.toBlob() in the same tick (keep preserveDrawingBuffer false)"
+ ],
+ "r3f_v9_drei_v10_gotchas": [
+  "Canvas gl callback: gl={(props) => new THREE.WebGLRenderer(props)} (was canvas); async allowed: gl={async (props) => { const r = new WebGPURenderer(props); await r.init(); return r }}",
+  "gl object merges with defaults { powerPreference:'high-performance', antialias:true, alpha:true } and non-constructor keys are applied as properties (toneMapping, localClippingEnabled)",
+  "StrictMode now inherited from react-dom; in dev R3F v9 tears down and rebuilds the Canvas (two WebGL contexts briefly, possible 'Context Lost' logs); v10 alpha fixes this",
+  "useLoader(LoaderClassOrInstance, url, extensions?, onProgress?) suspends; cache keyed by URL (include job/version id in URLs); useLoader.preload",
+  "extend(Class) returns a component; TypeScript via ThreeElements / ThreeElement<typeof X>; MeshProps etc. removed; Props \u2192 CanvasProps",
+  "Automatic sRGB conversion of texture props removed \u2014 set texture.colorSpace = THREE.SRGBColorSpace for color textures (LUT), leave data textures NoColorSpace",
+  "useFrame positive priority disables auto render; use -1 for pre-render sync; events: onClick/onPointerOver/Out/Move/Missed unchanged; event.stopPropagation also stops occluded objects",
+  "drei 10.0.0 only breaking change: React 19 peer; drei 10 ships camera-controls v3 (azimuth no longer normalized in setLookAt/rotateTo/reset: use normalizeRotations())",
+  "GizmoHelper autoClear prop is declared but unused; Bounds and GizmoHelper require makeDefault controls",
+  "drei Environment preset is explicitly not production-safe (CDN); ContactShadows is expensive unless frames={1}",
+  "three r186: Object3D.dispose() exists (call super.dispose() in subclasses), Source renamed TextureSource, toTrianglesDrawMode mutates in place, CommonJS build deprecated; r185: updateWorldMatrix honors matrixWorldNeedsUpdate when matrixAutoUpdate=false"
+ ],
+ "option_enums": {
+  "selection_filter": [
+   "vertex",
+   "edge",
+   "face",
+   "body",
+   "node",
+   "element",
+   "elementFace"
+  ],
+  "mesh_display": [
+   "shaded",
+   "shadedEdges",
+   "wireframe",
+   "featureEdges",
+   "quality",
+   "elementType",
+   "physicalGroup",
+   "transparent"
+  ],
+  "quality_metrics_gmsh": [
+   "sicn",
+   "sige",
+   "gamma",
+   "minAngle",
+   "aspectRatio",
+   "skewness",
+   "jacobianRatio"
+  ],
+  "colormaps": [
+   "cooltowarm",
+   "rainbow",
+   "viridis",
+   "turbo",
+   "blackbody",
+   "grayscale"
+  ],
+  "section_mode": [
+   "off",
+   "clipShell",
+   "crinkle",
+   "cap(CAD)",
+   "exactCut(later)"
+  ],
+  "camera_mode": [
+   "perspective",
+   "orthographic"
+  ],
+  "standard_views": [
+   "+X",
+   "-X",
+   "+Y",
+   "-Y",
+   "+Z",
+   "-Z",
+   "iso"
+  ],
+  "aa_mode": [
+   "msaa",
+   "smaa",
+   "none"
+  ]
+ },
+ "formulas": {
+  "triangle_id_non_indexed": "int tri = gl_VertexID / 3; int corner = gl_VertexID % 3;",
+  "texture_index": "ivec2(id % W, id / W) with W = min(4096, gl.capabilities.maxTextureSize), H = ceil(n / W)",
+  "flat_normal": "normalize(cross(dFdx(vWorldPos), dFdy(vWorldPos)))",
+  "edge_aa": "vec3 d = fwidth(vBary); vec3 a = smoothstep(vec3(0), d * linePx, vBary); edge = 1 - min(a.x, min(a.y, a.z))",
+  "band_quantize": "t = (floor(t * bands) + 0.5) / bands",
+  "ortho_zoom_match": "ortho.zoom = (size.height / 2) / (dist * tan(fovDeg * PI / 360))",
+  "near_far": "near = max(R * 1e-3, 1e-4); far = dist + 4R",
+  "grid_section": "section = 10 ** floor(log10(diag / 4)); cell = section / 10",
+  "pick_pixel": "x = floor((clientX - rect.left) * dpr); y = floor((clientY - rect.top) * dpr); setViewOffset(canvas.width, canvas.height, x - N/2, y - N/2, N, N)",
+  "crinkle_keep": "keep[e] = dot(n, centroid[e]) + d >= 0; band: |dot(n, centroid[e]) + d| < 2 * radius[e]",
+  "iso_view": "rotateTo(PI/4, atan(sqrt(2))) // polar 54.74\u00b0"
+ }
+}

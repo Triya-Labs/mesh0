@@ -35,6 +35,8 @@ class JobManager:
         self.versions: dict[str, int] = {}
         self.procs: dict[str, subprocess.Popen] = {}
         self.callbacks: dict[str, Callable[[Job], None]] = {}
+        self.watchdogs: dict[str, threading.Timer] = {}
+        self.timed_out: set[str] = set()
         self.lock = threading.RLock()
 
     # ---- public ------------------------------------------------------------------------------
@@ -46,6 +48,9 @@ class JobManager:
 
     def get(self, job_id: str) -> Job | None:
         return self.jobs.get(job_id)
+
+    def running(self, project_id: str, kind: str | None = None) -> list[Job]:
+        return [j for j in self.jobs.values() if j.project_id == project_id and j.status in ("queued", "running") and (kind is None or j.kind == kind)]
 
     def list(self, project_id: str | None = None) -> list[Job]:
         jobs = list(self.jobs.values())
@@ -76,7 +81,18 @@ class JobManager:
             self._bump(job)
         threading.Thread(target=self._pump, args=(job, proc, job_dir), daemon=True).start()
         threading.Thread(target=self._drain_stderr, args=(job, proc, job_dir), daemon=True).start()
+        # watchdog: a worker that stops talking (e.g. stuck in a native call) is killed at the time limit
+        watchdog = threading.Timer(settings.job_timeout_s, self._timeout, args=(job, proc))
+        watchdog.daemon = True
+        watchdog.start()
+        self.watchdogs[job.id] = watchdog
         return job
+
+    def _timeout(self, job: Job, proc: subprocess.Popen) -> None:
+        if proc.poll() is None:
+            with self.lock:
+                self.timed_out.add(job.id)
+            proc.kill()
 
     def cancel(self, job_id: str) -> Job | None:
         job = self.jobs.get(job_id)
@@ -147,6 +163,11 @@ class JobManager:
                 proc.kill()
         rc = proc.wait()
         with self.lock:
+            wd = self.watchdogs.pop(job.id, None)
+            if wd:
+                wd.cancel()
+            timed_out = timed_out or job.id in self.timed_out
+            self.timed_out.discard(job.id)
             job.finished_at = utcnow()
             job.wall_seconds = round(time.time() - start, 3)
             if job.status == "cancelled":

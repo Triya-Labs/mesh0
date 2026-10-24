@@ -25,7 +25,7 @@ def resolve_sizes(gs: GlobalMeshSettings, diag: float) -> tuple[float, float]:
         # fineness 0 -> 8% of the diagonal, 1 -> 1.2% (log interpolation feels linear to users)
         f = min(1.0, max(0.0, gs.fineness))
         hmax = diag * math.exp(math.log(0.08) + f * (math.log(0.012) - math.log(0.08)))
-        hmin = hmax / 10
+        hmin = hmax / 20  # Ansys: min size factor 0.01 x element size; /20 keeps curvature refinement bounded
     hmin = max(min(hmin, hmax), diag * 1e-6)
     return hmax, hmin
 
@@ -78,6 +78,9 @@ def apply_global(gs: GlobalMeshSettings, diag: float, want_volume: bool) -> dict
         o("Mesh.RecombinationAlgorithm", 1)  # Blossom
         if gs.algorithm_2d in ("auto", "frontal_delaunay", "delaunay", "meshadapt"):
             o("Mesh.Algorithm", 8)
+        if want_volume:
+            # HXT refuses non-triangular surface meshes; Delaunay is the only 3D algorithm that accepts quads
+            o("Mesh.Algorithm3D", 1)
     return {"hmax": hmax, "hmin": hmin}
 
 

@@ -124,9 +124,9 @@ class GlobalMeshSettings(BaseModel):
     fineness: float = Field(default=0.5, ge=0, le=1)
     max_size: float | None = None
     min_size: float | None = None
-    growth_rate: float = Field(default=1.2, ge=1.05, le=3.0)
+    growth_rate: float = Field(default=1.5, ge=1.05, le=3.0)
     capture_curvature: bool = True
-    curvature_normal_angle: float = Field(default=18.0, ge=3, le=90)  # degrees; elements per 2pi = 360/angle
+    curvature_normal_angle: float = Field(default=36.0, ge=3, le=90)  # Ansys "fine" span angle; CFD uses 18  # degrees; elements per 2pi = 360/angle
     capture_proximity: bool = False  # reserved: not implemented in the prototype backend
     algorithm_2d: Algorithm2D = "frontal_delaunay"
     algorithm_3d: Algorithm3D = "hxt"
