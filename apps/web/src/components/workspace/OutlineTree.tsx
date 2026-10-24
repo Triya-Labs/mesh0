@@ -41,23 +41,10 @@ export function OutlineTree() {
   const is = (t: InspectorTarget) => JSON.stringify(inspector) === JSON.stringify(t)
   const isSel = (e: EntityRef) => selected.some((x) => sameEntity(x, e))
 
-  const Section = ({ id, title, icon, right, children }: { id: string; title: string; icon: ReactNode; right?: ReactNode; children: ReactNode }) => (
-    <div className="flex flex-col">
-      <div className="flex items-center h-8 px-2 gap-1.5 sticky top-0 bg-bg-2 z-10">
-        <button className="flex items-center gap-1.5 flex-1 section-title hover:text-fg-1" onClick={() => toggle(id)}>
-          <ChevronRight size={11} className={clsx('transition-transform', open[id] && 'rotate-90')} />
-          {icon}{title}
-        </button>
-        {right}
-      </div>
-      {open[id] && <div className="flex flex-col pb-2">{children}</div>}
-    </div>
-  )
-
   const small = topology?.small_features ?? []
   return (
     <div className="flex flex-col h-full overflow-y-auto overflow-x-hidden text-[12.5px]">
-      <Section id="geometry" title="Geometry" icon={<Box size={12} />} right={small.length > 0 ? <button className="chip text-warning border-warning/30" onClick={() => setDock(true, 'issues')} title="Small features detected"><AlertTriangle size={10} />{small.length}</button> : null}>
+      <Section id="geometry" title="Geometry" icon={<Box size={12} />} open={open} toggle={toggle} right={small.length > 0 ? <button className="chip text-warning border-warning/30" onClick={() => setDock(true, 'issues')} title="Small features detected"><AlertTriangle size={10} />{small.length}</button> : null}>
         {!project?.geometry && <div className="px-4 py-2 text-fg-4 text-[12px]">No geometry yet. Upload a STEP file.</div>}
         {project?.geometry?.status === 'processing' && <div className="px-4 py-2 flex items-center gap-2 text-fg-3"><Spinner /> Processing {project.geometry.filename}…</div>}
         {project?.geometry?.status === 'failed' && <div className="px-4 py-2 text-danger text-[12px]">{project.geometry.error}</div>}
@@ -98,7 +85,7 @@ export function OutlineTree() {
         )}
       </Section>
 
-      <Section id="mesh" title="Mesh" icon={<Hexagon size={12} />}>
+      <Section id="mesh" title="Mesh" icon={<Hexagon size={12} />} open={open} toggle={toggle}>
         <Node depth={1} icon={<Settings2 size={12} />} label="Global settings" selected={is({ kind: 'global' })} onClick={() => inspect({ kind: 'global' })}
           right={<span className="text-fg-4 text-[10.5px] capitalize">{settings.global_settings.element_type.replace('_', ' ')} · {settings.global_settings.element_order === 2 ? 'quadratic' : 'linear'}</span>} />
         <Node depth={1} icon={<Wrench size={12} />} label="Healing & defeaturing" selected={is({ kind: 'healing' })} onClick={() => inspect({ kind: 'healing' })} />
@@ -129,7 +116,7 @@ export function OutlineTree() {
         </Group>
       </Section>
 
-      <Section id="meshes" title="Generated meshes" icon={<Hexagon size={12} />} right={meshes.length ? <Badge>{meshes.length}</Badge> : null}>
+      <Section id="meshes" title="Generated meshes" icon={<Hexagon size={12} />} open={open} toggle={toggle} right={meshes.length ? <Badge>{meshes.length}</Badge> : null}>
         {meshes.length === 0 && <div className="px-4 py-2 text-fg-4 text-[12px]">No meshes yet.</div>}
         {meshes.map((m) => (
           <Node key={m.id} depth={1} icon={<Hexagon size={12} className={m.id === activeMeshId ? 'text-accent' : ''} />} label={m.name}
@@ -137,6 +124,21 @@ export function OutlineTree() {
             right={<span className="text-fg-4 text-[10.5px] mono">{fmtInt(m.num_elements)} el</span>} />
         ))}
       </Section>
+    </div>
+  )
+}
+
+function Section({ id, title, icon, right, children, open, toggle }: { id: string; title: string; icon: ReactNode; right?: ReactNode; children: ReactNode; open: Record<string, boolean>; toggle: (k: string) => void }) {
+  return (
+    <div className="flex flex-col">
+      <div className="flex items-center h-8 px-2 gap-1.5 sticky top-0 bg-bg-2 z-10">
+        <button className="flex items-center gap-1.5 flex-1 section-title hover:text-fg-1" onClick={() => toggle(id)}>
+          <ChevronRight size={11} className={clsx('transition-transform', open[id] && 'rotate-90')} />
+          {icon}{title}
+        </button>
+        {right}
+      </div>
+      {open[id] && <div className="flex flex-col pb-2">{children}</div>}
     </div>
   )
 }
