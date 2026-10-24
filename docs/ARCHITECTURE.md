@@ -118,6 +118,20 @@ revenue lives (see docs/RESEARCH.md, pricing section).
 The estimate uses the same formula on the predicted duration. The ledger stores seconds, cores and the rate
 used so any line can be recomputed by hand. Storage is quoted per GB-month (not yet metered in the prototype).
 
+## Measured performance (this 4-core container, gmsh 4.15.2)
+
+| Case | Elements | gmsh time | Whole job (import → quality → skin → 5 exports → buffers) | Viewer buffer |
+| --- | --- | --- | --- | --- |
+| Bracket, C3D10, defaults | 17 k | 0.3 s | 3.5 s | 1.3 MB |
+| Bracket, C3D10, fineness 50 % (old defaults) | 44 k | 0.9 s | 2.3–7 s | 2.6 MB |
+| Flange, C3D4, manual 1 mm | 667 k | 2.1 s | 11.9 s | 31 MB |
+| Bracket, whole-body prism layers (4 layers) | 99 k (55 k tets + 44 k prisms) | 4.1 s | 5.7 s | – |
+| Bracket, hex by subdivision, C3D8 | 150 k | 1.7 s | 7.0 s | – |
+
+HXT generation is a small fraction of the job; quality metrics, skin extraction (numpy hashing) and the five
+export writers dominate. Writing only the formats a user asks for (lazy export) is the first optimisation for
+the production service; the `.unv` writer alone is 119 MB / several seconds at 667 k elements.
+
 ## Running in production (what changes)
 
 * Replace the JSON file store with Postgres + object storage (S3) — the store module is the only place that
