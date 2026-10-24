@@ -1,0 +1,233 @@
+"""Job manager: one subprocess per gmsh job, JSON-lines IPC, live log + progress, cancellation."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import Any, Callable
+
+from .config import settings
+from .models import Job, JobLogLine, utcnow
+
+GMSH_LINE = re.compile(r"^(Info|Warning|Error|Debug)\s*:\s*(.*)$")
+PCT = re.compile(r"\[\s*(\d+)%\]")
+
+# gmsh phases -> (progress start, progress end); the worker's own events take over after meshing
+PHASES = [
+    ("Meshing 1D", 10, 14, "Meshing edges"),
+    ("Meshing 2D", 14, 26, "Meshing surfaces"),
+    ("Meshing 3D", 26, 56, "Meshing volume"),
+    ("Optimizing mesh", 56, 62, "Optimizing"),
+    ("Meshing order 2", 62, 68, "Adding mid-side nodes"),
+    ("Subdividing", 60, 66, "Subdividing into hexahedra"),
+    ("Optimizing high order", 66, 72, "Optimizing curved elements"),
+]
+
+
+class JobManager:
+    def __init__(self) -> None:
+        self.jobs: dict[str, Job] = {}
+        self.versions: dict[str, int] = {}
+        self.procs: dict[str, subprocess.Popen] = {}
+        self.callbacks: dict[str, Callable[[Job], None]] = {}
+        self.lock = threading.RLock()
+
+    # ---- public ------------------------------------------------------------------------------
+    def create(self, job: Job) -> Job:
+        with self.lock:
+            self.jobs[job.id] = job
+            self.versions[job.id] = 0
+        return job
+
+    def get(self, job_id: str) -> Job | None:
+        return self.jobs.get(job_id)
+
+    def list(self, project_id: str | None = None) -> list[Job]:
+        jobs = list(self.jobs.values())
+        if project_id:
+            jobs = [j for j in jobs if j.project_id == project_id]
+        jobs.sort(key=lambda j: j.created_at, reverse=True)
+        return jobs
+
+    def start(self, job: Job, module: str, job_dir: Path, payload: dict[str, Any], on_done: Callable[[Job], None] | None = None) -> Job:
+        job_dir.mkdir(parents=True, exist_ok=True)
+        (job_dir / "input.json").write_text(json.dumps(payload, default=str))
+        env = dict(os.environ)
+        env.setdefault("OMP_NUM_THREADS", str(job.cpu_cores))
+        env["PYTHONUNBUFFERED"] = "1"
+        proc = subprocess.Popen(
+            [sys.executable, "-m", module, str(job_dir)],
+            cwd=str(Path(__file__).resolve().parent.parent),
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1, env=env,
+        )
+        with self.lock:
+            self.procs[job.id] = proc
+            if on_done:
+                self.callbacks[job.id] = on_done
+            job.status = "running"
+            job.started_at = utcnow()
+            job.phase = "starting"
+            job.message = "Starting worker"
+            self._bump(job)
+        threading.Thread(target=self._pump, args=(job, proc, job_dir), daemon=True).start()
+        threading.Thread(target=self._drain_stderr, args=(job, proc, job_dir), daemon=True).start()
+        return job
+
+    def cancel(self, job_id: str) -> Job | None:
+        job = self.jobs.get(job_id)
+        proc = self.procs.get(job_id)
+        if not job:
+            return None
+        if proc and proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+        with self.lock:
+            if job.status in ("queued", "running"):
+                job.status = "cancelled"
+                job.finished_at = utcnow()
+                job.message = "Cancelled"
+                self._log(job, "Job cancelled by user", "warning")
+                self._bump(job)
+        return job
+
+    def version(self, job_id: str) -> int:
+        return self.versions.get(job_id, 0)
+
+    # ---- internals ---------------------------------------------------------------------------
+    def _bump(self, job: Job) -> None:
+        self.versions[job.id] = self.versions.get(job.id, 0) + 1
+
+    def _log(self, job: Job, text: str, level: str = "info") -> None:
+        job.log.append(JobLogLine(t=time.time(), level=level, text=text))
+        if len(job.log) > 4000:
+            del job.log[: len(job.log) - 4000]
+
+    def _drain_stderr(self, job: Job, proc: subprocess.Popen, job_dir: Path) -> None:
+        tail: list[str] = []
+        assert proc.stderr is not None
+        for line in proc.stderr:
+            tail.append(line.rstrip())
+            if len(tail) > 60:
+                tail.pop(0)
+        (job_dir / "stderr.txt").write_text("\n".join(tail))
+        job.result = job.result or {}
+        if tail and job.status == "failed" and not job.error:
+            job.error = "\n".join(tail[-5:])
+
+    def _pump(self, job: Job, proc: subprocess.Popen, job_dir: Path) -> None:
+        assert proc.stdout is not None
+        start = time.time()
+        timed_out = False
+        for raw in proc.stdout:
+            line = raw.rstrip("\n")
+            if not line:
+                continue
+            with self.lock:
+                if line.startswith("{"):
+                    try:
+                        ev = json.loads(line)
+                    except json.JSONDecodeError:
+                        self._log(job, line)
+                        self._bump(job)
+                        continue
+                    self._handle_event(job, ev)
+                else:
+                    self._handle_gmsh_line(job, line)
+                self._bump(job)
+            if time.time() - start > settings.job_timeout_s and proc.poll() is None:
+                timed_out = True
+                proc.kill()
+        rc = proc.wait()
+        with self.lock:
+            job.finished_at = utcnow()
+            job.wall_seconds = round(time.time() - start, 3)
+            if job.status == "cancelled":
+                pass
+            elif timed_out:
+                job.status = "failed"
+                job.error = f"Job exceeded the {settings.job_timeout_s}s time limit"
+                job.message = "Timed out"
+            elif rc != 0 or job.error:
+                job.status = "failed"
+                job.error = job.error or f"Worker exited with code {rc}"
+                job.message = "Failed"
+                self._log(job, job.error, "error")
+            else:
+                job.status = "succeeded"
+                job.progress = 100.0
+                job.phase = "done"
+            self._bump(job)
+            cb = self.callbacks.pop(job.id, None)
+            self.procs.pop(job.id, None)
+        if cb:
+            try:
+                cb(job)
+            except Exception as e:  # pragma: no cover
+                with self.lock:
+                    job.status = "failed"
+                    job.error = f"Post-processing failed: {e}"
+                    self._log(job, job.error, "error")
+                    self._bump(job)
+        try:
+            (job_dir / "job.json").write_text(job.model_dump_json())
+        except Exception:
+            pass
+
+    def _handle_event(self, job: Job, ev: dict[str, Any]) -> None:
+        kind = ev.get("event")
+        if kind == "progress":
+            job.progress = max(job.progress, float(ev.get("progress", job.progress)))
+            job.phase = ev.get("phase", job.phase)
+            job.message = ev.get("message", job.message)
+            if job.message:
+                self._log(job, job.message)
+        elif kind == "log":
+            self._log(job, str(ev.get("text", "")), ev.get("level", "info"))
+        elif kind == "result":
+            job.result = {k: v for k, v in ev.items() if k not in ("event", "t")}
+        elif kind == "error":
+            job.error = str(ev.get("error"))
+            tb = ev.get("traceback")
+            if tb:
+                for l in str(tb).splitlines()[-12:]:
+                    self._log(job, l, "debug")
+            self._log(job, job.error, "error")
+
+    def _handle_gmsh_line(self, job: Job, line: str) -> None:
+        m = GMSH_LINE.match(line)
+        if not m:
+            self._log(job, line, "debug")
+            return
+        level = {"Info": "info", "Warning": "warning", "Error": "error", "Debug": "debug"}[m.group(1)]
+        text = m.group(2)
+        self._log(job, text, level)
+        for key, lo, hi, label in PHASES:
+            if text.startswith(key) and job.progress < hi:
+                pm = PCT.search(text)
+                frac = int(pm.group(1)) / 100.0 if pm else 0.0
+                job.progress = max(job.progress, lo + (hi - lo) * frac)
+                job.phase = key.lower().replace(" ", "_")
+                job.message = label
+                break
+        else:
+            pm = PCT.search(text)
+            if pm and job.phase in {p[0].lower().replace(" ", "_") for p in PHASES}:
+                for key, lo, hi, _ in PHASES:
+                    if key.lower().replace(" ", "_") == job.phase:
+                        job.progress = max(job.progress, lo + (hi - lo) * int(pm.group(1)) / 100.0)
+                        break
+        if text.startswith("Done meshing 3D"):
+            job.progress = max(job.progress, 56)
+        if text.startswith("Done meshing order 2"):
+            job.progress = max(job.progress, 68)
+
+
+manager = JobManager()

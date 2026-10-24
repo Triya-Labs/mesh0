@@ -1,0 +1,314 @@
+"""Geometry job: import -> heal -> topology report -> small-feature detection -> viewport tessellation.
+
+Usage: python -m mesh0_mesher.worker.geometry_worker <job_dir>
+job_dir/input.json: {"source_path": str, "filename": str, "healing": HealingSettings, "out_dir": str}
+Writes out_dir/topology.json and out_dir/tess.m0b; emits JSON-lines events on stdout.
+"""
+from __future__ import annotations
+
+import json
+import math
+import sys
+import time
+import traceback
+from pathlib import Path
+
+import numpy as np
+
+from ..models import HealingSettings
+from . import ipc
+from .binary import pack
+from .geometry_io import entity_name, init_gmsh, load_geometry, model_bbox
+
+
+def _mass(dim: int, tag: int) -> float:
+    try:
+        import gmsh
+
+        return float(gmsh.model.occ.getMass(dim, tag))
+    except Exception:
+        return 0.0
+
+
+def _center(dim: int, tag: int) -> list[float]:
+    import gmsh
+
+    try:
+        return [float(v) for v in gmsh.model.occ.getCenterOfMass(dim, tag)]
+    except Exception:
+        bb = gmsh.model.getBoundingBox(dim, tag)
+        return [(bb[0] + bb[3]) / 2, (bb[1] + bb[4]) / 2, (bb[2] + bb[5]) / 2]
+
+
+def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: dict) -> dict:
+    import gmsh
+
+    bbox, diag = model_bbox()
+    bodies, faces, edges, vertices = [], [], [], []
+    body_of_face: dict[int, list[int]] = {}
+    is_cad = notes.get("source_kind") == "cad"
+
+    vol_ents = gmsh.model.getEntities(3)
+    for i, (d, t) in enumerate(vol_ents):
+        bnd = gmsh.model.getBoundary([(d, t)], combined=False, oriented=False, recursive=False)
+        ftags = sorted({abs(x[1]) for x in bnd})
+        # combined=False: shared edges would cancel out in a combined boundary of a closed shell
+        ebnd = gmsh.model.getBoundary([(2, f) for f in ftags], combined=False, oriented=False, recursive=False)
+        etags = sorted({abs(x[1]) for x in ebnd})
+        for f in ftags:
+            body_of_face.setdefault(f, []).append(t)
+        area = sum(_mass(2, f) for f in ftags) if is_cad else 0.0
+        bodies.append({
+            "tag": t,
+            "name": entity_name(d, t, f"Body {i + 1}"),
+            "volume": _mass(3, t) if is_cad else 0.0,
+            "area": area,
+            "bbox": [float(v) for v in gmsh.model.getBoundingBox(d, t)],
+            "centroid": _center(d, t) if is_cad else [0, 0, 0],
+            "face_tags": ftags,
+            "edge_tags": etags,
+        })
+
+    for d, t in gmsh.model.getEntities(2):
+        down = gmsh.model.getBoundary([(d, t)], combined=False, oriented=False, recursive=False)
+        faces.append({
+            "tag": t,
+            "type": gmsh.model.getType(d, t),
+            "area": _mass(2, t) if is_cad else 0.0,
+            "body_tags": body_of_face.get(t, []),
+            "edge_tags": sorted({abs(x[1]) for x in down}),
+            "bbox": [float(v) for v in gmsh.model.getBoundingBox(d, t)],
+        })
+
+    for d, t in gmsh.model.getEntities(1):
+        up, down = gmsh.model.getAdjacencies(d, t)
+        edges.append({
+            "tag": t,
+            "type": gmsh.model.getType(d, t),
+            "length": _mass(1, t) if is_cad else 0.0,
+            "face_tags": [int(x) for x in up],
+            "vertex_tags": [int(x) for x in down],
+        })
+
+    for d, t in gmsh.model.getEntities(0):
+        up, _ = gmsh.model.getAdjacencies(d, t)
+        bb = gmsh.model.getBoundingBox(d, t)
+        vertices.append({"tag": t, "xyz": [float(bb[0]), float(bb[1]), float(bb[2])], "edge_tags": [int(x) for x in up]})
+
+    # ---- small feature detection -------------------------------------------------------
+    thr = healing.small_feature_fraction * diag
+    small = []
+    if is_cad:
+        for e in edges:
+            if 0 < e["length"] < thr:
+                small.append({
+                    "kind": "short_edge", "dim": 1, "tag": e["tag"], "value": e["length"], "threshold": thr,
+                    "hint": "Short edge forces tiny elements nearby. Consider merging adjacent faces (virtual topology) or a local minimum size.",
+                })
+        for f in faces:
+            if f["area"] <= 0:
+                continue
+            perim = sum(next((e["length"] for e in edges if e["tag"] == et), 0.0) for et in f["edge_tags"])
+            if f["area"] < thr * thr:
+                small.append({
+                    "kind": "small_face", "dim": 2, "tag": f["tag"], "value": f["area"], "threshold": thr * thr,
+                    "hint": "Very small face. It will be captured by small elements; merge it into a neighbour if it is not structurally relevant.",
+                })
+            elif perim > 0 and f["area"] / (perim * perim) < 0.006:
+                small.append({
+                    "kind": "sliver_face", "dim": 2, "tag": f["tag"], "value": f["area"] / (perim * perim), "threshold": 0.006,
+                    "hint": "Sliver face (very high aspect ratio). Expect poorly shaped elements unless it is merged or refined.",
+                })
+        for b in bodies:
+            if 0 < b["volume"] < thr ** 3:
+                small.append({
+                    "kind": "tiny_body", "dim": 3, "tag": b["tag"], "value": b["volume"], "threshold": thr ** 3,
+                    "hint": "Tiny body; probably a modelling artefact.",
+                })
+
+    # ---- suggested sizing ------------------------------------------------------------
+    sugg_max = diag * 0.04
+    sugg_min = sugg_max / 10
+    total_volume = sum(b["volume"] for b in bodies)
+    suggested = {
+        "max_size": round(sugg_max, 4),
+        "min_size": round(sugg_min, 4),
+        "curvature_normal_angle": 18.0,
+        "growth_rate": 1.2,
+        "estimated_elements_default": int(total_volume / (0.14 * (sugg_max * 0.65) ** 3)) if total_volume > 0 else 0,
+    }
+
+    return {
+        "source_filename": filename,
+        "format": fmt,
+        "units": "mm",
+        "bbox": bbox,
+        "diagonal": diag,
+        "bodies": bodies,
+        "faces": faces,
+        "edges": edges,
+        "vertices": vertices,
+        "small_features": small,
+        "healing_applied": healing.model_dump(),
+        "stats": {
+            "bodies": len(bodies), "faces": len(faces), "edges": len(edges), "vertices": len(vertices),
+            "volume": total_volume, "area": sum(b["area"] for b in bodies),
+            "small_features": len(small), "fragmented": bool(notes.get("fragmented", False)),
+            "source_kind": notes.get("source_kind", "cad"),
+        },
+        "suggested": suggested,
+        "warnings": list(notes.get("warnings", [])),
+    }
+
+
+def tessellate(diag: float) -> tuple[dict[str, np.ndarray], dict]:
+    """Coarse curvature-adapted surface mesh used only for display + picking."""
+    import gmsh
+
+    gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", 40)
+    gmsh.option.setNumber("Mesh.MeshSizeMax", diag / 30)
+    gmsh.option.setNumber("Mesh.MeshSizeMin", diag / 1500)
+    gmsh.option.setNumber("Mesh.MeshSizeExtendFromBoundary", 1)
+    gmsh.option.setNumber("Mesh.Algorithm", 6)
+    gmsh.option.setNumber("Mesh.ElementOrder", 1)
+    gmsh.option.setNumber("Mesh.Optimize", 0)
+    gmsh.model.mesh.generate(2)
+
+    positions, normals, indices, face_of_vertex = [], [], [], []
+    face_ranges = []
+    vcount = 0
+    icount = 0
+    for d, f in gmsh.model.getEntities(2):
+        try:
+            ntags, coords, params = gmsh.model.mesh.getNodes(2, f, includeBoundary=True, returnParametricCoord=True)
+        except Exception:
+            continue
+        if len(ntags) == 0:
+            continue
+        coords = np.asarray(coords, dtype=np.float64).reshape(-1, 3)
+        local = {int(t): i for i, t in enumerate(ntags)}
+        etypes, etags, enodes = gmsh.model.mesh.getElements(2, f)
+        tris = []
+        for et, en in zip(etypes, enodes):
+            en = np.asarray(en, dtype=np.int64)
+            if et == 2:
+                tris.append(en.reshape(-1, 3))
+            elif et == 3:
+                q = en.reshape(-1, 4)
+                tris.append(np.concatenate([q[:, [0, 1, 2]], q[:, [0, 2, 3]]], axis=0))
+        if not tris:
+            continue
+        tri = np.concatenate(tris, axis=0)
+        tri_local = np.vectorize(local.get)(tri)
+        # normals from parametrisation, oriented to agree with the triangle winding
+        try:
+            nrm = np.asarray(gmsh.model.getNormal(f, params), dtype=np.float64).reshape(-1, 3)
+            if nrm.shape[0] != coords.shape[0]:
+                raise ValueError
+        except Exception:
+            nrm = np.zeros_like(coords)
+        p0, p1, p2 = coords[tri_local[:, 0]], coords[tri_local[:, 1]], coords[tri_local[:, 2]]
+        fn = np.cross(p1 - p0, p2 - p0)
+        # accumulate geometric normals for vertices lacking a parametric normal
+        acc = np.zeros_like(coords)
+        for k in range(3):
+            np.add.at(acc, tri_local[:, k], fn)
+        bad = np.linalg.norm(nrm, axis=1) < 1e-12
+        nrm[bad] = acc[bad]
+        agree = np.sum(fn * (nrm[tri_local[:, 0]] + nrm[tri_local[:, 1]] + nrm[tri_local[:, 2]]), axis=1)
+        if np.sum(agree) < 0:
+            nrm = -nrm
+        lens = np.linalg.norm(nrm, axis=1)
+        lens[lens == 0] = 1
+        nrm = nrm / lens[:, None]
+
+        positions.append(coords.astype(np.float32))
+        normals.append(nrm.astype(np.float32))
+        indices.append((tri_local + vcount).astype(np.uint32).ravel())
+        face_of_vertex.append(np.full(coords.shape[0], f, dtype=np.uint32))
+        face_ranges.append({"tag": int(f), "start": int(icount), "count": int(tri_local.size)})
+        vcount += coords.shape[0]
+        icount += tri_local.size
+
+    edge_pos, edge_ids, edge_ranges = [], [], []
+    ecount = 0
+    for d, e in gmsh.model.getEntities(1):
+        etypes, etags, enodes = gmsh.model.mesh.getElements(1, e)
+        segs = [np.asarray(en, dtype=np.int64).reshape(-1, 2) for et, en in zip(etypes, enodes) if et == 1]
+        if not segs:
+            continue
+        seg = np.concatenate(segs, axis=0)
+        ntags, coords, _ = gmsh.model.mesh.getNodes(1, e, includeBoundary=True)
+        local = {int(t): i for i, t in enumerate(ntags)}
+        coords = np.asarray(coords, dtype=np.float64).reshape(-1, 3)
+        idx = np.vectorize(local.get)(seg)
+        pts = coords[idx.ravel()]
+        edge_pos.append(pts.astype(np.float32))
+        edge_ids.append(np.full(pts.shape[0], e, dtype=np.uint32))
+        edge_ranges.append({"tag": int(e), "start": int(ecount), "count": int(pts.shape[0])})
+        ecount += pts.shape[0]
+
+    vert_pos, vert_tags = [], []
+    for d, v in gmsh.model.getEntities(0):
+        bb = gmsh.model.getBoundingBox(d, v)
+        vert_pos.append([bb[0], bb[1], bb[2]])
+        vert_tags.append(v)
+
+    def cat(parts, dtype, width):
+        if not parts:
+            return np.zeros((0, width) if width > 1 else (0,), dtype=dtype)
+        return np.concatenate(parts, axis=0).astype(dtype)
+
+    buffers = {
+        "positions": cat(positions, np.float32, 3),
+        "normals": cat(normals, np.float32, 3),
+        "indices": cat(indices, np.uint32, 1),
+        "faceId": cat(face_of_vertex, np.uint32, 1),
+        "edgePositions": cat(edge_pos, np.float32, 3),
+        "edgeId": cat(edge_ids, np.uint32, 1),
+        "vertexPositions": np.asarray(vert_pos, dtype=np.float32).reshape(-1, 3),
+        "vertexTag": np.asarray(vert_tags, dtype=np.uint32),
+    }
+    meta = {"kind": "tessellation", "faces": face_ranges, "edges": edge_ranges, "triangles": int(icount // 3)}
+    return buffers, meta
+
+
+def main(job_dir: str) -> None:
+    import gmsh
+
+    t0 = time.time()
+    inp = json.loads(Path(job_dir, "input.json").read_text())
+    healing = HealingSettings.model_validate(inp.get("healing", {}))
+    out_dir = Path(inp["out_dir"])
+    out_dir.mkdir(parents=True, exist_ok=True)
+    init_gmsh(threads=inp.get("threads", 2))
+    try:
+        gmsh.model.add("geometry")
+        ipc.progress(5, "import", f"Importing {inp['filename']}")
+        notes = load_geometry(inp["source_path"], healing)
+        for w in notes.get("warnings", []):
+            ipc.log(w, "warning")
+        ipc.progress(35, "topology", "Analysing topology")
+        topo = analyze_topology(inp["filename"], notes["format"], healing, notes)
+        ipc.log(f"Topology: {topo['stats']['bodies']} bodies, {topo['stats']['faces']} faces, {topo['stats']['edges']} edges, "
+                f"{topo['stats']['small_features']} small features flagged")
+        ipc.progress(55, "tessellate", "Tessellating for display")
+        buffers, meta = tessellate(topo["diagonal"])
+        meta["bbox"] = topo["bbox"]
+        (out_dir / "tess.m0b").write_bytes(pack(buffers, meta))
+        (out_dir / "topology.json").write_text(json.dumps(topo))
+        ipc.progress(100, "done", "Geometry ready")
+        ipc.result(topology_path=str(out_dir / "topology.json"), tess_path=str(out_dir / "tess.m0b"),
+                   stats=topo["stats"], seconds=round(time.time() - t0, 3), triangles=meta["triangles"])
+    except Exception as e:  # report and exit non-zero
+        ipc.error(f"{type(e).__name__}: {e}", traceback=traceback.format_exc())
+        sys.exit(2)
+    finally:
+        try:
+            gmsh.finalize()
+        except Exception:
+            pass
+
+
+if __name__ == "__main__":
+    main(sys.argv[1])

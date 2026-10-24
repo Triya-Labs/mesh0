@@ -1,0 +1,84 @@
+import { Calculator, Hexagon, Loader2, Square } from 'lucide-react'
+import { useEffect } from 'react'
+import { fmtCredits, fmtDuration, fmtInt, fmtUsd } from '../../lib/format'
+import { activeJob, useWorkspace } from '../../store/workspace'
+import { ProgressBar, Tooltip } from '../ui'
+
+/** Transparent-cost "Generate" card: estimate before you pay, live meter while it runs. */
+export function GenerateCard() {
+  const topology = useWorkspace((s) => s.topology)
+  const estimate = useWorkspace((s) => s.estimate)
+  const estimateStale = useWorkspace((s) => s.estimateStale)
+  const estimateJobId = useWorkspace((s) => s.estimateJobId)
+  const estimating = useWorkspace((s) => (s.estimateJobId ? ['queued', 'running'].includes(s.jobs[s.estimateJobId]?.status ?? '') : false))
+  const job = useWorkspace(activeJob)
+  const gs = useWorkspace((s) => s.settings.global_settings)
+  const { runEstimate, generateMesh, cancelJob } = useWorkspace.getState()
+  const running = !!job && job.kind === 'mesh' && (job.status === 'running' || job.status === 'queued')
+  const ready = !!topology
+
+  // auto-estimate once the geometry is ready or settings changed (debounced)
+  useEffect(() => {
+    if (!ready || !estimateStale || estimating || running) return
+    const t = setTimeout(() => void runEstimate(), 1200)
+    return () => clearTimeout(t)
+  }, [ready, estimateStale, estimating, running, runEstimate, estimateJobId])
+
+  return (
+    <div className="border-t border-line-1 bg-bg-2 p-3 flex flex-col gap-2.5">
+      <div className="flex items-center justify-between">
+        <span className="section-title flex items-center gap-1.5"><Calculator size={12} /> Cost estimate</span>
+        <button className="btn-ghost btn-sm" disabled={!ready || estimating} onClick={() => runEstimate()}>{estimating ? <Loader2 size={12} className="spin" /> : null} {estimateStale ? 'Re-estimate' : 'Refresh'}</button>
+      </div>
+      <div className={`grid grid-cols-4 gap-2 transition-opacity ${estimateStale && !estimating ? 'opacity-60' : ''}`}>
+        <Cell label="Elements" value={estimate ? `~${fmtInt(estimate.elements)}` : '–'} />
+        <Cell label="Nodes" value={estimate ? `~${fmtInt(estimate.nodes)}` : '–'} />
+        <Cell label="Time" value={estimate ? `~${fmtDuration(estimate.seconds)}` : '–'} sub={estimate ? `${estimate.cores} cores` : ''} />
+        <Cell label="Cost" value={estimate ? fmtCredits(estimate.credits) : '–'} sub={estimate ? fmtUsd(estimate.usd) : ''} accent />
+      </div>
+      {estimate?.warnings.map((w, i) => <div key={i} className="text-[11px] text-warning">{w}</div>)}
+      {estimate && (
+        <Tooltip label={`rate ${estimate.breakdown.rate_credits_per_core_second} cr / core·s · generation ${estimate.breakdown.generation}s · 2nd order ${estimate.breakdown.second_order}s · export ${estimate.breakdown.export}s`}>
+          <div className="text-[10.5px] text-fg-4 cursor-help">Billed on actual wall-clock × cores. Estimate is an upper-ish bound; you pay the metered time.</div>
+        </Tooltip>
+      )}
+      {running ? (
+        <div className="flex flex-col gap-1.5">
+          <div className="flex items-center justify-between text-[12px]"><span className="text-fg-2">{job.message || job.phase}</span><span className="mono text-fg-3">{Math.round(job.progress)}%</span></div>
+          <ProgressBar value={job.progress} />
+          <div className="flex items-center justify-between text-[11px] text-fg-4"><span>{job.cpu_cores} cores · <LiveMeter startedAt={job.started_at} cores={job.cpu_cores} /></span>
+            <button className="btn-danger btn-sm" onClick={() => cancelJob(job.id)}><Square size={10} /> Cancel</button></div>
+        </div>
+      ) : (
+        <button className="btn-primary w-full h-9 text-[13px]" disabled={!ready || estimate?.too_large} onClick={() => generateMesh()}>
+          <Hexagon size={14} /> Generate mesh
+          <span className="ml-1 text-[11px] opacity-80 font-normal">{gs.element_type === 'tetrahedral' ? (gs.element_order === 2 ? 'C3D10' : 'C3D4') : gs.element_type === 'hexahedral' ? (gs.element_order === 2 ? 'C3D20' : 'C3D8') : 'shell'}</span>
+        </button>
+      )}
+    </div>
+  )
+}
+
+function Cell({ label, value, sub, accent }: { label: string; value: string; sub?: string; accent?: boolean }) {
+  return (
+    <div className="flex flex-col min-w-0">
+      <span className="text-[10px] uppercase tracking-[0.06em] text-fg-4 font-semibold">{label}</span>
+      <span className={`mono text-[13px] truncate ${accent ? 'text-accent' : 'text-fg-1'}`}>{value}</span>
+      {sub && <span className="text-[10.5px] text-fg-4 truncate">{sub}</span>}
+    </div>
+  )
+}
+
+function LiveMeter({ startedAt, cores }: { startedAt: string | null; cores: number }) {
+  const rate = 0.004
+  const s = startedAt ? (Date.now() - new Date(startedAt).getTime()) / 1000 : 0
+  useTick()
+  return <span className="mono">{fmtDuration(Math.max(0, s))} · {fmtCredits(Math.max(0.05, s * cores * rate))}</span>
+}
+
+function useTick() {
+  const [, force] = useReducerTick()
+  useEffect(() => { const t = setInterval(force, 500); return () => clearInterval(t) }, [force])
+}
+import { useReducer } from 'react'
+function useReducerTick() { return useReducer((x: number) => x + 1, 0) }

@@ -1,0 +1,20 @@
+[project]
+name = "mesh0-mesher"
+version = "0.1.0"
+description = "mesh0 meshing service: geometry processing and FE meshing on gmsh/OpenCASCADE"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.30",
+  "gmsh>=4.13",
+  "numpy>=1.26",
+  "python-multipart>=0.0.9",
+  "pydantic>=2.7",
+  "pydantic-settings>=2.3",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "httpx>=0.27"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

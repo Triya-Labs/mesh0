@@ -1,0 +1,197 @@
+"""Mesh jobs, estimates, results, exports."""
+from __future__ import annotations
+
+import json
+import shutil
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+
+from .. import pricing, store
+from ..config import settings
+from ..jobs import manager
+from ..models import Estimate, Job, LedgerEntry, MeshSettings, MeshSummary, new_id, utcnow
+from ..worker.mesh_worker import EXPORTS
+
+router = APIRouter(prefix="/api", tags=["meshes"])
+
+
+class MeshRequest(BaseModel):
+    name: str | None = None
+    settings: MeshSettings | None = None  # defaults to the project's saved settings
+
+
+def _project(pid: str):
+    p = store.get_project(pid)
+    if not p:
+        raise HTTPException(404, "Project not found")
+    if not p.geometry or p.geometry.status != "ready":
+        raise HTTPException(409, "Geometry is not ready")
+    return p
+
+
+def _body_names(pid: str) -> dict[str, str]:
+    f = store.geometry_dir(pid) / "topology.json"
+    if not f.exists():
+        return {}
+    topo = json.loads(f.read_text())
+    return {str(b["tag"]): b["name"] for b in topo.get("bodies", [])}
+
+
+def _payload(p, ms: MeshSettings, out_dir: Path, mode: str, name: str) -> dict[str, Any]:
+    ms.global_settings.threads = min(ms.global_settings.threads, settings.max_threads)
+    return {
+        "source_path": str(store.geometry_dir(p.id) / f"source{p.geometry.format}"),
+        "filename": p.geometry.filename, "settings": ms.model_dump(), "out_dir": str(out_dir), "mode": mode,
+        "body_names": _body_names(p.id), "mesh_name": name,
+    }
+
+
+@router.post("/projects/{pid}/estimate", status_code=202)
+def estimate(pid: str, body: MeshRequest) -> Job:
+    p = _project(pid)
+    ms = body.settings or p.mesh_settings
+    job = Job(project_id=pid, kind="estimate", cpu_cores=ms.global_settings.threads)
+    manager.create(job)
+    out_dir = store.jobs_dir(pid) / job.id / "out"
+
+    def done(j: Job) -> None:
+        if j.status != "succeeded" or not j.result:
+            return
+        est = j.result.get("estimate", {})
+        gs = ms.global_settings
+        e = pricing.estimate(est.get("elements", 0), est.get("nodes", 0), est.get("surface_elements", 0), gs.threads,
+                             gs.algorithm_3d, gs.element_order, gs.element_type, j.result.get("warnings"))
+        e["hmax"], e["hmin"] = est.get("hmax"), est.get("hmin")
+        j.result = {"estimate": e}
+        j.estimate_credits = e["credits"]
+        shutil.rmtree(out_dir, ignore_errors=True)
+
+    manager.start(job, "mesh0_mesher.worker.mesh_worker", store.jobs_dir(pid) / job.id, _payload(p, ms, out_dir, "estimate", "estimate"), done)
+    return job
+
+
+@router.post("/projects/{pid}/meshes", status_code=202)
+def create_mesh(pid: str, body: MeshRequest) -> Job:
+    p = _project(pid)
+    ms = body.settings or p.mesh_settings
+    if body.settings:
+        p.mesh_settings = body.settings
+        store.save_project(p)
+    acc = store.get_account()
+    if acc.balance_credits <= 0:
+        raise HTTPException(402, "Insufficient credits")
+    mid = new_id("msh")
+    name = body.name or f"Mesh {len(p.mesh_ids) + 1}"
+    job = Job(project_id=pid, kind="mesh", cpu_cores=ms.global_settings.threads)
+    manager.create(job)
+    out_dir = store.mesh_dir(pid, mid)
+
+    def done(j: Job) -> None:
+        proj = store.get_project(pid)
+        if not proj:
+            return
+        if j.status == "succeeded" and j.result and "summary" in j.result:
+            s = j.result["summary"]
+            credits = pricing.credits_for(j.wall_seconds, j.cpu_cores)
+            summary = MeshSummary(
+                id=mid, project_id=pid, name=name, created_at=utcnow(), settings=ms,
+                num_nodes=s["num_nodes"], num_elements=s["num_elements"], element_counts=s["element_counts"], per_body=s["per_body"],
+                quality=s["quality"], worst_elements=s["worst_elements"], wall_seconds=j.wall_seconds, cpu_cores=j.cpu_cores,
+                cost_credits=credits, exports=s["exports"], warnings=s.get("warnings", []), bbox=s.get("bbox", []),
+            )
+            store.save_mesh_summary(summary)
+            proj.mesh_ids.append(mid)
+            store.save_project(proj)
+            store.charge(LedgerEntry(project_id=pid, job_id=j.id, kind="mesh", credits=-credits,
+                                     description=f"Mesh '{name}' - {s['num_elements']:,} elements",
+                                     detail={"wall_seconds": j.wall_seconds, "cores": j.cpu_cores,
+                                             "rate": settings.mesh_credits_per_core_second, "mesh_id": mid}))
+            j.cost_credits = credits
+            j.result = {"mesh_id": mid, "summary": {k: v for k, v in s.items() if k not in ("worst_elements",)}, "credits": credits}
+        else:
+            shutil.rmtree(out_dir, ignore_errors=True)
+
+    manager.start(job, "mesh0_mesher.worker.mesh_worker", store.jobs_dir(pid) / job.id, _payload(p, ms, out_dir, "mesh", name), done)
+    return job
+
+
+@router.get("/projects/{pid}/meshes")
+def list_meshes(pid: str) -> list[MeshSummary]:
+    if not store.get_project(pid):
+        raise HTTPException(404, "Project not found")
+    return store.list_mesh_summaries(pid)
+
+
+@router.get("/projects/{pid}/meshes/{mid}")
+def get_mesh(pid: str, mid: str) -> MeshSummary:
+    s = store.get_mesh_summary(pid, mid)
+    if not s:
+        raise HTTPException(404, "Mesh not found")
+    return s
+
+
+@router.patch("/projects/{pid}/meshes/{mid}")
+def rename_mesh(pid: str, mid: str, body: dict[str, Any]) -> MeshSummary:
+    s = store.get_mesh_summary(pid, mid)
+    if not s:
+        raise HTTPException(404, "Mesh not found")
+    if "name" in body:
+        s.name = str(body["name"])
+    store.save_mesh_summary(s)
+    return s
+
+
+@router.delete("/projects/{pid}/meshes/{mid}", status_code=204)
+def delete_mesh(pid: str, mid: str) -> None:
+    store.delete_mesh(pid, mid)
+
+
+@router.get("/projects/{pid}/meshes/{mid}/buffer")
+def mesh_buffer(pid: str, mid: str) -> Any:
+    f = store.mesh_dir(pid, mid) / "mesh.m0b"
+    if not f.exists():
+        raise HTTPException(404, "Mesh buffer not found")
+    return FileResponse(f, media_type="application/octet-stream")
+
+
+@router.get("/projects/{pid}/meshes/{mid}/export/{fmt}")
+def export_mesh(pid: str, mid: str, fmt: str) -> Any:
+    if fmt not in EXPORTS:
+        raise HTTPException(400, f"Unknown format {fmt}. Available: {', '.join(EXPORTS)}")
+    s = store.get_mesh_summary(pid, mid)
+    f = store.mesh_dir(pid, mid) / EXPORTS[fmt]
+    if not s or not f.exists():
+        raise HTTPException(404, "Export not found")
+    stem = "".join(c if c.isalnum() or c in "-_" else "_" for c in s.name) or "mesh"
+    return FileResponse(f, filename=f"{stem}.{fmt}", media_type="application/octet-stream")
+
+
+# ---- jobs -----------------------------------------------------------------------------------
+@router.get("/jobs")
+def list_jobs(project_id: str | None = None) -> list[Job]:
+    return [j.model_copy(update={"log": j.log[-5:]}) for j in manager.list(project_id)]
+
+
+@router.get("/jobs/{job_id}")
+def get_job(job_id: str, since: int = 0) -> Any:
+    j = manager.get(job_id)
+    if not j:
+        raise HTTPException(404, "Job not found")
+    data = j.model_dump()
+    data["log"] = [l.model_dump() for l in j.log[since:]]
+    data["log_offset"] = since
+    data["log_total"] = len(j.log)
+    data["version"] = manager.version(job_id)
+    return data
+
+
+@router.post("/jobs/{job_id}/cancel")
+def cancel_job(job_id: str) -> Job:
+    j = manager.cancel(job_id)
+    if not j:
+        raise HTTPException(404, "Job not found")
+    return j

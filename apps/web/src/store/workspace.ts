@@ -1,0 +1,483 @@
+/** Workspace state: project, geometry, selection, mesh settings draft, jobs, meshes and display options. */
+import { create } from 'zustand'
+import { api } from '../lib/api'
+import { parseM0B, type MeshBuffers, type Tessellation } from '../lib/m0b'
+import {
+  DEFAULT_SETTINGS, uid,
+  type EntityRef, type Estimate, type GeometryTopology, type GlobalMeshSettings, type HealingSettings, type InflationControl, type Job,
+  type MeshSettings, type MeshSummary, type NamedSelection, type Project, type RefinementRegion, type SizingControl,
+} from '../lib/types'
+
+export type SelectionMode = 'body' | 'face' | 'edge' | 'vertex'
+export type InspectorTarget =
+  | { kind: 'project' }
+  | { kind: 'geometry' }
+  | { kind: 'body'; tag: number }
+  | { kind: 'entity'; ref: EntityRef }
+  | { kind: 'global' }
+  | { kind: 'healing' }
+  | { kind: 'sizing'; id: string }
+  | { kind: 'inflation'; id: string }
+  | { kind: 'region'; id: string }
+  | { kind: 'selection'; id: string }
+  | { kind: 'mesh'; id: string }
+
+export type DockTab = 'log' | 'statistics' | 'quality' | 'issues'
+export type ClipAxis = 'x' | 'y' | 'z'
+
+export interface DisplayState {
+  mode: 'geometry' | 'mesh'
+  shaded: boolean
+  showEdges: boolean
+  showMeshEdges: boolean
+  transparent: boolean
+  showGrid: boolean
+  qualityMetric: string | null
+  showWorst: boolean
+  clip: { enabled: boolean; axis: ClipAxis; offset: number; flip: boolean }
+  hiddenBodies: number[]
+}
+
+export interface Toast { id: string; kind: 'info' | 'success' | 'error' | 'warning'; title: string; detail?: string }
+
+export const entityKey = (e: EntityRef) => `${e.dim}:${e.tag}`
+export const sameEntity = (a: EntityRef | null, b: EntityRef | null) => !!a && !!b && a.dim === b.dim && a.tag === b.tag
+
+interface WorkspaceState {
+  projectId: string | null
+  project: Project | null
+  topology: GeometryTopology | null
+  tessellation: Tessellation | null
+  geometryLoading: boolean
+  geometryError: string | null
+
+  selectionMode: SelectionMode
+  selected: EntityRef[]
+  hovered: EntityRef | null
+  inspector: InspectorTarget
+  focusRequest: { bbox: number[] | null; nonce: number }
+
+  settings: MeshSettings
+  settingsDirty: boolean
+
+  jobs: Record<string, Job>
+  activeJobId: string | null
+  watchers: Record<string, () => void>
+
+  estimate: Estimate | null
+  estimateJobId: string | null
+  estimateStale: boolean
+
+  meshes: MeshSummary[]
+  activeMeshId: string | null
+  meshBuffers: MeshBuffers | null
+  meshLoading: { loaded: number; total: number } | null
+
+  display: DisplayState
+  dockOpen: boolean
+  dockTab: DockTab
+  leftOpen: boolean
+  rightOpen: boolean
+  toasts: Toast[]
+
+  // actions
+  openProject(id: string): Promise<void>
+  refreshProject(): Promise<void>
+  loadGeometry(): Promise<void>
+  reprocess(h: HealingSettings): Promise<void>
+  uploadGeometry(file: File): Promise<void>
+  setSelectionMode(m: SelectionMode): void
+  hover(e: EntityRef | null): void
+  select(e: EntityRef | null, additive?: boolean): void
+  setSelected(list: EntityRef[]): void
+  clearSelection(): void
+  inspect(t: InspectorTarget): void
+  focus(bbox: number[] | null): void
+  toggleBodyHidden(tag: number): void
+
+  updateGlobal(p: Partial<GlobalMeshSettings>): void
+  updateHealing(p: Partial<HealingSettings>): void
+  addSizing(kind?: SizingControl['kind']): string
+  addInflation(): string
+  addRegion(shape?: RefinementRegion['shape']): string
+  addNamedSelection(): string
+  updateSizing(id: string, p: Partial<SizingControl>): void
+  updateInflation(id: string, p: Partial<InflationControl>): void
+  updateRegion(id: string, p: Partial<RefinementRegion>): void
+  updateNamedSelection(id: string, p: Partial<NamedSelection>): void
+  removeControl(kind: 'sizing' | 'inflation' | 'region' | 'selection', id: string): void
+  assignSelectionTo(kind: 'sizing' | 'inflation' | 'selection', id: string, replace?: boolean): void
+  saveSettings(): Promise<void>
+
+  runEstimate(): Promise<void>
+  generateMesh(name?: string): Promise<void>
+  cancelJob(id: string): Promise<void>
+  watchJob(job: Job): void
+  loadMeshes(): Promise<void>
+  openMesh(id: string | null): Promise<void>
+  deleteMesh(id: string): Promise<void>
+  renameMesh(id: string, name: string): Promise<void>
+
+  setDisplay(p: Partial<DisplayState>): void
+  setClip(p: Partial<DisplayState['clip']>): void
+  setDock(open: boolean, tab?: DockTab): void
+  togglePanel(side: 'left' | 'right'): void
+  toast(t: Omit<Toast, 'id'>): void
+  dismissToast(id: string): void
+}
+
+let saveTimer: ReturnType<typeof setTimeout> | null = null
+
+const defaultDisplay: DisplayState = {
+  mode: 'geometry', shaded: true, showEdges: true, showMeshEdges: true, transparent: false, showGrid: true, qualityMetric: null, showWorst: false,
+  clip: { enabled: false, axis: 'z', offset: 0.5, flip: false }, hiddenBodies: [],
+}
+
+export const useWorkspace = create<WorkspaceState>((set, get) => ({
+  projectId: null,
+  project: null,
+  topology: null,
+  tessellation: null,
+  geometryLoading: false,
+  geometryError: null,
+  selectionMode: 'face',
+  selected: [],
+  hovered: null,
+  inspector: { kind: 'project' },
+  focusRequest: { bbox: null, nonce: 0 },
+  settings: structuredClone(DEFAULT_SETTINGS),
+  settingsDirty: false,
+  jobs: {},
+  activeJobId: null,
+  watchers: {},
+  estimate: null,
+  estimateJobId: null,
+  estimateStale: true,
+  meshes: [],
+  activeMeshId: null,
+  meshBuffers: null,
+  meshLoading: null,
+  display: defaultDisplay,
+  dockOpen: true,
+  dockTab: 'log',
+  leftOpen: true,
+  rightOpen: true,
+  toasts: [],
+
+  async openProject(id) {
+    // tear down previous watchers
+    Object.values(get().watchers).forEach((u) => u())
+    set({
+      projectId: id, project: null, topology: null, tessellation: null, geometryError: null, selected: [], hovered: null, inspector: { kind: 'project' },
+      jobs: {}, activeJobId: null, watchers: {}, estimate: null, estimateStale: true, meshes: [], activeMeshId: null, meshBuffers: null,
+      display: { ...defaultDisplay }, settingsDirty: false,
+    })
+    const project = await api.project(id)
+    set({ project, settings: project.mesh_settings })
+    const jobs = await api.jobs(id).catch(() => [] as Job[])
+    const running = jobs.filter((j) => j.status === 'running' || j.status === 'queued')
+    set({ jobs: Object.fromEntries(jobs.map((j) => [j.id, j])) })
+    running.forEach((j) => get().watchJob(j))
+    if (project.geometry?.status === 'processing' && project.geometry.job_id && !running.find((j) => j.id === project.geometry!.job_id)) {
+      // job finished between calls
+      await get().refreshProject()
+    }
+    if (get().project?.geometry?.status === 'ready') await get().loadGeometry()
+    await get().loadMeshes()
+  },
+
+  async refreshProject() {
+    const id = get().projectId
+    if (!id) return
+    const project = await api.project(id)
+    const wasReady = get().project?.geometry?.status === 'ready'
+    set({ project })
+    if (project.geometry?.status === 'ready' && (!wasReady || !get().topology)) await get().loadGeometry()
+  },
+
+  async loadGeometry() {
+    const id = get().projectId
+    if (!id) return
+    set({ geometryLoading: true, geometryError: null })
+    try {
+      const [topology, buf] = await Promise.all([api.topology(id), api.tessellation(id)])
+      const tessellation = parseM0B(buf) as Tessellation
+      set({ topology, tessellation, geometryLoading: false, estimateStale: true })
+      get().focus(topology.bbox)
+      if (get().inspector.kind === 'project') set({ inspector: { kind: 'geometry' } })
+    } catch (e) {
+      set({ geometryLoading: false, geometryError: (e as Error).message })
+    }
+  },
+
+  async reprocess(h) {
+    const id = get().projectId
+    if (!id) return
+    const job = await api.reprocessGeometry(id, h)
+    set((s) => ({ settings: { ...s.settings, healing: h }, project: s.project ? { ...s.project, geometry: s.project.geometry ? { ...s.project.geometry, status: 'processing', job_id: job.id } : null } : null }))
+    get().watchJob(job)
+    get().setDock(true, 'log')
+  },
+
+  async uploadGeometry(file) {
+    const id = get().projectId
+    if (!id) return
+    const job = await api.uploadGeometry(id, file)
+    set({ topology: null, tessellation: null, meshBuffers: null, activeMeshId: null, selected: [], display: { ...get().display, mode: 'geometry' } })
+    await get().refreshProject()
+    get().watchJob(job)
+    get().setDock(true, 'log')
+  },
+
+  setSelectionMode(m) { set({ selectionMode: m, hovered: null }) },
+  hover(e) { if (!sameEntity(e, get().hovered)) set({ hovered: e }) },
+  select(e, additive = false) {
+    if (!e) { if (!additive) set({ selected: [] }); return }
+    const cur = get().selected
+    const idx = cur.findIndex((x) => sameEntity(x, e))
+    let next: EntityRef[]
+    if (additive) next = idx >= 0 ? cur.filter((_, i) => i !== idx) : [...cur, e]
+    else next = idx >= 0 && cur.length === 1 ? [] : [e]
+    set({ selected: next })
+    const insp = get().inspector
+    const editing = insp.kind === 'sizing' || insp.kind === 'inflation' || insp.kind === 'selection'
+    if (!editing && next.length) set({ inspector: e.dim === 3 ? { kind: 'body', tag: e.tag } : { kind: 'entity', ref: next[next.length - 1] } })
+  },
+  setSelected(list) { set({ selected: list }) },
+  clearSelection() { set({ selected: [], hovered: null }) },
+  inspect(t) { set({ inspector: t }) },
+  focus(bbox) { set((s) => ({ focusRequest: { bbox, nonce: s.focusRequest.nonce + 1 } })) },
+  toggleBodyHidden(tag) {
+    set((s) => {
+      const h = s.display.hiddenBodies.includes(tag) ? s.display.hiddenBodies.filter((t) => t !== tag) : [...s.display.hiddenBodies, tag]
+      return { display: { ...s.display, hiddenBodies: h } }
+    })
+  },
+
+  updateGlobal(p) { mutateSettings(set, get, (s) => ({ ...s, global_settings: { ...s.global_settings, ...p } })) },
+  updateHealing(p) { mutateSettings(set, get, (s) => ({ ...s, healing: { ...s.healing, ...p } })) },
+  addSizing(kind) {
+    const { selected, selectionMode, topology } = get()
+    const k = kind ?? (selectionMode === 'body' ? 'body' : selectionMode)
+    const dim = { body: 3, face: 2, edge: 1, vertex: 0 }[k]
+    const entities = selected.filter((e) => e.dim === dim)
+    const n = get().settings.sizing_controls.length + 1
+    const base = topology ? topology.suggested.max_size : 1
+    const c: SizingControl = { id: uid('siz'), name: `${k[0].toUpperCase()}${k.slice(1)} sizing ${n}`, enabled: true, kind: k, entities, element_size: round3(base / 4), growth_rate: 1.2, influence_distance: null, num_divisions: null }
+    mutateSettings(set, get, (s) => ({ ...s, sizing_controls: [...s.sizing_controls, c] }))
+    set({ inspector: { kind: 'sizing', id: c.id }, selectionMode: k === 'body' ? 'body' : k })
+    return c.id
+  },
+  addInflation() {
+    const { selected, topology } = get()
+    const faces = selected.filter((e) => e.dim === 2)
+    const bodies = selected.filter((e) => e.dim === 3)
+    const scope: InflationControl['scope'] = faces.length === 0 && bodies.length > 0 ? 'body' : 'faces'
+    const base = topology ? topology.suggested.max_size : 1
+    const c: InflationControl = { id: uid('inf'), name: `Inflation ${get().settings.inflation_controls.length + 1}`, enabled: true, scope, entities: scope === 'body' ? bodies : faces, first_layer_thickness: round3(base / 15), growth_rate: 1.2, num_layers: 5, method: 'prism_layers' }
+    mutateSettings(set, get, (s) => ({ ...s, inflation_controls: [...s.inflation_controls, c] }))
+    set({ inspector: { kind: 'inflation', id: c.id } })
+    return c.id
+  },
+  addRegion(shape = 'sphere') {
+    const { topology } = get()
+    const bb = topology?.bbox ?? [0, 0, 0, 1, 1, 1]
+    const center = [(bb[0] + bb[3]) / 2, (bb[1] + bb[4]) / 2, (bb[2] + bb[5]) / 2]
+    const diag = topology?.diagonal ?? 1
+    const c: RefinementRegion = { id: uid('reg'), name: `${shape === 'sphere' ? 'Sphere' : 'Box'} of influence ${get().settings.refinement_regions.length + 1}`, enabled: true, shape, center, radius: round3(diag / 8), size: [diag / 5, diag / 5, diag / 5].map(round3), element_size: round3((topology?.suggested.max_size ?? 1) / 4), transition_thickness: null }
+    mutateSettings(set, get, (s) => ({ ...s, refinement_regions: [...s.refinement_regions, c] }))
+    set({ inspector: { kind: 'region', id: c.id } })
+    return c.id
+  },
+  addNamedSelection() {
+    const { selected } = get()
+    const c: NamedSelection = { id: uid('sel'), name: `Selection ${get().settings.named_selections.length + 1}`, entities: [...selected], color: null }
+    mutateSettings(set, get, (s) => ({ ...s, named_selections: [...s.named_selections, c] }))
+    set({ inspector: { kind: 'selection', id: c.id } })
+    return c.id
+  },
+  updateSizing(id, p) { mutateSettings(set, get, (s) => ({ ...s, sizing_controls: s.sizing_controls.map((c) => (c.id === id ? { ...c, ...p } : c)) })) },
+  updateInflation(id, p) { mutateSettings(set, get, (s) => ({ ...s, inflation_controls: s.inflation_controls.map((c) => (c.id === id ? { ...c, ...p } : c)) })) },
+  updateRegion(id, p) { mutateSettings(set, get, (s) => ({ ...s, refinement_regions: s.refinement_regions.map((c) => (c.id === id ? { ...c, ...p } : c)) })) },
+  updateNamedSelection(id, p) { mutateSettings(set, get, (s) => ({ ...s, named_selections: s.named_selections.map((c) => (c.id === id ? { ...c, ...p } : c)) })) },
+  removeControl(kind, id) {
+    mutateSettings(set, get, (s) => ({
+      ...s,
+      sizing_controls: kind === 'sizing' ? s.sizing_controls.filter((c) => c.id !== id) : s.sizing_controls,
+      inflation_controls: kind === 'inflation' ? s.inflation_controls.filter((c) => c.id !== id) : s.inflation_controls,
+      refinement_regions: kind === 'region' ? s.refinement_regions.filter((c) => c.id !== id) : s.refinement_regions,
+      named_selections: kind === 'selection' ? s.named_selections.filter((c) => c.id !== id) : s.named_selections,
+    }))
+    set({ inspector: { kind: 'global' } })
+  },
+  assignSelectionTo(kind, id, replace = false) {
+    const sel = get().selected
+    const merge = (cur: EntityRef[], dimFilter?: (d: number) => boolean) => {
+      const add = dimFilter ? sel.filter((e) => dimFilter(e.dim)) : sel
+      const base = replace ? [] : cur
+      const keys = new Set(base.map(entityKey))
+      return [...base, ...add.filter((e) => !keys.has(entityKey(e)))]
+    }
+    if (kind === 'sizing') {
+      const c = get().settings.sizing_controls.find((x) => x.id === id)
+      if (!c) return
+      const dim = { body: 3, face: 2, edge: 1, vertex: 0 }[c.kind]
+      get().updateSizing(id, { entities: merge(c.entities, (d) => d === dim) })
+    } else if (kind === 'inflation') {
+      const c = get().settings.inflation_controls.find((x) => x.id === id)
+      if (!c) return
+      get().updateInflation(id, { entities: merge(c.entities, (d) => (c.scope === 'body' ? d === 3 : d === 2)) })
+    } else {
+      const c = get().settings.named_selections.find((x) => x.id === id)
+      if (!c) return
+      get().updateNamedSelection(id, { entities: merge(c.entities) })
+    }
+  },
+  async saveSettings() {
+    const { projectId, settings } = get()
+    if (!projectId) return
+    try {
+      await api.putSettings(projectId, settings)
+      set({ settingsDirty: false })
+    } catch (e) {
+      get().toast({ kind: 'error', title: 'Could not save mesh settings', detail: (e as Error).message })
+    }
+  },
+
+  async runEstimate() {
+    const { projectId, settings } = get()
+    if (!projectId) return
+    try {
+      const job = await api.estimate(projectId, settings)
+      set({ estimateJobId: job.id })
+      get().watchJob(job)
+    } catch (e) {
+      get().toast({ kind: 'error', title: 'Estimate failed', detail: (e as Error).message })
+    }
+  },
+  async generateMesh(name) {
+    const { projectId, settings, meshes } = get()
+    if (!projectId) return
+    await get().saveSettings()
+    try {
+      const job = await api.createMesh(projectId, name ?? `Mesh ${meshes.length + 1}`, settings)
+      set({ activeJobId: job.id })
+      get().watchJob(job)
+      get().setDock(true, 'log')
+    } catch (e) {
+      get().toast({ kind: 'error', title: 'Could not start meshing', detail: (e as Error).message })
+    }
+  },
+  async cancelJob(id) {
+    try { await api.cancelJob(id) } catch { /* ignore */ }
+  },
+  watchJob(job) {
+    if (get().watchers[job.id]) return
+    set((s) => ({ jobs: { ...s.jobs, [job.id]: job }, activeJobId: job.kind === 'estimate' ? s.activeJobId : job.id }))
+    const unsub = api.watchJob(
+      job.id,
+      (j) => set((s) => ({ jobs: { ...s.jobs, [j.id]: j } })),
+      async (j) => {
+        set((s) => {
+          const w = { ...s.watchers }
+          delete w[j.id]
+          return { watchers: w }
+        })
+        if (j.kind === 'geometry') {
+          await get().refreshProject()
+          if (j.status === 'succeeded') get().toast({ kind: 'success', title: 'Geometry ready', detail: `${(j.result as { stats?: { faces?: number } })?.stats?.faces ?? ''} faces analysed` })
+          else if (j.status === 'failed') get().toast({ kind: 'error', title: 'Geometry processing failed', detail: j.error ?? undefined })
+        } else if (j.kind === 'estimate') {
+          if (j.status === 'succeeded') set({ estimate: (j.result as { estimate: Estimate }).estimate, estimateStale: false })
+          else if (j.status === 'failed') get().toast({ kind: 'error', title: 'Estimate failed', detail: j.error ?? undefined })
+        } else if (j.kind === 'mesh') {
+          if (j.status === 'succeeded') {
+            const mid = (j.result as { mesh_id?: string })?.mesh_id
+            await get().loadMeshes()
+            if (mid) await get().openMesh(mid)
+            get().toast({ kind: 'success', title: 'Mesh generated', detail: `${j.message} · ${j.cost_credits?.toFixed(3)} credits` })
+            get().setDock(true, 'quality')
+            await get().refreshProject()
+          } else if (j.status === 'failed') {
+            get().toast({ kind: 'error', title: 'Meshing failed', detail: j.error ?? undefined })
+            get().setDock(true, 'log')
+          }
+        }
+      },
+    )
+    set((s) => ({ watchers: { ...s.watchers, [job.id]: unsub } }))
+  },
+  async loadMeshes() {
+    const id = get().projectId
+    if (!id) return
+    const meshes = await api.meshes(id)
+    set({ meshes })
+  },
+  async openMesh(id) {
+    const pid = get().projectId
+    if (!pid) return
+    if (!id) { set({ activeMeshId: null, meshBuffers: null, display: { ...get().display, mode: 'geometry' } }); return }
+    set({ activeMeshId: id, meshLoading: { loaded: 0, total: 0 }, inspector: { kind: 'mesh', id } })
+    try {
+      const buf = await api.meshBuffer(pid, id, (loaded, total) => set({ meshLoading: { loaded, total } }))
+      const parsed = parseM0B(buf) as MeshBuffers
+      set({ meshBuffers: parsed, meshLoading: null, display: { ...get().display, mode: 'mesh' } })
+    } catch (e) {
+      set({ meshLoading: null })
+      get().toast({ kind: 'error', title: 'Could not load mesh', detail: (e as Error).message })
+    }
+  },
+  async deleteMesh(id) {
+    const pid = get().projectId
+    if (!pid) return
+    await api.deleteMesh(pid, id)
+    if (get().activeMeshId === id) await get().openMesh(null)
+    await get().loadMeshes()
+    await get().refreshProject()
+    set({ inspector: { kind: 'global' } })
+  },
+  async renameMesh(id, name) {
+    const pid = get().projectId
+    if (!pid) return
+    await api.renameMesh(pid, id, name)
+    await get().loadMeshes()
+  },
+
+  setDisplay(p) { set((s) => ({ display: { ...s.display, ...p } })) },
+  setClip(p) { set((s) => ({ display: { ...s.display, clip: { ...s.display.clip, ...p } } })) },
+  setDock(open, tab) { set((s) => ({ dockOpen: open, dockTab: tab ?? s.dockTab })) },
+  togglePanel(side) { set((s) => (side === 'left' ? { leftOpen: !s.leftOpen } : { rightOpen: !s.rightOpen })) },
+  toast(t) {
+    const id = uid('toast')
+    set((s) => ({ toasts: [...s.toasts, { ...t, id }] }))
+    setTimeout(() => get().dismissToast(id), t.kind === 'error' ? 9000 : 5000)
+  },
+  dismissToast(id) { set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })) },
+}))
+
+function round3(v: number) { return Number(v.toPrecision(3)) }
+
+function mutateSettings(
+  set: (p: Partial<WorkspaceState>) => void,
+  get: () => WorkspaceState,
+  fn: (s: MeshSettings) => MeshSettings,
+) {
+  const next = fn(get().settings)
+  set({ settings: next, settingsDirty: true, estimateStale: true })
+  if (saveTimer) clearTimeout(saveTimer)
+  saveTimer = setTimeout(() => void get().saveSettings(), 800)
+}
+
+/** Entities highlighted by the control currently open in the inspector (rendered with a tint). */
+const EMPTY_ENTITIES: EntityRef[] = []
+export function controlEntities(s: WorkspaceState): EntityRef[] {
+  // selectors must return stable references when nothing changed (zustand / useSyncExternalStore)
+  const i = s.inspector
+  if (i.kind === 'sizing') return s.settings.sizing_controls.find((c) => c.id === i.id)?.entities ?? EMPTY_ENTITIES
+  if (i.kind === 'inflation') return s.settings.inflation_controls.find((c) => c.id === i.id)?.entities ?? EMPTY_ENTITIES
+  if (i.kind === 'selection') return s.settings.named_selections.find((c) => c.id === i.id)?.entities ?? EMPTY_ENTITIES
+  return EMPTY_ENTITIES
+}
+
+export const activeJob = (s: WorkspaceState): Job | null => (s.activeJobId ? s.jobs[s.activeJobId] ?? null : null)
+export const isBusy = (s: WorkspaceState): boolean => Object.values(s.jobs).some((j) => j.kind !== 'estimate' && (j.status === 'running' || j.status === 'queued'))

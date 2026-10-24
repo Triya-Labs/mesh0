@@ -1,0 +1,17 @@
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+# node
+node_modules/
+apps/web/dist/
+# runtime data
+services/mesher/data/
+services/mesher/samples/*.stl
+*.log
+.DS_Store
+# playwright
+test-results/
