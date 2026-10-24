@@ -74,6 +74,20 @@ def save_project(p: Project) -> Project:
     return p
 
 
+def update_project(pid: str, mutate) -> Project | None:
+    """Read-modify-write under the store lock so concurrent writers cannot lose each other's updates."""
+    with _lock:
+        p = get_project(pid)
+        if not p:
+            return None
+        mutate(p)
+        return save_project(p)
+
+
+def project_exists(pid: str) -> bool:
+    return (project_dir(pid) / "project.json").exists()
+
+
 def delete_project(pid: str) -> None:
     with _lock:
         shutil.rmtree(project_dir(pid), ignore_errors=True)
@@ -140,10 +154,9 @@ def charge(entry: LedgerEntry) -> Account:
         acc.ledger = acc.ledger[:500]
         _write_json(_account_path(), acc.model_dump())
         if entry.project_id:
-            p = get_project(entry.project_id)
-            if p:
+            def _spend(p: Project) -> None:
                 p.credits_spent = round(p.credits_spent - min(0.0, entry.credits), 4)
-                save_project(p)
+            update_project(entry.project_id, _spend)
         return acc
 
 

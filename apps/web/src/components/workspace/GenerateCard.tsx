@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 import { fmtCredits, fmtDuration, fmtInt, fmtUsd } from '../../lib/format'
 import { activeJob, useWorkspace } from '../../store/workspace'
 import { ProgressBar, Tooltip } from '../ui'
+import { useReducer } from 'react'
 
 /** Transparent-cost "Generate" card: estimate before you pay, live meter while it runs. */
 export function GenerateCard() {
@@ -14,8 +15,12 @@ export function GenerateCard() {
   const job = useWorkspace(activeJob)
   const gs = useWorkspace((s) => s.settings.global_settings)
   const { runEstimate, generateMesh, cancelJob } = useWorkspace.getState()
+  const pricing = useWorkspace((s) => s.pricing)
+  const balance = useWorkspace((s) => s.account?.balance_credits ?? null)
   const running = !!job && job.kind === 'mesh' && (job.status === 'running' || job.status === 'queued')
   const ready = !!topology
+  const overBalance = !!estimate && balance != null && estimate.credits > balance
+  const canGenerate = ready && !estimate?.too_large && !overBalance
 
   // auto-estimate once the geometry is ready or settings changed (debounced)
   useEffect(() => {
@@ -37,6 +42,7 @@ export function GenerateCard() {
         <Cell label="Cost" value={estimate ? fmtCredits(estimate.credits) : '–'} sub={estimate ? fmtUsd(estimate.usd) : ''} accent />
       </div>
       {estimate?.warnings.map((w, i) => <div key={i} className="text-[11px] text-warning">{w}</div>)}
+      {overBalance && <div className="text-[11px] text-danger">Estimated cost exceeds your balance of {fmtCredits(balance)}.</div>}
       {estimate && (
         <Tooltip label={`rate ${estimate.breakdown.rate_credits_per_core_second} cr / core·s · generation ${estimate.breakdown.generation}s · 2nd order ${estimate.breakdown.second_order}s · export ${estimate.breakdown.export}s`}>
           <div className="text-[10.5px] text-fg-4 cursor-help">Billed on actual wall-clock × cores. Estimate is an upper-ish bound; you pay the metered time.</div>
@@ -46,11 +52,11 @@ export function GenerateCard() {
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between text-[12px]"><span className="text-fg-2">{job.message || job.phase}</span><span className="mono text-fg-3">{Math.round(job.progress)}%</span></div>
           <ProgressBar value={job.progress} />
-          <div className="flex items-center justify-between text-[11px] text-fg-4"><span>{job.cpu_cores} cores · <LiveMeter startedAt={job.started_at} cores={job.cpu_cores} /></span>
+          <div className="flex items-center justify-between text-[11px] text-fg-4"><span>{job.cpu_cores} cores · <LiveMeter startedAt={job.started_at} cores={job.cpu_cores} rate={pricing?.mesh_credits_per_core_second ?? 12 / 3600} min={pricing?.mesh_min_credits ?? 1} /></span>
             <button className="btn-danger btn-sm" onClick={() => cancelJob(job.id)}><Square size={10} /> Cancel</button></div>
         </div>
       ) : (
-        <button className="btn-primary w-full h-9 text-[13px]" disabled={!ready || estimate?.too_large} onClick={() => generateMesh()}>
+        <button className="btn-primary w-full h-9 text-[13px]" disabled={!canGenerate} onClick={() => generateMesh()}>
           <Hexagon size={14} /> Generate mesh
           <span className="ml-1 text-[11px] opacity-80 font-normal">{gs.element_type === 'tetrahedral' ? (gs.element_order === 2 ? 'C3D10' : 'C3D4') : gs.element_type === 'hexahedral' ? (gs.element_order === 2 ? 'C3D20' : 'C3D8') : 'shell'}</span>
         </button>
@@ -69,16 +75,10 @@ function Cell({ label, value, sub, accent }: { label: string; value: string; sub
   )
 }
 
-function LiveMeter({ startedAt, cores }: { startedAt: string | null; cores: number }) {
-  const rate = 0.004
-  const s = startedAt ? (Date.now() - new Date(startedAt).getTime()) / 1000 : 0
-  useTick()
-  return <span className="mono">{fmtDuration(Math.max(0, s))} · {fmtCredits(Math.max(0.05, s * cores * rate))}</span>
-}
-
-function useTick() {
-  const [, force] = useReducerTick()
+function LiveMeter({ startedAt, cores, rate, min }: { startedAt: string | null; cores: number; rate: number; min: number }) {
+  const [, force] = useReducer((x: number) => x + 1, 0)
   useEffect(() => { const t = setInterval(force, 500); return () => clearInterval(t) }, [force])
+  const s = startedAt ? (Date.now() - new Date(startedAt).getTime()) / 1000 : 0
+  const metered = s * cores * rate
+  return <span className="mono" title={`metered ${metered.toFixed(3)} cr; minimum ${min} cr applies`}>{fmtDuration(Math.max(0, s))} · {fmtCredits(Math.max(min, metered))}</span>
 }
-import { useReducer } from 'react'
-function useReducerTick() { return useReducer((x: number) => x + 1, 0) }

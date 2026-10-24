@@ -12,10 +12,11 @@ METRICS: dict[str, tuple[str, bool, tuple[float, float], float]] = {
     "element_quality": ("Element quality (Ansys)", True, (0.0, 1.0), 0.05),
     "sicn": ("SICN (gmsh)", True, (0.0, 1.0), 0.1),
     "gamma": ("Gamma (radius ratio)", True, (0.0, 1.0), 0.15),
-    "aspect": ("Aspect ratio", False, (1.0, 10.0), 8.0),
+    "aspect": ("Edge ratio (max/min edge)", False, (1.0, 10.0), 8.0),
     "skewness": ("Skewness", False, (0.0, 1.0), 0.95),
-    "jacobian": ("Scaled Jacobian", True, (0.0, 1.0), 0.2),
+    "jacobian": ("Jacobian (min/max det J)", True, (0.0, 1.0), 0.2),
 }
+# the worst-element list reports 1-based ids matching the .inp numbering
 BINS = 20
 
 
@@ -98,13 +99,15 @@ def compute_metrics(type_blocks: list[dict[str, Any]], order: int, coords: np.nd
         if not (is_tet or is_tri):
             gamma = np.full(len(tags), np.nan)  # gmsh's gamma is only meaningful for simplices
         if order == 2 and (is_tet or is_tri):
-            # Jacobian ratio of the curved element (1 = straight-sided ideal)
+            # Jacobian ratio of the curved element (1 = straight-sided ideal; inverse of Ansys' >=1 ratio)
             dmin = _safe(tags, "minDetJac")
             dmax = _safe(tags, "maxDetJac")
             with np.errstate(divide="ignore", invalid="ignore"):
                 jac = np.where(dmax > 0, dmin / dmax, 0.0)
+        elif is_tet or is_tri:
+            jac = np.full(len(tags), np.nan)  # identically 1 for straight-sided simplices: not informative
         else:
-            jac = sj
+            jac = sj  # scaled Jacobian of hexes / prisms / quads
         out["element_quality"].append(eq)
         out["sicn"].append(sicn)
         out["gamma"].append(gamma)
@@ -149,7 +152,7 @@ def worst_elements(arrays: dict[str, np.ndarray], centroids: np.ndarray, type_na
         return []
     order = np.argsort(np.nan_to_num(s, nan=1.0))[:k]
     return [
-        {"index": int(i), "type": str(type_names[i]), "sicn": float(s[i]), "aspect": float(arrays["aspect"][i]) if np.isfinite(arrays["aspect"][i]) else None,
+        {"index": int(i), "id": int(i) + 1, "type": str(type_names[i]), "sicn": float(s[i]), "aspect": float(arrays["aspect"][i]) if np.isfinite(arrays["aspect"][i]) else None,
          "skewness": float(arrays["skewness"][i]), "centroid": [float(v) for v in centroids[i]]}
         for i in order
     ]

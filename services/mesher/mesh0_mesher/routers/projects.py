@@ -8,13 +8,13 @@ from typing import Any
 
 import re
 
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 
 from .. import store
 from ..config import settings
 from ..jobs import manager
-from ..models import GeometryState, HealingSettings, Job, MeshSettings, Project, ProjectCreate, utcnow
+from ..models import GeometryState, HealingSettings, Job, MeshSettings, Project, ProjectCreate, ProjectUpdate, utcnow
 from ..worker.geometry_io import SUPPORTED, detect_format
 
 router = APIRouter(prefix="/api", tags=["projects"])
@@ -84,17 +84,22 @@ def get_project(pid: str) -> Project:
 
 
 @router.patch("/projects/{pid}")
-def update_project(pid: str, body: dict[str, Any]) -> Project:
-    p = _project_or_404(pid)
-    for k in ("name", "description", "tags"):
-        if k in body:
-            setattr(p, k, body[k])
-    return store.save_project(p)
+def update_project(pid: str, body: ProjectUpdate) -> Project:
+    _project_or_404(pid)
+
+    def mutate(p: Project) -> None:
+        for k, v in body.model_dump(exclude_none=True).items():
+            setattr(p, k, v.strip() if isinstance(v, str) else v)
+
+    return store.update_project(pid, mutate) or _project_or_404(pid)
 
 
 @router.delete("/projects/{pid}", status_code=204)
 def delete_project(pid: str) -> None:
-    _project_or_404(pid)
+    check_id(pid)
+    if not store.project_exists(pid):
+        raise HTTPException(404, "Project not found")
+    manager.forget(pid)  # running workers are stopped; a corrupt project.json must not block deletion
     store.delete_project(pid)
 
 
@@ -104,6 +109,8 @@ def _ingest_geometry(p: Project, src: Path, filename: str, healing: HealingSetti
         fmt = detect_format(filename)
     except ValueError as e:
         raise HTTPException(400, str(e))
+    for old in manager.running(p.id, "geometry"):  # a newer upload supersedes a running import
+        manager.cancel(old.id)
     gdir = store.geometry_dir(p.id)
     if gdir.exists():
         shutil.rmtree(gdir, ignore_errors=True)
@@ -112,32 +119,50 @@ def _ingest_geometry(p: Project, src: Path, filename: str, healing: HealingSetti
     shutil.copyfile(src, dest)
     job = Job(project_id=p.id, kind="geometry", cpu_cores=2)
     manager.create(job)
-    p.geometry = GeometryState(filename=filename, format=fmt, size_bytes=dest.stat().st_size, uploaded_at=utcnow(), status="processing", job_id=job.id)
-    p.mesh_settings.healing = healing
-    store.save_project(p)
+    work_dir = store.jobs_dir(p.id) / job.id / "out"
+
+    def _start(proj: Project) -> None:
+        proj.geometry = GeometryState(filename=filename, format=fmt, size_bytes=dest.stat().st_size, uploaded_at=utcnow(), status="processing", job_id=job.id)
+        proj.mesh_settings.healing = healing
+
+    store.update_project(p.id, _start)
 
     def done(j: Job) -> None:
-        proj = store.get_project(p.id)
-        if not proj or not proj.geometry:
-            return
-        if j.status == "succeeded" and j.result:
-            proj.geometry.status = "ready"
-            proj.geometry.stats = j.result.get("stats", {})
-            proj.geometry.error = None
-        else:
-            proj.geometry.status = "failed"
-            proj.geometry.error = j.error or "Geometry processing failed"
-        store.save_project(proj)
+        def mutate(proj: Project) -> None:
+            if not proj.geometry or proj.geometry.job_id != j.id:
+                return  # superseded by a newer upload
+            if j.status == "succeeded" and j.result:
+                # atomically publish this job's output as the project's geometry
+                for name in ("topology.json", "tess.m0b"):
+                    (work_dir / name).replace(gdir / name)
+                proj.geometry.status = "ready"
+                proj.geometry.stats = j.result.get("stats", {})
+                proj.geometry.error = None
+            else:
+                proj.geometry.status = "failed"
+                proj.geometry.error = j.error or "Geometry processing failed"
+                for name in ("topology.json", "tess.m0b"):
+                    (gdir / name).unlink(missing_ok=True)
+
+        store.update_project(p.id, mutate)
+        shutil.rmtree(work_dir, ignore_errors=True)
 
     manager.start(job, "mesh0_mesher.worker.geometry_worker", store.jobs_dir(p.id) / job.id,
-                  {"source_path": str(dest), "filename": filename, "healing": healing.model_dump(), "out_dir": str(gdir), "threads": 2}, done)
+                  {"source_path": str(dest), "filename": filename, "healing": healing.model_dump(), "out_dir": str(work_dir), "threads": 2}, done)
     return job
 
 
 @router.post("/projects/{pid}/geometry", status_code=202)
-async def upload_geometry(pid: str, file: UploadFile = File(...)) -> Job:
+async def upload_geometry(pid: str, request: Request, file: UploadFile = File(...)) -> Job:
     p = _project_or_404(pid)
-    tmp = store.project_dir(pid) / "upload.tmp"
+    declared = int(request.headers.get("content-length") or 0)
+    if declared > (settings.max_upload_mb + 1) << 20:
+        raise HTTPException(413, f"File larger than {settings.max_upload_mb} MB")
+    try:
+        detect_format(file.filename or "")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    tmp = store.project_dir(pid) / f"upload-{os.getpid()}-{id(file)}.tmp"
     tmp.parent.mkdir(parents=True, exist_ok=True)
     size = 0
     with open(tmp, "wb") as f:
@@ -184,16 +209,16 @@ def reprocess_geometry(pid: str, healing: HealingSettings) -> Job:
 def topology(pid: str) -> Any:
     p = _project_or_404(pid)
     f = store.geometry_dir(pid) / "topology.json"
-    if not p.geometry or not f.exists():
+    if not p.geometry or p.geometry.status != "ready" or not f.exists():
         raise HTTPException(404, "Topology not available yet")
     return FileResponse(f, media_type="application/json")
 
 
 @router.get("/projects/{pid}/geometry/tessellation")
 def tessellation(pid: str) -> Any:
-    check_id(pid)
+    p = _project_or_404(pid)
     f = store.geometry_dir(pid) / "tess.m0b"
-    if not f.exists():
+    if not p.geometry or p.geometry.status != "ready" or not f.exists():
         raise HTTPException(404, "Tessellation not available yet")
     return FileResponse(f, media_type="application/octet-stream", headers={"Cache-Control": "no-cache"})
 
@@ -215,7 +240,9 @@ def get_settings(pid: str) -> MeshSettings:
 
 @router.put("/projects/{pid}/mesh-settings")
 def put_settings(pid: str, body: MeshSettings) -> MeshSettings:
-    p = _project_or_404(pid)
-    p.mesh_settings = body
-    store.save_project(p)
-    return p.mesh_settings
+    _project_or_404(pid)
+
+    def mutate(p: Project) -> None:
+        p.mesh_settings = body
+
+    return (store.update_project(pid, mutate) or _project_or_404(pid)).mesh_settings

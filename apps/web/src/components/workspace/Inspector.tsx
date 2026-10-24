@@ -1,11 +1,18 @@
-import { Download, Layers, Ruler, Tag, Trash2, Crosshair, RefreshCw, Hexagon, AlertTriangle, Sparkles } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { Download, Layers, Ruler, Tag, Trash2, Crosshair, RefreshCw, Hexagon, AlertTriangle, Sparkles, Upload } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../../lib/api'
 import { ENTITY_LABEL, ENTITY_PLURAL, fmtBytes, fmtCredits, fmtDuration, fmtInt, fmtNum, timeAgo } from '../../lib/format'
 import type { GlobalMeshSettings, HealingSettings, InflationControl, NamedSelection, RefinementRegion, SizingControl } from '../../lib/types'
 import { useWorkspace } from '../../store/workspace'
 import { Badge, Collapsible, Field, NumberField, Row, Segmented, Select, Slider, Stat, TextField, Toggle } from '../ui'
 import { EntityList } from './EntityList'
+
+/** Mirror of services/mesher sizing.resolve_sizes so the UI quotes the sizes the backend will use. */
+export function effectiveSizes(gs: GlobalMeshSettings, diag: number): { max: number; min: number } {
+  if (gs.size_mode === 'manual' && gs.max_size) return { max: gs.max_size, min: gs.min_size ?? gs.max_size / 10 }
+  const max = diag * Math.exp(Math.log(0.08) + gs.fineness * (Math.log(0.012) - Math.log(0.08)))
+  return { max, min: max / 20 }
+}
 
 export function Inspector() {
   const inspector = useWorkspace((s) => s.inspector)
@@ -89,7 +96,7 @@ function GeometryPanel() {
   return (
     <div>
       <Header title={topology.source_filename} subtitle={`${topology.format.toUpperCase().replace('.', '')} · ${fmtBytes(project.geometry?.size_bytes)} · ${topology.units}`} icon={<Hexagon size={15} />}
-        actions={<button className="icon-btn" title="Re-process with different healing settings" onClick={() => inspect({ kind: 'healing' })}><RefreshCw size={13} /></button>} />
+        actions={<span className="flex items-center gap-1"><ReplaceGeometryButton /><button className="icon-btn" title="Re-process with different healing settings" onClick={() => inspect({ kind: 'healing' })}><RefreshCw size={13} /></button></span>} />
       <div className="grid grid-cols-2 gap-x-3 gap-y-3 mb-3">
         <Stat label="Bodies" value={topology.stats.bodies} />
         <Stat label="Faces" value={topology.stats.faces} />
@@ -118,6 +125,17 @@ function GeometryPanel() {
         <button className="btn-secondary btn-sm mt-2 w-full" onClick={() => inspect({ kind: 'global' })}>Open mesh settings</button>
       </div>
     </div>
+  )
+}
+
+function ReplaceGeometryButton() {
+  const upload = useWorkspace((s) => s.uploadGeometry)
+  const ref = useRef<HTMLInputElement>(null)
+  return (
+    <>
+      <input ref={ref} type="file" className="hidden" accept=".step,.stp,.iges,.igs,.brep,.brp,.stl,.obj" onChange={(e) => { const f = e.target.files?.[0]; if (f && confirm('Replace the geometry? Entity references in existing controls may change.')) void upload(f); e.target.value = '' }} />
+      <button className="icon-btn" title="Replace geometry (upload a new file)" onClick={() => ref.current?.click()}><Upload size={13} /></button>
+    </>
   )
 }
 
@@ -211,6 +229,8 @@ const ELEMENT_TYPES: { value: GlobalMeshSettings['element_type']; label: string;
 
 function GlobalPanel() {
   const gs = useWorkspace((s) => s.settings.global_settings)
+  const [maxThreads, setMaxThreads] = useState(4)
+  useEffect(() => { api.health().then((h) => setMaxThreads(h.max_threads)).catch(() => undefined) }, [])
   const topology = useWorkspace((s) => s.topology)
   const updateGlobal = useWorkspace((s) => s.updateGlobal)
   const units = topology?.units ?? 'mm'
@@ -249,7 +269,7 @@ function GlobalPanel() {
             <Field label="Min element size"><NumberField value={gs.min_size} onChange={(v) => updateGlobal({ min_size: v })} unit={units} min={1e-9} /></Field>
           </div>
         )}
-        <Field label="Growth rate" hint="Ratio between adjacent element sizes when transitioning from fine to coarse regions (Ansys default 1.2)" inline><NumberField value={gs.growth_rate} onChange={(v) => updateGlobal({ growth_rate: v })} step={0.05} min={1.05} max={3} width="w-28" /></Field>
+        <Field label="Growth rate" hint="Ratio between adjacent element sizes when transitioning from fine to coarse regions (Ansys: 1.2 CFD, 1.5 nonlinear, 1.85 Mechanical fast transition)" inline><NumberField value={gs.growth_rate} onChange={(v) => updateGlobal({ growth_rate: v })} step={0.05} min={1.05} max={3} width="w-28" /></Field>
         <Toggle checked={gs.capture_curvature} onChange={(v) => updateGlobal({ capture_curvature: v })} label="Capture curvature" hint="Refine elements on curved faces so that each element spans at most the normal angle" />
         {gs.capture_curvature && <Field label="Curvature normal angle" hint={`${Math.round(360 / gs.curvature_normal_angle)} elements per full circle`} inline><NumberField value={gs.curvature_normal_angle} onChange={(v) => updateGlobal({ curvature_normal_angle: v })} unit="°" step={1} min={3} max={90} width="w-28" /></Field>}
         <Toggle checked={gs.capture_proximity} onChange={(v) => updateGlobal({ capture_proximity: v })} label={<span>Capture proximity <Badge tone="violet" className="ml-1">soon</Badge></span>} hint="Gap-based refinement is planned; not applied by the prototype backend" />
@@ -264,7 +284,7 @@ function GlobalPanel() {
         <Toggle checked={gs.optimize_netgen} onChange={(v) => updateGlobal({ optimize_netgen: v })} label="Netgen optimizer (slower, better)" />
         {gs.element_order === 2 && gs.element_type !== 'hexahedral' && <Field label="Curved element optimization"><Select value={gs.high_order_optimize} onChange={(v) => updateGlobal({ high_order_optimize: v })} options={[{ value: 'optimization', label: 'Local optimization (fast)' }, { value: 'fast_curving', label: 'Fast curving' }, { value: 'elastic_optimization', label: 'Elastic + optimization (slow)' }, { value: 'elastic', label: 'Elastic analogy' }, { value: 'none', label: 'None' }]} /></Field>}
         <Field label="Smoothing steps" inline><NumberField value={gs.smoothing_steps} onChange={(v) => updateGlobal({ smoothing_steps: Math.round(v) })} step={1} min={0} max={20} width="w-28" /></Field>
-        <Field label="Threads" hint="CPU cores for the meshing job; billed per core-second" inline><NumberField value={gs.threads} onChange={(v) => updateGlobal({ threads: Math.round(v) })} step={1} min={1} max={16} width="w-28" /></Field>
+        <Field label="Threads" hint={`CPU cores for the meshing job; billed per core-second. This server allows up to ${maxThreads}.`} inline><NumberField value={gs.threads} onChange={(v) => updateGlobal({ threads: Math.max(1, Math.min(maxThreads, Math.round(v))) })} step={1} min={1} max={maxThreads} width="w-28" /></Field>
       </Collapsible>
     </div>
   )
@@ -309,7 +329,9 @@ function SizingPanel({ c }: { c: SizingControl }) {
   const remove = useWorkspace((s) => s.removeControl)
   const units = useWorkspace((s) => s.topology?.units ?? 'mm')
   const dim = { body: 3, face: 2, edge: 1, vertex: 0 }[c.kind]
-  const hmax = useWorkspace((s) => s.topology?.suggested.max_size ?? 1)
+  const gs = useWorkspace((s) => s.settings.global_settings)
+  const diag = useWorkspace((s) => s.topology?.diagonal ?? 100)
+  const hmax = effectiveSizes(gs, diag).max
   const autoInfl = Math.max(c.element_size, (hmax - c.element_size) / (c.growth_rate - 1))
   return (
     <div>
@@ -321,9 +343,9 @@ function SizingPanel({ c }: { c: SizingControl }) {
         <Field label="Element size" inline><NumberField value={c.element_size} onChange={(v) => update(c.id, { element_size: v })} unit={units} min={1e-9} width="w-32" /></Field>
         <Field label="Growth rate" inline><NumberField value={c.growth_rate} onChange={(v) => update(c.id, { growth_rate: v })} step={0.05} min={1.05} max={3} width="w-32" /></Field>
         <Field label="Influence distance" hint="Distance over which the local size blends back to the global size. Auto derives it from the growth rate." inline>
-          <NumberField value={c.influence_distance} onChange={(v) => update(c.id, { influence_distance: v > 0 ? v : null })} unit={units} placeholder={`auto ${fmtNum(autoInfl)}`} width="w-32" />
+          <NumberField value={c.influence_distance} onChange={(v) => update(c.id, { influence_distance: v > 0 ? v : null })} onClear={() => update(c.id, { influence_distance: null })} unit={units} placeholder={`auto ${fmtNum(autoInfl)}`} width="w-32" />
         </Field>
-        {c.kind === 'edge' && <Field label="Number of divisions" hint="Overrides the size with a fixed number of elements along each edge" inline><NumberField value={c.num_divisions} onChange={(v) => update(c.id, { num_divisions: v > 0 ? Math.round(v) : null })} step={1} min={0} placeholder="by size" width="w-32" /></Field>}
+        {c.kind === 'edge' && <Field label="Number of divisions" hint="Overrides the size with a fixed number of elements along each edge" inline><NumberField value={c.num_divisions} onChange={(v) => update(c.id, { num_divisions: v > 0 ? Math.round(v) : null })} onClear={() => update(c.id, { num_divisions: null })} step={1} min={0} placeholder="by size" width="w-32" /></Field>}
         <Toggle checked={c.enabled} onChange={(v) => update(c.id, { enabled: v })} label="Enabled" />
       </div>
     </div>
@@ -391,7 +413,7 @@ function RegionPanel({ c }: { c: RefinementRegion }) {
           <Field label="Size (x, y, z)"><div className="grid grid-cols-3 gap-1.5">{[0, 1, 2].map((i) => <NumberField key={i} value={c.size[i]} onChange={(v) => { const n = [...c.size]; n[i] = v; update(c.id, { size: n }) }} min={1e-9} />)}</div></Field>
         )}
         <Field label="Element size inside" inline><NumberField value={c.element_size} onChange={(v) => update(c.id, { element_size: v })} unit={units} min={1e-9} width="w-32" /></Field>
-        <Field label="Transition thickness" inline><NumberField value={c.transition_thickness} onChange={(v) => update(c.id, { transition_thickness: v > 0 ? v : null })} unit={units} placeholder="auto" width="w-32" /></Field>
+        <Field label="Transition thickness" inline><NumberField value={c.transition_thickness} onChange={(v) => update(c.id, { transition_thickness: v > 0 ? v : null })} onClear={() => update(c.id, { transition_thickness: null })} unit={units} placeholder="auto" width="w-32" /></Field>
         <Toggle checked={c.enabled} onChange={(v) => update(c.id, { enabled: v })} label="Enabled" />
       </div>
     </div>
@@ -437,12 +459,12 @@ function MeshPanel({ id }: { id: string }) {
         actions={<button className="icon-btn hover:text-danger" title="Delete mesh" onClick={() => { if (confirm(`Delete mesh "${m.name}"?`)) void deleteMesh(m.id) }}><Trash2 size={13} /></button>} />
       <div className="flex flex-col gap-3">
         {activeMeshId !== m.id && <button className="btn-primary w-full" onClick={() => openMesh(m.id)}>Show in viewport</button>}
-        <Field label="Name"><TextField value={name} onChange={setName} onEnter={() => name.trim() && renameMesh(m.id, name.trim())} /></Field>
+        <Field label="Name"><TextField value={name} onChange={setName} onEnter={() => name.trim() && renameMesh(m.id, name.trim())} onBlur={() => name.trim() && name.trim() !== m.name && renameMesh(m.id, name.trim())} /></Field>
         <div className="grid grid-cols-2 gap-3">
           <Stat label="Elements" value={fmtInt(m.num_elements)} sub={Object.entries(m.element_counts).map(([k, v]) => `${k} ${fmtInt(v)}`).join(' · ')} />
           <Stat label="Nodes" value={fmtInt(m.num_nodes)} sub={gs.element_order === 2 ? 'quadratic' : 'linear'} />
           <Stat label="Min element quality" value={sicn ? fmtNum(sicn.min, 3) : '–'} sub={sicn ? `${fmtInt(sicn.below_threshold)} below ${sicn.threshold}` : ''} />
-          <Stat label="Cost" value={fmtCredits(m.cost_credits)} sub={`${m.wall_seconds.toFixed(1)} s × ${m.cpu_cores} cores`} />
+          <Stat label="Cost" value={fmtCredits(m.cost_credits)} sub={m.metered_credits != null && m.cost_credits > m.metered_credits ? `min. applied · metered ${fmtCredits(m.metered_credits)}` : `${m.wall_seconds.toFixed(1)} s × ${m.cpu_cores} cores`} />
         </div>
         {m.warnings.length > 0 && <div className="flex flex-col gap-1">{m.warnings.map((w, i) => <div key={i} className="text-[11.5px] text-warning flex gap-1.5"><AlertTriangle size={12} className="shrink-0 mt-0.5" />{w}</div>)}</div>}
         <div>
@@ -457,7 +479,7 @@ function MeshPanel({ id }: { id: string }) {
         <div>
           <div className="section-title mb-1.5">Export</div>
           <div className="grid grid-cols-2 gap-1.5">
-            {[['inp', 'CalculiX / Abaqus .inp'], ['msh', 'gmsh .msh 4.1'], ['vtk', 'VTK legacy'], ['unv', 'Ideas UNV'], ['bdf', 'Nastran BDF']].map(([fmt, label]) => (
+            {[['inp', 'CalculiX / Abaqus .inp'], ['msh', 'gmsh .msh 4.1'], ['vtk', 'VTK legacy'], ['unv', 'Ideas UNV'], ['bdf', 'Nastran BDF']].filter(([fmt]) => m.exports.includes(fmt)).map(([fmt, label]) => (
               <a key={fmt} className={`btn-secondary btn-sm justify-start ${fmt === 'inp' ? 'col-span-2 border-accent/40' : ''}`} href={api.exportUrl(projectId, m.id, fmt)} download><Download size={12} /> {label}</a>
             ))}
           </div>

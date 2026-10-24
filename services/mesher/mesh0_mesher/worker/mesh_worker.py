@@ -41,34 +41,67 @@ def _entity_sets():
     )
 
 
-def _prism_layers(settings: MeshSettings, face_tags: set[int], warnings: list[str]) -> dict[int, list[int]]:
-    """Extrude true boundary layers from selected faces. Returns {original volume: [replacement volumes]}."""
+MAX_LAYER_FRACTION = 0.08  # total layer thickness vs. the body's smallest extent; beyond this the offset surface self-intersects
+
+
+def _prism_layers(settings: MeshSettings, face_tags: set[int], warnings: list[str]) -> tuple[dict[int, list[int]], list[str]]:
+    """Extrude true boundary layers *into* the body from selected faces.
+
+    Returns ({original volume: [replacement volumes]}, [control ids that fell back to graded refinement])."""
     import gmsh
 
     replaced: dict[int, list[int]] = {}
+    fallbacks: list[str] = []
     controls = [c for c in settings.inflation_controls if c.enabled and c.method == "prism_layers"]
     if not controls:
-        return replaced
+        return replaced, fallbacks
     vols = [t for _, t in gmsh.model.getEntities(3)]
     for v in vols:
         bnd = gmsh.model.getBoundary([(3, v)], combined=False, oriented=False, recursive=False)
         vfaces = sorted({abs(t) for _, t in bnd})
         sel: list[int] = []
         first, growth, nlay = None, None, None
+        used: list[str] = []
         for c in controls:
-            if c.scope == "body" and any(e.tag == v for e in c.entities):
-                sel = vfaces
-            else:
-                sel += [e.tag for e in c.entities if e.tag in vfaces]
-            if sel and first is None:
+            body_scoped = c.scope == "body" and any(e.dim == 3 and e.tag == v for e in c.entities)
+            face_scoped = [e.tag for e in c.entities if e.dim == 2 and e.tag in vfaces] if c.scope == "faces" else []
+            if not body_scoped and not face_scoped:
+                continue
+            sel = vfaces if body_scoped else sel + face_scoped
+            used.append(c.id)
+            if first is None:
                 first, growth, nlay = c.first_layer_thickness, c.growth_rate, c.num_layers
         sel = sorted(set(sel))
         if not sel or first is None:
             continue
+        # faces shared with another body (conformal interfaces) cannot carry one-sided prism layers
+        shared = [f for f in sel if len(gmsh.model.getAdjacencies(2, f)[0]) > 1]
+        if shared:
+            warnings.append(f"Body {v}: {len(shared)} interface face(s) shared with another body were excluded from the inflation layers.")
+            sel = [f for f in sel if f not in shared]
+            if not sel:
+                fallbacks += used
+                continue
         whole = len(sel) == len(vfaces)
+        if not whole:
+            warnings.append(
+                f"Body {v}: inflation on a subset of faces uses graded near-wall refinement (extruded prism layers need the whole body surface)."
+            )
+            fallbacks += used
+            continue
         heights = layer_heights(first, growth, nlay)
+        bb = gmsh.model.getBoundingBox(3, v)
+        extent = min(bb[3] - bb[0], bb[4] - bb[1], bb[5] - bb[2])
+        if heights[-1] > MAX_LAYER_FRACTION * extent:
+            warnings.append(
+                f"Body {v}: total inflation thickness {heights[-1]:.4g} exceeds {MAX_LAYER_FRACTION:.0%} of the body's smallest extent "
+                f"({extent:.4g}); prism layers would self-intersect, so graded near-wall refinement was used instead."
+            )
+            fallbacks += used
+            continue
         try:
-            ext = gmsh.model.geo.extrudeBoundaryLayer([(2, f) for f in sel], [1] * nlay, heights, recombine=whole)
+            # negative surface tags extrude along the inward normal (OCC solid faces point outward)
+            ext = gmsh.model.geo.extrudeBoundaryLayer([(2, -f) for f in sel], [1] * nlay, heights, recombine=whole)
             tops = [ext[i] for i in range(len(ext) - 1) if ext[i][0] == 2 and ext[i + 1][0] == 3]
             bl_vols = [e[1] for e in ext if e[0] == 3]
             gmsh.model.geo.synchronize()
@@ -90,9 +123,10 @@ def _prism_layers(settings: MeshSettings, face_tags: set[int], warnings: list[st
                     f"Body {v}: inflation on a subset of faces produces tetrahedral layers (prisms need the full body surface)."
                 )
         except Exception as e:
-            warnings.append(f"Body {v}: prism layers failed ({e}); meshed without inflation layers.")
+            warnings.append(f"Body {v}: prism layers failed ({e}); graded near-wall refinement was used instead.")
             ipc.log(f"Inflation failed on body {v}: {e}", "warning")
-    return replaced
+            fallbacks += used
+    return replaced, fallbacks
 
 
 def _physical_groups(settings: MeshSettings, body_names: dict[int, str], replaced: dict[int, list[int]], warnings: list[str]) -> dict[str, Any]:
@@ -139,10 +173,12 @@ def _collect_mesh(order: int):
     sorter = np.argsort(ntags)
     ntags_sorted = ntags[sorter]
     coords = coords[sorter]
-    # compact id: position in sorted tags (+1 for 1-based solver ids)
+    # compact id: position in sorted tags (+1 for 1-based solver ids); dense lookup table (tags are near-contiguous)
+    lut = np.full(int(ntags_sorted[-1]) + 1 if len(ntags_sorted) else 1, -1, dtype=np.int64)
+    lut[ntags_sorted] = np.arange(len(ntags_sorted))
 
     def compact(tags: np.ndarray) -> np.ndarray:
-        return np.searchsorted(ntags_sorted, tags)
+        return lut[tags]
 
     dim = 3 if gmsh.model.getEntities(3) and len(gmsh.model.mesh.getElements(3)[0]) else 2
     etypes, etags, enodes = gmsh.model.mesh.getElements(dim)
@@ -252,6 +288,34 @@ def _skin(blocks, dim: int, coords: np.ndarray, ntags_sorted: np.ndarray):
     return skin, face_elements
 
 
+def _volume_and_area(vols, faces) -> tuple[float, float]:
+    """Volume and area from OCC when available, else from the surface mesh (divergence theorem)."""
+    import gmsh
+
+    try:
+        V = sum(float(gmsh.model.occ.getMass(3, v)) for _, v in vols) if vols else 0.0
+        A = sum(float(gmsh.model.occ.getMass(2, f)) for _, f in faces) or 1.0
+        return V, A
+    except Exception:
+        pass
+    ntags, coords, _ = gmsh.model.mesh.getNodes()
+    ntags = np.asarray(ntags, dtype=np.int64)
+    coords = np.asarray(coords, dtype=np.float64).reshape(-1, 3)
+    order = np.argsort(ntags)
+    V = 0.0
+    A = 0.0
+    for et, _, nd in zip(*gmsh.model.mesh.getElements(2)):
+        nn = GMSH_TYPES.get(int(et), (None, 2, 3, 3, None))[3]
+        if nn != 3:
+            continue
+        idx = order[np.searchsorted(ntags[order], np.asarray(nd, dtype=np.int64))].reshape(-1, GMSH_TYPES[int(et)][2])[:, :3]
+        p0, p1, p2 = coords[idx[:, 0]], coords[idx[:, 1]], coords[idx[:, 2]]
+        cr = np.cross(p1 - p0, p2 - p0)
+        A += float(np.linalg.norm(cr, axis=1).sum() / 2)
+        V += float(abs(np.einsum("ij,ij->i", p0, cr).sum() / 6))
+    return V, A or 1.0
+
+
 def _estimate(diag: float, hmax: float, settings: MeshSettings) -> dict[str, Any]:
     """Cheap estimate from the surface mesh: N3D ~ k * V * (T/A)^1.5 for a size-graded tet mesh."""
     import gmsh
@@ -259,15 +323,13 @@ def _estimate(diag: float, hmax: float, settings: MeshSettings) -> dict[str, Any
     etypes, etags, _ = gmsh.model.mesh.getElements(2)
     T = int(sum(len(t) for t in etags))
     vols = gmsh.model.getEntities(3)
-    V = sum(float(gmsh.model.occ.getMass(3, v)) for _, v in vols) if vols else 0.0
-    faces = gmsh.model.getEntities(2)
-    A = sum(float(gmsh.model.occ.getMass(2, f)) for _, f in faces) or 1.0
+    V, A = _volume_and_area(vols, gmsh.model.getEntities(2))
     gs = settings.global_settings
     if gs.element_type.startswith("surface") or V <= 0:
         n_el = T
         n_nodes = int(T * (0.55 if gs.element_order == 1 else 2.1))
     else:
-        n_tet = 1.4 * V * (T / A) ** 1.5  # calibrated on gmsh HXT meshes of the bundled samples
+        n_tet = 1.13 * V * (T / A) ** 1.5  # calibrated on gmsh HXT meshes (bracket, housing, flange at several sizes)
         # interior coarsening: surface refinement does not extend to the core
         n_tet = max(T, int(n_tet))
         if gs.element_type == "hexahedral":
@@ -275,224 +337,284 @@ def _estimate(diag: float, hmax: float, settings: MeshSettings) -> dict[str, Any
             n_nodes = int(n_el * (1.1 if gs.element_order == 1 else 4.2))
         else:
             n_el = n_tet
-            n_nodes = int(n_el * (0.2 if gs.element_order == 1 else 1.4))
+            n_nodes = int(n_el * (0.27 if gs.element_order == 1 else 1.45))
     return {"surface_elements": T, "elements": int(n_el), "nodes": int(n_nodes), "volume": V, "area": A}
 
 
 # ----------------------------------------------------------------------------------------------
 # main
 # ----------------------------------------------------------------------------------------------
+class VolumeMeshError(RuntimeError):
+    """The 3D mesher failed; gmsh's internal lock stays set, so the whole process state must be rebuilt."""
+
+
+def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, body_names: dict[int, str], warnings: list[str], t_start: float) -> None:
+    import gmsh
+
+    gs = settings.global_settings
+    gmsh.model.add("mesh")
+    ipc.progress(2, "import", f"Importing {inp['filename']}")
+    notes = load_geometry(inp["source_path"], settings.healing)
+    warnings += notes.get("warnings", [])
+    bbox, diag = model_bbox()
+
+    # restrict to selected bodies
+    if settings.bodies:
+        keep = set(settings.bodies)
+        drop = [(3, t) for _, t in gmsh.model.getEntities(3) if t not in keep]
+        if drop:
+            gmsh.model.removeEntities(drop, recursive=True)
+    want_volume = gs.element_type in ("tetrahedral", "hexahedral") and bool(gmsh.model.getEntities(3))
+    if gs.element_type in ("tetrahedral", "hexahedral") and not gmsh.model.getEntities(3):
+        warnings.append("No solid body available; generating a surface mesh instead.")
+
+    for vt in settings.virtual_topology:
+        try:
+            gmsh.model.mesh.setCompound(vt.dim, vt.tags)
+        except Exception as e:
+            warnings.append(f"Virtual topology '{vt.name}' ignored: {e}")
+
+    sizes = apply_global(gs, diag, want_volume, settings)
+    if gs.quad_recombine_surface and want_volume:
+        warnings.append("Quad surface recombination is ignored for volume meshes: it would create pyramid elements that CalculiX cannot read.")
+    face_tags, edge_tags, vol_tags, vertex_tags = _entity_sets()
+    ipc.log(f"Global size: max {sizes['hmax']:.4g}, min {sizes['hmin']:.4g} (model diagonal {diag:.4g})")
+    if sizes["effective_min"] < sizes["hmin"]:
+        ipc.log(f"Minimum size lowered to {sizes['effective_min']:.4g} so that local controls are honoured")
+    # stale references after a re-import are reported before any money is spent
+    for sel in settings.named_selections:
+        existing = {0: vertex_tags, 1: edge_tags, 2: face_tags, 3: vol_tags}
+        missing = [e for e in sel.entities if e.tag not in existing.get(e.dim, set())]
+        if missing:
+            warnings.append(f"Named selection '{sel.name}': {len(missing)} entit{'y' if len(missing) == 1 else 'ies'} no longer exist (geometry was re-imported).")
+    for c in settings.sizing_controls:
+        existing = {0: vertex_tags, 1: edge_tags, 2: face_tags, 3: vol_tags}
+        if c.enabled and any(e.tag not in existing.get(e.dim, set()) for e in c.entities):
+            warnings.append(f"Sizing '{c.name}' refers to entities that no longer exist.")
+
+    if mode == "estimate":
+        notes_f = build_fields(settings, sizes["hmax"], sizes["hmin"], face_tags, edge_tags, vol_tags, vertex_tags)
+        warnings += notes_f
+        ipc.progress(20, "estimate", "Surface meshing for estimate")
+        gmsh.option.setNumber("Mesh.ElementOrder", 1)
+        gmsh.model.mesh.generate(2)
+        est = _estimate(diag, sizes["hmax"], settings)
+        est["hmax"], est["hmin"] = sizes["hmax"], sizes["hmin"]
+        ipc.progress(100, "done", "Estimate ready")
+        ipc.result(estimate=est, seconds=round(time.time() - t_start, 3), warnings=warnings)
+        return
+
+    replaced: dict[int, list[int]] = {}
+    order = gs.element_order
+    if want_volume and any(c.enabled and c.method == "prism_layers" for c in settings.inflation_controls):
+        if gs.element_type == "hexahedral":
+            warnings.append("Prism inflation layers are not combined with hexahedral subdivision; layers skipped.")
+        else:
+            ipc.progress(8, "surface", "Surface meshing before inflation layers")
+            gmsh.option.setNumber("Mesh.ElementOrder", 1)
+            gmsh.model.mesh.generate(2)
+            replaced, fallbacks = _prism_layers(settings, face_tags, warnings)
+            if fallbacks:
+                # graded refinement for the controls that could not be extruded
+                settings = settings.model_copy(update={"inflation_controls": [
+                    c.model_copy(update={"method": "graded_refinement"}) if c.id in fallbacks else c for c in settings.inflation_controls]})
+            gmsh.option.setNumber("Mesh.ElementOrder", order)
+            if replaced and order == 2:
+                # curved mid-side nodes in thin extruded layers invert elements and stall the high-order optimiser
+                gmsh.option.setNumber("Mesh.SecondOrderLinear", 1)
+                gmsh.option.setNumber("Mesh.HighOrderOptimize", 0)
+                warnings.append("Quadratic elements with inflation layers use straight mid-side nodes (no curved-element optimisation).")
+
+    # size fields after the layer step so that body-scoped controls follow the replacement volumes
+    face_tags, edge_tags, vol_tags, vertex_tags = _entity_sets()
+    notes_f = build_fields(settings, sizes["hmax"], sizes["hmin"], face_tags, edge_tags, vol_tags, vertex_tags, volume_map=replaced)
+    warnings += notes_f
+
+    groups = _physical_groups(settings, body_names, replaced, warnings)
+
+    ipc.progress(10, "meshing", "Meshing")
+    t_mesh = time.time()
+    gmsh.model.mesh.generate(3 if want_volume else 2)
+    if want_volume and gs.element_type == "hexahedral":
+        # subdivision happens inside generate(); nothing else to do
+        pass
+    mesh_seconds = time.time() - t_mesh
+    ipc.progress(72, "quality", "Computing quality metrics")
+
+    coords, ntags_sorted, blocks, dim = _collect_mesh(order)
+    if not blocks:
+        raise RuntimeError("Mesher produced no elements")
+    if want_volume:
+        for _, v in gmsh.model.getEntities(3):
+            et_v, _, _ = gmsh.model.mesh.getElements(3, v)
+            if len(et_v) == 0:
+                warnings.append(f"Volume {v} produced no elements (open shell or failed boundary recovery); check the geometry for gaps.")
+    type_blocks = [{"gmsh_type": b["gmsh_type"], "tags": b["tags"], "dim": b["dim"], "corners": b["conn"][:, : b["corners"]]} for b in blocks]
+    arrays, qwarn = compute_metrics(type_blocks, order, coords)
+    warnings += qwarn
+    n_elem = sum(len(b["tags"]) for b in blocks)
+    # centroids on corner nodes
+    cent = np.concatenate([coords[b["conn"][:, : b["corners"]]].mean(axis=1) for b in blocks])
+    type_names = np.concatenate([np.full(len(b["tags"]), b["ccx"]) for b in blocks])
+    quality = summarize(arrays)
+    worst = worst_elements(arrays, cent, type_names)
+
+    ipc.progress(80, "skin", "Extracting surface skin")
+    skin, face_elements = _skin(blocks, dim, coords, ntags_sorted)
+
+    # element -> body index
+    elem_body = np.zeros(n_elem, dtype=np.uint16)
+    per_body = []
+    if dim == 3:
+        tag_index = {}
+        for b in blocks:
+            tag_index[b["gmsh_type"]] = (b["tags"], b["offset"])
+        for bi, g in enumerate(groups["bodies"]):
+            count = 0
+            for v in g["volumes"]:
+                et, tg, _ = gmsh.model.mesh.getElements(3, v)
+                for e, t in zip(et, tg):
+                    e = int(e)
+                    if e not in tag_index:
+                        continue
+                    tags, off = tag_index[e]
+                    pos = np.searchsorted(tags, np.asarray(t, dtype=np.int64))
+                    pos = np.clip(pos, 0, len(tags) - 1)
+                    ok = tags[pos] == np.asarray(t, dtype=np.int64)
+                    elem_body[off + pos[ok]] = bi
+                    count += int(ok.sum())
+            per_body.append({"tag": g["tag"], "name": g["name"], "elements": count})
+
+    ipc.progress(86, "export", "Writing solver files")
+    exports: list[str] = []
+    # --- CalculiX deck ---
+    inp_blocks = []
+    first = 1
+    for b in blocks:
+        conn = to_abaqus(b["conn"], b["gmsh_type"]) + 1
+        inp_blocks.append({"ccx": b["ccx"], "conn": conn, "elset": f"ALL_{b['ccx']}", "first_id": first})
+        first += len(conn)
+    body_elsets: dict[str, np.ndarray] = {}
+    for bi, g in enumerate(groups["bodies"]):
+        body_elsets[f"BODY_{g['name']}"] = np.nonzero(elem_body == bi)[0] + 1
+    node_sets: dict[str, np.ndarray] = {}
+    elsets: dict[str, np.ndarray] = dict(body_elsets)
+    surfaces: dict[str, list[tuple[int, int]]] = {}
+    for s in groups["selections"]:
+        nodes_in = []
+        for t in s["tags"]:
+            nt, _, _ = gmsh.model.mesh.getNodes(s["dim"], t, includeBoundary=True)
+            nodes_in.append(np.searchsorted(ntags_sorted, np.asarray(nt, dtype=np.int64)) + 1)
+        node_sets[s["name"]] = np.unique(np.concatenate(nodes_in)) if nodes_in else np.zeros(0, dtype=np.int64)
+        if s["dim"] == 2 and dim == 3:
+            fl = [face_elements[t] for t in s["tags"] if t in face_elements]
+            if fl:
+                fe = np.concatenate(fl)
+                fe = fe[fe[:, 0] != 0xFFFFFFFF]
+                surfaces[s["name"]] = [(int(e) + 1, int(l) + 1) for e, l in np.unique(fe, axis=0)]
+        if s["dim"] == 3:
+            tags_set = set(s["tags"])
+            sel_idx = [bi for bi, g in enumerate(groups["bodies"]) if g["tag"] in tags_set or any(v in tags_set for v in g["volumes"])]
+            if sel_idx:
+                elsets[s["name"]] = np.nonzero(np.isin(elem_body, sel_idx))[0] + 1
+    written = np.zeros(n_elem + 1, dtype=bool)
+    for b, ib in zip(blocks, inp_blocks):
+        if b["ccx"] in CCX_SUPPORTED:
+            written[ib["first_id"]: ib["first_id"] + len(ib["conn"])] = True
+    elsets = {k: v[written[v]] for k, v in elsets.items()}
+    node_sets = dict(node_sets)
+    surfaces = {k: [(e, l) for e, l in v if written[e]] for k, v in surfaces.items()}
+    info = write_inp(str(out_dir / EXPORTS["inp"]), heading=f"mesh0 - {inp.get('mesh_name', 'mesh')} - {inp['filename']}",
+                     nodes=coords, blocks=inp_blocks, node_sets=node_sets, element_sets=elsets, surfaces=surfaces,
+                     units=inp.get("units") or "mm")
+    exports.append("inp")
+    if info["skipped_types"]:
+        warnings.append(f"Element types not supported by CalculiX were left out of the .inp: {', '.join(info['skipped_types'])}")
+    # --- gmsh master file (binary); vtk/unv/bdf are derived from it on demand by export_worker ---
+    gmsh.option.setNumber("Mesh.SaveAll", 1)
+    gmsh.option.setNumber("Mesh.Binary", 1)
+    gmsh.option.setNumber("Mesh.MshFileVersion", 4.1)
+    try:
+        gmsh.write(str(out_dir / EXPORTS["msh"]))
+        exports += ["msh", "vtk", "unv", "bdf"]
+    except Exception as e:
+        warnings.append(f"Export msh failed: {e}")
+
+    ipc.progress(94, "pack", "Packing viewer buffers")
+    buffers: dict[str, np.ndarray] = {"nodes": coords.astype(np.float32)}
+    type_meta = []
+    for b in blocks:
+        name = f"conn_{b['gmsh_type']}"
+        buffers[name] = b["conn"][:, : b["corners"]].astype(np.uint32)
+        type_meta.append({"gmsh_type": b["gmsh_type"], "ccx": b["ccx"], "count": int(len(b["tags"])), "corners": int(b["corners"]),
+                          "nodes_per_element": int(b["nodes"]), "offset": int(b["offset"]), "buffer": name, "dim": b["dim"]})
+    for k, a in arrays.items():
+        buffers[f"q_{k}"] = np.nan_to_num(a, nan=0.0, posinf=1e6, neginf=-1e6).astype(np.float32)
+    buffers["elemBody"] = elem_body
+    buffers["skinTris"] = skin["tris"]
+    buffers["skinFace"] = skin["face"]
+    buffers["skinElem"] = skin["elem"]
+    buffers["skinFlag"] = skin["flag"]
+    element_counts: dict[str, int] = {}
+    for b in blocks:
+        element_counts[b["ccx"]] = element_counts.get(b["ccx"], 0) + int(len(b["tags"]))
+    wall = time.time() - t_start
+    meta = {
+        "kind": "mesh", "dim": dim, "order": order, "types": type_meta, "num_nodes": int(len(coords)), "num_elements": int(n_elem),
+        "bbox": [float(v) for v in bbox], "bodies": per_body, "skin_triangles": int(len(skin["tris"])),
+    }
+    (out_dir / "mesh.m0b").write_bytes(pack(buffers, meta))
+    summary = {
+        "num_nodes": int(len(coords)), "num_elements": int(n_elem), "element_counts": element_counts, "per_body": per_body,
+        "quality": quality, "worst_elements": worst, "wall_seconds": round(wall, 3), "mesh_seconds": round(mesh_seconds, 3),
+        "cpu_cores": gs.threads, "exports": exports, "warnings": warnings, "bbox": [float(v) for v in bbox],
+        "dim": dim, "order": order, "sizes": sizes, "skin_triangles": int(len(skin["tris"])),
+        "selections": [{"name": s["name"], "dim": s["dim"], "count": len(s["tags"])} for s in groups["selections"]],
+    }
+    (out_dir / "summary.json").write_text(json.dumps(summary))
+    ipc.progress(100, "done", f"{n_elem:,} elements, {len(coords):,} nodes")
+    ipc.result(summary=summary, seconds=round(wall, 3))
+
+
 def main(job_dir: str) -> None:
     import gmsh
 
     t_start = time.time()
     inp = json.loads(Path(job_dir, "input.json").read_text())
     settings = MeshSettings.model_validate(inp.get("settings", {}))
-    gs = settings.global_settings
     mode = inp.get("mode", "mesh")
     out_dir = Path(inp["out_dir"])
     out_dir.mkdir(parents=True, exist_ok=True)
     body_names = {int(k): v for k, v in (inp.get("body_names") or {}).items()}
     warnings: list[str] = []
 
-    init_gmsh(threads=gs.threads, verbosity=4)
-    gmsh.option.setNumber("General.Terminal", 1)  # gmsh's own log lines are relayed by the service
-    try:
-        gmsh.model.add("mesh")
-        ipc.progress(2, "import", f"Importing {inp['filename']}")
-        notes = load_geometry(inp["source_path"], settings.healing)
-        warnings += notes.get("warnings", [])
-        bbox, diag = model_bbox()
-
-        # restrict to selected bodies
-        if settings.bodies:
-            keep = set(settings.bodies)
-            drop = [(3, t) for _, t in gmsh.model.getEntities(3) if t not in keep]
-            if drop:
-                gmsh.model.removeEntities(drop, recursive=True)
-        want_volume = gs.element_type in ("tetrahedral", "hexahedral") and bool(gmsh.model.getEntities(3))
-        if gs.element_type in ("tetrahedral", "hexahedral") and not gmsh.model.getEntities(3):
-            warnings.append("No solid body available; generating a surface mesh instead.")
-
-        for vt in settings.virtual_topology:
-            try:
-                gmsh.model.mesh.setCompound(vt.dim, vt.tags)
-            except Exception as e:
-                warnings.append(f"Virtual topology '{vt.name}' ignored: {e}")
-
-        sizes = apply_global(gs, diag, want_volume)
-        face_tags, edge_tags, vol_tags, vertex_tags = _entity_sets()
-        notes_f = build_fields(settings, sizes["hmax"], sizes["hmin"], face_tags, edge_tags, vol_tags, vertex_tags)
-        warnings += notes_f
-        ipc.log(f"Global size: max {sizes['hmax']:.4g}, min {sizes['hmin']:.4g} (model diagonal {diag:.4g})")
-
-        if mode == "estimate":
-            ipc.progress(20, "estimate", "Surface meshing for estimate")
-            gmsh.option.setNumber("Mesh.ElementOrder", 1)
-            gmsh.model.mesh.generate(2)
-            est = _estimate(diag, sizes["hmax"], settings)
-            est["hmax"], est["hmin"] = sizes["hmax"], sizes["hmin"]
-            ipc.progress(100, "done", "Estimate ready")
-            ipc.result(estimate=est, seconds=round(time.time() - t_start, 3), warnings=warnings)
-            return
-
-        replaced: dict[int, list[int]] = {}
-        order = gs.element_order
-        if want_volume and any(c.enabled and c.method == "prism_layers" for c in settings.inflation_controls):
-            if gs.element_type == "hexahedral":
-                warnings.append("Prism inflation layers are not combined with hexahedral subdivision; layers skipped.")
-            else:
-                ipc.progress(8, "surface", "Surface meshing before inflation layers")
-                gmsh.option.setNumber("Mesh.ElementOrder", 1)
-                gmsh.model.mesh.generate(2)
-                replaced = _prism_layers(settings, face_tags, warnings)
-                gmsh.option.setNumber("Mesh.ElementOrder", order)
-
-        groups = _physical_groups(settings, body_names, replaced, warnings)
-
-        ipc.progress(10, "meshing", "Meshing")
-        t_mesh = time.time()
-        gmsh.model.mesh.generate(3 if want_volume else 2)
-        if want_volume and gs.element_type == "hexahedral":
-            # subdivision happens inside generate(); nothing else to do
-            pass
-        mesh_seconds = time.time() - t_mesh
-        ipc.progress(72, "quality", "Computing quality metrics")
-
-        coords, ntags_sorted, blocks, dim = _collect_mesh(order)
-        if not blocks:
-            raise RuntimeError("Mesher produced no elements")
-        if want_volume:
-            for _, v in gmsh.model.getEntities(3):
-                et_v, _, _ = gmsh.model.mesh.getElements(3, v)
-                if len(et_v) == 0:
-                    warnings.append(f"Volume {v} produced no elements (open shell or failed boundary recovery); check the geometry for gaps.")
-        type_blocks = [{"gmsh_type": b["gmsh_type"], "tags": b["tags"], "dim": b["dim"], "corners": b["conn"][:, : b["corners"]]} for b in blocks]
-        arrays, qwarn = compute_metrics(type_blocks, order, coords)
-        warnings += qwarn
-        n_elem = sum(len(b["tags"]) for b in blocks)
-        # centroids on corner nodes
-        cent = np.concatenate([coords[b["conn"][:, : b["corners"]]].mean(axis=1) for b in blocks])
-        type_names = np.concatenate([np.full(len(b["tags"]), b["ccx"]) for b in blocks])
-        quality = summarize(arrays)
-        worst = worst_elements(arrays, cent, type_names)
-
-        ipc.progress(80, "skin", "Extracting surface skin")
-        skin, face_elements = _skin(blocks, dim, coords, ntags_sorted)
-
-        # element -> body index
-        elem_body = np.zeros(n_elem, dtype=np.uint16)
-        per_body = []
-        if dim == 3:
-            tag_index = {}
-            for b in blocks:
-                tag_index[b["gmsh_type"]] = (b["tags"], b["offset"])
-            for bi, g in enumerate(groups["bodies"]):
-                count = 0
-                for v in g["volumes"]:
-                    et, tg, _ = gmsh.model.mesh.getElements(3, v)
-                    for e, t in zip(et, tg):
-                        e = int(e)
-                        if e not in tag_index:
-                            continue
-                        tags, off = tag_index[e]
-                        pos = np.searchsorted(tags, np.asarray(t, dtype=np.int64))
-                        pos = np.clip(pos, 0, len(tags) - 1)
-                        ok = tags[pos] == np.asarray(t, dtype=np.int64)
-                        elem_body[off + pos[ok]] = bi
-                        count += int(ok.sum())
-                per_body.append({"tag": g["tag"], "name": g["name"], "elements": count})
-
-        ipc.progress(86, "export", "Writing solver files")
-        exports: list[str] = []
-        # --- CalculiX deck ---
-        inp_blocks = []
-        first = 1
-        for b in blocks:
-            conn = to_abaqus(b["conn"], b["gmsh_type"]) + 1
-            inp_blocks.append({"ccx": b["ccx"], "conn": conn, "elset": f"ALL_{b['ccx']}", "first_id": first})
-            first += len(conn)
-        body_elsets: dict[str, np.ndarray] = {}
-        for bi, g in enumerate(groups["bodies"]):
-            body_elsets[f"BODY_{g['name']}"] = np.nonzero(elem_body == bi)[0] + 1
-        node_sets: dict[str, np.ndarray] = {}
-        elsets: dict[str, np.ndarray] = dict(body_elsets)
-        surfaces: dict[str, list[tuple[int, int]]] = {}
-        for s in groups["selections"]:
-            nodes_in = []
-            for t in s["tags"]:
-                nt, _, _ = gmsh.model.mesh.getNodes(s["dim"], t, includeBoundary=True)
-                nodes_in.append(np.searchsorted(ntags_sorted, np.asarray(nt, dtype=np.int64)) + 1)
-            node_sets[s["name"]] = np.unique(np.concatenate(nodes_in)) if nodes_in else np.zeros(0, dtype=np.int64)
-            if s["dim"] == 2 and dim == 3:
-                fl = [face_elements[t] for t in s["tags"] if t in face_elements]
-                if fl:
-                    fe = np.concatenate(fl)
-                    fe = fe[fe[:, 0] != 0xFFFFFFFF]
-                    surfaces[s["name"]] = [(int(e) + 1, int(l) + 1) for e, l in np.unique(fe, axis=0)]
-            if s["dim"] == 3:
-                tags_set = set(s["tags"])
-                sel_idx = [bi for bi, g in enumerate(groups["bodies"]) if g["tag"] in tags_set or any(v in tags_set for v in g["volumes"])]
-                if sel_idx:
-                    elsets[s["name"]] = np.nonzero(np.isin(elem_body, sel_idx))[0] + 1
-        info = write_inp(str(out_dir / EXPORTS["inp"]), heading=f"mesh0 - {inp.get('mesh_name', 'mesh')} - {inp['filename']}",
-                         nodes=coords, blocks=inp_blocks, node_sets=node_sets, element_sets=elsets, surfaces=surfaces)
-        exports.append("inp")
-        if info["skipped_types"]:
-            warnings.append(f"Element types not supported by CalculiX were left out of the .inp: {', '.join(info['skipped_types'])}")
-        # --- other formats via gmsh ---
-        gmsh.option.setNumber("Mesh.SaveAll", 1)
-        gmsh.option.setNumber("Mesh.Binary", 0)
-        gmsh.option.setNumber("Mesh.MshFileVersion", 4.1)
-        for fmt in ("msh", "vtk", "unv", "bdf"):
-            try:
-                gmsh.write(str(out_dir / EXPORTS[fmt]))
-                exports.append(fmt)
-            except Exception as e:
-                warnings.append(f"Export {fmt} failed: {e}")
-
-        ipc.progress(94, "pack", "Packing viewer buffers")
-        buffers: dict[str, np.ndarray] = {"nodes": coords.astype(np.float32)}
-        type_meta = []
-        for b in blocks:
-            name = f"conn_{b['gmsh_type']}"
-            buffers[name] = b["conn"][:, : b["corners"]].astype(np.uint32)
-            type_meta.append({"gmsh_type": b["gmsh_type"], "ccx": b["ccx"], "count": int(len(b["tags"])), "corners": int(b["corners"]),
-                              "nodes_per_element": int(b["nodes"]), "offset": int(b["offset"]), "buffer": name, "dim": b["dim"]})
-        for k, a in arrays.items():
-            buffers[f"q_{k}"] = np.nan_to_num(a, nan=0.0, posinf=1e6, neginf=-1e6).astype(np.float32)
-        buffers["elemBody"] = elem_body
-        buffers["skinTris"] = skin["tris"]
-        buffers["skinFace"] = skin["face"]
-        buffers["skinElem"] = skin["elem"]
-        buffers["skinFlag"] = skin["flag"]
-        element_counts: dict[str, int] = {}
-        for b in blocks:
-            element_counts[b["ccx"]] = element_counts.get(b["ccx"], 0) + int(len(b["tags"]))
-        wall = time.time() - t_start
-        meta = {
-            "kind": "mesh", "dim": dim, "order": order, "types": type_meta, "num_nodes": int(len(coords)), "num_elements": int(n_elem),
-            "bbox": [float(v) for v in bbox], "bodies": per_body, "skin_triangles": int(len(skin["tris"])),
-        }
-        (out_dir / "mesh.m0b").write_bytes(pack(buffers, meta))
-        summary = {
-            "num_nodes": int(len(coords)), "num_elements": int(n_elem), "element_counts": element_counts, "per_body": per_body,
-            "quality": quality, "worst_elements": worst, "wall_seconds": round(wall, 3), "mesh_seconds": round(mesh_seconds, 3),
-            "cpu_cores": gs.threads, "exports": exports, "warnings": warnings, "bbox": [float(v) for v in bbox],
-            "dim": dim, "order": order, "sizes": sizes, "skin_triangles": int(len(skin["tris"])),
-            "selections": [{"name": s["name"], "dim": s["dim"], "count": len(s["tags"])} for s in groups["selections"]],
-        }
-        (out_dir / "summary.json").write_text(json.dumps(summary))
-        ipc.progress(100, "done", f"{n_elem:,} elements, {len(coords):,} nodes")
-        ipc.result(summary=summary, seconds=round(wall, 3))
-    except Exception as e:
-        ipc.error(f"{type(e).__name__}: {e}", traceback=traceback.format_exc(), warnings=warnings)
-        sys.exit(2)
-    finally:
+    # HXT is fastest but strict; when it fails the job is retried once with the classic Delaunay kernel
+    attempts: list[str | None] = [None, "delaunay"] if settings.global_settings.algorithm_3d == "hxt" else [None]
+    for i, override in enumerate(attempts):
+        current = settings if override is None else settings.model_copy(
+            update={"global_settings": settings.global_settings.model_copy(update={"algorithm_3d": override})})
+        init_gmsh(threads=current.global_settings.threads, verbosity=4)
+        gmsh.option.setNumber("General.Terminal", 1)  # gmsh's own log lines are relayed by the service
         try:
-            gmsh.finalize()
-        except Exception:
-            pass
+            _run(inp, current, mode, out_dir, body_names, warnings, t_start)
+            return
+        except VolumeMeshError as e:
+            if i + 1 < len(attempts):
+                msg = f"HXT could not mesh this geometry ({e}); retrying with the Delaunay algorithm."
+                warnings.append(msg)
+                ipc.log(msg, "warning")
+                ipc.progress(10, "meshing", "Retrying with Delaunay")
+                continue
+            ipc.error(f"Volume meshing failed: {e}", traceback=traceback.format_exc(), warnings=warnings)
+            sys.exit(2)
+        except Exception as e:
+            ipc.error(f"{type(e).__name__}: {e}", traceback=traceback.format_exc(), warnings=warnings)
+            sys.exit(2)
+        finally:
+            try:
+                gmsh.finalize()
+            except Exception:
+                pass
 
 
 if __name__ == "__main__":

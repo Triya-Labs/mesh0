@@ -32,14 +32,14 @@ export function ViewportToolbar() {
           {meshBuffers && (
             <Segmented size="sm" value={display.mode} onChange={(v) => setDisplay({ mode: v })} options={[{ value: 'geometry', label: 'CAD' }, { value: 'mesh', label: 'Mesh' }]} />
           )}
-          <Tooltip label="Feature edges"><button className={clsx('icon-btn', display.showEdges && 'active')} onClick={() => setDisplay({ showEdges: !display.showEdges })}><Triangle size={13} /></button></Tooltip>
-          <Tooltip label="Element edges"><button className={clsx('icon-btn', display.showMeshEdges && 'active')} onClick={() => setDisplay({ showMeshEdges: !display.showMeshEdges })}><Grid3X3 size={13} /></button></Tooltip>
-          <Tooltip label="Transparent"><button className={clsx('icon-btn', display.transparent && 'active')} onClick={() => setDisplay({ transparent: !display.transparent })}>{display.transparent ? <EyeOff size={13} /> : <Eye size={13} />}</button></Tooltip>
-          <Tooltip label="Grid"><button className={clsx('icon-btn', display.showGrid && 'active')} onClick={() => setDisplay({ showGrid: !display.showGrid })}><Layers2 size={13} /></button></Tooltip>
-          <Tooltip label={<span>Section cut <Kbd>X</Kbd></span>}><button className={clsx('icon-btn', display.clip.enabled && 'active')} onClick={() => setClip({ enabled: !display.clip.enabled })}><Scissors size={13} /></button></Tooltip>
-          <Tooltip label="Color by quality"><button className={clsx('icon-btn', display.qualityMetric && 'active')} disabled={!meshBuffers} onClick={() => setDisplay({ qualityMetric: display.qualityMetric ? null : 'element_quality' })}><Palette size={13} /></button></Tooltip>
+          <Tooltip label="Feature edges"><button aria-label="Feature edges" className={clsx('icon-btn', display.showEdges && 'active')} onClick={() => setDisplay({ showEdges: !display.showEdges })}><Triangle size={13} /></button></Tooltip>
+          <Tooltip label="Element edges"><button aria-label="Element edges" className={clsx('icon-btn', display.showMeshEdges && 'active')} onClick={() => setDisplay({ showMeshEdges: !display.showMeshEdges })}><Grid3X3 size={13} /></button></Tooltip>
+          <Tooltip label="Transparent"><button aria-label="Transparent" className={clsx('icon-btn', display.transparent && 'active')} onClick={() => setDisplay({ transparent: !display.transparent })}>{display.transparent ? <EyeOff size={13} /> : <Eye size={13} />}</button></Tooltip>
+          <Tooltip label="Grid"><button aria-label="Grid" className={clsx('icon-btn', display.showGrid && 'active')} onClick={() => setDisplay({ showGrid: !display.showGrid })}><Layers2 size={13} /></button></Tooltip>
+          <Tooltip label={<span>Section cut <Kbd>X</Kbd></span>}><button aria-label="Section cut" className={clsx('icon-btn', display.clip.enabled && 'active')} onClick={() => setClip({ enabled: !display.clip.enabled })}><Scissors size={13} /></button></Tooltip>
+          <Tooltip label="Color by quality"><button aria-label="Color by quality" className={clsx('icon-btn', display.qualityMetric && 'active')} disabled={!meshBuffers} onClick={() => setDisplay({ qualityMetric: display.qualityMetric ? null : 'element_quality' })}><Palette size={13} /></button></Tooltip>
           <div className="w-px h-5 bg-line-2 mx-0.5" />
-          <Tooltip label={<span>Fit view <Kbd>F</Kbd></span>}><button className="icon-btn" onClick={() => focus(topology?.bbox ?? null)}><Maximize size={13} /></button></Tooltip>
+          <Tooltip label={<span>Fit view <Kbd>F</Kbd></span>}><button aria-label="Fit view" className="icon-btn" onClick={() => focus(topology?.bbox ?? null)}><Maximize size={13} /></button></Tooltip>
         </div>
       </div>
 

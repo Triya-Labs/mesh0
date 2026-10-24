@@ -29,6 +29,11 @@ PHASES = [
 ]
 
 
+def scrub_paths(text: str) -> str:
+    """Never leak server-side paths into user-facing logs or errors: keep the basename only."""
+    return re.sub(r"(?<![\w])/(?:[\w.\-]+/)+([\w.\-]+)", r"\1", text)
+
+
 class JobManager:
     def __init__(self) -> None:
         self.jobs: dict[str, Job] = {}
@@ -37,6 +42,8 @@ class JobManager:
         self.callbacks: dict[str, Callable[[Job], None]] = {}
         self.watchdogs: dict[str, threading.Timer] = {}
         self.timed_out: set[str] = set()
+        self.cancelling: set[str] = set()
+        self.log_base: dict[str, int] = {}  # lines dropped from the front of job.log
         self.lock = threading.RLock()
 
     # ---- public ------------------------------------------------------------------------------
@@ -63,13 +70,14 @@ class JobManager:
         job_dir.mkdir(parents=True, exist_ok=True)
         (job_dir / "input.json").write_text(json.dumps(payload, default=str))
         env = dict(os.environ)
-        env.setdefault("OMP_NUM_THREADS", str(job.cpu_cores))
+        env["OMP_NUM_THREADS"] = str(job.cpu_cores)
         env["PYTHONUNBUFFERED"] = "1"
         proc = subprocess.Popen(
             [sys.executable, "-m", module, str(job_dir)],
             cwd=str(Path(__file__).resolve().parent.parent),
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1, env=env,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1, env=env, start_new_session=True,
         )
+        self._evict()
         with self.lock:
             self.procs[job.id] = proc
             if on_done:
@@ -92,27 +100,72 @@ class JobManager:
         if proc.poll() is None:
             with self.lock:
                 self.timed_out.add(job.id)
-            proc.kill()
+            try:
+                os.killpg(proc.pid, 9)
+            except Exception:
+                proc.kill()
 
     def cancel(self, job_id: str) -> Job | None:
         job = self.jobs.get(job_id)
         proc = self.procs.get(job_id)
         if not job:
             return None
+        with self.lock:
+            # record the intent first so the pump thread finalises the job as cancelled, not failed
+            if job.status in ("queued", "running"):
+                self.cancelling.add(job.id)
+                job.status = "cancelled"
+                job.finished_at = utcnow()
+                job.message = "Cancelled"
+                self._log(job, "Job cancelled", "warning")
+                self._bump(job)
         if proc and proc.poll() is None:
             proc.terminate()
             try:
                 proc.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 proc.kill()
-        with self.lock:
-            if job.status in ("queued", "running"):
-                job.status = "cancelled"
-                job.finished_at = utcnow()
-                job.message = "Cancelled"
-                self._log(job, "Job cancelled by user", "warning")
-                self._bump(job)
         return job
+
+    def forget(self, project_id: str) -> None:
+        """Cancel and drop every job of a project (project deleted)."""
+        for j in list(self.jobs.values()):
+            if j.project_id == project_id:
+                self.cancel(j.id)
+                with self.lock:
+                    self.jobs.pop(j.id, None)
+                    self.versions.pop(j.id, None)
+                    self.log_base.pop(j.id, None)
+
+    def shutdown(self) -> None:
+        for job_id, proc in list(self.procs.items()):
+            if proc.poll() is None:
+                try:
+                    os.killpg(proc.pid, 15)
+                except Exception:
+                    proc.kill()
+            j = self.jobs.get(job_id)
+            if j and j.status in ("queued", "running"):
+                j.status = "failed"
+                j.error = "Service shut down while the job was running"
+
+    def _evict(self, keep: int = 300) -> None:
+        """Keep memory bounded: drop the oldest finished jobs beyond `keep` (their job.json stays on disk)."""
+        with self.lock:
+            done = [j for j in self.jobs.values() if j.status in ("succeeded", "failed", "cancelled")]
+            done.sort(key=lambda j: j.created_at)
+            for j in done[: max(0, len(done) - keep)]:
+                self.jobs.pop(j.id, None)
+                self.versions.pop(j.id, None)
+                self.log_base.pop(j.id, None)
+
+    def log_offset(self, job_id: str) -> int:
+        return self.log_base.get(job_id, 0)
+
+    def log_since(self, job: Job, since: int) -> tuple[list[JobLogLine], int]:
+        """Lines appended after absolute index `since`, plus the absolute total."""
+        base = self.log_base.get(job.id, 0)
+        return job.log[max(0, since - base):], base + len(job.log)
 
     def version(self, job_id: str) -> int:
         return self.versions.get(job_id, 0)
@@ -122,9 +175,11 @@ class JobManager:
         self.versions[job.id] = self.versions.get(job.id, 0) + 1
 
     def _log(self, job: Job, text: str, level: str = "info") -> None:
-        job.log.append(JobLogLine(t=time.time(), level=level, text=text))
+        job.log.append(JobLogLine(t=time.time(), level=level, text=scrub_paths(text)))
         if len(job.log) > 4000:
-            del job.log[: len(job.log) - 4000]
+            drop = len(job.log) - 4000
+            del job.log[:drop]
+            self.log_base[job.id] = self.log_base.get(job.id, 0) + drop
 
     def _drain_stderr(self, job: Job, proc: subprocess.Popen, job_dir: Path) -> None:
         tail: list[str] = []
@@ -168,10 +223,13 @@ class JobManager:
                 wd.cancel()
             timed_out = timed_out or job.id in self.timed_out
             self.timed_out.discard(job.id)
+            cancelled = job.id in self.cancelling or job.status == "cancelled"
+            self.cancelling.discard(job.id)
             job.finished_at = utcnow()
             job.wall_seconds = round(time.time() - start, 3)
-            if job.status == "cancelled":
-                pass
+            if cancelled:
+                job.status = "cancelled"
+                job.message = "Cancelled"
             elif timed_out:
                 job.status = "failed"
                 job.error = f"Job exceeded the {settings.job_timeout_s}s time limit"
@@ -215,7 +273,7 @@ class JobManager:
         elif kind == "result":
             job.result = {k: v for k, v in ev.items() if k not in ("event", "t")}
         elif kind == "error":
-            job.error = str(ev.get("error"))
+            job.error = scrub_paths(str(ev.get("error")))
             tb = ev.get("traceback")
             if tb:
                 for l in str(tb).splitlines()[-12:]:
@@ -228,8 +286,7 @@ class JobManager:
             self._log(job, line, "debug")
             return
         level = {"Info": "info", "Warning": "warning", "Error": "error", "Debug": "debug"}[m.group(1)]
-        # never leak server-side paths into the user-facing log
-        text = re.sub(r"'(/[^']*/)([^'/]+)'", r"\2", m.group(2))
+        text = scrub_paths(m.group(2))
         self._log(job, text, level)
         for key, lo, hi, label in PHASES:
             if text.startswith(key) and job.progress < hi:

@@ -28,8 +28,9 @@ normal angle, algorithms and optimisation under *Advanced*.
 selected):
 * **Sizing** on bodies, faces, edges (size or number of divisions) or vertices, with growth rate and
   influence distance.
-* **Inflation**: first layer thickness, growth rate, number of layers; *Extruded layers* give true prisms on
-  whole bodies (tetrahedral layers on face subsets); *Graded refinement* is the robust fallback.
+* **Inflation**: first layer thickness, growth rate, number of layers; *Extruded layers* grow true prism layers
+  into the body when the whole body surface is selected (face subsets, interface faces of assemblies and layer
+  stacks thicker than 8 % of the body automatically fall back to *Graded refinement*, with a warning).
 * **Regions of influence**: sphere or box with its own element size; *place at selection* positions it.
 * **Named selections**: faces/edges/vertices/bodies exported as `*NSET` / `*ELSET` / `*SURFACE` so loads and
   supports can be applied by name in the solver.
@@ -40,8 +41,10 @@ selection, the replace icon swaps it.
 
 ## 5. Estimate and generate
 The **Cost estimate** card re-estimates automatically after settings change (a fast surface-mesh probe):
-elements, nodes, time, credits and dollars, with the formula behind them on hover. **Generate mesh** (or `G`)
-runs the job; the top bar and the Log dock show live phase/progress and a running meter; *Cancel* stops it.
+elements, nodes, time, credits and dollars, with the formula behind them on hover. **Generate mesh**
+(or `Shift+G`) runs the job; the top bar and the Log dock show live phase/progress and a running meter
+computed from the published rate; *Cancel* stops it. If the HXT kernel cannot mesh a geometry the job is
+retried once with the Delaunay kernel (noted in the warnings).
 
 ## 6. Check quality
 After meshing the viewport switches to the mesh (toggle CAD/Mesh in the toolbar). The **Quality** dock shows
@@ -61,6 +64,6 @@ Mesh inspector → Export: CalculiX/Abaqus `.inp` (sets + surfaces, ready for `*
 | Element quality (Ansys) | C · V / √(ΣL²)³ (3D), C · A / ΣL² (2D), Ansys constants | ≥ 0.05 warning limit; > 0.3 typical |
 | SICN | gmsh signed inverse condition number | ≥ 0.1; ≤ 0 inverted |
 | Gamma | inscribed / circumscribed radius ratio (simplices) | ≥ 0.15 |
-| Aspect ratio | longest / shortest edge | ≤ 8 (tets), ≤ 20 MAPDL warning |
+| Edge ratio | longest / shortest edge of the element (gmsh maxEdge/minEdge; not the Ansys height-based aspect ratio) | ≤ 8 |
 | Skewness | equivolume (tets) / equiarea (tris); Ansys bands 0–0.25 excellent … 0.9–1 bad | ≤ 0.95 |
-| Scaled Jacobian / Jacobian ratio | min scaled Jacobian (linear) or min/max det J (quadratic simplices) | ≥ 0.2 |
+| Jacobian (min/max det J) | min/max Jacobian determinant of quadratic simplices (inverse of Ansys' ≥ 1 ratio); scaled Jacobian for hex/prism; not shown for linear simplices where it is identically 1 | ≥ 0.2 |

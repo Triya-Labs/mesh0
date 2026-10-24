@@ -5,7 +5,7 @@ import { parseM0B, type MeshBuffers, type Tessellation } from '../lib/m0b'
 import {
   DEFAULT_SETTINGS, uid,
   type EntityRef, type Estimate, type GeometryTopology, type GlobalMeshSettings, type HealingSettings, type InflationControl, type Job,
-  type MeshSettings, type MeshSummary, type NamedSelection, type Project, type RefinementRegion, type SizingControl,
+  type MeshSettings, type MeshSummary, type NamedSelection, type PricingRates, type Account, type Project, type RefinementRegion, type SizingControl,
 } from '../lib/types'
 
 export type SelectionMode = 'body' | 'face' | 'edge' | 'vertex'
@@ -59,6 +59,9 @@ interface WorkspaceState {
 
   settings: MeshSettings
   settingsDirty: boolean
+  settingsRevision: number
+  pricing: PricingRates | null
+  account: Account | null
 
   jobs: Record<string, Job>
   activeJobId: string | null
@@ -127,6 +130,7 @@ interface WorkspaceState {
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null
+const estimateRevisions: Record<string, number> = {}
 
 const defaultDisplay: DisplayState = {
   mode: 'geometry', shaded: true, showEdges: true, showMeshEdges: true, transparent: false, showGrid: true, qualityMetric: null, showWorst: false,
@@ -147,6 +151,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   focusRequest: { bbox: null, nonce: 0 },
   settings: structuredClone(DEFAULT_SETTINGS),
   settingsDirty: false,
+  settingsRevision: 0,
+  pricing: null,
+  account: null,
   jobs: {},
   activeJobId: null,
   watchers: {},
@@ -165,16 +172,21 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   toasts: [],
 
   async openProject(id) {
-    // tear down previous watchers
+    // tear down previous watchers and any pending autosave of the previous project
     Object.values(get().watchers).forEach((u) => u())
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = null }
     set({
       projectId: id, project: null, topology: null, tessellation: null, geometryError: null, selected: [], hovered: null, inspector: { kind: 'project' },
       jobs: {}, activeJobId: null, watchers: {}, estimate: null, estimateStale: true, meshes: [], activeMeshId: null, meshBuffers: null,
       display: { ...defaultDisplay }, settingsDirty: false,
     })
     const project = await api.project(id)
+    if (get().projectId !== id) return // the user moved on to another project meanwhile
     set({ project, settings: project.mesh_settings })
+    void api.pricing().then((p) => set({ pricing: p })).catch(() => undefined)
+    void api.account().then((a) => set({ account: a })).catch(() => undefined)
     const jobs = await api.jobs(id).catch(() => [] as Job[])
+    if (get().projectId !== id) return
     const running = jobs.filter((j) => j.status === 'running' || j.status === 'queued')
     set({ jobs: Object.fromEntries(jobs.map((j) => [j.id, j])) })
     running.forEach((j) => get().watchJob(j))
@@ -190,6 +202,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const id = get().projectId
     if (!id) return
     const project = await api.project(id)
+    if (get().projectId !== id) return
     const wasReady = get().project?.geometry?.status === 'ready'
     set({ project })
     if (project.geometry?.status === 'ready' && (!wasReady || !get().topology)) await get().loadGeometry()
@@ -201,6 +214,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set({ geometryLoading: true, geometryError: null })
     try {
       const [topology, buf] = await Promise.all([api.topology(id), api.tessellation(id)])
+      if (get().projectId !== id) return
       const tessellation = parseM0B(buf) as Tessellation
       set({ topology, tessellation, geometryLoading: false, estimateStale: true })
       get().focus(topology.bbox)
@@ -213,20 +227,28 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   async reprocess(h) {
     const id = get().projectId
     if (!id) return
-    const job = await api.reprocessGeometry(id, h)
-    set((s) => ({ settings: { ...s.settings, healing: h }, project: s.project ? { ...s.project, geometry: s.project.geometry ? { ...s.project.geometry, status: 'processing', job_id: job.id } : null } : null }))
-    get().watchJob(job)
-    get().setDock(true, 'log')
+    try {
+      const job = await api.reprocessGeometry(id, h)
+      set((s) => ({ settings: { ...s.settings, healing: h }, project: s.project ? { ...s.project, geometry: s.project.geometry ? { ...s.project.geometry, status: 'processing', job_id: job.id } : null } : null }))
+      get().watchJob(job)
+      get().setDock(true, 'log')
+    } catch (e) {
+      get().toast({ kind: 'error', title: 'Re-import failed', detail: (e as Error).message })
+    }
   },
 
   async uploadGeometry(file) {
     const id = get().projectId
     if (!id) return
-    const job = await api.uploadGeometry(id, file)
-    set({ topology: null, tessellation: null, meshBuffers: null, activeMeshId: null, selected: [], display: { ...get().display, mode: 'geometry' } })
-    await get().refreshProject()
-    get().watchJob(job)
-    get().setDock(true, 'log')
+    try {
+      const job = await api.uploadGeometry(id, file)
+      set({ topology: null, tessellation: null, meshBuffers: null, activeMeshId: null, selected: [], display: { ...get().display, mode: 'geometry' } })
+      await get().refreshProject()
+      get().watchJob(job)
+      get().setDock(true, 'log')
+    } catch (e) {
+      get().toast({ kind: 'error', title: 'Upload failed', detail: (e as Error).message })
+    }
   },
 
   setSelectionMode(m) { set({ selectionMode: m, hovered: null }) },
@@ -345,11 +367,12 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
 
   async runEstimate() {
-    const { projectId, settings } = get()
+    const { projectId, settings, settingsRevision } = get()
     if (!projectId) return
     try {
       const job = await api.estimate(projectId, settings)
       set({ estimateJobId: job.id })
+      estimateRevisions[job.id] = settingsRevision
       get().watchJob(job)
     } catch (e) {
       get().toast({ kind: 'error', title: 'Estimate failed', detail: (e as Error).message })
@@ -389,7 +412,12 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
           if (j.status === 'succeeded') get().toast({ kind: 'success', title: 'Geometry ready', detail: `${(j.result as { stats?: { faces?: number } })?.stats?.faces ?? ''} faces analysed` })
           else if (j.status === 'failed') get().toast({ kind: 'error', title: 'Geometry processing failed', detail: j.error ?? undefined })
         } else if (j.kind === 'estimate') {
-          if (j.status === 'succeeded') set({ estimate: (j.result as { estimate: Estimate }).estimate, estimateStale: false })
+          if (j.status === 'succeeded') {
+            // settings changed while the estimate ran: show it, but keep it marked stale so a fresh one follows
+            const stale = estimateRevisions[j.id] !== undefined && estimateRevisions[j.id] !== get().settingsRevision
+            delete estimateRevisions[j.id]
+            set({ estimate: (j.result as { estimate: Estimate }).estimate, estimateStale: stale })
+          }
           else if (j.status === 'failed') { set({ estimateStale: false }); get().toast({ kind: 'error', title: 'Estimate failed', detail: j.error ?? undefined }) }
           else if (j.status === 'cancelled' && get().estimateJobId === j.id) set({ estimateStale: false })
         } else if (j.kind === 'mesh') {
@@ -397,9 +425,10 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
             const mid = (j.result as { mesh_id?: string })?.mesh_id
             await get().loadMeshes()
             if (mid) await get().openMesh(mid)
-            get().toast({ kind: 'success', title: 'Mesh generated', detail: `${j.message} · ${j.cost_credits?.toFixed(3)} credits` })
+            get().toast({ kind: 'success', title: 'Mesh generated', detail: `${j.message} · ${j.cost_credits?.toFixed(2)} credits` })
             get().setDock(true, 'quality')
             await get().refreshProject()
+            void api.account().then((a) => set({ account: a })).catch(() => undefined)
           } else if (j.status === 'failed') {
             get().toast({ kind: 'error', title: 'Meshing failed', detail: j.error ?? undefined })
             get().setDock(true, 'log')
@@ -421,10 +450,12 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     if (!id) { set({ activeMeshId: null, meshBuffers: null, display: { ...get().display, mode: 'geometry' } }); return }
     set({ activeMeshId: id, meshLoading: { loaded: 0, total: 0 }, inspector: { kind: 'mesh', id } })
     try {
-      const buf = await api.meshBuffer(pid, id, (loaded, total) => set({ meshLoading: { loaded, total } }))
+      const buf = await api.meshBuffer(pid, id, (loaded, total) => { if (get().activeMeshId === id) set({ meshLoading: { loaded, total } }) })
+      if (get().activeMeshId !== id || get().projectId !== pid) return // a different mesh was opened meanwhile
       const parsed = parseM0B(buf) as MeshBuffers
       set({ meshBuffers: parsed, meshLoading: null, display: { ...get().display, mode: 'mesh' } })
     } catch (e) {
+      if (get().activeMeshId !== id) return
       set({ meshLoading: null })
       get().toast({ kind: 'error', title: 'Could not load mesh', detail: (e as Error).message })
     }
@@ -465,7 +496,7 @@ function mutateSettings(
   fn: (s: MeshSettings) => MeshSettings,
 ) {
   const next = fn(get().settings)
-  set({ settings: next, settingsDirty: true, estimateStale: true })
+  set({ settings: next, settingsDirty: true, estimateStale: true, settingsRevision: get().settingsRevision + 1 })
   if (saveTimer) clearTimeout(saveTimer)
   saveTimer = setTimeout(() => void get().saveSettings(), 800)
 }

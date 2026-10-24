@@ -27,6 +27,9 @@ export const COLORS = {
 }
 
 const noRaycast = () => null
+const meshRaycast = THREE.Mesh.prototype.raycast
+const lineRaycast = THREE.LineSegments.prototype.raycast
+const pointsRaycast = THREE.Points.prototype.raycast
 
 function facesOfBodies(topology: GeometryTopology, tags: Iterable<number>): number[] {
   const out: number[] = []
@@ -138,15 +141,28 @@ export function CadModel({ tessellation, topology }: { tessellation: Tessellatio
   // --- picking ----------------------------------------------------------------------------
   const faceAttr = geometry.getAttribute('faceId') as THREE.BufferAttribute
   const index = geometry.getIndex()!
+  const hiddenFaceSet = useMemo(() => {
+    const s = new Set<number>()
+    if (!display.hiddenBodies.length) return s
+    const visible = new Set(facesOfBodies(topology, topology.bodies.filter((b) => !display.hiddenBodies.includes(b.tag)).map((b) => b.tag)))
+    for (const f of facesOfBodies(topology, display.hiddenBodies)) if (!visible.has(f)) s.add(f)
+    return s
+  }, [display.hiddenBodies, topology])
   const pick = (e: ThreeEvent<PointerEvent>): EntityRef | null => {
-    if (e.faceIndex == null) return null
-    const tag = faceAttr.getX(index.getX(e.faceIndex * 3))
-    if (selectionMode === 'body') {
-      const f = topology.faces.find((x) => x.tag === tag)
-      const body = f?.body_tags[0]
-      return body != null ? { dim: 3, tag: body } : null
+    // walk the hits so that hidden faces and clipped-away fragments do not intercept the pick
+    for (const hit of e.intersections) {
+      if (hit.object !== meshRef.current || hit.faceIndex == null) continue
+      const tag = faceAttr.getX(index.getX(hit.faceIndex * 3))
+      if (hiddenFaceSet.has(tag)) continue
+      if (clipPlane && hit.point.x * clipPlane.x + hit.point.y * clipPlane.y + hit.point.z * clipPlane.z + clipPlane.w > 0) continue
+      if (selectionMode === 'body') {
+        const f = topology.faces.find((x) => x.tag === tag)
+        const body = f?.body_tags.find((b) => !display.hiddenBodies.includes(b)) ?? f?.body_tags[0]
+        return body != null ? { dim: 3, tag: body } : null
+      }
+      return { dim: 2, tag }
     }
-    return { dim: 2, tag }
+    return null
   }
   const faceEvents = selectionMode === 'face' || selectionMode === 'body'
   const onMove = (e: ThreeEvent<PointerEvent>) => { if (!faceEvents) return; e.stopPropagation(); hover(pick(e)) }
@@ -172,19 +188,20 @@ export function CadModel({ tessellation, topology }: { tessellation: Tessellatio
   useEffect(() => { gl.domElement.style.cursor = hovered ? 'pointer' : 'default' }, [hovered, gl])
 
   const visible = display.mode === 'geometry' || display.transparent
+  // R3F ignores `raycast={undefined}`, so always pass an explicit function
   return (
     <group visible={visible}>
       <mesh ref={meshRef} geometry={geometry} material={faceMaterial} frustumCulled={false}
         onPointerMove={onMove} onPointerOut={() => faceEvents && hover(null)} onClick={onClick}
-        raycast={faceEvents ? undefined : noRaycast} renderOrder={display.transparent ? 2 : 0} />
+        raycast={faceEvents && visible ? meshRaycast : noRaycast} renderOrder={display.transparent ? 2 : 0} />
       {display.showEdges && (
         <lineSegments geometry={edgeGeometry} material={edgeMaterial} frustumCulled={false} renderOrder={1}
           onPointerMove={onLineMove} onPointerOut={() => selectionMode === 'edge' && hover(null)} onClick={onLineClick}
-          raycast={selectionMode === 'edge' ? undefined : noRaycast} />
+          raycast={selectionMode === 'edge' && visible ? lineRaycast : noRaycast} />
       )}
       {selectionMode === 'vertex' && (
         <points geometry={pointGeometry} material={pointMaterial} frustumCulled={false} renderOrder={3}
-          onPointerMove={onPointMove} onPointerOut={() => hover(null)} onClick={onPointClick} />
+          onPointerMove={onPointMove} onPointerOut={() => hover(null)} onClick={onPointClick} raycast={visible ? pointsRaycast : noRaycast} />
       )}
       {maxFace < 0 && null}
     </group>

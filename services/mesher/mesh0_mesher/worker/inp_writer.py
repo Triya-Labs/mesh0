@@ -72,7 +72,14 @@ def write_inp(path: str, *, heading: str, nodes: np.ndarray, blocks: list[dict[s
             f.flush()
             conn = np.asarray(b["conn"], dtype=np.int64)
             eids = np.arange(b["first_id"], b["first_id"] + len(conn), dtype=np.int64)
-            np.savetxt(f, np.column_stack([eids, conn]), fmt="%d", delimiter=", ")
+            rows = np.column_stack([eids, conn])
+            if rows.shape[1] <= 16:
+                np.savetxt(f, rows, fmt="%d", delimiter=", ")
+            else:
+                # CalculiX reads at most 16 entries per line: id + 15 nodes, continuation line(s) for the rest
+                first, rest = rows[:, :16], rows[:, 16:]
+                body = np.char.add(np.char.add([", ".join(map(str, r)) for r in first], ",\n"), [", ".join(map(str, r)) for r in rest])
+                f.write("\n".join(body) + "\n")
         used_el.add("EALL")
         f.write("*ELSET, ELSET=EALL, GENERATE\n")
         total = sum(len(b["conn"]) for b in blocks if b["ccx"] in CCX_SUPPORTED)

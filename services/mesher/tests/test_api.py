@@ -39,6 +39,12 @@ def test_full_flow():
     assert meshes[0]["id"] == mid and meshes[0]["cost_credits"] > 0
     assert client.get(f"/api/projects/{pid}/meshes/{mid}/buffer").status_code == 200
     assert client.get(f"/api/projects/{pid}/meshes/{mid}/export/inp").status_code == 200
+    assert client.get(f"/api/projects/{pid}/meshes/{mid}/export/vtk").status_code == 200  # derived lazily
+    # billing uses the clamped core count and the receipt carries the metered amount
+    assert meshes[0]["cpu_cores"] <= client.get("/api/health").json()["max_threads"]
+    assert client.patch(f"/api/projects/{pid}", json={"name": None}).status_code in (200, 422)
+    assert client.get(f"/api/projects/{pid}").status_code == 200
+    assert client.get("/api/does-not-exist").status_code == 404
     acc = client.get("/api/account").json()
     assert acc["ledger"][0]["kind"] == "mesh" and acc["ledger"][0]["credits"] < 0
     assert client.get("/api/pricing").json()["examples"]

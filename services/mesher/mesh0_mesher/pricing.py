@@ -10,8 +10,10 @@ from typing import Any
 
 from .config import settings
 
-# empirical throughput (elements per second per core) measured on gmsh 4.15 for linear tets
-THROUGHPUT = {"hxt": 14_000.0, "delaunay": 9_000.0, "frontal": 4_000.0}
+# whole-job cost per element in seconds on 4 cores (import, gmsh, quality, skin, inp + msh export, buffers),
+# measured on the bundled samples at 17k-1.85M elements; generation itself is a small part of it
+JOB_SECONDS_PER_ELEMENT = {1: 11e-6, 2: 40e-6}
+GEN_FACTOR = {"hxt": 1.0, "delaunay": 1.6, "frontal": 2.5}
 
 
 def rates() -> dict[str, Any]:
@@ -23,6 +25,7 @@ def rates() -> dict[str, Any]:
         "mesh_min_credits": settings.mesh_min_credits,
         "storage_credits_per_gb_month": settings.storage_credits_per_gb_month,
         "free_credits_per_month": settings.free_credits_per_month,
+        "implemented": {"meshing": True, "storage": False, "free_credits": False},
         "formula": "credits = max(min_credits, wall_seconds x cores x credits_per_core_second)",
         "billing_charter": [
             "One published rate card; every price is shown as credits and dollars.",
@@ -39,25 +42,27 @@ def credits_for(seconds: float, cores: int) -> float:
     return round(max(settings.mesh_min_credits, raw), 4)
 
 
+def metered_credits(seconds: float, cores: int) -> float:
+    """The un-floored metered amount, shown next to the charge so receipts can be recomputed."""
+    return round(max(0.0, seconds) * max(1, cores) * settings.mesh_credits_per_core_second, 4)
+
+
 def usd(credits: float) -> float:
     return round(credits * settings.credit_usd, 4)
 
 
 def predict_seconds(elements: int, cores: int, algorithm_3d: str, order: int, element_type: str, surface_elements: int = 0) -> dict[str, Any]:
-    """Predicted wall-clock for a mesh job. Parallel efficiency of gmsh's HXT is good; others are mostly serial."""
-    base = 2.0  # process start, geometry import, export
-    rate = THROUGHPUT.get(algorithm_3d, 9000.0)
-    eff_cores = 1 + 0.75 * (cores - 1) if algorithm_3d == "hxt" else 1 + 0.15 * (cores - 1)
-    gen = elements / (rate * eff_cores)
-    quality = elements / 400_000.0
-    order2 = elements / 60_000.0 if order == 2 else 0.0
+    """Predicted wall-clock for a mesh job (fitted per element; only the gmsh part scales with cores)."""
+    base = 2.0  # process start, geometry import
+    per_el = JOB_SECONDS_PER_ELEMENT.get(order, 11e-6)
+    core_scale = (4.0 / max(1, cores)) ** 0.3  # most of the job is single-threaded numpy / writers
+    gen = elements * per_el * 0.25 * GEN_FACTOR.get(algorithm_3d, 1.0) * (4.0 / max(1, cores)) ** 0.8
+    post = elements * per_el * 0.75 * core_scale
     hexes = elements / 150_000.0 if element_type == "hexahedral" else 0.0
-    export = elements / 120_000.0 * (1.6 if order == 2 else 1.0)
-    total = base + gen + quality + order2 + hexes + export
+    total = base + gen + post + hexes
     return {
         "seconds": round(total, 1),
-        "breakdown": {"startup": base, "generation": round(gen, 1), "quality": round(quality, 1), "second_order": round(order2, 1),
-                      "hex_subdivision": round(hexes, 1), "export": round(export, 1)},
+        "breakdown": {"startup": base, "generation": round(gen, 1), "quality_skin_export": round(post, 1), "hex_subdivision": round(hexes, 1)},
     }
 
 
@@ -75,7 +80,7 @@ def estimate(elements: int, nodes: int, surface_elements: int, cores: int, algor
         "elements": int(elements), "nodes": int(nodes), "surface_elements": int(surface_elements), "seconds": pred["seconds"],
         "cores": cores, "credits": credits, "usd": usd(credits),
         "breakdown": {**pred["breakdown"], "rate_credits_per_core_second": round(settings.mesh_credits_per_core_second, 6),
-                      # measured RSS growth: ~200 B/tet (HXT), ~600 B/tet (Delaunay/Frontal) + export buffers + 2nd-order nodes
-                      "memory_gb": round(0.25 + elements * ((0.25 if algorithm_3d == "hxt" else 0.65) + (0.2 if order == 2 else 0.0)) / 1e6, 2)},
+                      # measured worker peak RSS: ~1.0 KB/element (linear), ~1.6 KB/element (quadratic)
+                      "memory_gb": round(0.25 + elements * (1.0 if order == 1 else 1.6) / 1e6, 2)},
         "warnings": w, "too_large": too_large,
     }

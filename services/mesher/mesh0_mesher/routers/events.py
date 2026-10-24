@@ -29,8 +29,9 @@ async def job_events(job_id: str, request: Request):
             v = manager.version(job_id)
             if v != sent_version:
                 sent_version = v
-                new_log = [l.model_dump() for l in job.log[sent_log:]]
-                sent_log = len(job.log)
+                lines, total = manager.log_since(job, sent_log)
+                new_log = [l.model_dump() for l in lines]
+                sent_log = total
                 payload = job.model_dump(exclude={"log"})
                 payload["log"] = new_log
                 payload["version"] = v

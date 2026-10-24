@@ -12,6 +12,7 @@ function Node({ depth = 0, icon, label, right, selected, hovered, onClick, onHov
 }) {
   return (
     <div className={clsx('tree-row group', selected && 'selected', hovered && !selected && 'hovered', muted && 'opacity-50', className)} style={{ paddingLeft: 6 + depth * 14 }}
+      role="button" tabIndex={0} aria-selected={selected} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick?.() } }}
       onClick={onClick} onMouseEnter={() => onHover?.(true)} onMouseLeave={() => onHover?.(false)}>
       <button className={clsx('size-4 flex items-center justify-center text-fg-4 hover:text-fg-1 rounded', !expandable && 'invisible')} onClick={(e) => { e.stopPropagation(); onToggle?.() }}>
         <ChevronRight size={11} className={clsx('transition-transform', open && 'rotate-90')} />
@@ -37,6 +38,7 @@ export function OutlineTree() {
   const { inspect, select, hover, focus, toggleBodyHidden, openMesh, addSizing, addInflation, addRegion, addNamedSelection, setSelectionMode, setDock } = useWorkspace.getState()
   const [open, setOpen] = useState<Record<string, boolean>>({ geometry: true, mesh: true, meshes: true })
   const [openBody, setOpenBody] = useState<Record<number, boolean>>({})
+  const [faceLimit, setFaceLimit] = useState<Record<number, number>>({})
   const toggle = (k: string) => setOpen((o) => ({ ...o, [k]: !o[k] }))
   const is = (t: InspectorTarget) => JSON.stringify(inspector) === JSON.stringify(t)
   const isSel = (e: EntityRef) => selected.some((x) => sameEntity(x, e))
@@ -69,12 +71,13 @@ export function OutlineTree() {
                   {openBody[b.tag] && (
                     <>
                       <Node depth={2} icon={<Square size={11} />} label={`Faces`} right={<span className="text-fg-4 text-[11px]">{b.face_tags.length}</span>} onClick={() => { setSelectionMode('face'); useWorkspace.getState().setSelected(b.face_tags.map((t) => ({ dim: 2, tag: t }))) }} />
-                      {b.face_tags.slice(0, 200).map((t) => {
+                      {b.face_tags.slice(0, faceLimit[b.tag] ?? 200).map((t) => {
                         const f = topology.faces.find((x) => x.tag === t)
                         const r: EntityRef = { dim: 2, tag: t }
                         return <Node key={t} depth={3} label={`Face ${t}`} right={<span className="text-fg-4 text-[10.5px]">{f?.type}</span>} selected={isSel(r)} hovered={sameEntity(hovered, r)}
                           onClick={() => { setSelectionMode('face'); select(r) }} onHover={(h) => hover(h ? r : null)} />
                       })}
+                      {b.face_tags.length > (faceLimit[b.tag] ?? 200) && <Node depth={3} label={`+${b.face_tags.length - (faceLimit[b.tag] ?? 200)} more faces…`} onClick={() => setFaceLimit((o) => ({ ...o, [b.tag]: (o[b.tag] ?? 200) + 500 }))} />}
                       <Node depth={2} icon={<Minus size={11} />} label="Edges" right={<span className="text-fg-4 text-[11px]">{b.edge_tags.length}</span>} onClick={() => { setSelectionMode('edge'); useWorkspace.getState().setSelected(b.edge_tags.map((t) => ({ dim: 1, tag: t }))) }} />
                     </>
                   )}

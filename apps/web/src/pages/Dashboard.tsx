@@ -15,8 +15,9 @@ export function Dashboard() {
   const [params] = useSearchParams()
   const [tab, setTab] = useState<'projects' | 'usage'>(params.get('tab') === 'usage' ? 'usage' : 'projects')
   const navigate = useNavigate()
+  const [offline, setOffline] = useState(false)
   const load = useCallback(() => {
-    api.projects().then(setProjects).catch(() => setProjects([]))
+    api.projects().then((p) => { setProjects(p); setOffline(false) }).catch(() => { setProjects([]); setOffline(true) })
     api.account().then(setAccount).catch(() => undefined)
   }, [])
   useEffect(() => { load(); api.samples().then(setSamples).catch(() => undefined) }, [load])
@@ -41,6 +42,7 @@ export function Dashboard() {
       </header>
 
       <main className="max-w-[1240px] mx-auto px-6 py-8">
+        {offline && <div className="mb-5 flex items-center justify-between rounded-lg border border-danger/40 bg-danger-soft px-4 py-2.5 text-[12.5px]"><span><b>Cannot reach the meshing service.</b> Start it with <span className="mono">make api</span> and retry.</span><button className="btn-secondary btn-sm" onClick={load}>Retry</button></div>}
         {tab === 'projects' ? (
           <>
             <section className="grid grid-cols-1 lg:grid-cols-[1.4fr_1fr] gap-5 mb-10">
@@ -112,7 +114,7 @@ function PricingCard({ account }: { account: Account | null }) {
             <Stat label="1 credit" value={fmtUsd(rates.credit_usd)} />
             <Stat label="Meshing" value={`${rates.mesh_credits_per_core_hour ?? (rates.mesh_credits_per_core_second * 3600).toFixed(1)} cr`} sub={`per core·hour (${fmtUsd(rates.mesh_usd_per_core_hour)}) · billed per second`} />
             <Stat label="Minimum per job" value={fmtCredits(rates.mesh_min_credits)} />
-            <Stat label="Free each month" value={fmtCredits(rates.free_credits_per_month)} />
+            <Stat label={<span>Free each month <Badge tone="violet">planned</Badge></span>} value={fmtCredits(rates.free_credits_per_month)} />
           </div>
           <div className="rounded-md bg-bg-1 border border-line-1 p-2.5 text-[11.5px] text-fg-3 mono">{rates.formula}</div>
           {rates.billing_charter && <ul className="text-[11.5px] text-fg-3 flex flex-col gap-0.5 list-disc pl-4">{rates.billing_charter.map((r) => <li key={r}>{r}</li>)}</ul>}
@@ -143,7 +145,7 @@ function UsageTab({ account, projects }: { account: Account | null; projects: Pr
               <div className="flex-1 min-w-0">
                 <div className="truncate">{l.description}</div>
                 <div className="text-[11px] text-fg-4">{new Date(l.at).toLocaleString()}{l.project_id && <> · <Link className="hover:text-accent" to={`/p/${l.project_id}`}>{projects.find((p) => p.id === l.project_id)?.name ?? l.project_id}</Link></>}
-                  {l.detail?.wall_seconds != null && <> · {fmtDuration(l.detail.wall_seconds as number)} × {String(l.detail.cores)} cores × {String(l.detail.rate)} cr/core·s</>}</div>
+                  {l.detail?.wall_seconds != null && <> · {fmtDuration(l.detail.wall_seconds as number)} × {String(l.detail.cores)} cores × {Number(l.detail.rate).toPrecision(3)} cr/core·s{l.detail.minimum_applied ? ` = ${Number(l.detail.metered_credits).toFixed(3)} cr, minimum applied` : ''}</>}</div>
               </div>
               <span className={clsx('mono', l.credits < 0 ? 'text-fg-1' : 'text-success')}>{l.credits > 0 ? '+' : ''}{l.credits.toFixed(3)} cr</span>
             </div>
@@ -155,12 +157,12 @@ function UsageTab({ account, projects }: { account: Account | null; projects: Pr
           <Stat label="Balance" value={fmtCredits(account.balance_credits)} sub={fmtUsd(account.balance_credits * account.pricing.credit_usd)} />
           <Stat label="Spent" value={fmtCredits(spent)} sub={fmtUsd(spent * account.pricing.credit_usd)} />
           <Stat label="Plan" value={account.plan} mono={false} />
-          <Stat label="Storage" value={fmtBytes(account.storage_bytes)} sub={`${account.pricing.storage_credits_per_gb_month} cr / GB·month`} />
+          <Stat label={<span>Storage <Badge tone="violet">metering planned</Badge></span>} value={fmtBytes(account.storage_bytes)} sub={`${account.pricing.storage_credits_per_gb_month} cr / GB·month`} />
         </div>
         <div className="card p-5 text-[12.5px] text-fg-3 flex flex-col gap-2">
           <div className="section-title flex items-center gap-1.5"><Calculator size={12} /> How we bill</div>
           <p>Meshing is metered on the wall-clock seconds your job occupies, multiplied by the cores you chose. The rate is fixed and published; the estimate you see before clicking Generate uses the same formula on a predicted duration.</p>
-          <p>Storage is billed per GB-month on the geometry, meshes and exports you keep. Deleting a mesh stops its storage charge immediately.</p>
+          <p>Storage will be billed per GB-month on the geometry, meshes and exports you keep (metering is not switched on in this prototype). Deleting a mesh stops its storage charge immediately.</p>
           <p>Solver runs (CalculiX, later Code_Aster) will be billed the same way: core-seconds at a published rate, estimate first.</p>
         </div>
       </div>

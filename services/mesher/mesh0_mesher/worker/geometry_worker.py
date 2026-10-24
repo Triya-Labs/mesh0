@@ -98,6 +98,7 @@ def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: d
     # ---- small feature detection -------------------------------------------------------
     thr = healing.small_feature_fraction * diag
     small = []
+    length_by_tag = {e["tag"]: e["length"] for e in edges}
     if is_cad:
         for e in edges:
             if 0 < e["length"] < thr:
@@ -108,7 +109,7 @@ def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: d
         for f in faces:
             if f["area"] <= 0:
                 continue
-            perim = sum(next((e["length"] for e in edges if e["tag"] == et), 0.0) for et in f["edge_tags"])
+            perim = sum(length_by_tag.get(et, 0.0) for et in f["edge_tags"])
             if f["area"] < thr * thr:
                 small.append({
                     "kind": "small_face", "dim": 2, "tag": f["tag"], "value": f["area"], "threshold": thr * thr,
@@ -127,14 +128,18 @@ def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: d
                 })
 
     # ---- suggested sizing ------------------------------------------------------------
-    sugg_max = diag * 0.04
-    sugg_min = sugg_max / 10
+    # identical to the automatic sizing at the default fineness (see sizing.resolve_sizes)
+    from ..models import GlobalMeshSettings
+    from .sizing import resolve_sizes
+
+    defaults = GlobalMeshSettings()
+    sugg_max, sugg_min = resolve_sizes(defaults, diag)
     total_volume = sum(b["volume"] for b in bodies)
     suggested = {
         "max_size": round(sugg_max, 4),
         "min_size": round(sugg_min, 4),
-        "curvature_normal_angle": 18.0,
-        "growth_rate": 1.2,
+        "curvature_normal_angle": defaults.curvature_normal_angle,
+        "growth_rate": defaults.growth_rate,
         "estimated_elements_default": int(total_volume / (0.14 * (sugg_max * 0.65) ** 3)) if total_volume > 0 else 0,
     }
 
@@ -192,7 +197,8 @@ def tessellate(diag: float) -> tuple[dict[str, np.ndarray], dict]:
         if len(ntags) == 0:
             continue
         coords = np.asarray(coords, dtype=np.float64).reshape(-1, 3)
-        local = {int(t): i for i, t in enumerate(ntags)}
+        sorted_tags = np.sort(np.asarray(ntags, dtype=np.int64))
+        perm = np.argsort(np.asarray(ntags, dtype=np.int64))
         etypes, etags, enodes = gmsh.model.mesh.getElements(2, f)
         tris = []
         for et, en in zip(etypes, enodes):
@@ -205,7 +211,7 @@ def tessellate(diag: float) -> tuple[dict[str, np.ndarray], dict]:
         if not tris:
             continue
         tri = np.concatenate(tris, axis=0)
-        tri_local = np.vectorize(local.get)(tri)
+        tri_local = perm[np.searchsorted(sorted_tags, tri)]
         # normals from parametrisation, oriented to agree with the triangle winding
         try:
             nrm = np.asarray(gmsh.model.getNormal(f, params), dtype=np.float64).reshape(-1, 3)
@@ -245,9 +251,10 @@ def tessellate(diag: float) -> tuple[dict[str, np.ndarray], dict]:
             continue
         seg = np.concatenate(segs, axis=0)
         ntags, coords, _ = gmsh.model.mesh.getNodes(1, e, includeBoundary=True)
-        local = {int(t): i for i, t in enumerate(ntags)}
+        ntags = np.asarray(ntags, dtype=np.int64)
+        perm_e = np.argsort(ntags)
         coords = np.asarray(coords, dtype=np.float64).reshape(-1, 3)
-        idx = np.vectorize(local.get)(seg)
+        idx = perm_e[np.searchsorted(ntags[perm_e], seg)]
         pts = coords[idx.ravel()]
         edge_pos.append(pts.astype(np.float32))
         edge_ids.append(np.full(pts.shape[0], e, dtype=np.uint32))
@@ -304,8 +311,7 @@ def main(job_dir: str) -> None:
         (out_dir / "tess.m0b").write_bytes(pack(buffers, meta))
         (out_dir / "topology.json").write_text(json.dumps(topo))
         ipc.progress(100, "done", "Geometry ready")
-        ipc.result(topology_path=str(out_dir / "topology.json"), tess_path=str(out_dir / "tess.m0b"),
-                   stats=topo["stats"], seconds=round(time.time() - t0, 3), triangles=meta["triangles"])
+        ipc.result(stats=topo["stats"], units=topo["units"], seconds=round(time.time() - t0, 3), triangles=meta["triangles"])
     except Exception as e:  # report and exit non-zero
         ipc.error(f"{type(e).__name__}: {e}", traceback=traceback.format_exc())
         sys.exit(2)

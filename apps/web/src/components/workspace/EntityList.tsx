@@ -23,10 +23,16 @@ export function EntityList({ entities, onChange, accept, hint }: { entities: Ent
     return null
   }
   const modeFor = accept.includes(2) ? 'face' : accept.includes(3) ? 'body' : accept.includes(1) ? 'edge' : 'vertex'
+  const exists = (e: EntityRef) => {
+    if (!topology) return true
+    const list = e.dim === 3 ? topology.bodies : e.dim === 2 ? topology.faces : e.dim === 1 ? topology.edges : topology.vertices
+    return (list as { tag: number }[]).some((x) => x.tag === e.tag)
+  }
+  const missing = entities.filter((e) => !exists(e)).length
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-center justify-between">
-        <span className="field-label">Scope · {entities.length} {entities.length === 1 ? 'entity' : 'entities'}</span>
+        <span className="field-label">Scope · {entities.length} {entities.length === 1 ? 'entity' : 'entities'}{missing > 0 && <span className="text-danger"> · {missing} missing</span>}</span>
         <div className="flex items-center gap-1">
           <button className="btn-ghost btn-sm" title={`Set selection mode to ${modeFor}`} onClick={() => setSelectionMode(modeFor)}><MousePointer2 size={12} /> Pick</button>
           <button className="btn-secondary btn-sm" disabled={!usable.length} title="Add the current viewport selection" onClick={() => add(false)}>+ Add {usable.length ? `(${usable.length})` : ''}</button>
@@ -37,7 +43,7 @@ export function EntityList({ entities, onChange, accept, hint }: { entities: Ent
       {entities.length > 0 && (
         <div className="flex flex-wrap gap-1 max-h-28 overflow-y-auto p-1.5 rounded-md bg-bg-1 border border-line-1">
           {entities.map((e) => (
-            <span key={entityKey(e)} className="chip group/chip cursor-default" onMouseEnter={() => hover(e)} onMouseLeave={() => hover(null)}>
+            <span key={entityKey(e)} className={`chip group/chip cursor-default ${exists(e) ? '' : 'border-danger/50 text-danger'}`} title={exists(e) ? undefined : 'This entity no longer exists (geometry was re-imported)'} onMouseEnter={() => hover(e)} onMouseLeave={() => hover(null)}>
               {ENTITY_LABEL[e.dim]} {e.tag}
               {bboxOf(e) && <button className="text-fg-4 hover:text-fg-1" title="Zoom" onClick={() => focus(bboxOf(e))}><Crosshair size={10} /></button>}
               <button className="text-fg-4 hover:text-danger" title="Remove" onClick={() => onChange(entities.filter((x) => entityKey(x) !== entityKey(e)))}><X size={10} /></button>

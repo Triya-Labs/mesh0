@@ -13,7 +13,7 @@ ALGO_2D = {
     "packing_parallelograms": 9, "quasi_structured_quad": 11,
 }
 ALGO_3D = {"delaunay": 1, "frontal": 4, "hxt": 10}
-HO_OPT = {"none": 0, "optimization": 1, "elastic": 2, "elastic_optimization": 3, "fast_curving": 4}
+HO_OPT = {"none": 0, "optimization": 1, "elastic_optimization": 2, "elastic": 3, "fast_curving": 4}  # gmsh: 2 = elastic+optimization, 3 = elastic
 
 
 def resolve_sizes(gs: GlobalMeshSettings, diag: float) -> tuple[float, float]:
@@ -30,11 +30,21 @@ def resolve_sizes(gs: GlobalMeshSettings, diag: float) -> tuple[float, float]:
     return hmax, hmin
 
 
-def apply_global(gs: GlobalMeshSettings, diag: float, want_volume: bool) -> dict[str, Any]:
+def smallest_local_size(settings: MeshSettings) -> float | None:
+    sizes = [c.element_size for c in settings.sizing_controls if c.enabled and c.entities and c.element_size > 0]
+    sizes += [r.element_size for r in settings.refinement_regions if r.enabled and r.element_size > 0]
+    sizes += [i.first_layer_thickness for i in settings.inflation_controls if i.enabled and i.method == "graded_refinement" and i.first_layer_thickness > 0]
+    return min(sizes) if sizes else None
+
+
+def apply_global(gs: GlobalMeshSettings, diag: float, want_volume: bool, settings: MeshSettings | None = None) -> dict[str, Any]:
     hmax, hmin = resolve_sizes(gs, diag)
+    # gmsh clamps every size field value to Mesh.MeshSizeMin, so the global minimum must not hide local controls
+    local_min = smallest_local_size(settings) if settings else None
+    effective_min = min(hmin, max(local_min, diag * 1e-6)) if local_min else hmin
     o = gmsh.option.setNumber
     o("Mesh.MeshSizeMax", hmax)
-    o("Mesh.MeshSizeMin", hmin)
+    o("Mesh.MeshSizeMin", effective_min)
     o("Mesh.MeshSizeFactor", 1.0)
     o("Mesh.MeshSizeExtendFromBoundary", 1 if gs.extend_size_from_boundary else 0)
     o("Mesh.MeshSizeFromPoints", 1)
@@ -73,15 +83,14 @@ def apply_global(gs: GlobalMeshSettings, diag: float, want_volume: bool) -> dict
         # high-order optimisation of subdivided hexes is prohibitively slow and brings little: straight mid-side nodes
         o("Mesh.HighOrderOptimize", 0)
         o("Mesh.SecondOrderLinear", 1)
-    elif gs.element_type == "surface_quad" or gs.quad_recombine_surface:
+    elif gs.element_type == "surface_quad" or (gs.quad_recombine_surface and not want_volume):
         o("Mesh.RecombineAll", 1)
         o("Mesh.RecombinationAlgorithm", 1)  # Blossom
         if gs.algorithm_2d in ("auto", "frontal_delaunay", "delaunay", "meshadapt"):
             o("Mesh.Algorithm", 8)
-        if want_volume:
-            # HXT refuses non-triangular surface meshes; Delaunay is the only 3D algorithm that accepts quads
-            o("Mesh.Algorithm3D", 1)
-    return {"hmax": hmax, "hmin": hmin}
+    # NOTE: quad_recombine_surface is ignored for volume meshes: quads on the boundary force Delaunay to
+    # insert pyramids, which CalculiX cannot read (the worker reports this in its warnings).
+    return {"hmax": hmax, "hmin": hmin, "effective_min": effective_min}
 
 
 def _blend_distance(h_local: float, h_far: float, growth: float, explicit: float | None) -> float:
@@ -92,9 +101,12 @@ def _blend_distance(h_local: float, h_far: float, growth: float, explicit: float
 
 
 def build_fields(settings: MeshSettings, hmax: float, hmin: float, face_tags: set[int], edge_tags: set[int],
-                 vol_tags: set[int], vertex_tags: set[int], log=print) -> list[str]:
-    """Create Distance/Threshold/Box/Ball/Constant fields for all local controls. Returns notes."""
+                 vol_tags: set[int], vertex_tags: set[int], log=print, volume_map: dict[int, list[int]] | None = None) -> list[str]:
+    """Create Distance/Threshold/Box/Ball/Constant fields for all local controls. Returns notes.
+
+    volume_map maps original body tags to the volumes that replaced them (prism layers + core)."""
     notes: list[str] = []
+    volume_map = volume_map or {}
     field = gmsh.model.mesh.field
     ids: list[int] = []
 
@@ -119,7 +131,7 @@ def build_fields(settings: MeshSettings, hmax: float, hmin: float, face_tags: se
         size = max(float(c.element_size), hmin * 0.1)
         tags = [e.tag for e in c.entities]
         if c.kind == "body":
-            vtags = [t for t in tags if t in vol_tags]
+            vtags = [v for t in tags for v in volume_map.get(t, [t]) if v in vol_tags]
             if not vtags:
                 notes.append(f"Sizing '{c.name}': no valid bodies")
                 continue
@@ -186,7 +198,7 @@ def build_fields(settings: MeshSettings, hmax: float, hmin: float, face_tags: se
             continue
         total = inf.first_layer_thickness * sum(inf.growth_rate ** i for i in range(inf.num_layers))
         if inf.scope == "body":
-            vtags = [e.tag for e in inf.entities if e.tag in vol_tags]
+            vtags = [v for e in inf.entities for v in volume_map.get(e.tag, [e.tag]) if v in vol_tags]
             faces = sorted({abs(f[1]) for f in gmsh.model.getBoundary([(3, v) for v in vtags], combined=False, oriented=False)}) if vtags else []
         else:
             faces = [e.tag for e in inf.entities if e.tag in face_tags]

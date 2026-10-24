@@ -77,10 +77,13 @@ own terminal log lines (`Info : Meshing 3D...`) are relayed and parsed by the se
 | Element order | `ElementOrder 2`, `SecondOrderIncomplete` (serendipity), `HighOrderOptimize` (local optimisation by default; the elastic analogy is 10× slower) |
 | Body / face / edge / vertex sizing | `Constant` (bodies) + `Distance`→`Threshold` fields, `setTransfiniteCurve` for edge divisions, `setSize` for vertices; all combined with a `Min` field |
 | Region of influence | `Ball` / `Box` field with transition thickness |
-| Inflation (prism layers) | surface mesh → `geo.extrudeBoundaryLayer` (recombined prisms on whole bodies, tetrahedral layers on face subsets to avoid pyramids) → rebuild the interior volume from the layer tops → volume mesh |
+| Inflation (prism layers) | surface mesh → `geo.extrudeBoundaryLayer` with **negative surface tags** (inward along the normal; positive tags would grow the layers outside the part) on the whole body surface → rebuild the core from the layer tops → volume mesh. Face subsets, interface faces of assemblies and stacks thicker than 8 % of the body fall back to graded refinement; quadratic meshes with layers keep straight mid-side nodes |
 | Inflation (graded) | Threshold field with first-layer size over the total layer thickness |
 | Virtual topology | `mesh.setCompound` |
 | Named selections / bodies | physical groups → `*NSET`/`*ELSET`/`*SURFACE` |
+
+Only the `.inp` and a binary `.msh` master are written by the job; `.vtk`/`.unv`/`.bdf` are derived on first
+download by a small export worker and cached (the five ASCII writers were 40 % of a large job's wall time).
 
 After generation the worker computes per-element quality (gmsh `getElementQualities`: minSICN, gamma,
 minEdge/maxEdge → aspect ratio, volume & circumradius → equivolume skewness for simplices, minSJ or
@@ -92,6 +95,11 @@ packs the viewer buffers.
 The estimate mode runs only the 1D/2D mesh with the same size field and extrapolates
 `N_tet ≈ 1.4 · V · (T/A)^1.5` (calibrated on the samples), with factors for second order and hex subdivision;
 `pricing.predict_seconds` turns that into a duration from measured gmsh throughput.
+
+**Robustness**: local sizes lower `Mesh.MeshSizeMin` so they are never clipped by the global minimum; quad
+recombination is ignored for volume meshes (it would create pyramids CalculiX cannot read); when HXT fails the
+worker finalises gmsh (the only way to clear its lock), re-initialises and retries once with Delaunay. CalculiX
+decks wrap element lines at 16 entries (C3D20) and carry the detected length unit.
 
 ### Frontend
 
@@ -128,9 +136,11 @@ used so any line can be recomputed by hand. Storage is quoted per GB-month (not 
 | Bracket, whole-body prism layers (4 layers) | 99 k (55 k tets + 44 k prisms) | 4.1 s | 5.7 s | – |
 | Bracket, hex by subdivision, C3D8 | 150 k | 1.7 s | 7.0 s | – |
 
-HXT generation is a small fraction of the job; quality metrics, skin extraction (numpy hashing) and the five
-export writers dominate. Writing only the formats a user asks for (lazy export) is the first optimisation for
-the production service; the `.unv` writer alone is 119 MB / several seconds at 667 k elements.
+HXT generation is a small fraction of the job; quality metrics, skin extraction (numpy hashing) and the
+writers dominate (numbers above include the five ASCII exports that are now derived on demand). Next steps
+for scale: compute edge-based metrics in one numpy pass instead of seven gmsh passes, stream the viewer buffer
+to disk instead of building it three times in memory, and move the interior section cut to the server above
+~1.5 M elements. Measured worker peak memory is about 1.0 KB per linear and 1.6 KB per quadratic element.
 
 ## Running in production (what changes)
 

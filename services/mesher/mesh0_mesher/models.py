@@ -281,6 +281,7 @@ class MeshSummary(BaseModel):
     bbox: list[float] = []
     skin_triangles: int = 0
     mesh_seconds: float = 0.0
+    metered_credits: float = 0.0  # before the per-job minimum
 
 
 # --------------------------------------------------------------------------------------
@@ -308,6 +309,12 @@ class Project(BaseModel):
     mesh_ids: list[str] = []
     credits_spent: float = 0.0
     tags: list[str] = []
+
+
+class ProjectUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=2000)
+    tags: list[str] | None = None
 
 
 class ProjectCreate(BaseModel):

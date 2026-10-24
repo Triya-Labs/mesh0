@@ -35,12 +35,14 @@ def test_geometry_worker(tmp_path, sample, expected_bodies):
     ev = run_worker("mesh0_mesher.worker.geometry_worker", tmp_path / "g",
                     {"source_path": str(SAMPLES / f"{sample}.step"), "filename": f"{sample}.step", "healing": {}, "out_dir": str(tmp_path / "g" / "out")})
     r = result_of(ev)
-    topo = json.loads(Path(r["topology_path"]).read_text())
+    assert "topology_path" not in r  # no server paths in results
+    out = tmp_path / "g" / "out"
+    topo = json.loads((out / "topology.json").read_text())
     assert topo["stats"]["bodies"] == expected_bodies
     assert topo["stats"]["faces"] > 5 and topo["diagonal"] > 0
     from mesh0_mesher.worker.binary import unpack
 
-    buffers, meta = unpack(Path(r["tess_path"]).read_bytes())
+    buffers, meta = unpack((out / "tess.m0b").read_bytes())
     assert buffers["positions"].shape[0] == buffers["faceId"].shape[0] == buffers["normals"].shape[0]
     assert buffers["indices"].max() < buffers["positions"].shape[0]
     assert len(meta["faces"]) == topo["stats"]["faces"]
@@ -78,8 +80,7 @@ def test_mesh_tet_quadratic_with_controls(tmp_path):
     n = meta["num_elements"]
     assert buffers["q_sicn"].shape == (n,) and buffers["skinTris"].shape[1] == 3
     assert buffers["skinElem"].max() < n and buffers["skinTris"].max() < meta["num_nodes"]
-    for f in ("mesh.msh", "mesh.vtk", "mesh.unv", "mesh.bdf"):
-        assert (out / f).stat().st_size > 1000
+    assert (out / "mesh.msh").stat().st_size > 1000  # vtk/unv/bdf are derived on demand
 
 
 def test_mesh_hex_and_surface(tmp_path):
@@ -89,17 +90,79 @@ def test_mesh_hex_and_surface(tmp_path):
     assert "S4" in r["summary"]["element_counts"]
 
 
+def _element_volume_sum(buffers, meta):
+    nodes = buffers["nodes"].astype(np.float64)
+    total = 0.0
+    for t in meta["types"]:
+        conn = buffers[t["buffer"]]
+        if t["corners"] == 4:
+            p = nodes[conn]
+            total += np.abs(np.einsum("ij,ij->i", p[:, 1] - p[:, 0], np.cross(p[:, 2] - p[:, 0], p[:, 3] - p[:, 0]))).sum() / 6
+        elif t["corners"] == 6:  # wedge: split into 3 tets
+            p = nodes[conn]
+            for a, b, c, d in [(0, 1, 2, 3), (1, 2, 3, 4), (2, 3, 4, 5)]:
+                total += np.abs(np.einsum("ij,ij->i", p[:, b] - p[:, a], np.cross(p[:, c] - p[:, a], p[:, d] - p[:, a]))).sum() / 6
+    return total
+
+
 def test_prism_layers(tmp_path):
     settings = {"global_settings": {"element_order": 1, "fineness": 0.3},
                 "inflation_controls": [{"scope": "body", "entities": [{"dim": 3, "tag": 1}], "first_layer_thickness": 0.4, "growth_rate": 1.3, "num_layers": 3}]}
     r, out = _mesh(tmp_path, "bracket", settings)
     assert "C3D6" in r["summary"]["element_counts"] and "C3D4" in r["summary"]["element_counts"]
     assert "*ELEMENT, TYPE=C3D6" in (out / "mesh.inp").read_text()
+    # layers must lie INSIDE the part: node bbox within the CAD bbox and summed volume ~ CAD volume
+    from mesh0_mesher.worker.binary import unpack
+
+    buffers, meta = unpack((out / "mesh.m0b").read_bytes())
+    nodes = buffers["nodes"]
+    bb = meta["bbox"]
+    eps = 1e-3
+    assert nodes.min(axis=0).tolist() >= [bb[0] - eps, bb[1] - eps, bb[2] - eps]
+    assert nodes.max(axis=0).tolist() <= [bb[3] + eps, bb[4] + eps, bb[5] + eps]
+    vol = _element_volume_sum(buffers, meta)
+    assert abs(vol - 94675.5) / 94675.5 < 0.03, vol
+
+
+def test_prism_layers_quadratic_and_thick_fallback(tmp_path):
+    # quadratic + layers must finish (straight mid-side nodes) and a too-thick layer stack falls back with a warning
+    settings = {"global_settings": {"element_order": 2, "fineness": 0.3},
+                "inflation_controls": [{"scope": "body", "entities": [{"dim": 3, "tag": 1}], "first_layer_thickness": 0.3, "growth_rate": 1.2, "num_layers": 2}]}
+    r, _ = _mesh(tmp_path / "q", "bracket", settings)
+    assert "C3D15" in r["summary"]["element_counts"]
+    thick = {"global_settings": {"element_order": 1, "fineness": 0.3},
+             "inflation_controls": [{"scope": "body", "entities": [{"dim": 3, "tag": 1}], "first_layer_thickness": 2.0, "growth_rate": 1.3, "num_layers": 5}]}
+    r, _ = _mesh(tmp_path / "t", "bracket", thick)
+    assert "C3D6" not in r["summary"]["element_counts"]
+    assert any("graded" in w for w in r["summary"]["warnings"])
+
+
+def test_local_sizing_below_global_min_is_honoured(tmp_path):
+    settings = {"global_settings": {"element_order": 1, "fineness": 0.3},
+                "sizing_controls": [{"kind": "face", "entities": [{"dim": 2, "tag": 1}], "element_size": 0.3}]}
+    r, out = _mesh(tmp_path, "bracket", settings)
+    from mesh0_mesher.worker.binary import unpack
+
+    buffers, meta = unpack((out / "mesh.m0b").read_bytes())
+    tris = buffers["skinTris"][buffers["skinFace"] == 1]
+    nodes = buffers["nodes"]
+    e = np.linalg.norm(nodes[tris[:, 0]] - nodes[tris[:, 1]], axis=1)
+    assert e.mean() < 0.45, e.mean()
+
+
+def test_hex20_lines_fit_calculix(tmp_path):
+    r, out = _mesh(tmp_path, "bracket", {"global_settings": {"element_type": "hexahedral", "element_order": 2, "fineness": 0.15}})
+    assert "C3D20" in r["summary"]["element_counts"]
+    for line in (out / "mesh.inp").read_text().splitlines():
+        if line and not line.startswith("*"):
+            assert len([x for x in line.split(",") if x.strip()]) <= 16, line
 
 
 def test_multibody_conformal(tmp_path):
-    r, out = _mesh(tmp_path, "housing", {"global_settings": {"element_order": 1, "fineness": 0.3}})
+    r, out = _mesh(tmp_path, "housing", {"global_settings": {"element_order": 1, "fineness": 0.3},
+                                          "inflation_controls": [{"scope": "body", "entities": [{"dim": 3, "tag": 2}], "first_layer_thickness": 0.2, "growth_rate": 1.2, "num_layers": 2}]})
     assert len(r["summary"]["per_body"]) == 4
+    assert any("interface" in w for w in r["summary"]["warnings"])  # shared faces excluded from the layers
     # conformal: shared nodes => node count below the sum of independent meshes; check no duplicate coordinates
     from mesh0_mesher.worker.binary import unpack
 

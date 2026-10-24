@@ -36,7 +36,7 @@ export function Workspace() {
           <div className="relative flex-1 min-h-0">
             <Viewport />
             {project && <ViewportToolbar />}
-            {project && !project.geometry && <UploadOverlay />}
+            {project && (!project.geometry || project.geometry.status === 'failed') && <UploadOverlay failed={project.geometry?.error ?? null} />}
             {!project && <div className="absolute inset-0 flex items-center justify-center text-fg-3 gap-2"><Spinner /> Loading project…</div>}
           </div>
           <Dock />
@@ -52,7 +52,7 @@ export function Workspace() {
   )
 }
 
-function UploadOverlay() {
+function UploadOverlay({ failed }: { failed: string | null }) {
   const upload = useWorkspace((s) => s.uploadGeometry)
   const [drag, setDrag] = useState(false)
   const ref = useRef<HTMLInputElement>(null)
@@ -62,7 +62,8 @@ function UploadOverlay() {
         onDragOver={(e) => { e.preventDefault(); setDrag(true) }} onDragLeave={() => setDrag(false)} onDrop={(e) => { e.preventDefault(); setDrag(false); const f = e.dataTransfer.files[0]; if (f) void upload(f) }} onClick={() => ref.current?.click()}>
         <input ref={ref} type="file" className="hidden" accept=".step,.stp,.iges,.igs,.brep,.brp,.stl,.obj" onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f) }} />
         <FileBox size={34} className="text-accent" />
-        <div className="text-[15px] font-semibold">Upload geometry</div>
+        <div className="text-[15px] font-semibold">{failed ? 'Import failed' : 'Upload geometry'}</div>
+        {failed && <div className="text-[12px] text-danger">{failed}</div>}
         <div className="text-[12.5px] text-fg-3">Drop a STEP, IGES, BREP or STL file. We import it with OpenCASCADE, heal it and analyse the topology.</div>
         <button className="btn-primary mt-1"><Upload size={14} /> Choose file</button>
       </div>
@@ -75,12 +76,21 @@ function useShortcuts() {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return
+      if (e.repeat || e.defaultPrevented || document.querySelector('[role=dialog]')) return
+      if (e.key === 'Escape') { useWorkspace.getState().clearSelection(); return }
+      if (e.ctrlKey || e.metaKey || e.altKey) return // leave browser shortcuts alone
       const s = useWorkspace.getState()
       switch (e.key.toLowerCase()) {
         case 'f': s.focus(s.topology?.bbox ?? null); break
-        case 'escape': s.clearSelection(); break
         case 'x': s.setClip({ enabled: !s.display.clip.enabled }); break
-        case 'g': if (!e.metaKey && !e.ctrlKey) void s.generateMesh(); break
+        case 'g': {
+          // Shift+G only: a bare key must not start a billable job
+          if (!e.shiftKey) return
+          const est = s.estimate
+          if (!s.topology || est?.too_large || (est && s.account && est.credits > s.account.balance_credits)) return
+          void s.generateMesh()
+          break
+        }
         case '1': s.setSelectionMode('body'); break
         case '2': s.setSelectionMode('face'); break
         case '3': s.setSelectionMode('edge'); break

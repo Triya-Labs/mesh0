@@ -47,18 +47,19 @@ export function Field({ label, hint, children, inline, className }: { label: Rea
   )
 }
 
-export function NumberField({ value, onChange, unit, step, min, max, precision = 4, className, disabled, placeholder, width = 'w-full' }: {
-  value: number | null | undefined; onChange: (v: number) => void; unit?: string; step?: number; min?: number; max?: number; precision?: number; className?: string; disabled?: boolean; placeholder?: string; width?: string
+export function NumberField({ value, onChange, onClear, unit, step, min, max, precision = 4, className, disabled, placeholder, width = 'w-full' }: {
+  value: number | null | undefined; onChange: (v: number) => void; onClear?: () => void; unit?: string; step?: number; min?: number; max?: number; precision?: number; className?: string; disabled?: boolean; placeholder?: string; width?: string
 }) {
   const [text, setText] = useState(value == null ? '' : fmt(value, precision))
   const [editing, setEditing] = useState(false)
   useEffect(() => { if (!editing) setText(value == null ? '' : fmt(value, precision)) }, [value, editing, precision])
   const commit = () => {
     setEditing(false)
+    if (text.trim() === '' && onClear) { onClear(); setText(''); return }
     const v = parseFloat(text.replace(',', '.'))
-    if (Number.isFinite(v)) {
+    if (Number.isFinite(v) && !(min != null && min > 0 && v <= 0)) {
       const c = Math.min(max ?? Infinity, Math.max(min ?? -Infinity, v))
-      onChange(c)
+      if (c !== value) onChange(c)
       setText(fmt(c, precision))
     } else setText(value == null ? '' : fmt(value, precision))
   }
@@ -87,8 +88,8 @@ function fmt(v: number, p: number) {
   return String(Number(v.toPrecision(p)))
 }
 
-export function TextField({ value, onChange, placeholder, className, autoFocus, onEnter }: { value: string; onChange: (v: string) => void; placeholder?: string; className?: string; autoFocus?: boolean; onEnter?: () => void }) {
-  return <input className={clsx('input', className)} value={value} placeholder={placeholder} autoFocus={autoFocus} onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { (e.target as HTMLInputElement).blur(); onEnter?.() } }} />
+export function TextField({ value, onChange, placeholder, className, autoFocus, onEnter, onBlur }: { value: string; onChange: (v: string) => void; placeholder?: string; className?: string; autoFocus?: boolean; onEnter?: () => void; onBlur?: () => void }) {
+  return <input className={clsx('input', className)} value={value} placeholder={placeholder} autoFocus={autoFocus} onChange={(e) => onChange(e.target.value)} onBlur={onBlur} onKeyDown={(e) => { if (e.key === 'Enter') { (e.target as HTMLInputElement).blur(); onEnter?.() } }} />
 }
 
 export function Select<T extends string | number>({ value, onChange, options, className, disabled }: { value: T; onChange: (v: T) => void; options: { value: T; label: string; hint?: string }[]; className?: string; disabled?: boolean }) {
@@ -235,7 +236,7 @@ export function Tooltip({ label, children, side = 'bottom' }: { label: ReactNode
   return (
     <span className="relative inline-flex" onMouseEnter={() => { timer.current = setTimeout(() => setShow(true), 350) }} onMouseLeave={() => { if (timer.current) clearTimeout(timer.current); setShow(false) }}>
       {children}
-      {show && <span className={clsx('absolute z-50 px-2 py-1 rounded-md text-[11px] text-fg-1 whitespace-nowrap pointer-events-none glass border border-line-2', pos)}>{label}</span>}
+      {show && <span role="tooltip" className={clsx('absolute z-50 px-2 py-1 rounded-md text-[11px] text-fg-1 whitespace-nowrap pointer-events-none glass border border-line-2', pos)}>{label}</span>}
     </span>
   )
 }

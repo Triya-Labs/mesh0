@@ -164,7 +164,7 @@ export interface QualityMetric {
   bands?: { label: string; lo: number; hi: number; count: number }[]
 }
 
-export interface WorstElement { index: number; type: string; sicn: number; aspect: number | null; skewness: number; centroid: number[] }
+export interface WorstElement { index: number; id?: number; type: string; sicn: number; aspect: number | null; skewness: number; centroid: number[] }
 
 export interface MeshSummary {
   id: string
@@ -186,6 +186,7 @@ export interface MeshSummary {
   bbox: number[]
   skin_triangles?: number
   mesh_seconds?: number
+  metered_credits?: number
 }
 
 export interface GeometryState {
@@ -233,6 +234,7 @@ export interface PricingRates {
   formula: string
   mesh_credits_per_core_hour?: number
   billing_charter?: string[]
+  implemented?: Record<string, boolean>
   examples?: { label: string; seconds: number; credits: number; usd: number }[]
 }
 

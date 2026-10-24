@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -35,21 +37,31 @@ def _project(pid: str):
     return p
 
 
-def _body_names(pid: str) -> dict[str, str]:
+def _topology(pid: str) -> dict[str, Any]:
     f = store.geometry_dir(pid) / "topology.json"
     if not f.exists():
         return {}
-    topo = json.loads(f.read_text())
-    return {str(b["tag"]): b["name"] for b in topo.get("bodies", [])}
+    return json.loads(f.read_text())
+
+
+def _clamp_threads(ms: MeshSettings) -> int:
+    """Threads are capped to what the host can deliver BEFORE the job (and its bill) is created."""
+    ms.global_settings.threads = max(1, min(ms.global_settings.threads, settings.max_threads))
+    return ms.global_settings.threads
 
 
 def _payload(p, ms: MeshSettings, out_dir: Path, mode: str, name: str) -> dict[str, Any]:
-    ms.global_settings.threads = min(ms.global_settings.threads, settings.max_threads)
+    topo = _topology(p.id)
     return {
         "source_path": str(store.geometry_dir(p.id) / f"source{p.geometry.format}"),
         "filename": p.geometry.filename, "settings": ms.model_dump(), "out_dir": str(out_dir), "mode": mode,
-        "body_names": _body_names(p.id), "mesh_name": name,
+        "body_names": {str(b["tag"]): b["name"] for b in topo.get("bodies", [])}, "mesh_name": name,
+        "units": topo.get("units", "mm"),
     }
+
+
+# last successful estimate per project: used to enforce the element limit on mesh requests
+LAST_ESTIMATE: dict[str, dict[str, Any]] = {}
 
 
 @router.post("/projects/{pid}/estimate", status_code=202)
@@ -58,7 +70,8 @@ def estimate(pid: str, body: MeshRequest) -> Job:
     ms = body.settings or p.mesh_settings
     for old in manager.running(pid, "estimate"):  # a newer estimate supersedes a running one
         manager.cancel(old.id)
-    job = Job(project_id=pid, kind="estimate", cpu_cores=ms.global_settings.threads)
+    cores = _clamp_threads(ms)
+    job = Job(project_id=pid, kind="estimate", cpu_cores=cores)
     manager.create(job)
     out_dir = store.jobs_dir(pid) / job.id / "out"
 
@@ -72,6 +85,7 @@ def estimate(pid: str, body: MeshRequest) -> Job:
         e["hmax"], e["hmin"] = est.get("hmax"), est.get("hmin")
         j.result = {"estimate": e}
         j.estimate_credits = e["credits"]
+        LAST_ESTIMATE[pid] = {"elements": e["elements"], "credits": e["credits"], "settings": ms.model_dump()}
         shutil.rmtree(out_dir, ignore_errors=True)
 
     manager.start(job, "mesh0_mesher.worker.mesh_worker", store.jobs_dir(pid) / job.id, _payload(p, ms, out_dir, "estimate", "estimate"), done)
@@ -90,33 +104,41 @@ def create_mesh(pid: str, body: MeshRequest) -> Job:
         raise HTTPException(402, "Insufficient credits")
     if manager.running(pid, "mesh"):
         raise HTTPException(409, "A mesh job is already running for this project")
+    cores = _clamp_threads(ms)
+    last = LAST_ESTIMATE.get(pid)
+    if last and last["settings"] == ms.model_dump():
+        if last["elements"] > settings.max_elements:
+            raise HTTPException(409, f"Estimated {last['elements']:,} elements exceeds the {settings.max_elements:,} element limit")
+        if last["credits"] > acc.balance_credits:
+            raise HTTPException(402, f"Estimated cost {last['credits']:.2f} credits exceeds the balance {acc.balance_credits:.2f}")
     mid = new_id("msh")
     name = body.name or f"Mesh {len(p.mesh_ids) + 1}"
-    job = Job(project_id=pid, kind="mesh", cpu_cores=ms.global_settings.threads)
+    job = Job(project_id=pid, kind="mesh", cpu_cores=cores)
     manager.create(job)
     out_dir = store.mesh_dir(pid, mid)
 
     def done(j: Job) -> None:
-        proj = store.get_project(pid)
-        if not proj:
+        if not store.project_exists(pid):
+            shutil.rmtree(out_dir, ignore_errors=True)
             return
         if j.status == "succeeded" and j.result and "summary" in j.result:
             s = j.result["summary"]
             credits = pricing.credits_for(j.wall_seconds, j.cpu_cores)
+            metered = pricing.metered_credits(j.wall_seconds, j.cpu_cores)
             summary = MeshSummary(
                 id=mid, project_id=pid, name=name, created_at=utcnow(), settings=ms,
                 num_nodes=s["num_nodes"], num_elements=s["num_elements"], element_counts=s["element_counts"], per_body=s["per_body"],
                 quality=s["quality"], worst_elements=s["worst_elements"], wall_seconds=j.wall_seconds, cpu_cores=j.cpu_cores,
                 cost_credits=credits, exports=s["exports"], warnings=s.get("warnings", []), bbox=s.get("bbox", []),
-                skin_triangles=s.get("skin_triangles", 0), mesh_seconds=s.get("mesh_seconds", 0.0),
+                skin_triangles=s.get("skin_triangles", 0), mesh_seconds=s.get("mesh_seconds", 0.0), metered_credits=metered,
             )
             store.save_mesh_summary(summary)
-            proj.mesh_ids.append(mid)
-            store.save_project(proj)
+            store.update_project(pid, lambda proj: proj.mesh_ids.append(mid))
             store.charge(LedgerEntry(project_id=pid, job_id=j.id, kind="mesh", credits=-credits,
                                      description=f"Mesh '{name}' - {s['num_elements']:,} elements",
                                      detail={"wall_seconds": j.wall_seconds, "cores": j.cpu_cores,
-                                             "rate": settings.mesh_credits_per_core_second, "mesh_id": mid}))
+                                             "rate": round(settings.mesh_credits_per_core_second, 6), "metered_credits": metered,
+                                             "minimum_applied": credits > metered, "mesh_id": mid}))
             j.cost_credits = credits
             j.result = {"mesh_id": mid, "summary": {k: v for k, v in s.items() if k not in ("worst_elements",)}, "credits": credits}
         else:
@@ -177,6 +199,13 @@ def export_mesh(pid: str, mid: str, fmt: str) -> Any:
     check_id(pid), check_id(mid)
     s = store.get_mesh_summary(pid, mid)
     f = store.mesh_dir(pid, mid) / EXPORTS[fmt]
+    if s and not f.exists() and fmt in ("vtk", "unv", "bdf") and (store.mesh_dir(pid, mid) / EXPORTS["msh"]).exists():
+        # derived formats are produced on first request from the binary .msh master and cached
+        src = store.mesh_dir(pid, mid) / EXPORTS["msh"]
+        r = subprocess.run([sys.executable, "-m", "mesh0_mesher.worker.export_worker", str(src), str(f)],
+                           cwd=str(Path(__file__).resolve().parents[2]), capture_output=True, text=True, timeout=600)
+        if r.returncode != 0:
+            raise HTTPException(500, f"Export {fmt} failed")
     if not s or not f.exists():
         raise HTTPException(404, "Export not found")
     stem = "".join(c if c.isalnum() or c in "-_" else "_" for c in s.name) or "mesh"
@@ -186,24 +215,29 @@ def export_mesh(pid: str, mid: str, fmt: str) -> Any:
 # ---- jobs -----------------------------------------------------------------------------------
 @router.get("/jobs")
 def list_jobs(project_id: str | None = None) -> list[Job]:
+    if project_id:
+        check_id(project_id)
     return [j.model_copy(update={"log": j.log[-5:]}) for j in manager.list(project_id)]
 
 
 @router.get("/jobs/{job_id}")
 def get_job(job_id: str, since: int = 0) -> Any:
+    check_id(job_id)
     j = manager.get(job_id)
     if not j:
         raise HTTPException(404, "Job not found")
     data = j.model_dump()
-    data["log"] = [l.model_dump() for l in j.log[since:]]
+    lines, total = manager.log_since(j, since)
+    data["log"] = [l.model_dump() for l in lines]
     data["log_offset"] = since
-    data["log_total"] = len(j.log)
+    data["log_total"] = total
     data["version"] = manager.version(job_id)
     return data
 
 
 @router.post("/jobs/{job_id}/cancel")
 def cancel_job(job_id: str) -> Job:
+    check_id(job_id)
     j = manager.cancel(job_id)
     if not j:
         raise HTTPException(404, "Job not found")

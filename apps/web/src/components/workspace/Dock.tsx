@@ -110,7 +110,8 @@ function StatsTab() {
         <Line k="Wall time" v={fmtDuration(m.wall_seconds)} />
         <Line k="Cores" v={m.cpu_cores} />
         <Line k="Cost" v={fmtCredits(m.cost_credits)} />
-        <Line k="Rate" v={<span>{fmtNum(m.cost_credits / Math.max(1e-6, m.wall_seconds * m.cpu_cores), 2)} cr/core·s</span>} />
+        <Line k="Metered" v={fmtCredits(m.metered_credits ?? m.cost_credits)} />
+        {m.metered_credits != null && m.cost_credits > m.metered_credits && <Line k="Minimum per job" v="applied" />}
         <Line k="Elements / s" v={fmtInt(m.num_elements / Math.max(0.1, m.wall_seconds))} />
         <Line k="Exports" v={m.exports.join(', ')} />
       </div>
@@ -158,12 +159,12 @@ function QualityTab() {
             <div className="flex justify-between text-[10px] text-fg-4 mono mt-0.5"><span>worst</span><span>best</span></div>
           </div>
         )}
-        <div className="section-title">Worst elements</div>
+        <div className="section-title">Worst elements <span className="text-fg-4 normal-case font-normal tracking-normal">· .inp id · SICN</span></div>
         <div className="flex-1 overflow-y-auto rounded-md border border-line-1 bg-bg-1">
           {m.worst_elements.slice(0, 25).map((w, i) => (
             <div key={w.index} className="flex items-center gap-2 px-2 py-1 text-[11px] border-b border-line-1/60 hover:bg-bg-3">
               <span className="text-fg-4 w-4">{i + 1}</span>
-              <span className="mono flex-1">{w.type} #{w.index}</span>
+              <span className="mono flex-1">{w.type} #{w.id ?? w.index + 1}</span>
               <span className={clsx('mono', w.sicn < 0.1 ? 'text-danger' : 'text-warning')}>{fmtNum(w.sicn, 2)}</span>
               <button className="icon-btn size-5" title="Zoom to element" onClick={() => { const c = w.centroid; const r = Math.max(1e-3, (m.bbox[3] - m.bbox[0]) * 0.03); focus([c[0] - r, c[1] - r, c[2] - r, c[0] + r, c[1] + r, c[2] + r]); setDisplay({ showWorst: true }) }}><Crosshair size={11} /></button>
             </div>
