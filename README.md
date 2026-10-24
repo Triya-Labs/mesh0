@@ -89,7 +89,7 @@ services/mesher/
 docs/                     ARCHITECTURE.md, ROADMAP.md, DECISIONS.md, RESEARCH.md (+ research/*.json)
 ```
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design, [docs/ROADMAP.md](docs/ROADMAP.md) for the path
+See [docs/USER_GUIDE.md](docs/USER_GUIDE.md) for a walkthrough, [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design, [docs/ROADMAP.md](docs/ROADMAP.md) for the path
 to production and [docs/DECISIONS.md](docs/DECISIONS.md) for the choices made on your behalf and the questions
 that still need an owner's answer.
 
