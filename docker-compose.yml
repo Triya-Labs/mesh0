@@ -1,0 +1,12 @@
+services:
+  mesher:
+    build:
+      context: .
+      dockerfile: services/mesher/Dockerfile
+    ports: ["8000:8000"]
+    volumes: ["mesh0-data:/data"]
+    environment:
+      MESH0_MAX_THREADS: "4"
+      MESH0_JOB_TIMEOUT_S: "1800"
+volumes:
+  mesh0-data:

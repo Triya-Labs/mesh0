@@ -1,0 +1,818 @@
+{
+ "element_map": {
+  "note": "perm[i] = index into gmsh connectivity for ccx node position i (0-based). Corner nodes keep their indices for all solid types. Verified against gmsh 4.15.2 source (getVertexINP) and by running ccx 2.21.",
+  "4": {
+   "gmsh": "tet4",
+   "ccx": "C3D4",
+   "nodes": 4,
+   "perm": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "ccx_note": "too stiff; draft/explicit only"
+  },
+  "11": {
+   "gmsh": "tet10",
+   "ccx": "C3D10",
+   "nodes": 10,
+   "perm": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    9,
+    8
+   ],
+   "ccx_note": "recommended default (also C3D10T)"
+  },
+  "5": {
+   "gmsh": "hex8",
+   "ccx": "C3D8 | C3D8I | C3D8R",
+   "nodes": 8,
+   "perm": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+   ],
+   "ccx_note": "label switch only; C3D8I for bending"
+  },
+  "17": {
+   "gmsh": "hex20",
+   "ccx": "C3D20 | C3D20R",
+   "nodes": 20,
+   "perm": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    11,
+    13,
+    9,
+    16,
+    18,
+    19,
+    17,
+    10,
+    12,
+    14,
+    15
+   ],
+   "ccx_note": "C3D20R = best general element per manual"
+  },
+  "6": {
+   "gmsh": "prism6",
+   "ccx": "C3D6",
+   "nodes": 6,
+   "perm": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ]
+  },
+  "18": {
+   "gmsh": "prism15",
+   "ccx": "C3D15",
+   "nodes": 15,
+   "perm": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    9,
+    7,
+    12,
+    14,
+    13,
+    8,
+    10,
+    11
+   ]
+  },
+  "7": {
+   "gmsh": "pyramid5",
+   "ccx": null,
+   "gmsh_writer_label": "C3D5",
+   "action": "reject or split; ccx: unknown element type"
+  },
+  "19": {
+   "gmsh": "pyramid13",
+   "ccx": null,
+   "gmsh_writer_label": "C3D13",
+   "action": "reject"
+  },
+  "12": {
+   "gmsh": "hex27",
+   "ccx": null,
+   "gmsh_writer_label": "C3D27",
+   "action": "set Mesh.SecondOrderIncomplete=1"
+  },
+  "13": {
+   "gmsh": "prism18",
+   "ccx": null,
+   "gmsh_writer_label": "C3D6 (wrong, 18 nodes)",
+   "action": "set Mesh.SecondOrderIncomplete=1"
+  },
+  "2": {
+   "gmsh": "tri3",
+   "ccx": "S3 | CPS3 | CPE3 | CAX3 | M3D3",
+   "nodes": 3,
+   "perm": [
+    0,
+    1,
+    2
+   ],
+   "gmsh_writer_label": "CPS3"
+  },
+  "9": {
+   "gmsh": "tri6",
+   "ccx": "S6 | CPS6 | CPE6 | CAX6",
+   "nodes": 6,
+   "perm": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "gmsh_writer_label": "CPS6"
+  },
+  "3": {
+   "gmsh": "quad4",
+   "ccx": "S4 | S4R | CPS4(R) | CPE4(R) | CAX4(R)",
+   "nodes": 4,
+   "perm": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "gmsh_writer_label": "CPS4"
+  },
+  "16": {
+   "gmsh": "quad8",
+   "ccx": "S8 | S8R | CPS8(R) | CPE8(R) | CAX8(R)",
+   "nodes": 8,
+   "perm": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+   ],
+   "gmsh_writer_label": "CPS8"
+  },
+  "10": {
+   "gmsh": "quad9",
+   "ccx": null,
+   "gmsh_writer_label": "M3D9",
+   "action": "set Mesh.SecondOrderIncomplete=1"
+  },
+  "1": {
+   "gmsh": "line2",
+   "ccx": "B31 | B31R | T3D2",
+   "nodes": 2,
+   "perm": [
+    0,
+    1
+   ],
+   "gmsh_writer_label": "T3D2"
+  },
+  "8": {
+   "gmsh": "line3",
+   "ccx": "B32 | B32R | T3D3",
+   "nodes": 3,
+   "perm": [
+    0,
+    2,
+    1
+   ],
+   "gmsh_writer_label": "T3D3 (gmsh writer already reorders to end,mid,end)",
+   "ccx_note": "raw gmsh order runs silently but gives ~63% wrong deflection"
+  },
+  "15": {
+   "gmsh": "point",
+   "ccx": "MASS/SPRING1 only via your own writer",
+   "gmsh_writer_label": "not written"
+  }
+ },
+ "surface_face_numbering": {
+  "convention": "0-based indices into the ccx-ordered connectivity; 'corners' is the unordered set used for lookup, 'oriented' is ccx's outward-normal node order (from ccx source tiefaccont.f ifacet/ifaceq/ifacew2). Same ids for *SURFACE Sx, *DLOAD Px, *FILM Fx, *DFLUX Sx, *RADIATE Rx.",
+  "tet_C3D4_C3D10": {
+   "S1": {
+    "corners": [
+     0,
+     1,
+     2
+    ],
+    "oriented": [
+     0,
+     2,
+     1
+    ],
+    "with_midside": [
+     0,
+     2,
+     1,
+     6,
+     5,
+     4
+    ],
+    "missing_corner": 3
+   },
+   "S2": {
+    "corners": [
+     0,
+     1,
+     3
+    ],
+    "oriented": [
+     0,
+     1,
+     3
+    ],
+    "with_midside": [
+     0,
+     1,
+     3,
+     4,
+     8,
+     7
+    ],
+    "missing_corner": 2
+   },
+   "S3": {
+    "corners": [
+     1,
+     2,
+     3
+    ],
+    "oriented": [
+     1,
+     2,
+     3
+    ],
+    "with_midside": [
+     1,
+     2,
+     3,
+     5,
+     9,
+     8
+    ],
+    "missing_corner": 0
+   },
+   "S4": {
+    "corners": [
+     0,
+     2,
+     3
+    ],
+    "oriented": [
+     0,
+     3,
+     2
+    ],
+    "with_midside": [
+     0,
+     3,
+     2,
+     7,
+     9,
+     6
+    ],
+    "missing_corner": 1
+   },
+   "rule": "face id = {3:1, 2:2, 0:3, 1:4}[index of the corner NOT on the face]"
+  },
+  "hex_C3D8_C3D20": {
+   "S1": {
+    "corners": [
+     0,
+     1,
+     2,
+     3
+    ],
+    "oriented": [
+     3,
+     2,
+     1,
+     0
+    ],
+    "with_midside": [
+     3,
+     2,
+     1,
+     0,
+     10,
+     9,
+     8,
+     11
+    ]
+   },
+   "S2": {
+    "corners": [
+     4,
+     5,
+     6,
+     7
+    ],
+    "oriented": [
+     4,
+     5,
+     6,
+     7
+    ],
+    "with_midside": [
+     4,
+     5,
+     6,
+     7,
+     12,
+     13,
+     14,
+     15
+    ]
+   },
+   "S3": {
+    "corners": [
+     0,
+     1,
+     5,
+     4
+    ],
+    "oriented": [
+     0,
+     1,
+     5,
+     4
+    ],
+    "with_midside": [
+     0,
+     1,
+     5,
+     4,
+     8,
+     17,
+     12,
+     16
+    ]
+   },
+   "S4": {
+    "corners": [
+     1,
+     2,
+     6,
+     5
+    ],
+    "oriented": [
+     1,
+     2,
+     6,
+     5
+    ],
+    "with_midside": [
+     1,
+     2,
+     6,
+     5,
+     9,
+     18,
+     13,
+     17
+    ]
+   },
+   "S5": {
+    "corners": [
+     2,
+     3,
+     7,
+     6
+    ],
+    "oriented": [
+     2,
+     3,
+     7,
+     6
+    ],
+    "with_midside": [
+     2,
+     3,
+     7,
+     6,
+     10,
+     19,
+     14,
+     18
+    ]
+   },
+   "S6": {
+    "corners": [
+     3,
+     0,
+     4,
+     7
+    ],
+    "oriented": [
+     3,
+     0,
+     4,
+     7
+    ],
+    "with_midside": [
+     3,
+     0,
+     4,
+     7,
+     11,
+     16,
+     15,
+     19
+    ]
+   }
+  },
+  "wedge_C3D6_C3D15": {
+   "S1": {
+    "corners": [
+     0,
+     1,
+     2
+    ],
+    "oriented": [
+     0,
+     2,
+     1
+    ],
+    "with_midside": [
+     0,
+     2,
+     1,
+     8,
+     7,
+     6
+    ]
+   },
+   "S2": {
+    "corners": [
+     3,
+     4,
+     5
+    ],
+    "oriented": [
+     3,
+     4,
+     5
+    ],
+    "with_midside": [
+     3,
+     4,
+     5,
+     9,
+     10,
+     11
+    ]
+   },
+   "S3": {
+    "corners": [
+     0,
+     1,
+     4,
+     3
+    ],
+    "oriented": [
+     0,
+     1,
+     4,
+     3
+    ],
+    "with_midside": [
+     0,
+     1,
+     4,
+     3,
+     6,
+     13,
+     9,
+     12
+    ]
+   },
+   "S4": {
+    "corners": [
+     1,
+     2,
+     5,
+     4
+    ],
+    "oriented": [
+     1,
+     2,
+     5,
+     4
+    ],
+    "with_midside": [
+     1,
+     2,
+     5,
+     4,
+     7,
+     14,
+     10,
+     13
+    ]
+   },
+   "S5": {
+    "corners": [
+     2,
+     0,
+     3,
+     5
+    ],
+    "oriented": [
+     2,
+     0,
+     3,
+     5
+    ],
+    "with_midside": [
+     2,
+     0,
+     3,
+     5,
+     8,
+     12,
+     11,
+     14
+    ]
+   }
+  },
+  "shell_S3_S4_S6_S8": {
+   "NEG_or_S1": "negative normal side",
+   "POS_or_S2": "positive normal side",
+   "S3": "edge 1-2",
+   "S4": "edge 2-3",
+   "S5": "edge 3-4 (quad) / 3-1 (tri)",
+   "S6": "edge 4-1 (quad)",
+   "dload": "label P (no face number) applies pressure on the shell"
+  },
+  "plane_CPS_CPE_CAX": {
+   "S1": "edge 1-2",
+   "S2": "edge 2-3",
+   "S3": "edge 3-4 (quad) / 3-1 (tri)",
+   "S4": "edge 4-1 (quad)",
+   "N": "negative normal (plane stress only)",
+   "P": "positive normal (plane stress only)"
+  },
+  "beam_B31_B32": {
+   "S1": "negative local 1-direction",
+   "S2": "positive 1-direction",
+   "S3": "positive 2-direction",
+   "S5": "negative 2-direction"
+  },
+  "api_snippet_python": "faces={} # sorted corner tuple -> [(body, elem_id, Sx)]\nfor body, (ccxtype, elem_ids, conn_ccx) in blocks:\n    for e, c in zip(elem_ids, conn_ccx):\n        for fid, idx in FACES[family(ccxtype)].items():\n            faces.setdefault(tuple(sorted(c[i] for i in idx)), []).append((body, e, fid))\n# boundary tri/quad from gmsh.model.mesh.getElements(2, face_entity): use first 3 or 4 node tags\nkey = tuple(sorted(tri[:3]))\nfor body, e, fid in faces[key]: write(f\"{e}, S{fid}\")  # one entry per body touching the face"
+ },
+ "inp_template": "*HEADING\nmesh0 <project> <mesh-id> units=mm-N-s-K\n*NODE, NSET=NALL\n<id>, <x>, <y>, <z>\n...\n*ELEMENT, TYPE=C3D10, ELSET=<Body_1>\n<eid>, n1, n2, n3, n4, n5, n6, n7, n8, n9, n10\n...                                   (max 16 ids per line; continue on next line, first line ends with ',')\n*ELEMENT, TYPE=C3D20R, ELSET=<Body_2>\n<eid>, n1, ..., n15,\nn16, n17, n18, n19, n20\n*NSET, NSET=<face_or_edge_selection>\nn, n, n, ... (<=16 per line)\n*ELSET, ELSET=EALL\n<Body_1>, <Body_2>\n*SURFACE, NAME=<face_selection>, TYPE=ELEMENT\n<eid>, S<k>\n...\n*SURFACE, NAME=<nodal_surface>, TYPE=NODE\n<nset_name>,\n** ---- optional, model definition (before *STEP) ----\n*TIE, NAME=BOND1, POSITION TOLERANCE=<0.025*h>\n<slave_surface>, <master_surface>\n** ---- solver stage appends ----\n*MATERIAL, NAME=STEEL\n*ELASTIC\n210000., 0.3\n*DENSITY\n7.8e-9\n*SOLID SECTION, ELSET=<Body_1>, MATERIAL=STEEL\n*SHELL SECTION, ELSET=<ShellBody>, MATERIAL=STEEL\n<thickness>\n*BEAM SECTION, ELSET=<BeamBody>, MATERIAL=STEEL, SECTION=RECT\n<t1>, <t2>\n<n1x>, <n1y>, <n1z>\n*STEP\n*STATIC, SOLVER=PARDISO\n*BOUNDARY\n<nset>, 1, 3\n*DLOAD\n<face_selection>, P, <pressure>\n*CLOAD\n<nset>, <dof>, <force_per_node>\n*NODE FILE\nU, RF\n*EL FILE\nS, E\n*NODE PRINT, NSET=<fixed_nset>, TOTALS=ONLY\nRF\n*END STEP",
+ "validation_checks": [
+  {
+   "check": "element references undefined node",
+   "how": "set(all conn) \u2286 node ids",
+   "ccx_symptom": "no message; process dies after 'Static analysis was selected'"
+  },
+  {
+   "check": "duplicate element / node ids",
+   "how": "uniqueness pass",
+   "ccx_symptom": "*ERROR reading *ELEMENT: element N is already defined"
+  },
+  {
+   "check": "unknown / unsupported type (pyramids, hex27, prism18, quad9)",
+   "how": "type whitelist C3D4/6/8(I,R)/10/15/20(R), S3/4/6/8, CPS/CPE/CAX, B31/B32, T3D2/3",
+   "ccx_symptom": "*ERROR reading *ELEMENT: C3D5 is an unknown element type -> CalculiX stops"
+  },
+  {
+   "check": "negative / near-zero Jacobian, inverted or mis-ordered elements",
+   "how": "gmsh getElementQualities(tags,'minDetJac') > 0 and 'minSICN' > ~0.05 at all nodes; verify permutation by unit tests",
+   "ccx_symptom": "*ERROR in e_c3d: nonpositive jacobian determinant in element N (repeated per integration point), nmethod=0, job aborts"
+  },
+  {
+   "check": "midside node placement (curved CAD)",
+   "how": "Mesh.HighOrderOptimize=1/2 or fall back to Mesh.SecondOrderLinear=1 for offending bodies",
+   "ccx_symptom": "same Jacobian error on thin fillets"
+  },
+  {
+   "check": "duplicate (coincident) nodes between bodies",
+   "how": "gmsh getDuplicateNodes(); merge for conformal, keep + *TIE for bonded",
+   "ccx_symptom": "none; bodies simply disconnected"
+  },
+  {
+   "check": "free faces / unreferenced nodes",
+   "how": "count faces with one parent vs expected boundary; nodes not in any element",
+   "ccx_symptom": "none (silently accepted)"
+  },
+  {
+   "check": "surface face id correctness",
+   "how": "outward-normal assertion per face using 'oriented' table; reaction sum == P*A smoke test",
+   "ccx_symptom": "none; wrong results (0.29 vs 1.0 measured)"
+  },
+  {
+   "check": "surface references element id > max",
+   "how": "ids resolved from the same renumbered map",
+   "ccx_symptom": "*WARNING reading *SURFACE: element N in set XT > ne"
+  },
+  {
+   "check": "elements without section",
+   "how": "every ELSET appears in a *SOLID/SHELL/BEAM SECTION",
+   "ccx_symptom": "*ERROR in calinput: no material was assigned to element N"
+  },
+  {
+   "check": "stray 2D elements in a 3D deck",
+   "how": "write only dim-3 elements (or SaveGroupsOfElements=-1000)",
+   "ccx_symptom": "*ERROR in gen3delem. The structure contains plane stress... should lie in the z=0 plane"
+  },
+  {
+   "check": "id gaps",
+   "how": "renumber 1..N",
+   "ccx_symptom": "memory proportional to max id (measured 52->252 MB with 3e6 offset)"
+  },
+  {
+   "check": "set/surface names",
+   "how": "<=80 chars, no commas/spaces, not reserved (FLUIDBLOCK, RAY, STRESSDOMAIN, STRAINDOMAIN, SOLIDSURFACE, FREESTREAMSURFACE), case-insensitive uniqueness",
+   "ccx_symptom": "*ERROR reading *NSET/ELSET: set name too long / has not yet been defined"
+  }
+ ],
+ "gmsh_export_options": {
+  "Mesh.SaveGroupsOfElements": {
+   "default": 1,
+   "-1000": "write only dim-3 *ELEMENT blocks (+ELSET for 3D physical groups)",
+   "digit semantics": "(dim+1)th least-significant digit of -value: 1 = write physical-group ELSETs of that dim, 0 = skip that dim's elements (INP)"
+  },
+  "Mesh.SaveGroupsOfNodes": {
+   "default": 0,
+   "-100": "NSET per dim-2 physical group",
+   "-200": "NSET per dim-2 entity named Surface<tag>",
+   "-1110": "NSET for curves, surfaces, volumes"
+  },
+  "Mesh.SecondOrderIncomplete": {
+   "default": 0,
+   "required": 1
+  },
+  "Mesh.SecondOrderLinear": {
+   "default": 0
+  },
+  "Mesh.HighOrderOptimize": {
+   "default": 0,
+   "values": "1 optimization, 2 elastic+optimization, 3 elastic, 4 fast curving"
+  },
+  "Mesh.FirstNodeTag / Mesh.FirstElementTag": {
+   "default": 1,
+   "note": "element tag consumed by lower-dim elements first"
+  },
+  "Geometry.OCCTargetUnit": {
+   "default": "",
+   "valid": [
+    "M",
+    "MM",
+    "CM",
+    "UM",
+    "KM",
+    "INCH",
+    "FT",
+    "MI",
+    "MIL",
+    "UIN"
+   ],
+   "invalid_examples": [
+    "IN",
+    "mm",
+    "inch"
+   ],
+   "note": "set before importShapes"
+  },
+  "Geometry.OCCScaling": {
+   "default": 1
+  },
+  "Geometry.OCCFixDegenerated|OCCFixSmallEdges|OCCFixSmallFaces|OCCSewFaces|OCCMakeSolids": {
+   "default": 0,
+   "purpose": "import-time healing"
+  },
+  "Geometry.OCCImportLabels": {
+   "default": 1
+  },
+  "Mesh.ScalingFactor": {
+   "default": 1
+  }
+ },
+ "ccx_threads_env": [
+  "OMP_NUM_THREADS",
+  "CCX_NPROC_STIFFNESS",
+  "CCX_NPROC_EQUATION_SOLVER",
+  "CCX_NPROC_RESULTS",
+  "NUMBER_OF_CPUS"
+ ],
+ "performance_anchors": [
+  {
+   "mesh": "8,160 C3D10 / 12,926 nodes / 38.8k DOF",
+   "solver": "SPOOLES ccx 2.21",
+   "threads": 1,
+   "wall_s": 4.8,
+   "peak_MB": 226
+  },
+  {
+   "mesh": "same",
+   "threads": 4,
+   "wall_s": 2.7,
+   "peak_MB": 404
+  },
+  {
+   "mesh": "31,364 C3D10 / 46,659 nodes / 140k DOF",
+   "threads": 1,
+   "wall_s": 56.8,
+   "peak_MB": 1245
+  },
+  {
+   "mesh": "same",
+   "threads": 4,
+   "wall_s": 30.5,
+   "peak_MB": 2289
+  },
+  {
+   "mesh": "24,072 C3D20 / 100,127 nodes / 300k DOF",
+   "threads": 1,
+   "wall_s": 31.5,
+   "peak_MB": 2030
+  },
+  {
+   "source": "ccx manual *STATIC",
+   "SPOOLES": "~1,000,000 equations in 32 GB",
+   "PARDISO": "~2x SPOOLES",
+   "PaStiX+GPU": "3-8x PARDISO"
+  },
+  {
+   "source": "calculix.discourse 130",
+   "same model ccx 2.17": "PaStiX 493 s, PARDISO 649 s, SPOOLES 825 s"
+  },
+  {
+   "source": "mecway forum",
+   "Ryzen 3700X PARDISO 6 cores": "489,035 nodes 7:32 min 39 GB; 1,248,281 nodes 1:23 h; 1,871,515 nodes ~7.5 h (paging)"
+  }
+ ],
+ "dof_ratios_measured": {
+  "C3D4": {
+   "nodes_per_elem": 0.216,
+   "dof_per_elem": 0.65
+  },
+  "C3D10": {
+   "nodes_per_elem": 1.535,
+   "dof_per_elem": 4.6
+  },
+  "C3D8": {
+   "nodes_per_elem": 1.07
+  },
+  "C3D20": {
+   "nodes_per_elem": 4.16
+  }
+ },
+ "units": {
+  "ccx": "unit-agnostic; 4 base units",
+  "mm-N-s-K": {
+   "E_steel": 210000,
+   "density_steel": 7.8e-09,
+   "stress": "MPa",
+   "force": "N"
+  },
+  "m-kg-s-K": {
+   "E_steel": 210000000000.0,
+   "density_steel": 7800,
+   "stress": "Pa"
+  },
+  "step_detection_regex": "SI_UNIT\\s*\\(\\s*(\\.MILLI\\.|\\$|\\.CENTI\\.)\\s*,\\s*\\.METRE\\.\\s*\\)|CONVERSION_BASED_UNIT\\s*\\(\\s*'(INCH|FOOT)'"
+ },
+ "multibody": {
+  "conformal": "gmsh.model.occ.fragment(objects, tools) -> synchronize -> physical volume per body -> shared faces single entity -> shared nodes, no constraint",
+  "bonded": "*TIE, NAME=..., POSITION TOLERANCE=d (default 2.5% element size) / slave, master ; master face-based",
+  "contact": "*CONTACT PAIR, INTERACTION=..., TYPE=SURFACE TO SURFACE (face-based both sides; all pairs same TYPE) + *SURFACE INTERACTION/*SURFACE BEHAVIOR"
+ }
+}

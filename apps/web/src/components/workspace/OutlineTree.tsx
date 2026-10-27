@@ -1,0 +1,165 @@
+import { clsx } from 'clsx'
+import { AlertTriangle, Box, ChevronRight, Circle, Eye, EyeOff, Hexagon, Layers, Minus, Plus, Ruler, Settings2, Square, Tag, Wrench, Boxes, Crosshair } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { fmtCompact, fmtInt } from '../../lib/format'
+import type { EntityRef } from '../../lib/types'
+import { entityKey, sameEntity, useWorkspace, type InspectorTarget } from '../../store/workspace'
+import { Badge, Spinner } from '../ui'
+
+function Node({ depth = 0, icon, label, right, selected, hovered, onClick, onHover, expandable, open, onToggle, muted, className }: {
+  depth?: number; icon?: ReactNode; label: ReactNode; right?: ReactNode; selected?: boolean; hovered?: boolean; onClick?: () => void; onHover?: (h: boolean) => void
+  expandable?: boolean; open?: boolean; onToggle?: () => void; muted?: boolean; className?: string
+}) {
+  return (
+    <div className={clsx('tree-row group', selected && 'selected', hovered && !selected && 'hovered', muted && 'opacity-50', className)} style={{ paddingLeft: 6 + depth * 14 }}
+      role="button" tabIndex={0} aria-selected={selected} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick?.() } }}
+      onClick={onClick} onMouseEnter={() => onHover?.(true)} onMouseLeave={() => onHover?.(false)}>
+      <button className={clsx('size-4 flex items-center justify-center text-fg-4 hover:text-fg-1 rounded', !expandable && 'invisible')} onClick={(e) => { e.stopPropagation(); onToggle?.() }}>
+        <ChevronRight size={11} className={clsx('transition-transform', open && 'rotate-90')} />
+      </button>
+      {icon && <span className="text-fg-3 shrink-0">{icon}</span>}
+      <span className="truncate flex-1">{label}</span>
+      {right}
+    </div>
+  )
+}
+
+export function OutlineTree() {
+  const project = useWorkspace((s) => s.project)
+  const topology = useWorkspace((s) => s.topology)
+  const geometryLoading = useWorkspace((s) => s.geometryLoading)
+  const settings = useWorkspace((s) => s.settings)
+  const meshes = useWorkspace((s) => s.meshes)
+  const inspector = useWorkspace((s) => s.inspector)
+  const selected = useWorkspace((s) => s.selected)
+  const hovered = useWorkspace((s) => s.hovered)
+  const activeMeshId = useWorkspace((s) => s.activeMeshId)
+  const hiddenBodies = useWorkspace((s) => s.display.hiddenBodies)
+  const { inspect, select, hover, focus, toggleBodyHidden, openMesh, addSizing, addInflation, addRegion, addNamedSelection, setSelectionMode, setDock } = useWorkspace.getState()
+  const [open, setOpen] = useState<Record<string, boolean>>({ geometry: true, mesh: true, meshes: true })
+  const [openBody, setOpenBody] = useState<Record<number, boolean>>({})
+  const [faceLimit, setFaceLimit] = useState<Record<number, number>>({})
+  const toggle = (k: string) => setOpen((o) => ({ ...o, [k]: !o[k] }))
+  const is = (t: InspectorTarget) => JSON.stringify(inspector) === JSON.stringify(t)
+  const isSel = (e: EntityRef) => selected.some((x) => sameEntity(x, e))
+
+  const small = topology?.small_features ?? []
+  return (
+    <div className="flex flex-col h-full overflow-y-auto overflow-x-hidden text-[12.5px]">
+      <Section id="geometry" title="Geometry" icon={<Box size={12} />} open={open} toggle={toggle} right={small.length > 0 ? <button className="chip text-warning border-warning/30" onClick={() => setDock(true, 'issues')} title="Small features detected"><AlertTriangle size={10} />{small.length}</button> : null}>
+        {!project?.geometry && <div className="px-4 py-2 text-fg-4 text-[12px]">No geometry yet. Upload a STEP file.</div>}
+        {project?.geometry?.status === 'processing' && <div className="px-4 py-2 flex items-center gap-2 text-fg-3"><Spinner /> Processing {project.geometry.filename}…</div>}
+        {project?.geometry?.status === 'failed' && <div className="px-4 py-2 text-danger text-[12px]">{project.geometry.error}</div>}
+        {geometryLoading && <div className="px-4 py-2 flex items-center gap-2 text-fg-3"><Spinner /> Loading…</div>}
+        {topology && (
+          <>
+            <Node depth={1} icon={<Settings2 size={12} />} label={`${topology.source_filename}`} right={<span className="text-fg-4 text-[11px]">{topology.units}</span>} selected={is({ kind: 'geometry' })} onClick={() => inspect({ kind: 'geometry' })} />
+            {topology.bodies.map((b) => {
+              const hidden = hiddenBodies.includes(b.tag)
+              const ref: EntityRef = { dim: 3, tag: b.tag }
+              return (
+                <div key={b.tag}>
+                  <Node depth={1} icon={<Boxes size={12} />} label={b.name} expandable open={openBody[b.tag]} onToggle={() => setOpenBody((o) => ({ ...o, [b.tag]: !o[b.tag] }))}
+                    selected={isSel(ref) || is({ kind: 'body', tag: b.tag })} hovered={sameEntity(hovered, ref)} muted={hidden}
+                    onClick={() => { setSelectionMode('body'); select(ref); inspect({ kind: 'body', tag: b.tag }) }} onHover={(h) => hover(h ? ref : null)}
+                    right={
+                      <span className="flex items-center gap-1">
+                        <button className="icon-btn size-5 opacity-0 group-hover:opacity-100" title="Zoom to body" onClick={(e) => { e.stopPropagation(); focus(b.bbox) }}><Crosshair size={11} /></button>
+                        <button className={clsx('icon-btn size-5', hidden ? 'opacity-100 text-fg-4' : 'opacity-0 group-hover:opacity-100')} title={hidden ? 'Show body' : 'Hide body'} onClick={(e) => { e.stopPropagation(); toggleBodyHidden(b.tag) }}>{hidden ? <EyeOff size={11} /> : <Eye size={11} />}</button>
+                      </span>
+                    } />
+                  {openBody[b.tag] && (
+                    <>
+                      <Node depth={2} icon={<Square size={11} />} label={`Faces`} right={<span className="text-fg-4 text-[11px]">{b.face_tags.length}</span>} onClick={() => { setSelectionMode('face'); useWorkspace.getState().setSelected(b.face_tags.map((t) => ({ dim: 2, tag: t }))) }} />
+                      {b.face_tags.slice(0, faceLimit[b.tag] ?? 200).map((t) => {
+                        const f = topology.faces.find((x) => x.tag === t)
+                        const r: EntityRef = { dim: 2, tag: t }
+                        return <Node key={t} depth={3} label={`Face ${t}`} right={<span className="text-fg-4 text-[10.5px]">{f?.type}</span>} selected={isSel(r)} hovered={sameEntity(hovered, r)}
+                          onClick={() => { setSelectionMode('face'); select(r) }} onHover={(h) => hover(h ? r : null)} />
+                      })}
+                      {b.face_tags.length > (faceLimit[b.tag] ?? 200) && <Node depth={3} label={`+${b.face_tags.length - (faceLimit[b.tag] ?? 200)} more faces…`} onClick={() => setFaceLimit((o) => ({ ...o, [b.tag]: (o[b.tag] ?? 200) + 500 }))} />}
+                      <Node depth={2} icon={<Minus size={11} />} label="Edges" right={<span className="text-fg-4 text-[11px]">{b.edge_tags.length}</span>} onClick={() => { setSelectionMode('edge'); useWorkspace.getState().setSelected(b.edge_tags.map((t) => ({ dim: 1, tag: t }))) }} />
+                    </>
+                  )}
+                </div>
+              )
+            })}
+          </>
+        )}
+      </Section>
+
+      <Section id="mesh" title="Mesh" icon={<Hexagon size={12} />} open={open} toggle={toggle}>
+        <Node depth={1} icon={<Settings2 size={12} />} label="Global settings" selected={is({ kind: 'global' })} onClick={() => inspect({ kind: 'global' })}
+          right={<span className="text-fg-4 text-[10.5px] capitalize">{settings.global_settings.element_type.replace('_', ' ')} · {settings.global_settings.element_order === 2 ? 'quadratic' : 'linear'}</span>} />
+        <Node depth={1} icon={<Wrench size={12} />} label="Healing & defeaturing" selected={is({ kind: 'healing' })} onClick={() => inspect({ kind: 'healing' })} />
+
+        <Group label="Sizing controls" icon={<Ruler size={12} />} count={settings.sizing_controls.length} onAdd={() => addSizing()}>
+          {settings.sizing_controls.map((c) => (
+            <Node key={c.id} depth={2} label={c.name} muted={!c.enabled} selected={is({ kind: 'sizing', id: c.id })} onClick={() => inspect({ kind: 'sizing', id: c.id })}
+              right={<span className="text-fg-4 text-[10.5px] mono">{c.entities.length} · {fmtCompact(c.element_size)}</span>} />
+          ))}
+        </Group>
+        <Group label="Inflation" icon={<Layers size={12} />} count={settings.inflation_controls.length} onAdd={() => addInflation()}>
+          {settings.inflation_controls.map((c) => (
+            <Node key={c.id} depth={2} label={c.name} muted={!c.enabled} selected={is({ kind: 'inflation', id: c.id })} onClick={() => inspect({ kind: 'inflation', id: c.id })}
+              right={<span className="text-fg-4 text-[10.5px] mono">{c.num_layers} layers</span>} />
+          ))}
+        </Group>
+        <Group label="Regions of influence" icon={<Circle size={12} />} count={settings.refinement_regions.length} onAdd={() => addRegion()}>
+          {settings.refinement_regions.map((c) => (
+            <Node key={c.id} depth={2} label={c.name} muted={!c.enabled} selected={is({ kind: 'region', id: c.id })} onClick={() => inspect({ kind: 'region', id: c.id })}
+              right={<span className="text-fg-4 text-[10.5px] mono">{fmtCompact(c.element_size)}</span>} />
+          ))}
+        </Group>
+        <Group label="Named selections" icon={<Tag size={12} />} count={settings.named_selections.length} onAdd={() => addNamedSelection()}>
+          {settings.named_selections.map((c) => (
+            <Node key={c.id} depth={2} label={c.name} selected={is({ kind: 'selection', id: c.id })} onClick={() => { inspect({ kind: 'selection', id: c.id }); useWorkspace.getState().setSelected(c.entities) }}
+              right={<span className="text-fg-4 text-[10.5px] mono">{c.entities.length}</span>} />
+          ))}
+        </Group>
+      </Section>
+
+      <Section id="meshes" title="Generated meshes" icon={<Hexagon size={12} />} open={open} toggle={toggle} right={meshes.length ? <Badge>{meshes.length}</Badge> : null}>
+        {meshes.length === 0 && <div className="px-4 py-2 text-fg-4 text-[12px]">No meshes yet.</div>}
+        {meshes.map((m) => (
+          <Node key={m.id} depth={1} icon={<Hexagon size={12} className={m.id === activeMeshId ? 'text-accent' : ''} />} label={m.name}
+            selected={is({ kind: 'mesh', id: m.id })} onClick={() => { inspect({ kind: 'mesh', id: m.id }); if (m.id !== activeMeshId) void openMesh(m.id) }}
+            right={<span className="text-fg-4 text-[10.5px] mono">{fmtInt(m.num_elements)} el</span>} />
+        ))}
+      </Section>
+    </div>
+  )
+}
+
+function Section({ id, title, icon, right, children, open, toggle }: { id: string; title: string; icon: ReactNode; right?: ReactNode; children: ReactNode; open: Record<string, boolean>; toggle: (k: string) => void }) {
+  return (
+    <div className="flex flex-col">
+      <div className="flex items-center h-8 px-2 gap-1.5 sticky top-0 bg-bg-2 z-10">
+        <button className="flex items-center gap-1.5 flex-1 section-title hover:text-fg-1" onClick={() => toggle(id)}>
+          <ChevronRight size={11} className={clsx('transition-transform', open[id] && 'rotate-90')} />
+          {icon}{title}
+        </button>
+        {right}
+      </div>
+      {open[id] && <div className="flex flex-col pb-2">{children}</div>}
+    </div>
+  )
+}
+
+function Group({ label, icon, count, onAdd, children }: { label: string; icon: ReactNode; count: number; onAdd: () => void; children: ReactNode }) {
+  const [open, setOpen] = useState(true)
+  return (
+    <div>
+      <div className="tree-row group" style={{ paddingLeft: 20 }} onClick={() => setOpen(!open)}>
+        <ChevronRight size={11} className={clsx('text-fg-4 transition-transform', open && 'rotate-90')} />
+        <span className="text-fg-3">{icon}</span>
+        <span className="flex-1 truncate">{label}</span>
+        {count > 0 && <span className="text-fg-4 text-[11px] mono">{count}</span>}
+        <button className="icon-btn size-5" title={`Add ${label.toLowerCase()}`} onClick={(e) => { e.stopPropagation(); onAdd() }}><Plus size={12} /></button>
+      </div>
+      {open && children}
+    </div>
+  )
+}
+
+export { entityKey }

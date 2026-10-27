@@ -1,0 +1,354 @@
+"""API data contracts shared by the service, the workers and (mirrored in TypeScript) the web app.
+
+Vocabulary deliberately follows what engineers know from Ansys Meshing / HyperMesh:
+body/face/edge/vertex sizing, inflation (boundary layers), named selections, element order,
+capture curvature, growth rate, mesh metrics.
+"""
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timezone
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+
+def new_id(prefix: str) -> str:
+    return f"{prefix}_{uuid.uuid4().hex[:10]}"
+
+
+def utcnow() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+# --------------------------------------------------------------------------------------
+# Geometry
+# --------------------------------------------------------------------------------------
+class EntityRef(BaseModel):
+    dim: int = Field(ge=0, le=3)
+    tag: int
+
+
+class HealingSettings(BaseModel):
+    """Geometry clean-up performed on import (OpenCASCADE ShapeFix via gmsh)."""
+    enabled: bool = True
+    tolerance: float = 1e-8          # 0 => OCC default
+    fix_degenerated: bool = True
+    fix_small_edges: bool = True
+    fix_small_faces: bool = True
+    sew_faces: bool = True
+    make_solids: bool = True
+    remove_duplicates: bool = True
+    # fragment touching bodies so they share faces (conformal multi-body mesh)
+    conformal_assembly: bool = True
+    # Defeaturing threshold as a fraction of the bounding-box diagonal; edges / faces smaller than this
+    # are reported as small features and (when fix_small_* is on) passed to OCC's fixers.
+    small_feature_fraction: float = 0.004
+
+
+class SmallFeature(BaseModel):
+    kind: Literal["short_edge", "small_face", "sliver_face", "tiny_body"]
+    dim: int
+    tag: int
+    value: float
+    threshold: float
+    hint: str
+
+
+class BodyInfo(BaseModel):
+    tag: int
+    name: str
+    volume: float
+    area: float
+    bbox: list[float]
+    centroid: list[float]
+    face_tags: list[int]
+    edge_tags: list[int]
+
+
+class FaceInfo(BaseModel):
+    tag: int
+    type: str
+    area: float
+    body_tags: list[int]
+    edge_tags: list[int]
+    bbox: list[float]
+
+
+class EdgeInfo(BaseModel):
+    tag: int
+    type: str
+    length: float
+    face_tags: list[int]
+    vertex_tags: list[int]
+
+
+class VertexInfo(BaseModel):
+    tag: int
+    xyz: list[float]
+    edge_tags: list[int]
+
+
+class GeometryTopology(BaseModel):
+    source_filename: str
+    format: str
+    units: str = "mm"
+    bbox: list[float]
+    diagonal: float
+    bodies: list[BodyInfo]
+    faces: list[FaceInfo]
+    edges: list[EdgeInfo]
+    vertices: list[VertexInfo]
+    small_features: list[SmallFeature]
+    healing_applied: HealingSettings
+    stats: dict[str, Any]
+    suggested: dict[str, Any]  # suggested default sizing (max/min size) etc.
+    warnings: list[str] = []
+
+
+# --------------------------------------------------------------------------------------
+# Mesh settings
+# --------------------------------------------------------------------------------------
+ElementType = Literal["tetrahedral", "hexahedral", "surface_tri", "surface_quad"]
+Algorithm2D = Literal["auto", "meshadapt", "delaunay", "frontal_delaunay", "frontal_quads", "packing_parallelograms", "quasi_structured_quad"]
+Algorithm3D = Literal["delaunay", "frontal", "hxt"]
+HighOrderOptimize = Literal["none", "optimization", "elastic", "elastic_optimization", "fast_curving"]
+
+
+class GlobalMeshSettings(BaseModel):
+    element_type: ElementType = "tetrahedral"
+    element_order: Literal[1, 2] = 2
+    serendipity: bool = True  # 20-node hex / 15-node prism instead of 27 / 18 (SecondOrderIncomplete)
+    size_mode: Literal["auto", "manual"] = "auto"
+    # auto: 0 = coarse ... 1 = very fine. Maps to max size = diag * lerp(0.08, 0.012) and min = max/10
+    fineness: float = Field(default=0.5, ge=0, le=1)
+    max_size: float | None = None
+    min_size: float | None = None
+    growth_rate: float = Field(default=1.5, ge=1.05, le=3.0)
+    capture_curvature: bool = True
+    curvature_normal_angle: float = Field(default=36.0, ge=3, le=90)  # Ansys "fine" span angle; CFD uses 18  # degrees; elements per 2pi = 360/angle
+    capture_proximity: bool = False  # reserved: not implemented in the prototype backend
+    algorithm_2d: Algorithm2D = "frontal_delaunay"
+    algorithm_3d: Algorithm3D = "hxt"
+    optimize: bool = True
+    optimize_netgen: bool = False
+    optimize_threshold: float = Field(default=0.3, ge=0, le=1)
+    high_order_optimize: HighOrderOptimize = "optimization"
+    smoothing_steps: int = Field(default=1, ge=0, le=20)
+    threads: int = Field(default=4, ge=1, le=64)
+    extend_size_from_boundary: bool = True
+    quad_recombine_surface: bool = False  # recombine surface triangles into quads (for surface meshes / hex)
+
+
+class SizingControl(BaseModel):
+    """Local element size on bodies, faces, edges or vertices (Ansys: body/face/edge/vertex sizing)."""
+    id: str = Field(default_factory=lambda: new_id("siz"))
+    name: str = "Sizing"
+    enabled: bool = True
+    kind: Literal["body", "face", "edge", "vertex"] = "face"
+    entities: list[EntityRef] = []
+    element_size: float = 1.0
+    growth_rate: float = Field(default=1.2, ge=1.05, le=3.0)
+    # distance over which the local size blends back to the global size (model units); None = auto
+    influence_distance: float | None = None
+    # for edges: number of divisions instead of size (optional)
+    num_divisions: int | None = None
+
+
+class InflationControl(BaseModel):
+    """Boundary / inflation layers (prism layers grown from selected faces or whole bodies)."""
+    id: str = Field(default_factory=lambda: new_id("inf"))
+    name: str = "Inflation"
+    enabled: bool = True
+    scope: Literal["faces", "body"] = "faces"
+    entities: list[EntityRef] = []
+    first_layer_thickness: float = 0.2
+    growth_rate: float = Field(default=1.2, ge=1.0, le=3.0)
+    num_layers: int = Field(default=5, ge=1, le=40)
+    # prism_layers: true extruded prisms (gmsh extrudeBoundaryLayer); graded: Threshold-field refinement fallback
+    method: Literal["prism_layers", "graded_refinement"] = "prism_layers"
+
+
+class RefinementRegion(BaseModel):
+    """Sphere / box of influence (Ansys: body of influence / sphere of influence)."""
+    id: str = Field(default_factory=lambda: new_id("reg"))
+    name: str = "Refinement region"
+    enabled: bool = True
+    shape: Literal["box", "sphere"] = "sphere"
+    center: list[float] = [0, 0, 0]
+    radius: float = 10.0
+    size: list[float] = [10, 10, 10]  # box extents
+    element_size: float = 1.0
+    transition_thickness: float | None = None
+
+
+class NamedSelection(BaseModel):
+    """Named sets of faces/edges/bodies, exported as node/element sets and surfaces for the solver."""
+    id: str = Field(default_factory=lambda: new_id("sel"))
+    name: str = "Selection"
+    entities: list[EntityRef] = []
+    color: str | None = None
+
+
+class VirtualTopology(BaseModel):
+    """Compound faces/edges: merge small adjacent faces so the mesher ignores their shared edges."""
+    id: str = Field(default_factory=lambda: new_id("vt"))
+    name: str = "Virtual face"
+    dim: Literal[1, 2] = 2
+    tags: list[int] = []
+
+
+class MeshSettings(BaseModel):
+    global_settings: GlobalMeshSettings = GlobalMeshSettings()
+    healing: HealingSettings = HealingSettings()
+    sizing_controls: list[SizingControl] = []
+    inflation_controls: list[InflationControl] = []
+    refinement_regions: list[RefinementRegion] = []
+    named_selections: list[NamedSelection] = []
+    virtual_topology: list[VirtualTopology] = []
+    # subset of body tags to mesh (empty = all)
+    bodies: list[int] = []
+
+
+# --------------------------------------------------------------------------------------
+# Jobs
+# --------------------------------------------------------------------------------------
+JobStatus = Literal["queued", "running", "succeeded", "failed", "cancelled"]
+
+
+class JobLogLine(BaseModel):
+    t: float
+    level: Literal["info", "warning", "error", "debug"] = "info"
+    text: str
+
+
+class Job(BaseModel):
+    id: str = Field(default_factory=lambda: new_id("job"))
+    project_id: str
+    kind: Literal["geometry", "mesh", "estimate"]
+    status: JobStatus = "queued"
+    progress: float = 0.0
+    phase: str = "queued"
+    message: str = ""
+    created_at: str = Field(default_factory=utcnow)
+    started_at: str | None = None
+    finished_at: str | None = None
+    wall_seconds: float = 0.0
+    cpu_cores: int = 1
+    estimate_credits: float | None = None
+    cost_credits: float | None = None
+    result: dict[str, Any] | None = None
+    error: str | None = None
+    log: list[JobLogLine] = []
+
+
+# --------------------------------------------------------------------------------------
+# Mesh results
+# --------------------------------------------------------------------------------------
+class QualityMetric(BaseModel):
+    name: str
+    label: str
+    min: float
+    max: float
+    mean: float
+    # histogram over [range_min, range_max] in `bins` buckets
+    range_min: float
+    range_max: float
+    counts: list[int]
+    # fraction of elements worse than the acceptance threshold and the threshold used
+    threshold: float
+    below_threshold: int
+    higher_is_better: bool
+
+
+class MeshSummary(BaseModel):
+    id: str
+    project_id: str
+    name: str
+    created_at: str
+    settings: MeshSettings
+    num_nodes: int
+    num_elements: int
+    element_counts: dict[str, int]  # e.g. {"C3D10": 12000, "C3D15": 300}
+    per_body: list[dict[str, Any]]
+    quality: list[QualityMetric]
+    worst_elements: list[dict[str, Any]]
+    wall_seconds: float
+    cpu_cores: int
+    cost_credits: float
+    exports: list[str]
+    warnings: list[str] = []
+    bbox: list[float] = []
+    skin_triangles: int = 0
+    mesh_seconds: float = 0.0
+    metered_credits: float = 0.0  # before the per-job minimum
+
+
+# --------------------------------------------------------------------------------------
+# Projects / account
+# --------------------------------------------------------------------------------------
+class GeometryState(BaseModel):
+    filename: str
+    format: str
+    size_bytes: int
+    uploaded_at: str
+    status: Literal["processing", "ready", "failed"] = "processing"
+    job_id: str | None = None
+    error: str | None = None
+    stats: dict[str, Any] = {}
+
+
+class Project(BaseModel):
+    id: str = Field(default_factory=lambda: new_id("prj"))
+    name: str
+    description: str = ""
+    created_at: str = Field(default_factory=utcnow)
+    updated_at: str = Field(default_factory=utcnow)
+    geometry: GeometryState | None = None
+    mesh_settings: MeshSettings = MeshSettings()
+    mesh_ids: list[str] = []
+    credits_spent: float = 0.0
+    tags: list[str] = []
+
+
+class ProjectUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    description: str | None = Field(default=None, max_length=2000)
+    tags: list[str] | None = None
+
+
+class ProjectCreate(BaseModel):
+    name: str
+    description: str = ""
+    sample: str | None = None  # load a bundled sample geometry
+
+
+class LedgerEntry(BaseModel):
+    id: str = Field(default_factory=lambda: new_id("txn"))
+    at: str = Field(default_factory=utcnow)
+    project_id: str | None
+    job_id: str | None
+    kind: Literal["mesh", "grant", "storage", "refund"]
+    description: str
+    credits: float  # negative = spent
+    detail: dict[str, Any] = {}
+
+
+class Account(BaseModel):
+    name: str = "Demo workspace"
+    plan: str = "Pay as you go"
+    balance_credits: float
+    ledger: list[LedgerEntry] = []
+
+
+class Estimate(BaseModel):
+    elements: int
+    nodes: int
+    surface_elements: int
+    seconds: float
+    cores: int
+    credits: float
+    usd: float
+    breakdown: dict[str, Any]
+    warnings: list[str] = []
+    too_large: bool = False

@@ -1,0 +1,155 @@
+# mesh0 architecture
+
+## Goals
+
+1. **Industry-standard meshing in the browser.** Geometry processing + automatic and manual meshing with the
+   vocabulary engineers already know (Ansys Meshing / HyperMesh): sizing, inflation, named selections,
+   capture curvature, growth rate, mesh metrics.
+2. **Transparent pricing.** The user sees the price of a job before running it, pays for measured compute at
+   a published rate, and gets an itemised receipt. No seats, no quotes, no hidden "core hours" conversion.
+3. **Solver-ready output.** CalculiX today, Code_Aster later; the mesher must emit the sets and surfaces that
+   boundary conditions will be attached to.
+4. **A foundation that scales.** Every expensive operation runs in an isolated worker process so that a crash
+   or a runaway mesh never takes the API down; the same contract works for a pool of containers later.
+
+## System overview
+
+```
+ Browser (apps/web)                         Service (services/mesher)                   Workers (one process per job)
+ ┌──────────────────────────┐   REST/SSE    ┌──────────────────────────┐   JSON lines     ┌──────────────────────────┐
+ │ Dashboard (projects,     │◄────────────► │ FastAPI                  │◄────────────────►│ geometry_worker.py       │
+ │  pricing, ledger)        │               │  routers/projects  ──────┼─ spawn ─────────►│  import → heal → topology│
+ │ Workspace                │  M0B binary   │  routers/meshes    ──────┼─ spawn ─────────►│  → tessellation (M0B)    │
+ │  outline tree            │◄──────────────┤  routers/events (SSE)    │                  ├──────────────────────────┤
+ │  three.js viewport       │               │  jobs.py JobManager      │                  │ mesh_worker.py           │
+ │   CAD picking (BVH)      │               │  store.py (JSON + files) │                  │  settings → gmsh options │
+ │   mesh skin, section cut │               │  pricing.py              │                  │  + size fields + BL      │
+ │  inspector editors       │               └──────────────────────────┘                  │  → quality → exports     │
+ │  job log / quality dock  │                                                             │  → viewer buffers (M0B)  │
+ └──────────────────────────┘                                                             └──────────────────────────┘
+```
+
+### Why gmsh (and one process per job)
+
+gmsh is the most widely used open-source mesher, ships with the OpenCASCADE kernel (STEP/IGES/BREP import,
+healing, booleans), Delaunay/Frontal/HXT tetrahedral algorithms (HXT is parallel and fast), quad/hex
+recombination and subdivision, boundary-layer extrusion, size fields, second-order elements with curved
+optimisation, element quality measures and writers for msh/vtk/unv/bdf/inp. It is the industrial-strength
+core behind several commercial CAE clouds. Its Python API is a C-API binding with **global state**: it is not
+thread-safe, and an exception raised during `generate()` leaves the internal mesher lock set (observed:
+every later `generate()` silently returns "I'm busy"). Therefore every job runs `python -m
+mesh0_mesher.worker.<x> <job_dir>` in a fresh process, communicates progress as JSON lines on stdout, and gmsh's
+own terminal log lines (`Info : Meshing 3D...`) are relayed and parsed by the service into phase/percent.
+
+### Data contracts
+
+* `mesh0_mesher/models.py` is the single source of truth; `apps/web/src/lib/types.ts` mirrors it.
+* **MeshSettings** = global settings + healing + sizing controls + inflation controls + refinement regions +
+  named selections + virtual topology + body subset. Entities are referenced as `{dim, tag}` (gmsh tags from
+  the deterministic import; re-import with other healing options can renumber them, which the UI warns about).
+* **M0B** (`worker/binary.py`, `lib/m0b.ts`): magic + JSON header + 4-byte aligned typed buffers. Used for the
+  CAD tessellation (positions, normals, indices, faceId per vertex, edge polylines with edgeId, vertices) and
+  the mesh (compact nodes, corner connectivity per element type, per-element quality arrays, element→body,
+  skin triangles with geometric face tag / parent element / quad-half flag).
+
+### Geometry pipeline (`geometry_io.py`, `geometry_worker.py`)
+
+1. OCC import with `Geometry.OCCImportLabels`, fix-degenerated/small-edges/small-faces options; **sewing and
+   solid creation only when the file has no solids** (IGES, surface STEP) because sewing a multi-body solid
+   model merges touching bodies into one shell and drops the solids.
+2. `removeAllDuplicates`, then `occ.fragment` of all bodies so touching bodies share faces → conformal
+   assembly meshes; stray lower-dimensional entities are removed.
+3. Topology: bodies (name from STEP labels, volume, area, bbox, centroid, faces, edges), faces (surface type,
+   area, adjacent bodies/edges), edges (curve type, length), vertices.
+4. Small features relative to the bounding-box diagonal (default 0.4 %): short edges, small faces (< thr²),
+   sliver faces (area/perimeter² < 0.006), tiny bodies (< thr³), each with a remediation hint.
+5. Display tessellation: curvature-adapted 2D mesh (40 elements per 2π, max size diag/30), per-face vertex
+   arrays (so `faceId` is a vertex attribute), parametric normals oriented against the triangle winding.
+
+### Mesh pipeline (`sizing.py`, `mesh_worker.py`)
+
+| UI control | gmsh mechanism |
+| --- | --- |
+| Fineness / manual sizes | `Mesh.MeshSizeMin/Max`; auto: max = diag·exp(lerp(ln 0.08, ln 0.012, fineness)), min = max/10 |
+| Growth rate | `Mesh.SmoothRatio` + Threshold-field blend distance `(H−h)/(g−1)` |
+| Capture curvature, normal angle θ | `Mesh.MeshSizeFromCurvature = 360/θ`, `MinimumElementsPerTwoPi` |
+| Element shape | tets (Algorithm3D HXT/Delaunay/Frontal); hex = `SubdivisionAlgorithm 2` on Delaunay tets; quads = `RecombineAll` + Blossom |
+| Element order | `ElementOrder 2`, `SecondOrderIncomplete` (serendipity), `HighOrderOptimize` (local optimisation by default; the elastic analogy is 10× slower) |
+| Body / face / edge / vertex sizing | `Constant` (bodies) + `Distance`→`Threshold` fields, `setTransfiniteCurve` for edge divisions, `setSize` for vertices; all combined with a `Min` field |
+| Region of influence | `Ball` / `Box` field with transition thickness |
+| Inflation (prism layers) | surface mesh → `geo.extrudeBoundaryLayer` with **negative surface tags** (inward along the normal; positive tags would grow the layers outside the part) on the whole body surface → rebuild the core from the layer tops → volume mesh. Face subsets, interface faces of assemblies and stacks thicker than 8 % of the body fall back to graded refinement; quadratic meshes with layers keep straight mid-side nodes |
+| Inflation (graded) | Threshold field with first-layer size over the total layer thickness |
+| Virtual topology | `mesh.setCompound` |
+| Named selections / bodies | physical groups → `*NSET`/`*ELSET`/`*SURFACE` |
+
+Only the `.inp` and a binary `.msh` master are written by the job; `.vtk`/`.unv`/`.bdf` are derived on first
+download by a small export worker and cached (the five ASCII writers were 40 % of a large job's wall time).
+
+After generation the worker computes per-element quality (gmsh `getElementQualities`: minSICN, gamma,
+minEdge/maxEdge → aspect ratio, volume & circumradius → equivolume skewness for simplices, minSJ or
+minDetJac/maxDetJac → Jacobian), histograms with acceptance thresholds, the 25 worst elements with centroids,
+the boundary skin (faces of volume elements appearing once; hashed sorted node ids) with parent element and
+CalculiX local face id, maps skin triangles to geometric faces, writes the `.inp` and the gmsh formats, and
+packs the viewer buffers.
+
+The estimate mode runs only the 1D/2D mesh with the same size field and extrapolates
+`N_tet ≈ 1.4 · V · (T/A)^1.5` (calibrated on the samples), with factors for second order and hex subdivision;
+`pricing.predict_seconds` turns that into a duration from measured gmsh throughput.
+
+**Robustness**: local sizes lower `Mesh.MeshSizeMin` so they are never clipped by the global minimum; quad
+recombination is ignored for volume meshes (it would create pyramids CalculiX cannot read); when HXT fails the
+worker finalises gmsh (the only way to clear its lock), re-initialises and retries once with Delaunay. CalculiX
+decks wrap element lines at 16 entries (C3D20) and carry the detected length unit.
+
+### Frontend
+
+* **State**: one zustand store (`store/workspace.ts`) holds the project, topology, tessellation, selection
+  (mode + selected + hovered), the mesh-settings draft (autosaved, debounced), jobs with live logs, meshes and
+  the loaded mesh buffers, display options and panel layout. Selectors return stable references.
+* **Viewport**: a single indexed BufferGeometry for all CAD faces with a `faceId` attribute; a `DataTexture`
+  of per-tag states (hover / selected / tinted / hidden) read with `texelFetch` in a custom shader so
+  highlighting never rebuilds geometry. Picking uses three-mesh-bvh on the tessellation; lines/points are
+  raycast only in edge/vertex mode. The mesh skin is a flat-shaded soup with barycentric wireframe (hidden
+  quad diagonals), a LUT texture for quality colours, and a shader clip plane. The **section cut** worker
+  keeps the full volume connectivity, classifies elements by centroid side, hashes faces of kept elements
+  and emits the boundary of the kept set (outer skin + jagged cut) as a new soup. Camera: camera-controls
+  with Z-up, fit-to-sphere so the orientation is preserved.
+* **Jobs**: SSE (`/api/jobs/{id}/events`) with automatic polling fallback; logs are appended incrementally.
+
+### Pricing model
+
+```
+credits = max(1, wall_seconds × cores × 12/3600)      1 credit = $0.01   (→ 12 credits = $0.12 per core-hour)
+```
+The rate is about 2.7× AWS on-demand vCPU cost; meshing is deliberately close to free, solver time is where
+revenue lives (see docs/RESEARCH.md, pricing section).
+The estimate uses the same formula on the predicted duration. The ledger stores seconds, cores and the rate
+used so any line can be recomputed by hand. Storage is quoted per GB-month (not yet metered in the prototype).
+
+## Measured performance (this 4-core container, gmsh 4.15.2)
+
+| Case | Elements | gmsh time | Whole job (import → quality → skin → 5 exports → buffers) | Viewer buffer |
+| --- | --- | --- | --- | --- |
+| Bracket, C3D10, defaults | 17 k | 0.3 s | 3.5 s | 1.3 MB |
+| Bracket, C3D10, fineness 50 % (old defaults) | 44 k | 0.9 s | 2.3–7 s | 2.6 MB |
+| Flange, C3D4, manual 1 mm | 667 k | 2.1 s | 11.9 s | 31 MB |
+| Bracket, whole-body prism layers (4 layers) | 99 k (55 k tets + 44 k prisms) | 4.1 s | 5.7 s | – |
+| Bracket, hex by subdivision, C3D8 | 150 k | 1.7 s | 7.0 s | – |
+
+HXT generation is a small fraction of the job; quality metrics, skin extraction (numpy hashing) and the
+writers dominate (numbers above include the five ASCII exports that are now derived on demand). Next steps
+for scale: compute edge-based metrics in one numpy pass instead of seven gmsh passes, stream the viewer buffer
+to disk instead of building it three times in memory, and move the interior section cut to the server above
+~1.5 M elements. Measured worker peak memory is about 1.0 KB per linear and 1.6 KB per quadratic element.
+
+## Running in production (what changes)
+
+* Replace the JSON file store with Postgres + object storage (S3) — the store module is the only place that
+  touches disk layout.
+* Replace the in-process JobManager with a queue (Redis/SQS) and a pool of worker containers (same worker
+  scripts, same JSON-lines protocol); stream logs through Redis pub/sub instead of process pipes.
+* Authentication (OIDC) and per-workspace accounts; credit purchases via Stripe; the ledger already has the
+  shape of a double-entry log.
+* Resource limits per job (cgroups: CPU = `threads`, memory from the estimate) and the existing element-count
+  guard; large meshes (>1.5 M elements) should stream buffers in chunks and the interior cut should move to the
+  server or to a decimated proxy.

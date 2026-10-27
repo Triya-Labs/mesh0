@@ -1,0 +1,445 @@
+{
+ "as_of": "2026-10-24",
+ "competitor_table": [
+  {
+   "vendor": "SimScale",
+   "product": "Community / Mechanical / Professional / Enterprise",
+   "unit": "core-hour (1 core x 1 h, simulation AND meshing jobs)",
+   "published_price": "Community free: 2,000 core-hours (page fetched Oct 2026; 3,000 in 2022-2025 snapshots), 10 simulations with full results, public projects only, 16-core max. Mechanical: 3,000 core-hours. Professional: 10,000 core-hours, up to 192 cores. All paid tiers: 'Request pricing'",
+   "what_is_opaque": "No USD/EUR price for any paid plan since Sept 2017 (forum thread 80719); no public $/core-hour; overage 'billed monthly based on your rates' (rates private); core count of 'Automatic' meshing not shown, must be backed out as core-hours / runtime; quota is per subscription year not per month; paid add-ons (GPU LBM, Marc) priced separately",
+   "billing_rules_worth_copying": "Failed jobs (solver divergence, infra OOM) are NOT charged; cancelled jobs charged to cancel point; per-job consumption visible by clicking completed op",
+   "raw_compute_equiv_usd_per_vcpu_hour": "unknown (not published)"
+  },
+  {
+   "vendor": "Ansys (Synopsys)",
+   "product": "Ansys Elastic Units/Currency (AEU -> AEC after Nov 2020) + Ansys Gateway/Access powered by AWS",
+   "unit": "AEU or AEC per hour per product + physical core-hour platform fee + AWS infra",
+   "published_price": "Software rate table v3.27: Mechanical Enterprise Solver 8.0 AEU/hr, Mechanical/CFD PrepPost 4.0 AEU/hr, Discovery 6.0, HPC = int(2*n^0.57) AEU/hr for n extra cores, Cloud hardware 0.1 AEU/hr per hardware unit (config rated 17 units = 1.7 AEU/hr). Gateway on AWS Marketplace: one-time platform fee ($50,000 on listing) + $0.01 per physical core-hour after year 1; AWS hardware billed separately (example g5.4xlarge $1.64/hr)",
+   "what_is_opaque": "USD price of an AEU/AEC is never published (quote only); rate tables are versioned (v5-v9) and changeable at Ansys's discretion; unused units forfeited at term end; Ansys has no duty to warn when the pool is exhausted; three stacked meters (software units + platform core-hour + cloud infra)",
+   "billing_rules_worth_copying": "Per-product hourly rate table is public and versioned; usage portal",
+   "raw_compute_equiv_usd_per_vcpu_hour": "AWS pass-through (c7i.4xlarge $0.714/hr = $0.045/vCPU-hr) + $0.01/physical core-hr + license units at undisclosed $/AEU"
+  },
+  {
+   "vendor": "Altair (Siemens)",
+   "product": "Altair Units (Altair One marketplace)",
+   "unit": "Altair Units (AU) drawn while app runs; 1 AU = 1,000 license features",
+   "published_price": "Draw table public: HyperMesh 21 AU, HyperView 21, HyperGraph 6, SimLab 21, BatchMesher 21, OptiStruct 50 AU (1-4 cores) / 55 (5-8) / 60 (9-16) / 70 (17-32) / 80 (33-64); HPC draw 30 for first 4 cores then 1.6/core to 36, 0.8/core to 70. $/AU not published; online purchase only for users mapped to USA/Canada/Germany",
+   "what_is_opaque": "Price per AU (quote); leveling vs stacking rules (watermark across HyperMesh/HyperView/HyperGraph); minimum pool size; post-Siemens bundling",
+   "billing_rules_worth_copying": "Leveling: second app in same session draws only the delta (HyperGraph 6 + HyperView -> 21 total, not 27)",
+   "raw_compute_equiv_usd_per_vcpu_hour": "n/a (license-only; customer supplies hardware)"
+  },
+  {
+   "vendor": "OnScale (Ansys since Apr 2022)",
+   "product": "OnScale Cloud / Solve",
+   "unit": "core-hour of solver time (16 cores x 30 min = 8 core-hours)",
+   "published_price": "Launch pricing (Apr 2018, still the only public card): Free 10 core-hours/month, extra $10/core-hour; Professional $300/mo incl 50 core-hours, extra $9; Team $1,000/mo incl 200, extra $7. 2026: Ansys student page still advertises 10 free monthly core-hours; Onshape Pro/Enterprise users were offered 500 core-hours (Oct 2024)",
+   "what_is_opaque": "Current paid pricing not published after Ansys acquisition; $7-10/core-hour bundles license so compute share is invisible (raw cloud is ~$0.05-0.10/core-hour)",
+   "billing_rules_worth_copying": "Only solver time billed; free monthly allowance with no commitment",
+   "raw_compute_equiv_usd_per_vcpu_hour": "$7-10 per core-hour all-in (70-200x raw compute)"
+  },
+  {
+   "vendor": "Luminary Cloud (luminary.ai)",
+   "product": "Starter / Professional / ITAR editions",
+   "unit": "Luminary Credit; per-second metering of effective job size",
+   "published_price": "Consumption table (dated 2024-10-17, now marked DEPRECATED): $5.00/credit Starter & Professional, $8.50 ITAR; Simulation 1 credit/GPU-min or 0.001 credit/vCPU-min; Post-processing 0.018/GPU-min, 0.002/vCPU-min; CAD import + automated meshing (early access) 0.01 credit/vCPU-min = $0.05/vCPU-min = $3.00/vCPU-hour; batch jobs -65%; storage $35/TB-month on-demand; Starter: $500 (or 100, doc conflicts) free credits expiring in 60 days, 80M-cell cap, sims auto-stop at 10 min. Current luminary.ai/pricing shows no numbers (SaaS / Hybrid / Private Cloud, 'Talk to us')",
+   "what_is_opaque": "Public table deprecated with no successor; 'effective job size' chosen by the service at runtime; purchase only in US via in-app support; free credit amount inconsistent",
+   "billing_rules_worth_copying": "Per-second billing with 1-second minimum; separate cheaper rate for post-processing; batch discount; termination+refund right if credit table changes materially",
+   "raw_compute_equiv_usd_per_vcpu_hour": "$0.30 (simulation) to $3.00 (meshing) per vCPU-hour"
+  },
+  {
+   "vendor": "Rescale",
+   "product": "ScaleX platform, coretype collections",
+   "unit": "core-hour by coretype + ISV software hours",
+   "published_price": "Legacy public card (2013-2015 blog posts): On-demand $0.10 (Low Memory), $0.15 (Standard), $0.20 (HPC), $0.25 (High Memory / HPC+), $0.30 (High Memory HPC) per core-hour; Low Priority -50%; 3-yr prepaid $0.04-0.09/core-hour. Today: no public price table; rates per customer, visible only in account UI/API",
+   "what_is_opaque": "No public rate card; software (ISV) cost separate and model-dependent (proportional, flat, capped); prepaid negotiated",
+   "billing_rules_worth_copying": "Coretype rate fixed regardless of underlying instance; low-priority tier at half price",
+   "raw_compute_equiv_usd_per_vcpu_hour": "$0.10-0.30 per core-hour hardware only (historical)"
+  },
+  {
+   "vendor": "Autodesk",
+   "product": "Flex tokens (Fusion + extensions, Inventor Nastran, CFD)",
+   "unit": "token per 24 h of product access; cloud credits for simulation/generative jobs",
+   "published_price": "$3.00/token (<=4,999), down to $2.63 (50,000-99,999); Fusion 3 tokens/day = $9/day; tokens expire 365 days; cloud credits ~ $1 each (older FAQ), generative design 33 credits/study (2021)",
+   "what_is_opaque": "Per-study cloud credit cost varies by study type; rate sheet dated 2021; regional pricing differs",
+   "billing_rules_worth_copying": "Fully public per-token price with volume tiers; usage reports in admin portal",
+   "raw_compute_equiv_usd_per_vcpu_hour": "n/a (daily access token, not compute)"
+  },
+  {
+   "vendor": "Flexcompute (Flow360 / Tidy3D)",
+   "product": "FlexCredits",
+   "unit": "FlexCredit per job (cost shown per case; Tidy3D doc: 1 FlexCredit ~ 50 CPU core-hours FDTD)",
+   "published_price": "No public $/FlexCredit for Flow360; cost per case shown in UI/API before and after run; pro-rated on early shutoff",
+   "what_is_opaque": "Dollar price per credit; conversion for CFD/meshing",
+   "billing_rules_worth_copying": "Cost displayed at upload and pro-rated if the job finishes early",
+   "raw_compute_equiv_usd_per_vcpu_hour": "unknown"
+  },
+  {
+   "vendor": "Siemens Simcenter X Cloud HPC",
+   "product": "Simcenter X credits (STAR-CCM+ on AWS)",
+   "unit": "credits, pay-as-you-use",
+   "published_price": "No public price per credit; 'Buy Simcenter X credits' link; no concurrency/license limits",
+   "what_is_opaque": "Everything except the model name",
+   "billing_rules_worth_copying": "No per-license concurrency limits",
+   "raw_compute_equiv_usd_per_vcpu_hour": "unknown"
+  },
+  {
+   "vendor": "Neural Concept",
+   "product": "NCS deep-learning CAE platform",
+   "unit": "annual license / project",
+   "published_price": "Contact sales; third-party estimate 'lower six figures per year' for mid-size automotive teams (unverified)",
+   "what_is_opaque": "All pricing",
+   "billing_rules_worth_copying": "none",
+   "raw_compute_equiv_usd_per_vcpu_hour": "n/a"
+  },
+  {
+   "vendor": "nTop",
+   "product": "nTop implicit modeling / lattice design",
+   "unit": "per-seat annual subscription",
+   "published_price": "Not published ('nTop has not provided pricing information' per G2, Sept 2025); demo request only",
+   "what_is_opaque": "All pricing",
+   "billing_rules_worth_copying": "none",
+   "raw_compute_equiv_usd_per_vcpu_hour": "n/a"
+  },
+  {
+   "vendor": "Hexagon Nexus Compute / Cadence Compute (ex-MSC)",
+   "product": "on-demand CAE solvers",
+   "unit": "consumption-based",
+   "published_price": "No public rates",
+   "what_is_opaque": "All pricing",
+   "billing_rules_worth_copying": "none",
+   "raw_compute_equiv_usd_per_vcpu_hour": "unknown"
+  }
+ ],
+ "transparent_saas_benchmarks": [
+  {
+   "vendor": "Vercel",
+   "model": "Hobby $0 hard-capped; Pro $20/mo incl $20 credit; Fluid Active CPU $0.128/hr, provisioned memory $0.0106/GB-hr, build $0.007/min",
+   "in_app_controls": "Spend Management (default $200 on-demand budget), alerts at 50/75/100% via web/email + SMS at 100%, optional auto-pause of all production deployments at 100%, webhook payload {budgetAmount,currentSpend,teamId,thresholdPercent}, checked every few minutes, CLI 'vercel budgets set --amount 200 --pause', Usage Dashboard on all plans, activity log of budget changes"
+  },
+  {
+   "vendor": "Supabase",
+   "model": "Free / Pro $25 / Team $599; overage per unit (e.g. egress $0.09/GB, storage $0.0213/GB)",
+   "in_app_controls": "Spend Cap ON by default on Pro: when a quota is exceeded further use of that item is blocked instead of billed; usage page per project vs limits; billing page shows Upcoming Invoice that updates as usage accrues; acknowledged gap: no threshold notifications"
+  },
+  {
+   "vendor": "Modal",
+   "model": "Per-second: CPU $0.0000131 per physical core-second (= $0.0472/core-hr, $0.0236/vCPU-hr), memory $0.00000222/GiB-s, GPU per second (H100 $0.001097/s); Starter $0 + $30/mo credits; Team $250 + $100 credits",
+   "in_app_controls": "Workspace budget = monthly usage limit (pre-credit) shown in dashboard; Spend limit = cap on net charges after credits, stops workloads when reached; environment budgets (Team+); max budget scales with payment history"
+  },
+  {
+   "vendor": "Fly.io",
+   "model": "Per-second machine billing; shared-cpu-1x/256MB $2.19/mo, performance-1x/2GB $33/mo; stopped machines pay only rootfs $0.15/GB-mo; trial 2 h runtime or 7 days",
+   "in_app_controls": "'We don't support billing alerts (yet)'; month-to-date bill on dashboard; public pricing calculator; invoices broken down by region"
+  },
+  {
+   "vendor": "Google BigQuery / PopSQL",
+   "model": "$/TB scanned",
+   "in_app_controls": "Dry-run before execution: 'This query will process X GB' next to the Run button, converted to $ at list rate; custom daily quotas"
+  },
+  {
+   "vendor": "Snowflake resource monitors",
+   "model": "credit quota per interval",
+   "in_app_controls": "Triggers at % of quota: NOTIFY at 75%, SUSPEND at 100% (running queries finish, no new ones), SUSPEND_IMMEDIATE at 110%"
+  },
+  {
+   "vendor": "AWS Budgets",
+   "model": "cost/usage budgets",
+   "in_app_controls": "Thresholds as % or absolute, on ACTUAL or FORECASTED spend; up to 10 alerts per budget; budget actions can apply IAM policies"
+  }
+ ],
+ "raw_compute_anchors": [
+  {
+   "provider": "AWS c7i.4xlarge (16 vCPU / 32 GiB, us-east-1)",
+   "on_demand_usd_hr": 0.714,
+   "usd_per_vcpu_hr": 0.0446,
+   "spot_usd_hr": 0.276,
+   "spot_usd_per_vcpu_hr": 0.017,
+   "reserved_1yr_usd_hr": 0.472
+  },
+  {
+   "provider": "Hetzner CCX43 (16 dedicated vCPU / 64 GB, EU)",
+   "on_demand_eur_hr": 0.4431,
+   "eur_per_vcpu_hr": 0.0277,
+   "ccx63_48vcpu_eur_hr": 1.3686,
+   "ccx13_2vcpu_eur_hr": 0.0697
+  },
+  {
+   "provider": "Modal CPU meter",
+   "usd_per_physical_core_hr": 0.0472,
+   "usd_per_vcpu_hr": 0.0236,
+   "usd_per_gib_hr": 0.008
+  },
+  {
+   "provider": "Vercel Fluid Active CPU",
+   "usd_per_vcpu_hr": 0.128
+  },
+  {
+   "provider": "Luminary meshing (deprecated table)",
+   "usd_per_vcpu_hr": 3.0
+  },
+  {
+   "provider": "Luminary simulation (deprecated table)",
+   "usd_per_vcpu_hr": 0.3
+  }
+ ],
+ "credit_model": {
+  "name": "mesh0 credits, Rate Card v1",
+  "credit_face_value_usd": 0.01,
+  "principle": "1 credit = US$0.01, fixed and published. Discounts are delivered as bonus credits on packs, never by changing the face value. All prices shown as 'X credits ($Y)' everywhere.",
+  "meters": [
+   {
+    "id": "compute.standard",
+    "description": "Meshing / geometry / solver job on standard worker (2 GiB RAM per vCPU)",
+    "credits_per_vcpu_hour": 12,
+    "credits_per_vcpu_minute": 0.2,
+    "credits_per_vcpu_second": 0.003333,
+    "usd_per_vcpu_hour": 0.12,
+    "markup_vs_aws_on_demand": "2.7x",
+    "markup_vs_hetzner_dedicated": "4.0x",
+    "markup_vs_aws_spot": "7x"
+   },
+   {
+    "id": "compute.highmem",
+    "description": "High-memory worker (4 GiB RAM per vCPU) auto-selected when estimated RSS > 2 GiB/vCPU",
+    "credits_per_vcpu_hour": 18,
+    "usd_per_vcpu_hour": 0.18
+   },
+   {
+    "id": "storage",
+    "description": "Project storage (geometry, meshes, results)",
+    "free_gb": 10,
+    "credits_per_gb_month": 3,
+    "usd_per_gb_month": 0.03
+   },
+   {
+    "id": "egress",
+    "description": "Downloads of mesh/result files",
+    "free_gb_month": 100,
+    "credits_per_gb": 5
+   },
+   {
+    "id": "viewer",
+    "description": "Browser viewport, mesh inspection, section cuts, quality histograms (client-side three.js)",
+    "credits": 0
+   }
+  ],
+  "billing_rules": [
+   "Per-second metering: billable_seconds = time from worker 'job started' log line to result upload complete; queue wait, container provisioning and image pull are NOT billed",
+   "Minimum charge 1 credit ($0.01) per successful job; no rounding to minutes",
+   "Jobs that fail for any reason (mesher crash, OOM, infra) cost 0 credits, refunded automatically before the receipt is issued",
+   "User-cancelled jobs are billed to the second of cancellation",
+   "Every job carries a hard cost cap (default 3x the P50 estimate, min 5 credits); the worker is killed at the cap and the charge never exceeds it",
+   "Jobs are billed at the rate card version in force at submission time; rate card changes are announced 30 days ahead and old versions stay downloadable",
+   "Purchased credits do not expire while the account is active; free monthly credits do not roll over",
+   "Receipts expose raw meter data (vCPU, seconds, rate, rate-card version) as JSON/CSV; monthly statement is one CSV"
+  ],
+  "plans": [
+   {
+    "name": "Free",
+    "price_usd_month": 0,
+    "included_credits_month": 500,
+    "equivalent_vcpu_hours": 41.7,
+    "limits": "max 4 vCPU per job, 2 concurrent jobs, 2M elements per mesh, 10 GB storage, private projects allowed (unlike SimScale Community)"
+   },
+   {
+    "name": "Pay-as-you-go packs",
+    "packs": [
+     {
+      "usd": 10,
+      "credits": 1000,
+      "bonus_credits": 0
+     },
+     {
+      "usd": 50,
+      "credits": 5000,
+      "bonus_credits": 250
+     },
+     {
+      "usd": 200,
+      "credits": 20000,
+      "bonus_credits": 2000
+     },
+     {
+      "usd": 1000,
+      "credits": 100000,
+      "bonus_credits": 15000
+     }
+    ],
+    "limits": "max 32 vCPU per job, 10 concurrent jobs, auto-reload optional with monthly cap"
+   },
+   {
+    "name": "Team",
+    "price_usd_month": 99,
+    "included_credits_month": 10000,
+    "limits": "unlimited seats, up to 64 vCPU per job, shared workspace budgets, SSO, 30-day log retention, priority queue"
+   },
+   {
+    "name": "Committed",
+    "price": "published prepay discounts: 10% bonus at $1k/yr, 20% at $10k/yr, 30% at $50k/yr; same rate card, no negotiation needed"
+   }
+  ],
+  "worker_auto_sizer": {
+   "rule": "vCPU = max(vCPU_for_speed, ceil(est_memory_GiB / 2)); vCPU_for_speed by estimated element count: <250k -> 2, 250k-2M -> 4, 2M-8M -> 8, 8M-20M -> 16, >20M -> 32; est_memory_GiB = 0.6 + 1.2e-6 * N_tet (gmsh in-core ~500-1200 B/tet incl. HXT->gmsh conversion; 2x safety)",
+   "user_override": "user may pin vCPU; estimate card updates live"
+  }
+ },
+ "estimator_formula": {
+  "inputs": "n_faces (OCC faces after import/heal), N_tri (surface triangles; measured after the cheap 2D pass or predicted), N_tet (volume elements), p (vCPU), algo (hxt | delaunay | frontal), order (1|2)",
+  "element_count_prediction": {
+   "from_size_field": "N_tet ~= k_V * V_solid / h^3 with k_V ~= 10 for uniform size h (regular-tet packing gives 8.5; grading and curvature refinement push it to 10-14); for curvature-driven sizing use h = min(h_max, 2*pi*r_min/ (elements_per_2pi))",
+   "from_surface_mesh": "after the 2D pass, N_tet ~= 6 * N_tri (range 2.4-13.4 in HXT paper Table A1: Rotor 2.35, Piston 4.9, Rim 7.6, Knuckle 13.4); use solid 'thickness ratio' t = V / (A * h) to pick 2.5 (thin shells) ... 12 (blocky)",
+   "calibration": "store k_actual = N_tet_actual / N_tet_estimated per geometry and per workspace; multiply next estimate by the EWMA of k (alpha 0.3)"
+  },
+  "time_model_seconds": "T = T_fixed + T_surf + T_vol + T_order2 + T_io  where T_fixed = 2 + 0.01*n_faces ; T_surf = N_tri / (R_surf * p^0.7) ; T_vol = N_tet / (R_vol[algo] * p^0.6) ; T_order2 = order==2 ? 1.5e-6 * N_tet : 0 ; T_io = 1 + 2e-6 * N_tet",
+  "planning_rates_per_cloud_vcpu": {
+   "R_surf_tri_per_s": 6000,
+   "R_vol_hxt_tet_per_s": 150000,
+   "R_vol_delaunay_tet_per_s": 25000,
+   "R_vol_frontal_netgen_tet_per_s": 10000,
+   "note": "Cloud vCPU = 1 hyperthread at ~2.6-3.0 GHz; HXT paper numbers (3.5 GHz physical core) are 0.5-0.64 M tet/s single-thread for refinement alone, 1.6-2.9 M tet/s wall on 4 cores; end-to-end gmsh adds OCC import, 1D/2D meshing, boundary recovery, optimization, Hxt2Gmsh conversion and file I/O, hence the 3-4x haircut. The '1-3 M tets/min per core' prior matches the Delaunay (Algorithm3D=1) path, not HXT."
+  },
+  "parallel_scaling_exponents": {
+   "surface_2D": 0.7,
+   "volume_3D_hxt": 0.6,
+   "evidence": "HXT refine 1->4 threads 19.6 s -> 8.7 s (2.25x, exp 0.59); 1->64 threads on EPYC 1206 s -> 120 s (10x, exp 0.55); boundary recovery is sequential"
+  },
+  "cost_formula": "credits = max(1, 0.003333 * p * T) ; usd = credits * 0.01 ; P90 = 2.5 * P50 (CAD-dependent surface meshing variance) ; cap_default = max(5, 3 * P50_credits)",
+  "memory_formula_gib": "0.6 + 1.2e-6 * N_tet  (order 2: multiply element term by 1.6)",
+  "display": "Show elements P50/P90, time P50/P90, chosen vCPU, credits and $ P50/P90, cap, and 'equivalent core-hours' for SimScale migrants"
+ },
+ "examples": [
+  {
+   "case": "100k tets, 120 OCC faces, 25k surface triangles, HXT, order 1",
+   "vcpu": 2,
+   "T_fixed_s": 3.2,
+   "T_surf_s": 2.6,
+   "T_vol_s": 0.4,
+   "T_io_s": 1.2,
+   "T_total_p50_s": 7.4,
+   "T_total_p90_s": 18.5,
+   "vcpu_seconds": 14.8,
+   "credits_p50_raw": 0.05,
+   "credits_billed": 1,
+   "usd": 0.01,
+   "memory_gib": 0.72,
+   "equivalent_core_hours": 0.004,
+   "note": "Minimum charge applies; show '< 1 credit' then bill 1"
+  },
+  {
+   "case": "1M tets, 400 OCC faces, 200k surface triangles, HXT, order 1",
+   "vcpu": 4,
+   "T_fixed_s": 6.0,
+   "T_surf_s": 12.6,
+   "T_vol_s": 2.9,
+   "T_io_s": 3.0,
+   "T_total_p50_s": 24.5,
+   "T_total_p90_s": 61,
+   "vcpu_seconds": 98,
+   "credits_p50_raw": 0.33,
+   "credits_p90_raw": 0.82,
+   "credits_billed": 1,
+   "usd": 0.01,
+   "memory_gib": 1.8,
+   "equivalent_core_hours": 0.027,
+   "note": "Order 2 adds ~1.5 s and 1.6x memory -> still 1 credit"
+  },
+  {
+   "case": "10M tets, 1,500 OCC faces, 1.5M surface triangles, HXT, order 1",
+   "vcpu": 16,
+   "T_fixed_s": 17,
+   "T_surf_s": 36,
+   "T_vol_s": 12.6,
+   "T_io_s": 21,
+   "T_total_p50_s": 87,
+   "T_total_p90_s": 218,
+   "vcpu_seconds": 1392,
+   "credits_p50_raw": 4.64,
+   "credits_p90_raw": 11.6,
+   "credits_billed": 4.7,
+   "usd": 0.047,
+   "usd_p90": 0.12,
+   "cap_default_credits": 14,
+   "memory_gib": 12.6,
+   "equivalent_core_hours": 0.39,
+   "note": "Same job at Luminary's published meshing rate (0.01 credit/vCPU-min x $5) would be ~$1.16; at SimScale it consumes 0.39 core-hours at an undisclosed rate"
+  },
+  {
+   "case": "10M tets with Delaunay fallback (HXT failed), 16 vCPU",
+   "T_vol_s": 76,
+   "T_total_p50_s": 150,
+   "credits_billed": 8.0,
+   "usd": 0.08,
+   "note": "Fallback roughly doubles cost; receipt shows 'algorithm switched: hxt -> delaunay' line item"
+  },
+  {
+   "case": "Context: CalculiX static solve 8 vCPU x 10 min (illustrative, not researched)",
+   "vcpu_seconds": 4800,
+   "credits_billed": 16,
+   "usd": 0.16,
+   "note": "Same meter and rate card; shows meshing is a small fraction of total job cost"
+  }
+ ],
+ "ui_recommendations": {
+  "pre_run_estimate_card": [
+   "Appears in the Generate Mesh panel before the button is enabled; refreshes <300 ms on any sizing change via POST /estimate",
+   "Rows: Elements (P50 / P90), Time (P50 / P90), Worker (vCPU + RAM, editable), Cost: '4.7 credits ($0.05)' with P90 in muted text, Cap slider (default 3x, hard stop), Rate card version link",
+   "Confidence badge from calibration history: 'Calibrated on 3 previous meshes of this part (k=1.12)' vs 'First run: estimate +-60%'",
+   "Show 'equivalent core-hours: 0.39' for users migrating from SimScale/OnScale"
+  ],
+  "live_meter_during_job": [
+   "Sticky bar at viewport bottom: elapsed seconds, vCPU, credits accrued (1 Hz from worker heartbeat), projected final vs estimate (green/amber/red), stage pipeline chips: OCC import -> heal -> 1D -> 2D -> 3D HXT -> optimize -> order 2 -> export",
+   "Element counter streams from gmsh log parsing; progress bar uses stage weights from the estimate",
+   "Cancel button labelled 'Stop (billed 0.8 credits so far)'",
+   "Cap proximity warning at 80%; auto-stop at 100% with 'raise cap and resume' action"
+  ],
+  "per_job_receipt": [
+   "Drawer on job completion and permanent /jobs/{id}/receipt: job id, rate card version, start/end timestamps, billable seconds, vCPU, meter id, credits, USD, estimate vs actual delta (%), algorithm used + fallbacks, element/quality summary, Download JSON/CSV",
+   "Failed jobs show a $0.00 receipt with the reason, which builds trust",
+   "Receipt shares the same component used on the pricing page so numbers always match"
+  ],
+  "monthly_budget_cap": [
+   "Workspace budget in credits with alerts at 50/75/90/100% (in-app, email, webhook with {budgetCredits,currentCredits,thresholdPercent}); SMS optional at 100%",
+   "Two stop modes copied from Snowflake: 'Soft' blocks new jobs and lets running jobs finish; 'Hard' kills running jobs at the cap",
+   "Per-project sub-budgets (Modal environment budgets); forecast-to-month-end line (AWS Budgets forecasted alerts)",
+   "Budget changes logged in an activity feed; owners/billing role only"
+  ],
+  "free_tier_and_wallet": [
+   "Wallet widget in top bar: credits remaining ring, free credits reset date, auto-reload toggle with monthly ceiling",
+   "Free plan never requires a card; hitting the limit pauses new jobs, never bills",
+   "Usage page: daily bars by project and job type, upcoming invoice that updates live (Supabase), downloadable statement"
+  ],
+  "pricing_page": [
+   "Public interactive calculator = the same estimator; publish the rate card as JSON at /api/v1/pricing/rate-card and a changelog",
+   "A 'Billing charter' list (the 8 rules above) in plain language"
+  ]
+ },
+ "api_snippets": {
+  "rate_card": "GET /api/v1/pricing/rate-card -> {\"version\":\"2026-10-v1\",\"effective_from\":\"2026-10-01\",\"credit_usd\":0.01,\"meters\":[{\"id\":\"compute.standard\",\"unit\":\"vcpu_second\",\"credits\":0.003333,\"ram_gib_per_vcpu\":2},{\"id\":\"compute.highmem\",\"unit\":\"vcpu_second\",\"credits\":0.005,\"ram_gib_per_vcpu\":4},{\"id\":\"storage\",\"unit\":\"gb_month\",\"credits\":3,\"free\":10}],\"min_job_credits\":1}",
+  "estimate": "POST /api/v1/mesh/estimate {\"geometry_id\":\"g_123\",\"settings\":{\"algo\":\"hxt\",\"order\":1,\"global_size\":2.5,\"local_sizes\":[...]}} -> {\"elements\":{\"p50\":9800000,\"p90\":14500000},\"surface_triangles\":1480000,\"worker\":{\"vcpu\":16,\"ram_gib\":32,\"meter\":\"compute.standard\"},\"seconds\":{\"p50\":87,\"p90\":218},\"credits\":{\"p50\":4.7,\"p90\":11.6},\"usd\":{\"p50\":0.047,\"p90\":0.116},\"cap_credits\":14,\"calibration\":{\"k\":1.12,\"samples\":3},\"rate_card_version\":\"2026-10-v1\"}",
+  "meter_stream": "WS /api/v1/jobs/{id}/meter -> {\"t\":41.0,\"vcpu\":16,\"credits\":2.19,\"stage\":\"3d_hxt\",\"elements\":6200000,\"projected_credits\":4.9,\"cap_credits\":14}",
+  "receipt": "GET /api/v1/jobs/{id}/receipt -> {\"job_id\":\"j_789\",\"status\":\"succeeded\",\"rate_card_version\":\"2026-10-v1\",\"started_at\":\"...\",\"ended_at\":\"...\",\"billable_seconds\":84.3,\"vcpu\":16,\"meter\":\"compute.standard\",\"credits\":4.5,\"usd\":0.045,\"estimate_credits_p50\":4.7,\"delta_pct\":-4.3,\"algorithm\":\"hxt\",\"fallbacks\":[],\"elements\":9650000,\"min_sicn\":0.21}",
+  "python_estimator": "def estimate(n_faces, n_tri, n_tet, p, algo='hxt', order=1):\n    R_SURF=6000; R_VOL={'hxt':150000,'delaunay':25000,'frontal':10000}[algo]\n    T = 2+0.01*n_faces + n_tri/(R_SURF*p**0.7) + n_tet/(R_VOL*p**0.6) + (1.5e-6*n_tet if order==2 else 0) + 1+2e-6*n_tet\n    credits = max(1.0, 0.003333*p*T)\n    return dict(seconds_p50=T, seconds_p90=2.5*T, credits_p50=round(credits,2), credits_p90=round(max(1,2.5*credits),2), usd_p50=round(credits*0.01,4), mem_gib=0.6+1.2e-6*n_tet*(1.6 if order==2 else 1), cap=max(5, round(3*credits)))"
+ },
+ "gmsh_throughput_evidence": [
+  {
+   "source": "Marot/Pellerin/Remacle 2018 (arXiv 1805.08831)",
+   "fact": "Delaunay refinement end-to-end on i7-6700HQ (4 cores, 3.5 GHz): 12.6M tets in 20.8 s (1 thread) / 8.7 s (8 threads); 24.3M-tet mechanical part 56.3 s -> 32.6 s; 123.6M-tet truck tire 364.7 s -> 190 s; 64-core EPYC 7551: 723M tets in 135 s (5.2 M tet/s); Delaunay-only kernel 55-65 M tet/s on EPYC; surface meshing of 6.88M triangles took as long as the 100M-tet volume (~9k tri/s/thread)"
+  },
+  {
+   "source": "Marot/Remacle 2020 'Quality tetrahedral mesh generation with HXT' (arXiv 2008.08508), Gmsh 4.6.0, i7-6700HQ",
+   "fact": "HXT refinement 0.34-0.64 us/tet, improvement 0.11-0.78 us/tet at 290-520% CPU; Gmsh Delaunay (algo 1) 14.6-45.1 us/tet refinement + 4.1-8.2 us/tet optimization single-thread (22k-68k tet/s); TetGen 3.2-5.2 us/tet; memory HXT 77-1,033 B/tet, Gmsh 494-1,227 B/tet; boundary recovery 0.5-8.5 s for 48k-871k-triangle surfaces; tet/triangle ratio 2.35-13.4"
+  },
+  {
+   "source": "gmsh GitLab issue #788",
+   "fact": "User measured ~5 M tet/s on a 24-core Xeon E5-2650 v4 (100^3 box, gmsh 4.5.2, -algo hxt), about 1/10 of the paper's Delaunay-kernel headline"
+  },
+  {
+   "source": "SPEC CPU2026 737.gmsh_r",
+   "fact": "gmsh is now a SPEC benchmark (single-threaded; Delaunay, HXT, Frontal algorithms), useful for per-vCPU calibration across instance types"
+  },
+  {
+   "source": "gmsh GitLab issues #1850, #2192, #2789",
+   "fact": "Multithreaded HXT has had segfaults on very large models and non-repeatable meshes with >1 thread in 4.11-4.12; keep a Delaunay fallback and show it as a receipt line item"
+  }
+ ]
+}

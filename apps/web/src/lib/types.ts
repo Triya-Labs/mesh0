@@ -1,0 +1,318 @@
+/** TypeScript mirror of services/mesher/mesh0_mesher/models.py */
+
+export interface EntityRef { dim: 0 | 1 | 2 | 3; tag: number }
+
+export interface HealingSettings {
+  enabled: boolean
+  tolerance: number
+  fix_degenerated: boolean
+  fix_small_edges: boolean
+  fix_small_faces: boolean
+  sew_faces: boolean
+  make_solids: boolean
+  remove_duplicates: boolean
+  conformal_assembly: boolean
+  small_feature_fraction: number
+}
+
+export interface SmallFeature {
+  kind: 'short_edge' | 'small_face' | 'sliver_face' | 'tiny_body'
+  dim: number
+  tag: number
+  value: number
+  threshold: number
+  hint: string
+}
+
+export interface BodyInfo { tag: number; name: string; volume: number; area: number; bbox: number[]; centroid: number[]; face_tags: number[]; edge_tags: number[] }
+export interface FaceInfo { tag: number; type: string; area: number; body_tags: number[]; edge_tags: number[]; bbox: number[] }
+export interface EdgeInfo { tag: number; type: string; length: number; face_tags: number[]; vertex_tags: number[] }
+export interface VertexInfo { tag: number; xyz: number[]; edge_tags: number[] }
+
+export interface GeometryTopology {
+  source_filename: string
+  format: string
+  units: string
+  bbox: number[]
+  diagonal: number
+  bodies: BodyInfo[]
+  faces: FaceInfo[]
+  edges: EdgeInfo[]
+  vertices: VertexInfo[]
+  small_features: SmallFeature[]
+  healing_applied: HealingSettings
+  stats: Record<string, number | string | boolean>
+  suggested: { max_size: number; min_size: number; curvature_normal_angle: number; growth_rate: number; estimated_elements_default: number }
+  warnings: string[]
+}
+
+export type ElementType = 'tetrahedral' | 'hexahedral' | 'surface_tri' | 'surface_quad'
+export type Algorithm2D = 'auto' | 'meshadapt' | 'delaunay' | 'frontal_delaunay' | 'frontal_quads' | 'packing_parallelograms' | 'quasi_structured_quad'
+export type Algorithm3D = 'delaunay' | 'frontal' | 'hxt'
+export type HighOrderOptimize = 'none' | 'optimization' | 'elastic' | 'elastic_optimization' | 'fast_curving'
+
+export interface GlobalMeshSettings {
+  element_type: ElementType
+  element_order: 1 | 2
+  serendipity: boolean
+  size_mode: 'auto' | 'manual'
+  fineness: number
+  max_size: number | null
+  min_size: number | null
+  growth_rate: number
+  capture_curvature: boolean
+  curvature_normal_angle: number
+  capture_proximity: boolean
+  algorithm_2d: Algorithm2D
+  algorithm_3d: Algorithm3D
+  optimize: boolean
+  optimize_netgen: boolean
+  optimize_threshold: number
+  high_order_optimize: HighOrderOptimize
+  smoothing_steps: number
+  threads: number
+  extend_size_from_boundary: boolean
+  quad_recombine_surface: boolean
+}
+
+export interface SizingControl {
+  id: string
+  name: string
+  enabled: boolean
+  kind: 'body' | 'face' | 'edge' | 'vertex'
+  entities: EntityRef[]
+  element_size: number
+  growth_rate: number
+  influence_distance: number | null
+  num_divisions: number | null
+}
+
+export interface InflationControl {
+  id: string
+  name: string
+  enabled: boolean
+  scope: 'faces' | 'body'
+  entities: EntityRef[]
+  first_layer_thickness: number
+  growth_rate: number
+  num_layers: number
+  method: 'prism_layers' | 'graded_refinement'
+}
+
+export interface RefinementRegion {
+  id: string
+  name: string
+  enabled: boolean
+  shape: 'box' | 'sphere'
+  center: number[]
+  radius: number
+  size: number[]
+  element_size: number
+  transition_thickness: number | null
+}
+
+export interface NamedSelection { id: string; name: string; entities: EntityRef[]; color: string | null }
+export interface VirtualTopology { id: string; name: string; dim: 1 | 2; tags: number[] }
+
+export interface MeshSettings {
+  global_settings: GlobalMeshSettings
+  healing: HealingSettings
+  sizing_controls: SizingControl[]
+  inflation_controls: InflationControl[]
+  refinement_regions: RefinementRegion[]
+  named_selections: NamedSelection[]
+  virtual_topology: VirtualTopology[]
+  bodies: number[]
+}
+
+export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
+export interface JobLogLine { t: number; level: 'info' | 'warning' | 'error' | 'debug'; text: string }
+
+export interface Job {
+  id: string
+  project_id: string
+  kind: 'geometry' | 'mesh' | 'estimate'
+  status: JobStatus
+  progress: number
+  phase: string
+  message: string
+  created_at: string
+  started_at: string | null
+  finished_at: string | null
+  wall_seconds: number
+  cpu_cores: number
+  estimate_credits: number | null
+  cost_credits: number | null
+  result: Record<string, unknown> | null
+  error: string | null
+  log: JobLogLine[]
+  version?: number
+}
+
+export interface QualityMetric {
+  name: string
+  label: string
+  min: number
+  max: number
+  mean: number
+  range_min: number
+  range_max: number
+  counts: number[]
+  threshold: number
+  below_threshold: number
+  higher_is_better: boolean
+  bands?: { label: string; lo: number; hi: number; count: number }[]
+}
+
+export interface WorstElement { index: number; id?: number; type: string; sicn: number; aspect: number | null; skewness: number; centroid: number[] }
+
+export interface MeshSummary {
+  id: string
+  project_id: string
+  name: string
+  created_at: string
+  settings: MeshSettings
+  num_nodes: number
+  num_elements: number
+  element_counts: Record<string, number>
+  per_body: { tag: number; name: string; elements: number }[]
+  quality: QualityMetric[]
+  worst_elements: WorstElement[]
+  wall_seconds: number
+  cpu_cores: number
+  cost_credits: number
+  exports: string[]
+  warnings: string[]
+  bbox: number[]
+  skin_triangles?: number
+  mesh_seconds?: number
+  metered_credits?: number
+}
+
+export interface GeometryState {
+  filename: string
+  format: string
+  size_bytes: number
+  uploaded_at: string
+  status: 'processing' | 'ready' | 'failed'
+  job_id: string | null
+  error: string | null
+  stats: Record<string, number | string | boolean>
+}
+
+export interface Project {
+  id: string
+  name: string
+  description: string
+  created_at: string
+  updated_at: string
+  geometry: GeometryState | null
+  mesh_settings: MeshSettings
+  mesh_ids: string[]
+  credits_spent: number
+  tags: string[]
+}
+
+export interface LedgerEntry {
+  id: string
+  at: string
+  project_id: string | null
+  job_id: string | null
+  kind: 'mesh' | 'grant' | 'storage' | 'refund'
+  description: string
+  credits: number
+  detail: Record<string, unknown>
+}
+
+export interface PricingRates {
+  credit_usd: number
+  mesh_credits_per_core_second: number
+  mesh_usd_per_core_hour: number
+  mesh_min_credits: number
+  storage_credits_per_gb_month: number
+  free_credits_per_month: number
+  formula: string
+  mesh_credits_per_core_hour?: number
+  billing_charter?: string[]
+  implemented?: Record<string, boolean>
+  examples?: { label: string; seconds: number; credits: number; usd: number }[]
+}
+
+export interface Account {
+  name: string
+  plan: string
+  balance_credits: number
+  ledger: LedgerEntry[]
+  storage_bytes: number
+  projects: number
+  pricing: PricingRates
+}
+
+export interface Estimate {
+  elements: number
+  nodes: number
+  surface_elements: number
+  seconds: number
+  cores: number
+  credits: number
+  usd: number
+  breakdown: Record<string, number>
+  warnings: string[]
+  too_large: boolean
+  hmax?: number
+  hmin?: number
+}
+
+export interface Sample { id: string; name: string; file: string; description: string; difficulty: string; size_bytes: number }
+
+export const DEFAULT_GLOBAL: GlobalMeshSettings = {
+  element_type: 'tetrahedral',
+  element_order: 2,
+  serendipity: true,
+  size_mode: 'auto',
+  fineness: 0.5,
+  max_size: null,
+  min_size: null,
+  growth_rate: 1.5,
+  capture_curvature: true,
+  curvature_normal_angle: 36,
+  capture_proximity: false,
+  algorithm_2d: 'frontal_delaunay',
+  algorithm_3d: 'hxt',
+  optimize: true,
+  optimize_netgen: false,
+  optimize_threshold: 0.3,
+  high_order_optimize: 'optimization',
+  smoothing_steps: 1,
+  threads: 4,
+  extend_size_from_boundary: true,
+  quad_recombine_surface: false,
+}
+
+export const DEFAULT_HEALING: HealingSettings = {
+  enabled: true,
+  tolerance: 1e-8,
+  fix_degenerated: true,
+  fix_small_edges: true,
+  fix_small_faces: true,
+  sew_faces: true,
+  make_solids: true,
+  remove_duplicates: true,
+  conformal_assembly: true,
+  small_feature_fraction: 0.004,
+}
+
+export const DEFAULT_SETTINGS: MeshSettings = {
+  global_settings: DEFAULT_GLOBAL,
+  healing: DEFAULT_HEALING,
+  sizing_controls: [],
+  inflation_controls: [],
+  refinement_regions: [],
+  named_selections: [],
+  virtual_topology: [],
+  bodies: [],
+}
+
+export function uid(prefix: string): string {
+  return `${prefix}_${Math.random().toString(36).slice(2, 10)}`
+}

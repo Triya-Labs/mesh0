@@ -1,0 +1,504 @@
+import { Download, Layers, Ruler, Tag, Trash2, Crosshair, RefreshCw, Hexagon, AlertTriangle, Sparkles, Upload } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { api } from '../../lib/api'
+import { ENTITY_LABEL, ENTITY_PLURAL, fmtBytes, fmtCredits, fmtDuration, fmtInt, fmtNum, timeAgo } from '../../lib/format'
+import type { GlobalMeshSettings, HealingSettings, InflationControl, NamedSelection, RefinementRegion, SizingControl } from '../../lib/types'
+import { useWorkspace } from '../../store/workspace'
+import { Badge, Collapsible, Field, NumberField, Row, Segmented, Select, Slider, Stat, TextField, Toggle } from '../ui'
+import { EntityList } from './EntityList'
+
+/** Mirror of services/mesher sizing.resolve_sizes so the UI quotes the sizes the backend will use. */
+export function effectiveSizes(gs: GlobalMeshSettings, diag: number): { max: number; min: number } {
+  if (gs.size_mode === 'manual' && gs.max_size) return { max: gs.max_size, min: gs.min_size ?? gs.max_size / 10 }
+  const max = diag * Math.exp(Math.log(0.08) + gs.fineness * (Math.log(0.012) - Math.log(0.08)))
+  return { max, min: max / 20 }
+}
+
+export function Inspector() {
+  const inspector = useWorkspace((s) => s.inspector)
+  const topology = useWorkspace((s) => s.topology)
+  const settings = useWorkspace((s) => s.settings)
+  switch (inspector.kind) {
+    case 'project':
+    case 'geometry':
+      return <GeometryPanel />
+    case 'body': {
+      const b = topology?.bodies.find((x) => x.tag === inspector.tag)
+      return b ? <BodyPanel tag={b.tag} /> : <GeometryPanel />
+    }
+    case 'entity':
+      return <EntityPanel />
+    case 'global':
+      return <GlobalPanel />
+    case 'healing':
+      return <HealingPanel />
+    case 'sizing': {
+      const c = settings.sizing_controls.find((x) => x.id === inspector.id)
+      return c ? <SizingPanel c={c} /> : <GlobalPanel />
+    }
+    case 'inflation': {
+      const c = settings.inflation_controls.find((x) => x.id === inspector.id)
+      return c ? <InflationPanel c={c} /> : <GlobalPanel />
+    }
+    case 'region': {
+      const c = settings.refinement_regions.find((x) => x.id === inspector.id)
+      return c ? <RegionPanel c={c} /> : <GlobalPanel />
+    }
+    case 'selection': {
+      const c = settings.named_selections.find((x) => x.id === inspector.id)
+      return c ? <SelectionPanel c={c} /> : <GlobalPanel />
+    }
+    case 'mesh':
+      return <MeshPanel id={inspector.id} />
+  }
+}
+
+function Header({ title, subtitle, icon, actions }: { title: string; subtitle?: string; icon?: React.ReactNode; actions?: React.ReactNode }) {
+  return (
+    <div className="flex items-start gap-2 pb-3 border-b border-line-1 mb-3">
+      {icon && <span className="mt-0.5 text-accent">{icon}</span>}
+      <div className="flex-1 min-w-0">
+        <div className="text-[13.5px] font-semibold truncate">{title}</div>
+        {subtitle && <div className="text-[11.5px] text-fg-3 truncate">{subtitle}</div>}
+      </div>
+      {actions}
+    </div>
+  )
+}
+
+function QuickActions({ dims }: { dims: number[] }) {
+  const { addSizing, addInflation, addNamedSelection } = useWorkspace.getState()
+  return (
+    <div className="grid grid-cols-3 gap-1.5 mt-3">
+      <button className="btn-secondary btn-sm" onClick={() => addSizing(dims.includes(3) ? 'body' : dims.includes(2) ? 'face' : dims.includes(1) ? 'edge' : 'vertex')}><Ruler size={12} /> Sizing</button>
+      <button className="btn-secondary btn-sm" disabled={!dims.some((d) => d === 2 || d === 3)} onClick={() => addInflation()}><Layers size={12} /> Inflation</button>
+      <button className="btn-secondary btn-sm" onClick={() => addNamedSelection()}><Tag size={12} /> Selection</button>
+    </div>
+  )
+}
+
+function GeometryPanel() {
+  const project = useWorkspace((s) => s.project)
+  const topology = useWorkspace((s) => s.topology)
+  const inspect = useWorkspace((s) => s.inspect)
+  const setDock = useWorkspace((s) => s.setDock)
+  if (!project) return null
+  if (!topology) {
+    return (
+      <div>
+        <Header title={project.name} subtitle={project.description || 'No description'} />
+        <div className="text-[12.5px] text-fg-3">{project.geometry ? (project.geometry.status === 'processing' ? 'Geometry is being processed…' : project.geometry.error) : 'Upload a STEP, IGES, BREP or STL file to start.'}</div>
+      </div>
+    )
+  }
+  const bb = topology.bbox
+  const dims = [bb[3] - bb[0], bb[4] - bb[1], bb[5] - bb[2]]
+  return (
+    <div>
+      <Header title={topology.source_filename} subtitle={`${topology.format.toUpperCase().replace('.', '')} · ${fmtBytes(project.geometry?.size_bytes)} · ${topology.units}`} icon={<Hexagon size={15} />}
+        actions={<span className="flex items-center gap-1"><ReplaceGeometryButton /><button className="icon-btn" title="Re-process with different healing settings" onClick={() => inspect({ kind: 'healing' })}><RefreshCw size={13} /></button></span>} />
+      <div className="grid grid-cols-2 gap-x-3 gap-y-3 mb-3">
+        <Stat label="Bodies" value={topology.stats.bodies} />
+        <Stat label="Faces" value={topology.stats.faces} />
+        <Stat label="Edges" value={topology.stats.edges} />
+        <Stat label="Vertices" value={topology.stats.vertices} />
+        <Stat label="Volume" value={fmtNum(topology.stats.volume as number, 4)} sub={`${topology.units}³`} />
+        <Stat label="Surface area" value={fmtNum(topology.stats.area as number, 4)} sub={`${topology.units}²`} />
+      </div>
+      <Row label="Size (x × y × z)" value={`${fmtNum(dims[0])} × ${fmtNum(dims[1])} × ${fmtNum(dims[2])}`} />
+      <Row label="Diagonal" value={fmtNum(topology.diagonal, 4)} />
+      <Row label="Conformal assembly" value={topology.stats.fragmented ? 'yes (shared faces)' : topology.stats.bodies as number > 1 ? 'no' : '–'} />
+      {topology.small_features.length > 0 ? (
+        <button className="mt-3 w-full flex items-center gap-2 p-2.5 rounded-md bg-warning-soft border border-warning/30 text-left hover:bg-warning/20" onClick={() => setDock(true, 'issues')}>
+          <AlertTriangle size={14} className="text-warning shrink-0" />
+          <span className="text-[12px]"><b>{topology.small_features.length} small features</b> detected (short edges, slivers). Review before meshing.</span>
+        </button>
+      ) : (
+        <div className="mt-3 flex items-center gap-2 p-2.5 rounded-md bg-success-soft border border-success/30 text-[12px]"><Sparkles size={14} className="text-success" /> Clean topology: no small features below {(topology.healing_applied.small_feature_fraction * 100).toFixed(1)}% of the diagonal.</div>
+      )}
+      {topology.warnings.map((w, i) => <div key={i} className="mt-2 text-[11.5px] text-warning">{w}</div>)}
+      <div className="mt-4">
+        <div className="section-title mb-1.5">Suggested global sizing</div>
+        <Row label="Max element size" value={`${fmtNum(topology.suggested.max_size)} ${topology.units}`} />
+        <Row label="Min element size" value={`${fmtNum(topology.suggested.min_size)} ${topology.units}`} />
+        <Row label="Curvature normal angle" value={`${topology.suggested.curvature_normal_angle}°`} />
+        <button className="btn-secondary btn-sm mt-2 w-full" onClick={() => inspect({ kind: 'global' })}>Open mesh settings</button>
+      </div>
+    </div>
+  )
+}
+
+function ReplaceGeometryButton() {
+  const upload = useWorkspace((s) => s.uploadGeometry)
+  const ref = useRef<HTMLInputElement>(null)
+  return (
+    <>
+      <input ref={ref} type="file" className="hidden" accept=".step,.stp,.iges,.igs,.brep,.brp,.stl,.obj" onChange={(e) => { const f = e.target.files?.[0]; if (f && confirm('Replace the geometry? Entity references in existing controls may change.')) void upload(f); e.target.value = '' }} />
+      <button className="icon-btn" title="Replace geometry (upload a new file)" onClick={() => ref.current?.click()}><Upload size={13} /></button>
+    </>
+  )
+}
+
+function BodyPanel({ tag }: { tag: number }) {
+  const topology = useWorkspace((s) => s.topology)!
+  const b = topology.bodies.find((x) => x.tag === tag)!
+  const focus = useWorkspace((s) => s.focus)
+  const hidden = useWorkspace((s) => s.display.hiddenBodies.includes(tag))
+  const toggleBodyHidden = useWorkspace((s) => s.toggleBodyHidden)
+  const bodies = useWorkspace((s) => s.settings.bodies)
+  const meshed = bodies.length === 0 || bodies.includes(tag)
+  const setBodies = (on: boolean) => {
+    const all = topology.bodies.map((x) => x.tag)
+    const cur = bodies.length === 0 ? all : bodies
+    const next = on ? [...new Set([...cur, tag])] : cur.filter((t) => t !== tag)
+    useWorkspace.setState((s) => ({ settings: { ...s.settings, bodies: next.length === all.length ? [] : next }, settingsDirty: true, estimateStale: true }))
+    void useWorkspace.getState().saveSettings()
+  }
+  const dims = [b.bbox[3] - b.bbox[0], b.bbox[4] - b.bbox[1], b.bbox[5] - b.bbox[2]]
+  return (
+    <div>
+      <Header title={b.name} subtitle={`Body ${b.tag}`} icon={<Hexagon size={15} />} actions={<button className="icon-btn" title="Zoom to body" onClick={() => focus(b.bbox)}><Crosshair size={13} /></button>} />
+      <div className="grid grid-cols-2 gap-3 mb-3">
+        <Stat label="Volume" value={fmtNum(b.volume, 4)} sub={`${topology.units}³`} />
+        <Stat label="Area" value={fmtNum(b.area, 4)} sub={`${topology.units}²`} />
+        <Stat label="Faces" value={b.face_tags.length} />
+        <Stat label="Edges" value={b.edge_tags.length} />
+      </div>
+      <Row label="Size" value={`${fmtNum(dims[0])} × ${fmtNum(dims[1])} × ${fmtNum(dims[2])}`} />
+      <Row label="Centroid" value={b.centroid.map((v) => fmtNum(v)).join(', ')} />
+      <div className="mt-3 flex flex-col gap-1">
+        <Toggle checked={!hidden} onChange={() => toggleBodyHidden(tag)} label="Visible in viewport" />
+        <Toggle checked={meshed} onChange={setBodies} label="Include in mesh" hint="Suppress bodies you do not want to mesh" />
+      </div>
+      <QuickActions dims={[3]} />
+    </div>
+  )
+}
+
+function EntityPanel() {
+  const selected = useWorkspace((s) => s.selected)
+  const topology = useWorkspace((s) => s.topology)
+  const focus = useWorkspace((s) => s.focus)
+  if (!topology || selected.length === 0) return <GeometryPanel />
+  const last = selected[selected.length - 1]
+  const byDim = [0, 1, 2, 3].map((d) => selected.filter((e) => e.dim === d).length)
+  const summary = byDim.map((n, d) => (n ? `${n} ${n === 1 ? ENTITY_LABEL[d].toLowerCase() : ENTITY_PLURAL[d]}` : null)).filter(Boolean).join(', ')
+  const face = last.dim === 2 ? topology.faces.find((f) => f.tag === last.tag) : null
+  const edge = last.dim === 1 ? topology.edges.find((f) => f.tag === last.tag) : null
+  const vert = last.dim === 0 ? topology.vertices.find((f) => f.tag === last.tag) : null
+  const totalArea = selected.filter((e) => e.dim === 2).reduce((a, e) => a + (topology.faces.find((f) => f.tag === e.tag)?.area ?? 0), 0)
+  const totalLen = selected.filter((e) => e.dim === 1).reduce((a, e) => a + (topology.edges.find((f) => f.tag === e.tag)?.length ?? 0), 0)
+  return (
+    <div>
+      <Header title={selected.length > 1 ? 'Selection' : `${ENTITY_LABEL[last.dim]} ${last.tag}`} subtitle={summary} icon={<Tag size={15} />}
+        actions={face ? <button className="icon-btn" title="Zoom to face" onClick={() => focus(face.bbox)}><Crosshair size={13} /></button> : null} />
+      {face && (
+        <>
+          <Row label="Surface type" value={face.type} />
+          <Row label="Area" value={`${fmtNum(face.area, 4)} ${topology.units}²`} />
+          <Row label="Bounding edges" value={face.edge_tags.length} />
+          <Row label="Body" value={face.body_tags.map((t) => topology.bodies.find((b) => b.tag === t)?.name ?? t).join(', ') || '–'} />
+        </>
+      )}
+      {edge && (
+        <>
+          <Row label="Curve type" value={edge.type} />
+          <Row label="Length" value={`${fmtNum(edge.length, 4)} ${topology.units}`} />
+          <Row label="Adjacent faces" value={edge.face_tags.join(', ')} />
+        </>
+      )}
+      {vert && <Row label="Position" value={vert.xyz.map((v) => fmtNum(v)).join(', ')} />}
+      {selected.length > 1 && (
+        <>
+          {totalArea > 0 && <Row label="Total area" value={`${fmtNum(totalArea, 4)} ${topology.units}²`} />}
+          {totalLen > 0 && <Row label="Total length" value={`${fmtNum(totalLen, 4)} ${topology.units}`} />}
+        </>
+      )}
+      <div className="mt-3 text-[11.5px] text-fg-4">Shift-click to extend the selection. Create a control from it:</div>
+      <QuickActions dims={[...new Set(selected.map((e) => e.dim))]} />
+    </div>
+  )
+}
+
+const ELEMENT_TYPES: { value: GlobalMeshSettings['element_type']; label: string; title: string }[] = [
+  { value: 'tetrahedral', label: 'Tet', title: 'Tetrahedral (C3D4 / C3D10)' },
+  { value: 'hexahedral', label: 'Hex', title: 'Hexahedral by subdivision (C3D8 / C3D20)' },
+  { value: 'surface_tri', label: 'Tri', title: 'Surface triangles (S3 / S6)' },
+  { value: 'surface_quad', label: 'Quad', title: 'Surface quads (S4 / S8)' },
+]
+
+function GlobalPanel() {
+  const gs = useWorkspace((s) => s.settings.global_settings)
+  const [maxThreads, setMaxThreads] = useState(4)
+  useEffect(() => { api.health().then((h) => setMaxThreads(h.max_threads)).catch(() => undefined) }, [])
+  const topology = useWorkspace((s) => s.topology)
+  const updateGlobal = useWorkspace((s) => s.updateGlobal)
+  const units = topology?.units ?? 'mm'
+  const diag = topology?.diagonal ?? 100
+  const autoMax = diag * Math.exp(Math.log(0.08) + gs.fineness * (Math.log(0.012) - Math.log(0.08)))
+  const presets: { label: string; title: string; p: Partial<GlobalMeshSettings> }[] = [
+    { label: 'Mechanical', title: 'Ansys Mechanical-like: quadratic tets, growth 1.5, curvature 36°', p: { element_type: 'tetrahedral', element_order: 2, growth_rate: 1.5, curvature_normal_angle: 36, capture_curvature: true } },
+    { label: 'Nonlinear', title: 'Nonlinear / contact: quadratic tets, growth 1.5, curvature 60°', p: { element_type: 'tetrahedral', element_order: 2, growth_rate: 1.5, curvature_normal_angle: 60, capture_curvature: true } },
+    { label: 'CFD-grade', title: 'Fine surface capture: linear tets, growth 1.2, curvature 18°', p: { element_type: 'tetrahedral', element_order: 1, growth_rate: 1.2, curvature_normal_angle: 18, capture_curvature: true } },
+  ]
+  return (
+    <div className="flex flex-col">
+      <Header title="Global mesh settings" subtitle="Apply to every body unless a local control overrides them" icon={<Hexagon size={15} />} />
+      <Collapsible title="Elements">
+        <Field label="Physics preference" hint="Presets set element order, growth rate and curvature angle; everything stays editable">
+          <div className="flex gap-1.5">{presets.map((pr) => <button key={pr.label} title={pr.title} className="btn-secondary btn-sm flex-1" onClick={() => updateGlobal(pr.p)}>{pr.label}</button>)}</div>
+        </Field>
+        <Field label="Element shape"><Segmented value={gs.element_type} onChange={(v) => updateGlobal({ element_type: v })} options={ELEMENT_TYPES} className="w-full" /></Field>
+        <Field label="Element order" hint="Quadratic elements (C3D10 / C3D20) capture bending and stress gradients far better; linear tets are stiff.">
+          <Segmented value={gs.element_order} onChange={(v) => updateGlobal({ element_order: v })} options={[{ value: 1, label: 'Linear' }, { value: 2, label: 'Quadratic' }]} className="w-full" />
+        </Field>
+        {gs.element_order === 2 && gs.element_type === 'hexahedral' && <Toggle checked={gs.serendipity} onChange={(v) => updateGlobal({ serendipity: v })} label="Serendipity (20-node hex)" hint="Off: 27-node Lagrange elements" />}
+        {gs.element_type === 'hexahedral' && <div className="text-[11.5px] text-fg-4 bg-bg-1 border border-line-1 rounded-md p-2">Hexahedra are created by subdividing a tetrahedral mesh (4 hexes per tet). Robust on any CAD, but element quality is lower than a swept/mapped hex mesh.</div>}
+      </Collapsible>
+      <Collapsible title="Sizing">
+        <Field label="Size mode">
+          <Segmented value={gs.size_mode} onChange={(v) => updateGlobal({ size_mode: v, max_size: v === 'manual' && !gs.max_size ? Number(autoMax.toPrecision(3)) : gs.max_size, min_size: v === 'manual' && !gs.min_size ? Number((autoMax / 20).toPrecision(3)) : gs.min_size })} options={[{ value: 'auto', label: 'Automatic' }, { value: 'manual', label: 'Manual' }]} className="w-full" />
+        </Field>
+        {gs.size_mode === 'auto' ? (
+          <Field label={<span>Fineness <span className="text-fg-4 font-normal">· max {fmtNum(autoMax)} {units}, min {fmtNum(autoMax / 20)} {units}</span></span>}>
+            <Slider value={gs.fineness} onChange={(v) => updateGlobal({ fineness: v })} marks={['Coarse', 'Medium', 'Fine', 'Very fine']} />
+          </Field>
+        ) : (
+          <div className="grid grid-cols-2 gap-2">
+            <Field label="Max element size"><NumberField value={gs.max_size} onChange={(v) => updateGlobal({ max_size: v })} unit={units} min={1e-9} /></Field>
+            <Field label="Min element size"><NumberField value={gs.min_size} onChange={(v) => updateGlobal({ min_size: v })} unit={units} min={1e-9} /></Field>
+          </div>
+        )}
+        <Field label="Growth rate" hint="Ratio between adjacent element sizes when transitioning from fine to coarse regions (Ansys: 1.2 CFD, 1.5 nonlinear, 1.85 Mechanical fast transition)" inline><NumberField value={gs.growth_rate} onChange={(v) => updateGlobal({ growth_rate: v })} step={0.05} min={1.05} max={3} width="w-28" /></Field>
+        <Toggle checked={gs.capture_curvature} onChange={(v) => updateGlobal({ capture_curvature: v })} label="Capture curvature" hint="Refine elements on curved faces so that each element spans at most the normal angle" />
+        {gs.capture_curvature && <Field label="Curvature normal angle" hint={`${Math.round(360 / gs.curvature_normal_angle)} elements per full circle`} inline><NumberField value={gs.curvature_normal_angle} onChange={(v) => updateGlobal({ curvature_normal_angle: v })} unit="°" step={1} min={3} max={90} width="w-28" /></Field>}
+        <Toggle checked={gs.capture_proximity} onChange={(v) => updateGlobal({ capture_proximity: v })} label={<span>Capture proximity <Badge tone="violet" className="ml-1">soon</Badge></span>} hint="Gap-based refinement is planned; not applied by the prototype backend" />
+        <Toggle checked={gs.extend_size_from_boundary} onChange={(v) => updateGlobal({ extend_size_from_boundary: v })} label="Extend sizes from boundary" hint="Interior element size grows from the surface mesh size (recommended)" />
+      </Collapsible>
+      <Collapsible title="Algorithms & quality" defaultOpen={false}>
+        <Field label="Surface algorithm"><Select value={gs.algorithm_2d} onChange={(v) => updateGlobal({ algorithm_2d: v })} options={[
+          { value: 'frontal_delaunay', label: 'Frontal-Delaunay (recommended)' }, { value: 'delaunay', label: 'Delaunay' }, { value: 'meshadapt', label: 'MeshAdapt (robust)' }, { value: 'auto', label: 'Automatic' },
+          { value: 'frontal_quads', label: 'Frontal-Delaunay for quads' }, { value: 'packing_parallelograms', label: 'Packing of parallelograms' }, { value: 'quasi_structured_quad', label: 'Quasi-structured quad' }]} /></Field>
+        <Field label="Volume algorithm" hint="HXT is parallel and fastest for large meshes; Delaunay is the classic fallback; Frontal gives slightly better quality on small models"><Select value={gs.algorithm_3d} onChange={(v) => updateGlobal({ algorithm_3d: v })} options={[{ value: 'hxt', label: 'HXT (parallel Delaunay)' }, { value: 'delaunay', label: 'Delaunay' }, { value: 'frontal', label: 'Frontal (Netgen)' }]} /></Field>
+        <Toggle checked={gs.optimize} onChange={(v) => updateGlobal({ optimize: v })} label="Optimize tetrahedra" />
+        <Toggle checked={gs.optimize_netgen} onChange={(v) => updateGlobal({ optimize_netgen: v })} label="Netgen optimizer (slower, better)" />
+        {gs.element_order === 2 && gs.element_type !== 'hexahedral' && <Field label="Curved element optimization"><Select value={gs.high_order_optimize} onChange={(v) => updateGlobal({ high_order_optimize: v })} options={[{ value: 'optimization', label: 'Local optimization (fast)' }, { value: 'fast_curving', label: 'Fast curving' }, { value: 'elastic_optimization', label: 'Elastic + optimization (slow)' }, { value: 'elastic', label: 'Elastic analogy' }, { value: 'none', label: 'None' }]} /></Field>}
+        <Field label="Smoothing steps" inline><NumberField value={gs.smoothing_steps} onChange={(v) => updateGlobal({ smoothing_steps: Math.round(v) })} step={1} min={0} max={20} width="w-28" /></Field>
+        <Field label="Threads" hint={`CPU cores for the meshing job; billed per core-second. This server allows up to ${maxThreads}.`} inline><NumberField value={gs.threads} onChange={(v) => updateGlobal({ threads: Math.max(1, Math.min(maxThreads, Math.round(v))) })} step={1} min={1} max={maxThreads} width="w-28" /></Field>
+      </Collapsible>
+    </div>
+  )
+}
+
+function HealingPanel() {
+  const h = useWorkspace((s) => s.settings.healing)
+  const updateHealing = useWorkspace((s) => s.updateHealing)
+  const reprocess = useWorkspace((s) => s.reprocess)
+  const topology = useWorkspace((s) => s.topology)
+  const [draft, setDraft] = useState<HealingSettings>(h)
+  useEffect(() => setDraft(h), [h])
+  const set = (p: Partial<HealingSettings>) => setDraft((d) => ({ ...d, ...p }))
+  const changed = JSON.stringify(draft) !== JSON.stringify(topology?.healing_applied ?? h)
+  return (
+    <div>
+      <Header title="Healing & defeaturing" subtitle="Applied when the CAD file is imported (OpenCASCADE ShapeFix)" icon={<RefreshCw size={15} />} />
+      <div className="flex flex-col gap-0.5">
+        <Toggle checked={draft.enabled} onChange={(v) => set({ enabled: v })} label="Heal geometry on import" />
+        <Toggle checked={draft.fix_degenerated} onChange={(v) => set({ fix_degenerated: v })} label="Fix degenerated edges/faces" disabled={!draft.enabled} />
+        <Toggle checked={draft.fix_small_edges} onChange={(v) => set({ fix_small_edges: v })} label="Fix small edges" disabled={!draft.enabled} />
+        <Toggle checked={draft.fix_small_faces} onChange={(v) => set({ fix_small_faces: v })} label="Fix small faces" disabled={!draft.enabled} />
+        <Toggle checked={draft.sew_faces} onChange={(v) => set({ sew_faces: v })} label="Sew faces (surface-only input)" hint="Only applied when the file has no solids, e.g. IGES" disabled={!draft.enabled} />
+        <Toggle checked={draft.make_solids} onChange={(v) => set({ make_solids: v })} label="Build solids from closed shells" disabled={!draft.enabled} />
+        <Toggle checked={draft.remove_duplicates} onChange={(v) => set({ remove_duplicates: v })} label="Remove duplicate entities" />
+        <Toggle checked={draft.conformal_assembly} onChange={(v) => set({ conformal_assembly: v })} label="Conformal assembly (share faces)" hint="Touching bodies get a shared face so the mesh is continuous across the interface" />
+      </div>
+      <Field label="Small feature threshold" hint="Edges shorter / faces smaller than this fraction of the bounding-box diagonal are flagged" inline className="mt-2">
+        <NumberField value={draft.small_feature_fraction * 100} onChange={(v) => set({ small_feature_fraction: v / 100 })} unit="%" step={0.1} min={0.01} max={10} width="w-28" />
+      </Field>
+      <Field label="Tolerance" inline className="mt-1"><NumberField value={draft.tolerance} onChange={(v) => set({ tolerance: v })} precision={2} width="w-28" /></Field>
+      <button className="btn-primary w-full mt-4" disabled={!topology || !changed} onClick={() => { updateHealing(draft); void reprocess(draft) }}>
+        <RefreshCw size={13} /> Re-import geometry
+      </button>
+      <div className="text-[11px] text-fg-4 mt-2">Re-importing re-numbers faces and edges; local controls referring to removed entities are reported before meshing.</div>
+    </div>
+  )
+}
+
+function SizingPanel({ c }: { c: SizingControl }) {
+  const update = useWorkspace((s) => s.updateSizing)
+  const remove = useWorkspace((s) => s.removeControl)
+  const units = useWorkspace((s) => s.topology?.units ?? 'mm')
+  const dim = { body: 3, face: 2, edge: 1, vertex: 0 }[c.kind]
+  const gs = useWorkspace((s) => s.settings.global_settings)
+  const diag = useWorkspace((s) => s.topology?.diagonal ?? 100)
+  const hmax = effectiveSizes(gs, diag).max
+  const autoInfl = Math.max(c.element_size, (hmax - c.element_size) / (c.growth_rate - 1))
+  return (
+    <div>
+      <Header title={c.name} subtitle={`${c.kind[0].toUpperCase()}${c.kind.slice(1)} sizing`} icon={<Ruler size={15} />}
+        actions={<button className="icon-btn hover:text-danger" title="Delete control" onClick={() => remove('sizing', c.id)}><Trash2 size={13} /></button>} />
+      <div className="flex flex-col gap-3">
+        <Field label="Name"><TextField value={c.name} onChange={(v) => update(c.id, { name: v })} /></Field>
+        <EntityList entities={c.entities} onChange={(e) => update(c.id, { entities: e })} accept={[dim]} hint={`Select ${ENTITY_PLURAL[dim]} in the viewport, then click Add.`} />
+        <Field label="Element size" inline><NumberField value={c.element_size} onChange={(v) => update(c.id, { element_size: v })} unit={units} min={1e-9} width="w-32" /></Field>
+        <Field label="Growth rate" inline><NumberField value={c.growth_rate} onChange={(v) => update(c.id, { growth_rate: v })} step={0.05} min={1.05} max={3} width="w-32" /></Field>
+        <Field label="Influence distance" hint="Distance over which the local size blends back to the global size. Auto derives it from the growth rate." inline>
+          <NumberField value={c.influence_distance} onChange={(v) => update(c.id, { influence_distance: v > 0 ? v : null })} onClear={() => update(c.id, { influence_distance: null })} unit={units} placeholder={`auto ${fmtNum(autoInfl)}`} width="w-32" />
+        </Field>
+        {c.kind === 'edge' && <Field label="Number of divisions" hint="Overrides the size with a fixed number of elements along each edge" inline><NumberField value={c.num_divisions} onChange={(v) => update(c.id, { num_divisions: v > 0 ? Math.round(v) : null })} onClear={() => update(c.id, { num_divisions: null })} step={1} min={0} placeholder="by size" width="w-32" /></Field>}
+        <Toggle checked={c.enabled} onChange={(v) => update(c.id, { enabled: v })} label="Enabled" />
+      </div>
+    </div>
+  )
+}
+
+function InflationPanel({ c }: { c: InflationControl }) {
+  const update = useWorkspace((s) => s.updateInflation)
+  const remove = useWorkspace((s) => s.removeControl)
+  const units = useWorkspace((s) => s.topology?.units ?? 'mm')
+  const total = c.first_layer_thickness * Array.from({ length: c.num_layers }, (_, i) => c.growth_rate ** i).reduce((a, b) => a + b, 0)
+  return (
+    <div>
+      <Header title={c.name} subtitle="Inflation / boundary layers" icon={<Layers size={15} />}
+        actions={<button className="icon-btn hover:text-danger" onClick={() => remove('inflation', c.id)}><Trash2 size={13} /></button>} />
+      <div className="flex flex-col gap-3">
+        <Field label="Name"><TextField value={c.name} onChange={(v) => update(c.id, { name: v })} /></Field>
+        <Field label="Scope"><Segmented value={c.scope} onChange={(v) => update(c.id, { scope: v, entities: [] })} options={[{ value: 'faces', label: 'Selected faces' }, { value: 'body', label: 'Whole body' }]} className="w-full" /></Field>
+        <EntityList entities={c.entities} onChange={(e) => update(c.id, { entities: e })} accept={c.scope === 'body' ? [3] : [2]} hint={c.scope === 'body' ? 'Select a body: prism layers are grown on all of its faces.' : 'Select faces; layers on a subset of faces are tetrahedral.'} />
+        <Field label="Method">
+          <Select value={c.method} onChange={(v) => update(c.id, { method: v })} options={[{ value: 'prism_layers', label: 'Extruded layers (prisms on whole bodies)' }, { value: 'graded_refinement', label: 'Graded near-wall refinement' }]} />
+        </Field>
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="First layer thickness"><NumberField value={c.first_layer_thickness} onChange={(v) => update(c.id, { first_layer_thickness: v })} unit={units} min={1e-9} /></Field>
+          <Field label="Layers"><NumberField value={c.num_layers} onChange={(v) => update(c.id, { num_layers: Math.round(v) })} step={1} min={1} max={40} /></Field>
+          <Field label="Growth rate"><NumberField value={c.growth_rate} onChange={(v) => update(c.id, { growth_rate: v })} step={0.05} min={1} max={3} /></Field>
+          <Field label="Total thickness"><div className="input flex items-center mono text-fg-2">{fmtNum(total)} {units}</div></Field>
+        </div>
+        <Toggle checked={c.enabled} onChange={(v) => update(c.id, { enabled: v })} label="Enabled" />
+        <div className="text-[11px] text-fg-4">Prism layers are only compatible with tetrahedral meshes. CalculiX reads C3D6 / C3D15 wedge elements directly.</div>
+      </div>
+    </div>
+  )
+}
+
+function RegionPanel({ c }: { c: RefinementRegion }) {
+  const update = useWorkspace((s) => s.updateRegion)
+  const remove = useWorkspace((s) => s.removeControl)
+  const units = useWorkspace((s) => s.topology?.units ?? 'mm')
+  const topology = useWorkspace((s) => s.topology)
+  const selected = useWorkspace((s) => s.selected)
+  const placeAtSelection = () => {
+    if (!topology) return
+    const boxes = selected.map((e) => (e.dim === 3 ? topology.bodies.find((b) => b.tag === e.tag)?.bbox : e.dim === 2 ? topology.faces.find((f) => f.tag === e.tag)?.bbox : e.dim === 0 ? (() => { const v = topology.vertices.find((x) => x.tag === e.tag); return v ? [...v.xyz, ...v.xyz] : null })() : null)).filter(Boolean) as number[][]
+    if (!boxes.length) return
+    const bb = boxes.reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2]), Math.max(a[3], b[3]), Math.max(a[4], b[4]), Math.max(a[5], b[5])])
+    const center = [(bb[0] + bb[3]) / 2, (bb[1] + bb[4]) / 2, (bb[2] + bb[5]) / 2]
+    const r = Math.max(Math.hypot(bb[3] - bb[0], bb[4] - bb[1], bb[5] - bb[2]) / 2, topology.diagonal * 0.02)
+    update(c.id, { center, radius: Number(r.toPrecision(3)), size: [bb[3] - bb[0] || r, bb[4] - bb[1] || r, bb[5] - bb[2] || r].map((v) => Number((v * 1.2).toPrecision(3))) })
+  }
+  return (
+    <div>
+      <Header title={c.name} subtitle="Region of influence" icon={<Crosshair size={15} />} actions={<button className="icon-btn hover:text-danger" onClick={() => remove('region', c.id)}><Trash2 size={13} /></button>} />
+      <div className="flex flex-col gap-3">
+        <Field label="Name"><TextField value={c.name} onChange={(v) => update(c.id, { name: v })} /></Field>
+        <Field label="Shape"><Segmented value={c.shape} onChange={(v) => update(c.id, { shape: v })} options={[{ value: 'sphere', label: 'Sphere' }, { value: 'box', label: 'Box' }]} className="w-full" /></Field>
+        <Field label={<span className="flex items-center justify-between w-full">Center <button className="text-accent hover:underline text-[11px]" disabled={!selected.length} onClick={placeAtSelection}>place at selection</button></span>}>
+          <div className="grid grid-cols-3 gap-1.5">
+            {[0, 1, 2].map((i) => <NumberField key={i} value={c.center[i]} onChange={(v) => { const n = [...c.center]; n[i] = v; update(c.id, { center: n }) }} unit={'xyz'[i]} />)}
+          </div>
+        </Field>
+        {c.shape === 'sphere' ? (
+          <Field label="Radius" inline><NumberField value={c.radius} onChange={(v) => update(c.id, { radius: v })} unit={units} min={1e-9} width="w-32" /></Field>
+        ) : (
+          <Field label="Size (x, y, z)"><div className="grid grid-cols-3 gap-1.5">{[0, 1, 2].map((i) => <NumberField key={i} value={c.size[i]} onChange={(v) => { const n = [...c.size]; n[i] = v; update(c.id, { size: n }) }} min={1e-9} />)}</div></Field>
+        )}
+        <Field label="Element size inside" inline><NumberField value={c.element_size} onChange={(v) => update(c.id, { element_size: v })} unit={units} min={1e-9} width="w-32" /></Field>
+        <Field label="Transition thickness" inline><NumberField value={c.transition_thickness} onChange={(v) => update(c.id, { transition_thickness: v > 0 ? v : null })} onClear={() => update(c.id, { transition_thickness: null })} unit={units} placeholder="auto" width="w-32" /></Field>
+        <Toggle checked={c.enabled} onChange={(v) => update(c.id, { enabled: v })} label="Enabled" />
+      </div>
+    </div>
+  )
+}
+
+function SelectionPanel({ c }: { c: NamedSelection }) {
+  const update = useWorkspace((s) => s.updateNamedSelection)
+  const remove = useWorkspace((s) => s.removeControl)
+  const dims = [...new Set(c.entities.map((e) => e.dim))]
+  return (
+    <div>
+      <Header title={c.name} subtitle="Named selection · exported as node/element sets and surfaces" icon={<Tag size={15} />} actions={<button className="icon-btn hover:text-danger" onClick={() => remove('selection', c.id)}><Trash2 size={13} /></button>} />
+      <div className="flex flex-col gap-3">
+        <Field label="Name" hint="Becomes the *NSET / *ELSET / *SURFACE name in the CalculiX deck"><TextField value={c.name} onChange={(v) => update(c.id, { name: v })} /></Field>
+        <EntityList entities={c.entities} onChange={(e) => update(c.id, { entities: e })} accept={[0, 1, 2, 3]} hint="Select faces (loads, supports, contact), edges, vertices or bodies." />
+        <div className="text-[11.5px] text-fg-3 bg-bg-1 border border-line-1 rounded-md p-2 flex flex-col gap-0.5">
+          <div className="font-medium text-fg-2">Will export</div>
+          {dims.includes(2) && <div>• <span className="mono">*NSET</span> of face nodes and <span className="mono">*SURFACE, TYPE=ELEMENT</span> with element faces (S1…S6)</div>}
+          {dims.includes(3) && <div>• <span className="mono">*ELSET</span> with the body's elements</div>}
+          {(dims.includes(1) || dims.includes(0)) && <div>• <span className="mono">*NSET</span> with the nodes on the edges / vertices</div>}
+          {!dims.length && <div className="text-fg-4">nothing yet, add entities</div>}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function MeshPanel({ id }: { id: string }) {
+  const m = useWorkspace((s) => s.meshes.find((x) => x.id === id))
+  const projectId = useWorkspace((s) => s.projectId)
+  const activeMeshId = useWorkspace((s) => s.activeMeshId)
+  const { openMesh, deleteMesh, renameMesh, setDock, setDisplay } = useWorkspace.getState()
+  const display = useWorkspace((s) => s.display)
+  const [name, setName] = useState(m?.name ?? '')
+  useEffect(() => setName(m?.name ?? ''), [m?.name])
+  if (!m || !projectId) return <GlobalPanel />
+  const gs = m.settings.global_settings
+  const sicn = m.quality.find((q) => q.name === 'element_quality') ?? m.quality.find((q) => q.name === 'sicn')
+  return (
+    <div>
+      <Header title={m.name} subtitle={`${timeAgo(m.created_at)} · ${fmtDuration(m.wall_seconds)} on ${m.cpu_cores} cores · ${fmtCredits(m.cost_credits)}`} icon={<Hexagon size={15} />}
+        actions={<button className="icon-btn hover:text-danger" title="Delete mesh" onClick={() => { if (confirm(`Delete mesh "${m.name}"?`)) void deleteMesh(m.id) }}><Trash2 size={13} /></button>} />
+      <div className="flex flex-col gap-3">
+        {activeMeshId !== m.id && <button className="btn-primary w-full" onClick={() => openMesh(m.id)}>Show in viewport</button>}
+        <Field label="Name"><TextField value={name} onChange={setName} onEnter={() => name.trim() && renameMesh(m.id, name.trim())} onBlur={() => name.trim() && name.trim() !== m.name && renameMesh(m.id, name.trim())} /></Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Stat label="Elements" value={fmtInt(m.num_elements)} sub={Object.entries(m.element_counts).map(([k, v]) => `${k} ${fmtInt(v)}`).join(' · ')} />
+          <Stat label="Nodes" value={fmtInt(m.num_nodes)} sub={gs.element_order === 2 ? 'quadratic' : 'linear'} />
+          <Stat label="Min element quality" value={sicn ? fmtNum(sicn.min, 3) : '–'} sub={sicn ? `${fmtInt(sicn.below_threshold)} below ${sicn.threshold}` : ''} />
+          <Stat label="Cost" value={fmtCredits(m.cost_credits)} sub={m.metered_credits != null && m.cost_credits > m.metered_credits ? `min. applied · metered ${fmtCredits(m.metered_credits)}` : `${m.wall_seconds.toFixed(1)} s × ${m.cpu_cores} cores`} />
+        </div>
+        {m.warnings.length > 0 && <div className="flex flex-col gap-1">{m.warnings.map((w, i) => <div key={i} className="text-[11.5px] text-warning flex gap-1.5"><AlertTriangle size={12} className="shrink-0 mt-0.5" />{w}</div>)}</div>}
+        <div>
+          <div className="section-title mb-1.5">Display</div>
+          <Field label="Color by quality">
+            <Select value={display.qualityMetric ?? ''} onChange={(v) => setDisplay({ qualityMetric: v || null })} options={[{ value: '', label: 'Plain shading' }, ...m.quality.map((q) => ({ value: q.name, label: q.label }))]} />
+          </Field>
+          <Toggle checked={display.showMeshEdges} onChange={(v) => setDisplay({ showMeshEdges: v })} label="Element edges" />
+          <Toggle checked={display.showWorst} onChange={(v) => setDisplay({ showWorst: v })} label="Mark 25 worst elements" />
+          <button className="btn-secondary btn-sm w-full mt-1" onClick={() => setDock(true, 'quality')}>Open quality report</button>
+        </div>
+        <div>
+          <div className="section-title mb-1.5">Export</div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {[['inp', 'CalculiX / Abaqus .inp'], ['msh', 'gmsh .msh 4.1'], ['vtk', 'VTK legacy'], ['unv', 'Ideas UNV'], ['bdf', 'Nastran BDF']].filter(([fmt]) => m.exports.includes(fmt)).map(([fmt, label]) => (
+              <a key={fmt} className={`btn-secondary btn-sm justify-start ${fmt === 'inp' ? 'col-span-2 border-accent/40' : ''}`} href={api.exportUrl(projectId, m.id, fmt)} download><Download size={12} /> {label}</a>
+            ))}
+          </div>
+          <div className="text-[11px] text-fg-4 mt-1.5">The .inp carries node/element sets per body and named selection plus element-face surfaces, ready for *BOUNDARY, *CLOAD and *DSLOAD cards.</div>
+        </div>
+        <div>
+          <div className="section-title mb-1.5">Settings snapshot</div>
+          <div className="flex flex-wrap gap-1">
+            <span className="chip capitalize">{gs.element_type.replace('_', ' ')}</span>
+            <span className="chip">{gs.element_order === 2 ? 'Quadratic' : 'Linear'}</span>
+            <span className="chip">{gs.size_mode === 'auto' ? `Fineness ${Math.round(gs.fineness * 100)}%` : `max ${fmtNum(gs.max_size ?? 0)}`}</span>
+            <span className="chip">{gs.algorithm_3d.toUpperCase()}</span>
+            {gs.capture_curvature && <span className="chip">Curvature {gs.curvature_normal_angle}°</span>}
+            {m.settings.sizing_controls.length > 0 && <span className="chip">{m.settings.sizing_controls.length} sizing</span>}
+            {m.settings.inflation_controls.length > 0 && <span className="chip">{m.settings.inflation_controls.length} inflation</span>}
+            {m.settings.named_selections.length > 0 && <span className="chip">{m.settings.named_selections.length} selections</span>}
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
