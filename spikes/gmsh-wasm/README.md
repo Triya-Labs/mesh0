@@ -154,8 +154,10 @@ hexes). "Calls" counts gmsh calls whose result is identical / within 1e-4 / diff
 `mesh_worker.main` is meant to retry with Delaunay when HXT fails (`ARCHITECTURE.md`: "when HXT fails the worker
 finalises gmsh ... and retries once with Delaunay"), but it only catches `VolumeMeshError`, and nothing ever
 raises it. gmsh raises a plain `Exception("HXT 3D mesh failed")`, so both virtual-topology jobs simply fail.
-With Delaunay the same compound meshes cleanly (`vt-compound-delaunay`). The fix belongs in
-`services/mesher`, independent of the PWA.
+With Delaunay the same compound meshes cleanly (`vt-compound-delaunay`). **Fixed** in `services/mesher`: a
+failed volume `generate()` now raises `VolumeMeshError`, so the job retries with Delaunay (covered by
+`test_hxt_failure_retries_with_delaunay`). The `vt-compound` / `vt-side-faces` traces above were recorded
+before the fix; re-recording them now shows the failed HXT attempt followed by a Delaunay run.
 
 ### PWA / backend-free
 

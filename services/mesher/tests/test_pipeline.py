@@ -90,6 +90,14 @@ def test_mesh_hex_and_surface(tmp_path):
     assert "S4" in r["summary"]["element_counts"]
 
 
+def test_hxt_failure_retries_with_delaunay(tmp_path):
+    # compounding the fillet (face 2) with the boss cylinder (face 11) makes HXT fail boundary recovery
+    settings = {"global_settings": {"element_order": 1, "fineness": 0.3}, "virtual_topology": [{"dim": 2, "tags": [2, 11]}]}
+    r, _ = _mesh(tmp_path, "bracket", settings)
+    assert set(r["summary"]["element_counts"]) == {"C3D4"} and r["summary"]["num_elements"] > 1000
+    assert any("retrying with the Delaunay algorithm" in w for w in r["summary"]["warnings"])
+
+
 def _element_volume_sum(buffers, meta):
     nodes = buffers["nodes"].astype(np.float64)
     total = 0.0
