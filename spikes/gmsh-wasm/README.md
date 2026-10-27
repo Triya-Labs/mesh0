@@ -19,7 +19,13 @@ S=../../services/mesher/samples
 python3 record_trace.py geometry $S/bracket.step out/native-geometry 1
 python3 record_trace.py mesh     $S/bracket.step out/native-mesh 1
 python3 record_trace.py mesh     $S/flange.step  out/native-flange-1mm 4 '{"element_order":1,"size_mode":"manual","max_size":1.0}'
+# inflation layers (same settings as tests/test_pipeline.py), see "Inflation layers" below
+python3 record_trace.py mesh $S/bracket.step out/native-prism-linear 1 '{"global_settings":{"element_order":1,"fineness":0.3},"inflation_controls":[{"scope":"body","entities":[{"dim":3,"tag":1}],"first_layer_thickness":0.4,"growth_rate":1.3,"num_layers":3}]}'
+python3 record_trace.py mesh $S/bracket.step out/native-prism-quadratic 1 '{"global_settings":{"element_order":2,"fineness":0.3},"inflation_controls":[{"scope":"body","entities":[{"dim":3,"tag":1}],"first_layer_thickness":0.3,"growth_rate":1.2,"num_layers":2}]}'
+python3 record_trace.py mesh $S/bracket.step out/native-graded-faces 1 '{"global_settings":{"element_order":1,"fineness":0.3},"inflation_controls":[{"scope":"faces","entities":[{"dim":2,"tag":1},{"dim":2,"tag":2}],"first_layer_thickness":0.2,"growth_rate":1.2,"num_layers":5}]}'
 node run-node.mjs out/native-mesh/trace.json         # replay in Node, prints the report
+GMSH_OPTIONS='{"Mesh.Algorithm3D":1}' node run-node.mjs out/native-graded-faces/trace.json   # override a recorded option
+OUT=out/wasm-browser-inflation.json node run-browser.mjs native-prism-linear:1 native-prism-quadratic:1 native-graded-faces:1 native-prism-linear:4
 node run-browser.mjs                                 # replay in headless Chromium (+ offline rerun), writes out/wasm-browser.json
 node serve.mjs                                       # or open http://127.0.0.1:8123/spikes/gmsh-wasm/browser/index.html?trace=native-mesh
 ```
@@ -76,6 +82,37 @@ it means body names stored in a STEP file would probably be lost: check with a n
 * `getElements` / `getNodes` return plain JS `Array`s copied element by element. That costs 6–9× native on
   large meshes and doubles peak memory. A runtime returning typed-array views/copies of the WASM heap would remove it.
 
+### Inflation layers (bracket.step, Chromium; Node gives the same numbers)
+
+Three cases cover all three inflation paths in `mesh_worker.py`: whole-body prism layers, which go through
+`geo.extrudeBoundaryLayer` inward, then `removeEntities`, `addSurfaceLoop` and `addVolume` to rebuild the core,
+then a surface mesh and a volume mesh; the same with quadratic elements, which use straight mid-side nodes; and
+layers on a subset of faces, which fall back to graded refinement through `Distance`/`Threshold`/`Min` size fields.
+
+| Case | Calls: identical / within 1e-4 / different before meshing | Elements, native → wasm | Σ element volume (CAD 94 675.5) | Node bbox | min gamma, native → wasm | gmsh time, native → wasm |
+| --- | --- | --- | --- | --- | --- | --- |
+| prism layers, linear, 3 layers | 170 / 1 / 0 | 6 287 C3D4 + 11 766 C3D6 → 6 288 + 11 760 | 95 129.56 → 95 129.55 | 0..120 × 0..70 × 0..32 in both (layers grow inward) | 0.0058 → 0.0058 | 0.80 → 3.24 s |
+| prism layers, quadratic, 2 layers | 172 / 1 / 0 | 7 494 C3D10 + 7 844 C3D15 → 7 482 + 7 840 | 95 129.56 → 95 129.55 | identical | 0.192 → 0.192 | 1.62 → 3.93 s |
+| graded refinement (faces 1, 2) | 165 / 0 / 0 | 8 410 C3D4 → 8 504 | 95 129.56 → 95 129.55 | identical | **0.201 → 0.000** | 0.33 → 1.41 s |
+
+* **Prism layers work in WASM.** Element counts are within 0.15 %. All nine quality measures `quality.py`
+  reads (SICN, gamma, minSJ, edges, outer radius, det J, volume) match closely, down to the number of thin
+  layer cells below SICN 0.1 (469 native, 470 WASM). Layer tops and the rebuilt core come out with the same
+  entity tags (all 170 geometry calls before meshing match), so body-scoped controls and named selections
+  still map onto the layer and core volumes.
+* **Graded refinement shows a WASM-only defect in HXT.** WASM produces 5–8 near-zero-volume sliver tets
+  (gamma < 0.1, smallest volume 0.0013 vs 0.38 native) on every run at 1, 2 and 4 threads, while native
+  gmsh 4.15.2 never does at any thread count. It is not the surface mesh: the same replay with
+  `Mesh.Algorithm3D` = Delaunay (min gamma 0.300, 8 798 elements; native Delaunay gives 0.300, 8 855) or
+  Frontal (0.121) has no slivers, and turning on the Netgen optimiser does not remove them. Either HXT
+  behaves differently in this gmsh 5.0 dev build or it differs when compiled to WASM. The mesh worker only
+  retries with Delaunay when HXT *fails*, so a port must also check quality after HXT (or default to
+  Delaunay) and the issue should be reported upstream with this trace.
+* Errors seen in the first replay (`getElementQualities: Unknown element type`) were replay artefacts: after
+  meshing, the trace passes the native mesh's element tags, and some of them do not exist in the WASM mesh.
+  `meshSummary` therefore re-queries every measure with the WASM mesh's own tags.
+* Timing: with layers, gmsh time is 2.4–4× native, the same range as without layers.
+
 ### PWA / backend-free
 
 * Runs in a **module Web Worker**, one gmsh instance per job, and `worker.terminate()` after the job: the
@@ -92,7 +129,8 @@ it means body names stored in a STEP file would probably be lost: check with a n
 
 * The NumPy half of the workers (quality metrics beyond gmsh's, skin extraction, `.inp` writer, M0B packing)
   needs porting to TypeScript; the spike only proves the gmsh/OCC half.
-* Inflation layers (`extrudeBoundaryLayer`), size fields, virtual topology, STL classification and hex
-  subdivision were not exercised by the default settings. They are in the binding (342 functions) but untested.
+* Virtual topology (`setCompound`), sphere/box regions, edge divisions, STL classification, hex
+  subdivision and multi-body (housing) inflation with excluded interface faces were not exercised. They are in
+  the binding (342 functions) but untested.
 * Safari / Firefox, mobile memory limits, and meshes above ~1 M elements.
 * Licensing: the package is GPL-2.0-or-later because gmsh is statically linked (see the study).

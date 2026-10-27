@@ -1,5 +1,6 @@
 // Drives headless Chromium: replays the native traces in a Web Worker, then repeats the bracket mesh
 // with the network switched off (served by the service worker only).
+// node run-browser.mjs [trace[:threads] ...]   (OUT=out/other.json to change the report path)
 import { createRequire } from 'node:module'
 import { writeFileSync } from 'node:fs'
 import { serve } from './serve.mjs'
@@ -34,6 +35,6 @@ const off = await page.evaluate(() => window.runTrace('native-mesh', 1))
 results.offline = off.error ? { error: off.error } : { tally: off.report.tally, wasmSummary: off.report.wasmSummary, jobWallSeconds: off.report.jobWallSeconds }
 console.error(`offline: ${off.error ?? JSON.stringify(off.report.tally)}`)
 
-writeFileSync(new globalThis.URL('out/wasm-browser.json', import.meta.url), JSON.stringify(results, null, 1))
+writeFileSync(new globalThis.URL(process.env.OUT ?? 'out/wasm-browser.json', import.meta.url), JSON.stringify(results, null, 1))
 await browser.close()
 server.close()

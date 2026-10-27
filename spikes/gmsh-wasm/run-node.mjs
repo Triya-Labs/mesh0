@@ -16,7 +16,9 @@ const log = []
 const t = performance.now()
 const gmsh = await initialize({ print: (l) => log.push(l), printErr: (l) => log.push(l) })
 const loadSeconds = (performance.now() - t) / 1000
-const report = replay(gmsh, descriptor, trace, files, { threads })
+// GMSH_OPTIONS='{"Mesh.Algorithm3D":1}' overrides recorded options (diagnostics)
+const options = process.env.GMSH_OPTIONS ? JSON.parse(process.env.GMSH_OPTIONS) : null
+const report = replay(gmsh, descriptor, trace, files, { threads, options })
 report.runtime = `node ${process.version}`
 report.wasmGmsh = descriptor.version
 report.moduleLoadSeconds = loadSeconds

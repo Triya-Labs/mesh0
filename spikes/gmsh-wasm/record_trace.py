@@ -5,7 +5,7 @@ replay.mjs, which proves that the exact call sequence of the production pipeline
 yields the same results.
 
     python record_trace.py geometry ../../services/mesher/samples/bracket.step out/geometry
-    python record_trace.py mesh     ../../services/mesher/samples/bracket.step out/mesh [threads] [global_settings json]
+    python record_trace.py mesh     ../../services/mesher/samples/bracket.step out/mesh [threads] [global_settings or MeshSettings json]
 """
 from __future__ import annotations
 
@@ -102,17 +102,26 @@ def wrap(path: str, fn):
     return inner
 
 
+# every measure mesh0's quality.py asks gmsh for
+QUALITIES = ("minSICN", "gamma", "volume", "minEdge", "maxEdge", "minSJ", "outerRadius", "minDetJac", "maxDetJac")
+
+
 def mesh_summary() -> dict:
     """Compare-by-value summary of the final mesh, computed from gmsh's own tags (same code in replay.mjs)."""
-    _, etags, _ = gmsh.model.mesh.getElements(3)
+    etypes, etags, _ = gmsh.model.mesh.getElements(3)
     tags = np.concatenate(etags).astype(np.int64).tolist() if len(etags) else []
     if not tags:
         return {}
-    s = {"elements3d": len(tags), "nodes": int(len(gmsh.model.mesh.getNodes()[0])),
-         "cadVolume": math.fsum(gmsh.model.occ.getMass(3, v) for _, v in gmsh.model.getEntities(3))}
-    for q in ("minSICN", "gamma", "volume"):
-        v = np.asarray(gmsh.model.mesh.getElementQualities(tags, q))
-        s[q] = {"min": float(v.min()), "mean": float(v.mean()), "sum": math.fsum(v.tolist())}
+    ntags, coord, _ = gmsh.model.mesh.getNodes()
+    xyz = np.asarray(coord).reshape(-1, 3)
+    s = {"elements3d": len(tags), "byType": {gmsh.model.mesh.getElementProperties(int(t))[0]: len(g) for t, g in zip(etypes, etags)},
+         "nodes": int(len(ntags)), "nodeBBox": xyz.min(axis=0).tolist() + xyz.max(axis=0).tolist(),
+         # OCC volumes of the original bodies: after prism layers the model holds geo volumes too
+         "cadVolume": math.fsum(gmsh.model.occ.getMass(3, v) for _, v in gmsh.model.occ.getEntities(3))}
+    for q in QUALITIES:
+        # per element type, like quality.py
+        v = np.concatenate([np.asarray(gmsh.model.mesh.getElementQualities(g.astype(np.int64).tolist(), q)) for g in etags])
+        s[q] = {"min": float(v.min()), "mean": float(v.mean()), "sum": math.fsum(v.tolist()), "below01": int((v < 0.1).sum())}
     return s
 
 
@@ -147,6 +156,9 @@ def main() -> None:
     kind, step, out = sys.argv[1], Path(sys.argv[2]).resolve(), Path(sys.argv[3]).resolve()
     threads = int(sys.argv[4]) if len(sys.argv) > 4 else 1
     extra = json.loads(sys.argv[5]) if len(sys.argv) > 5 else {}
+    # either global settings only, or a full MeshSettings document (with inflation_controls etc.)
+    settings = extra if "global_settings" in extra else {"global_settings": extra}
+    settings["global_settings"] = {"threads": threads, **settings["global_settings"]}
     out.mkdir(parents=True, exist_ok=True)
     job = out / "job"
     job.mkdir(exist_ok=True)
@@ -155,7 +167,7 @@ def main() -> None:
         payload["healing"] = {}
         module = "mesh0_mesher.worker.geometry_worker"
     else:
-        payload.update(settings={"global_settings": {"threads": threads, **extra}}, mode="mesh", body_names={"1": "Main"}, mesh_name="spike")
+        payload.update(settings=settings, mode="mesh", body_names={"1": "Main"}, mesh_name="spike")
         module = "mesh0_mesher.worker.mesh_worker"
     (job / "input.json").write_text(json.dumps(payload))
 

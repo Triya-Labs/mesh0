@@ -43,19 +43,31 @@ function compare(native, wasm) {
   return close(native.sum, wasm.sum) && close(native.abs, wasm.abs) ? 'close' : 'differs'
 }
 
+// every measure mesh0's quality.py asks gmsh for
+const QUALITIES = ['minSICN', 'gamma', 'volume', 'minEdge', 'maxEdge', 'minSJ', 'outerRadius', 'minDetJac', 'maxDetJac']
+
 /** Same as mesh_summary() in record_trace.py: values from the mesh gmsh-wasm itself produced. */
 export function meshSummary(gmsh) {
-  const { elementTags } = gmsh.model.mesh.getElements(3)
+  const { elementTypes, elementTags } = gmsh.model.mesh.getElements(3)
   const tags = elementTags.flat()
   if (!tags.length) return {}
+  const { nodeTags, coord } = gmsh.model.mesh.getNodes()
+  const bb = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]
+  for (let i = 0; i < coord.length; i++) {
+    bb[i % 3] = Math.min(bb[i % 3], coord[i])
+    bb[3 + (i % 3)] = Math.max(bb[3 + (i % 3)], coord[i])
+  }
   const s = {
     elements3d: tags.length,
-    nodes: gmsh.model.mesh.getNodes().nodeTags.length,
-    cadVolume: fsum(pairs(gmsh.model.getEntities(3).dimTags).map(([, v]) => gmsh.model.occ.getMass(3, v).mass)),
+    byType: Object.fromEntries(elementTypes.map((t, i) => [gmsh.model.mesh.getElementProperties(t).elementName, elementTags[i].length])),
+    nodes: nodeTags.length,
+    nodeBBox: bb,
+    cadVolume: fsum(pairs(gmsh.model.occ.getEntities(3).dimTags).map(([, v]) => gmsh.model.occ.getMass(3, v).mass)),
   }
-  for (const q of ['minSICN', 'gamma', 'volume']) {
-    const v = gmsh.model.mesh.getElementQualities(tags, q).elementsQuality
-    s[q] = { min: v.reduce((a, b) => Math.min(a, b), Infinity), mean: fsum(v) / v.length, sum: fsum(v) }
+  for (const q of QUALITIES) {
+    // per element type, like quality.py, with the tags of this mesh
+    const v = elementTags.flatMap((g) => gmsh.model.mesh.getElementQualities(g, q).elementsQuality)
+    s[q] = { min: v.reduce((a, b) => Math.min(a, b), Infinity), mean: fsum(v) / v.length, sum: fsum(v), below01: v.filter((x) => x < 0.1).length }
   }
   return s
 }
@@ -87,6 +99,7 @@ function mkdirs(FS, file) {
  * @param trace     parsed trace.json
  * @param files     map of host path -> Uint8Array for every file the trace reads
  * @param opts.threads override General.NumThreads / Mesh.MaxNumThreads* (null keeps the recorded value)
+ * @param opts.options  {optionName: value} overrides applied to the recorded option.setNumber calls
  */
 export function replay(gmsh, descriptor, trace, files, opts = {}) {
   const fns = index(descriptor)
@@ -108,6 +121,7 @@ export function replay(gmsh, descriptor, trace, files, opts = {}) {
       if (a.output || a.kind === 'iargcargv') continue
       let v = call.args[a.name]
       if (a.kind === 'ivectorpair' && Array.isArray(v)) v = v.flat()
+      if (opts.options && call.fn === 'option.setNumber' && a.name === 'value' && call.args.name in opts.options) v = opts.options[call.args.name]
       if (opts.threads != null && call.fn === 'option.setNumber' && /^(General\.NumThreads|Mesh\.MaxNumThreads[123]D)$/.test(call.args.name) && a.name === 'value') v = opts.threads
       args.push(v)
     }
@@ -135,8 +149,10 @@ export function replay(gmsh, descriptor, trace, files, opts = {}) {
     if (call.error !== undefined || err !== null) {
       // the native worker may have caught and handled an exception; the replay must fail the same way
       const ok = call.error !== undefined && err !== null
-      tally[ok ? 'same' : 'differs']++
-      if (!ok) diffs.push({ i, fn: call.fn, args: call.args, native: call.error ?? 'ok', wasm: err ?? 'ok' })
+      const verdict = ok ? 'same' : meshed ? 'mesh-dependent' : 'differs'
+      tally[verdict] = (tally[verdict] ?? 0) + 1
+      if (call.fn === 'model.mesh.generate') meshed = true
+      if (!ok) diffs.push({ i, fn: call.fn, args: summarizeArgs(call.args), verdict, native: call.error ?? 'ok', wasm: err ?? 'ok' })
       continue
     }
     const fp = fingerprint(res)
