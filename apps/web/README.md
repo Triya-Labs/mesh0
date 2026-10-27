@@ -1,32 +1,24 @@
-# React + TypeScript + Vite
+# mesh0 web app
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+React + TypeScript + Vite. By default it is a **PWA with no backend**: gmsh and OpenCASCADE run in the browser as
+WebAssembly (`@loumalouomega/gmsh-wasm`), one Web Worker per job, with projects in IndexedDB.
 
-Currently, two official plugins are available:
-
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```bash
+npm install
+npm run dev            # http://localhost:5173 (cross-origin isolated dev server)
+npm run build          # PWA: static files in dist/ (gmsh-wasm under dist/gmsh, service worker dist/sw.js)
+npm run build:server   # client of the FastAPI meshing service instead (VITE_BACKEND=server)
+npm test               # engine tests on gmsh-wasm; parity tests also run the Python workers if python3 + gmsh are installed
+npm run test:e2e       # after npm run build: the PWA in headless Chromium, online and offline
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+| Path | What |
+| --- | --- |
+| `src/engine/` | TypeScript twin of `services/mesher/mesh0_mesher/worker` (geometry, sizing, mesh, quality, `.inp`, M0B) and the job worker |
+| `src/local/` | the in-browser backend: the service's API on IndexedDB + engine workers, pricing for local runs |
+| `src/lib/api.ts` | picks the local backend or the HTTP client (`VITE_BACKEND`) |
+| `src/sw.js` | service worker template; `vite.config.ts` fills in the precache list and version |
+| `public/_headers` | COOP/COEP for Netlify / Cloudflare Pages |
+
+Hosting needs `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` (gmsh-wasm
+uses SharedArrayBuffer); without them the service worker adds the headers and the app reloads once on first visit.

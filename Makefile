@@ -3,7 +3,7 @@ PY ?= python3
 API_PORT ?= 8000
 WEB_PORT ?= 5173
 
-.PHONY: setup setup-api setup-web api web build test test-api typecheck samples docker
+.PHONY: setup setup-api setup-web api web web-server build build-server test test-api test-web test-e2e typecheck samples docker
 
 setup: setup-api setup-web samples   ## install everything
 
@@ -19,11 +19,17 @@ samples:                              ## regenerate the bundled sample STEP part
 api:                                  ## run the meshing service with auto-reload
 	cd services/mesher && $(PY) -m uvicorn mesh0_mesher.main:app --host 0.0.0.0 --port $(API_PORT) --reload
 
-web:                                  ## run the web app (proxies /api to the service)
+web:                                  ## run the PWA: meshing in the browser (gmsh/OpenCASCADE as WebAssembly), no service needed
 	cd apps/web && npm run dev -- --port $(WEB_PORT)
 
-build:                                ## production build of the web app (served by the API when present)
+web-server:                           ## run the web app against the meshing service (proxies /api to it)
+	cd apps/web && VITE_BACKEND=server npm run dev -- --port $(WEB_PORT)
+
+build:                                ## production build of the PWA (static files in apps/web/dist, deploy anywhere)
 	cd apps/web && npm run build
+
+build-server:                         ## production build of the service client (served by the API, see docker)
+	cd apps/web && npm run build:server
 
 typecheck:
 	cd apps/web && npx tsc -b
@@ -31,7 +37,13 @@ typecheck:
 test-api:
 	cd services/mesher && $(PY) -m pytest -q
 
-test: typecheck test-api
+test-web:                             ## engine tests on gmsh-wasm, incl. parity with the Python workers
+	cd apps/web && npm test
 
-docker:
+test-e2e: build                       ## the built PWA in headless Chromium, online and offline
+	cd apps/web && npm run test:e2e
+
+test: typecheck test-api test-web
+
+docker: build-server
 	docker compose up --build

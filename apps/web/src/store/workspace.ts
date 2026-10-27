@@ -1,6 +1,7 @@
 /** Workspace state: project, geometry, selection, mesh settings draft, jobs, meshes and display options. */
 import { create } from 'zustand'
-import { api } from '../lib/api'
+import { api, isLocal } from '../lib/api'
+import { fmtDuration } from '../lib/format'
 import { parseM0B, type MeshBuffers, type Tessellation } from '../lib/m0b'
 import {
   DEFAULT_SETTINGS, uid,
@@ -425,7 +426,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
             const mid = (j.result as { mesh_id?: string })?.mesh_id
             await get().loadMeshes()
             if (mid) await get().openMesh(mid)
-            get().toast({ kind: 'success', title: 'Mesh generated', detail: `${j.message} · ${j.cost_credits?.toFixed(2)} credits` })
+            get().toast({ kind: 'success', title: 'Mesh generated', detail: isLocal ? `${j.message} · ${fmtDuration(j.wall_seconds)} on this device` : `${j.message} · ${j.cost_credits?.toFixed(2)} credits` })
             get().setDock(true, 'quality')
             await get().refreshProject()
             void api.account().then((a) => set({ account: a })).catch(() => undefined)

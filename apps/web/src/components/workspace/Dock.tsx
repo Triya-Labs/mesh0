@@ -1,6 +1,7 @@
 import { clsx } from 'clsx'
 import { AlertTriangle, ChevronDown, ChevronUp, Crosshair, Terminal, BarChart3, Gauge, ListChecks } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { isLocal } from '../../lib/api'
 import { cssGradient } from '../../lib/colormap'
 import { fmtCredits, fmtDuration, fmtInt, fmtNum } from '../../lib/format'
 import { activeJob, useWorkspace, type DockTab } from '../../store/workspace'
@@ -108,10 +109,12 @@ function StatsTab() {
       <div>
         <div className="section-title mb-2">Run</div>
         <Line k="Wall time" v={fmtDuration(m.wall_seconds)} />
-        <Line k="Cores" v={m.cpu_cores} />
-        <Line k="Cost" v={fmtCredits(m.cost_credits)} />
-        <Line k="Metered" v={fmtCredits(m.metered_credits ?? m.cost_credits)} />
-        {m.metered_credits != null && m.cost_credits > m.metered_credits && <Line k="Minimum per job" v="applied" />}
+        {isLocal ? <Line k="Ran on" v="this device (free)" /> : <>
+          <Line k="Cores" v={m.cpu_cores} />
+          <Line k="Cost" v={fmtCredits(m.cost_credits)} />
+          <Line k="Metered" v={fmtCredits(m.metered_credits ?? m.cost_credits)} />
+          {m.metered_credits != null && m.cost_credits > m.metered_credits && <Line k="Minimum per job" v="applied" />}
+        </>}
         <Line k="Elements / s" v={fmtInt(m.num_elements / Math.max(0.1, m.wall_seconds))} />
         <Line k="Exports" v={m.exports.join(', ')} />
       </div>

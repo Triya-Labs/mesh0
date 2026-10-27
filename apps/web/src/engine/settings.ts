@@ -1,0 +1,29 @@
+/** Fill partial settings with the defaults of services/mesher/mesh0_mesher/models.py (pydantic does this server-side). */
+import { DEFAULT_GLOBAL, DEFAULT_HEALING, uid } from '../lib/types.ts'
+import type { HealingSettings, InflationControl, MeshSettings, NamedSelection, RefinementRegion, SizingControl, VirtualTopology } from '../lib/types.ts'
+
+type Partial2<T> = { [K in keyof T]?: T[K] extends (infer U)[] ? Partial<U>[] : T[K] extends object ? Partial<T[K]> : T[K] }
+export type MeshSettingsInput = Partial2<MeshSettings>
+
+export function healingWithDefaults(h?: Partial<HealingSettings>): HealingSettings {
+  return { ...DEFAULT_HEALING, ...(h ?? {}) }
+}
+
+export function withDefaults(s: MeshSettingsInput = {}): MeshSettings {
+  return {
+    global_settings: { ...DEFAULT_GLOBAL, ...(s.global_settings ?? {}) },
+    healing: healingWithDefaults(s.healing),
+    sizing_controls: (s.sizing_controls ?? []).map((c): SizingControl => ({
+      id: uid('siz'), name: 'Sizing', enabled: true, kind: 'face', entities: [], element_size: 1.0, growth_rate: 1.2, influence_distance: null, num_divisions: null, ...c,
+    })),
+    inflation_controls: (s.inflation_controls ?? []).map((c): InflationControl => ({
+      id: uid('inf'), name: 'Inflation', enabled: true, scope: 'faces', entities: [], first_layer_thickness: 0.2, growth_rate: 1.2, num_layers: 5, method: 'prism_layers', ...c,
+    })),
+    refinement_regions: (s.refinement_regions ?? []).map((c): RefinementRegion => ({
+      id: uid('reg'), name: 'Refinement region', enabled: true, shape: 'sphere', center: [0, 0, 0], radius: 10, size: [10, 10, 10], element_size: 1.0, transition_thickness: null, ...c,
+    })),
+    named_selections: (s.named_selections ?? []).map((c): NamedSelection => ({ id: uid('sel'), name: 'Selection', entities: [], color: null, ...c })),
+    virtual_topology: (s.virtual_topology ?? []).map((c): VirtualTopology => ({ id: uid('vt'), name: 'Virtual face', dim: 2, tags: [], ...c })),
+    bodies: s.bodies ?? [],
+  }
+}

@@ -19,7 +19,7 @@ jobs:
       - run: cd services/mesher && python -m pytest -q
 
   web:
-    name: Web app (typecheck + build)
+    name: Web app (typecheck, lint, build, server client)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -27,4 +27,38 @@ jobs:
         with: { node-version: 22, cache: npm, cache-dependency-path: apps/web/package-lock.json }
       - run: cd apps/web && npm ci
       - run: cd apps/web && npx tsc -b
+      - run: cd apps/web && npx oxlint
+      - run: cd apps/web && npm run build:server
       - run: cd apps/web && npm run build
+
+  engine:
+    name: In-browser engine (gmsh-wasm) vs the Python workers
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: apps/web/package-lock.json }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: System libraries for gmsh
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libglu1-mesa libgl1 libxrender1 libxcursor1 libxft2 libxinerama1
+      - run: pip install -r services/mesher/requirements.txt
+      - run: cd apps/web && npm ci
+      # parity tests run the native workers on the same inputs; they fail (not skip) if Python is missing here
+      - run: python3 -c "import gmsh, numpy, pydantic"
+      - run: cd apps/web && npm test
+
+  pwa:
+    name: PWA end-to-end (Chromium, online + offline)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: apps/web/package-lock.json }
+      - run: cd apps/web && npm ci
+      - run: cd apps/web && npx playwright install --with-deps chromium
+      - run: cd apps/web && npm run build
+      - run: cd apps/web && npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: pwa-screenshots, path: apps/web/test-results/ }

@@ -126,6 +126,38 @@ revenue lives (see docs/RESEARCH.md, pricing section).
 The estimate uses the same formula on the predicted duration. The ledger stores seconds, cores and the rate
 used so any line can be recomputed by hand. Storage is quoted per GB-month (not yet metered in the prototype).
 
+## In-browser backend (the PWA build)
+
+```
+ Page (React UI, unchanged)          lib/api.ts                     Web Worker per job (engine/worker.ts)
+ ┌─────────────────────────┐  same   ┌──────────────────────────┐   ┌──────────────────────────────────────┐
+ │ dashboard, workspace,   │  API    │ local/localApi.ts         │──►│ gmsh-wasm (gmsh 5.0 + OCCT 7.8)       │
+ │ viewport, store         │◄───────►│  projects/meshes: IndexedDB│◄──│ engine/geometry.ts  (geometry job)    │
+ └─────────────────────────┘         │  local/jobs.ts: progress,  │   │ engine/mesh.ts      (mesh/estimate)  │
+                                     │  gmsh log parsing, cancel  │   │ engine/{sizing,quality,inpWriter,…}  │
+ service worker (src/sw.js): precache app + 41 MB wasm + samples, adds COOP/COEP headers, offline navigation
+```
+
+* `VITE_BACKEND` selects the implementation of `lib/api.ts`: the in-browser backend (default) or the FastAPI
+  service (`server`). Both satisfy the same `Api` type, so the UI does not know which one it talks to.
+* `src/engine` is a line-by-line TypeScript twin of `mesh0_mesher/worker`: the same gmsh calls in the same order,
+  the same sizing fields, prism-layer logic, quality metrics, skin extraction, `.inp` writer (byte-identical) and
+  M0B container. numpy's sort-and-hash face matching is replaced by an exact open-addressing hash table.
+* Process-per-job isolation becomes **worker-per-job**: gmsh keeps global state and can stay locked after a
+  failure, so the page terminates the worker when a job ends (also how cancellation works).
+* The engine runs gmsh on one thread (OpenMP threads give no speed-up in this build) and adds one safeguard the
+  service does not need: a tetrahedral HXT mesh with near-degenerate tets (gamma < 0.01) is re-meshed with
+  Delaunay, because gmsh-wasm's HXT occasionally leaves slivers that native gmsh does not.
+* gmsh-wasm is shipped untouched under `/gmsh/` (a Vite plugin serves it in dev and emits it in the build), because
+  its pthread workers and `.wasm` resolve relative to `gmsh-core.mjs`.
+* Validation: `apps/web/tests` runs the engine in Node on gmsh-wasm and the Python workers on native gmsh on the
+  same inputs (identical topology reports on all samples; meshes within 3 % in counts and mean quality; the ported
+  pipeline tests), and `tests/e2e` drives the production build in Chromium, including offline.
+
+Measured in Chromium on this container: bracket (13 k C3D10) 4.3 s from click to result, of which 3.2 s in the
+worker (import + healing 1.2 s, gmsh 1.0 s, quality/skin/exports 0.5 s). The flange at 1 mm (670 k C3D4) takes
+17.3 s in the worker (meshing 7 s, quality 4 s, skin 2.7 s, exports 1.3 s); the Python service needs 14.6 s on 4 cores.
+
 ## Measured performance (this 4-core container, gmsh 4.15.2)
 
 | Case | Elements | gmsh time | Whole job (import → quality → skin → 5 exports → buffers) | Viewer buffer |

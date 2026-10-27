@@ -1,17 +1,15 @@
-/** Typed client for the mesh0 mesher service. */
+/** Typed client for the mesh0 mesher: the meshing service over HTTP (VITE_BACKEND=server) or, by default, the
+ * in-browser backend (src/local) that runs gmsh/OpenCASCADE as WebAssembly with the same API surface. */
+import { localApi } from '../local/localApi'
+import { ApiError } from './apiError'
 import type { Account, Estimate, GeometryTopology, HealingSettings, Job, MeshSettings, MeshSummary, PricingRates, Project, Sample } from './types'
+
+export { ApiError }
+export type BackendMode = 'local' | 'server'
+export interface Health { status: string; gmsh: string; cpus: number; max_threads: number; mode?: BackendMode }
 
 export const API_BASE: string = (import.meta.env.VITE_API_BASE as string | undefined) ?? ''
 
-export class ApiError extends Error {
-  status: number
-  detail: unknown
-  constructor(status: number, detail: unknown) {
-    super(typeof detail === 'string' ? detail : (detail as { detail?: string })?.detail ?? `HTTP ${status}`)
-    this.status = status
-    this.detail = detail
-  }
-}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(API_BASE + path, { headers: { Accept: 'application/json', ...(init?.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), ...init?.headers }, ...init })
@@ -24,8 +22,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T
 }
 
-export const api = {
-  health: () => request<{ status: string; gmsh: string; cpus: number; max_threads: number }>('/api/health'),
+export const remoteApi = {
+  mode: 'server' as BackendMode,
+  health: () => request<Health>('/api/health'),
   samples: () => request<Sample[]>('/api/samples'),
   formats: () => request<{ supported: string[]; preferred: string; max_upload_mb: number }>('/api/formats'),
   pricing: () => request<PricingRates>('/api/pricing'),
@@ -81,6 +80,13 @@ export const api = {
     return out.buffer
   },
   exportUrl: (id: string, mid: string, fmt: string) => `${API_BASE}/api/projects/${id}/meshes/${mid}/export/${fmt}`,
+  /** Save an export (.inp, .msh, ...) to the user's disk. */
+  async download(id: string, mid: string, fmt: string): Promise<void> {
+    const a = document.createElement('a')
+    a.href = remoteApi.exportUrl(id, mid, fmt)
+    a.download = ''
+    a.click()
+  },
 
   jobs: (projectId?: string) => request<Job[]>(`/api/jobs${projectId ? `?project_id=${projectId}` : ''}`),
   job: (jobId: string, since = 0) => request<Job & { log_total: number; log_offset: number }>(`/api/jobs/${jobId}?since=${since}`),
@@ -96,7 +102,7 @@ export const api = {
     const poll = async (since = 0) => {
       if (closed) return
       try {
-        const j = await api.job(jobId, since)
+        const j = await remoteApi.job(jobId, since)
         last = { ...j, log: [...(last?.log ?? []), ...j.log] }
         onUpdate(last, j.log)
         if (j.status === 'succeeded' || j.status === 'failed' || j.status === 'cancelled') return finish(last)
@@ -120,5 +126,11 @@ export const api = {
     return () => { closed = true; es?.close(); if (pollTimer) clearTimeout(pollTimer) }
   },
 }
+
+export type Api = typeof remoteApi
+
+export const api: Api = import.meta.env.VITE_BACKEND === 'server' ? remoteApi : localApi
+/** Meshing runs in this browser (WebAssembly): nothing is billed and data stays on the device. */
+export const isLocal = api.mode === 'local'
 
 export type { Estimate }

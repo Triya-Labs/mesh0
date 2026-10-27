@@ -7,9 +7,15 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test --test-concurrency=4 tests/*.test.ts",
+    "test:e2e": "node --test --test-concurrency=1 tests/e2e/*.e2e.ts",
+    "build:server": "VITE_BACKEND=server tsc -b && VITE_BACKEND=server vite build"
   },
   "dependencies": {
+    "@fontsource/inter": "5.2.8",
+    "@fontsource/jetbrains-mono": "5.2.8",
+    "@loumalouomega/gmsh-wasm": "0.4.0",
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
     "@tailwindcss/vite": "^4.3.3",
@@ -31,6 +37,7 @@
     "@types/three": "^0.186.0",
     "@vitejs/plugin-react": "^6.1.2",
     "oxlint": "^1.88.0",
+    "playwright": "1.63.0",
     "typescript": "~6.0.3",
     "vite": "^8.3.4"
   }
