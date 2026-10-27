@@ -10,11 +10,34 @@ declare const self: DedicatedWorkerGlobalScope
 
 const post = (m: EngineMessage, transfer: Transferable[] = []) => self.postMessage(m, transfer)
 
-/** gmsh-wasm is served as-is under <base>/gmsh/ (vite.config.ts): its pthread workers and .wasm resolve next to it. */
+/** gmsh-wasm's .wasm, joined from the parts vite.config.ts splits it into (static hosts cap file sizes). */
+async function wasmBytes(base: string): Promise<Uint8Array<ArrayBuffer>> {
+  const manifest = (await (await fetch(`${base}wasm.json`)).json()) as { bytes: number; parts: string[] }
+  const parts = await Promise.all(manifest.parts.map(async (p) => {
+    const res = await fetch(`${base}${p}`)
+    if (!res.ok) throw new Error(`Could not load the mesher (${p}: HTTP ${res.status})`)
+    return new Uint8Array(await res.arrayBuffer())
+  }))
+  const out = new Uint8Array(manifest.bytes)
+  let o = 0
+  for (const p of parts) { out.set(p, o); o += p.byteLength }
+  if (o !== manifest.bytes) throw new Error('Could not load the mesher (incomplete download)')
+  return out
+}
+
+/** gmsh-wasm is served as-is under <base>/gmsh/ (vite.config.ts): its pthread workers resolve next to it, and they get
+ * the compiled module from this instance, so only this one instantiation needs the joined bytes. */
 async function loadGmsh(): Promise<Gmsh> {
-  const url = new URL(`${import.meta.env.BASE_URL}gmsh/gmsh.mjs`, self.location.href).href
-  const mod = (await import(/* @vite-ignore */ url)) as { initialize: (o: object) => Promise<Gmsh> }
+  const base = new URL(`${import.meta.env.BASE_URL}gmsh/`, self.location.href).href
+  const [mod, bytes] = await Promise.all([
+    import(/* @vite-ignore */ `${base}gmsh.mjs`) as Promise<{ initialize: (o: object) => Promise<Gmsh> }>,
+    wasmBytes(base),
+  ])
   return mod.initialize({
+    instantiateWasm(imports: WebAssembly.Imports, receive: (instance: WebAssembly.Instance, module: WebAssembly.Module) => void) {
+      WebAssembly.instantiate(bytes, imports).then((r) => receive(r.instance, r.module), (e) => post({ type: 'error', error: `Could not start the mesher: ${e}` }))
+      return {}
+    },
     print: (line: string) => post({ type: 'gmsh', line }),
     printErr: (line: string) => post({ type: 'gmsh', line }),
   })

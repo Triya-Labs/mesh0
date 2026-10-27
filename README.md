@@ -46,7 +46,11 @@ The build is static files. gmsh-wasm is a pthreads build, so pages must be **cro
 * Hosts that cannot set headers (GitHub Pages) still work: the service worker adds them, and the app reloads itself
   once on the first visit.
 * First load downloads ~42 MB (gmsh-core.wasm is 41 MB, 12 MB gzipped); afterwards everything is served from
-  the service-worker cache.
+  the service-worker cache. The wasm ships as 20 MB parts (`dist/gmsh/wasm.json`), which the engine worker joins,
+  so no file exceeds host limits such as Cloudflare Pages' 25 MiB.
+* **Cloudflare Pages**: `.github/workflows/deploy.yml` builds and deploys on every push to `main` (project `mesh0`,
+  created on the first run). Add the repository secrets `CLOUDFLARE_API_TOKEN` (Account → Cloudflare Pages → Edit)
+  and `CLOUDFLARE_ACCOUNT_ID`, or run `npx wrangler pages deploy apps/web/dist --project-name=mesh0` by hand.
 
 ### With the meshing service
 
