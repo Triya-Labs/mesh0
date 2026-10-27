@@ -434,7 +434,13 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
 
     ipc.progress(10, "meshing", "Meshing")
     t_mesh = time.time()
-    gmsh.model.mesh.generate(3 if want_volume else 2)
+    try:
+        gmsh.model.mesh.generate(3 if want_volume else 2)
+    except Exception as e:
+        # gmsh raises a plain Exception ("HXT 3D mesh failed", PLC errors); main() rebuilds gmsh and may retry
+        if want_volume:
+            raise VolumeMeshError(str(e)) from e
+        raise
     if want_volume and gs.element_type == "hexahedral":
         # subdivision happens inside generate(); nothing else to do
         pass
@@ -589,7 +595,9 @@ def main(job_dir: str) -> None:
     warnings: list[str] = []
 
     # HXT is fastest but strict; when it fails the job is retried once with the classic Delaunay kernel
-    attempts: list[str | None] = [None, "delaunay"] if settings.global_settings.algorithm_3d == "hxt" else [None]
+    # (hex subdivision always meshes with Delaunay, see sizing.apply_global, so it has nothing to retry)
+    gs0 = settings.global_settings
+    attempts: list[str | None] = [None, "delaunay"] if gs0.algorithm_3d == "hxt" and gs0.element_type == "tetrahedral" else [None]
     for i, override in enumerate(attempts):
         current = settings if override is None else settings.model_copy(
             update={"global_settings": settings.global_settings.model_copy(update={"algorithm_3d": override})})

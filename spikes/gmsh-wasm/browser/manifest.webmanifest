@@ -1,0 +1,9 @@
+{
+  "name": "mesh0 gmsh-wasm spike",
+  "short_name": "mesh0 spike",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0b0f14",
+  "theme_color": "#0b0f14",
+  "icons": [{ "src": "../../../apps/web/public/mesh0.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

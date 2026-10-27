@@ -9,6 +9,17 @@
 - CalculiX `.inp` with sets and surfaces (node ordering verified), msh/vtk/unv/bdf.
 - Transparent pricing: published rates, pre-run estimate, metered receipt, ledger.
 - Dashboard, workspace UI, live job logs, tests, Docker packaging.
+- **PWA without a backend**: the workers ported to TypeScript on gmsh-wasm, IndexedDB persistence, service worker
+  (offline, installable, cross-origin isolation on any static host), parity tests against the Python workers,
+  Chromium end-to-end test online and offline.
+
+## Next (PWA)
+1. **Own the gmsh-wasm build**: pin gmsh 4.15/5.x + OCCT, fix OpenMP threading (no speed-up today, native gets
+   2.6x on 4 cores) and return typed arrays instead of JS arrays (6–9x slower than native on large meshes, doubles
+   memory).
+2. Keep one warm engine worker between jobs (module start ~0.5 s) and stream large M0B buffers.
+3. STEP labels: gmsh-wasm returns no XCAF names (`getEntityName` is empty), so named STEP bodies show as `Body N`.
+4. Optional cloud fallback for meshes beyond the in-browser limit (2.5 M elements) through the existing service.
 
 ## Next (mesher)
 1. **Virtual topology UI**: merge small faces / short edges from the Issues tab in one click (backend

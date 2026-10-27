@@ -1,0 +1,7 @@
+# Netlify / Cloudflare Pages: gmsh-wasm needs SharedArrayBuffer, i.e. a cross-origin isolated page.
+# (Hosts that cannot set headers still work: the service worker adds them after the first load.)
+/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
+/sw.js
+  Cache-Control: no-cache

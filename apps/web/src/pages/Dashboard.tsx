@@ -1,8 +1,8 @@
 import { clsx } from 'clsx'
-import { ArrowRight, Boxes, Coins, FileBox, Hexagon, Plus, Receipt, Sparkles, Trash2, Upload, Zap, Calculator, Clock } from 'lucide-react'
+import { ArrowRight, Boxes, Coins, Cpu, FileBox, Hexagon, Plus, Receipt, Sparkles, Trash2, Upload, Zap, Calculator, Clock, WifiOff } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
-import { api } from '../lib/api'
+import { api, isLocal } from '../lib/api'
 import { fmtBytes, fmtCredits, fmtDuration, fmtInt, fmtUsd, timeAgo } from '../lib/format'
 import type { Account, Project, Sample } from '../lib/types'
 import { Badge, Dialog, EmptyState, Spinner, Stat, TextField } from '../components/ui'
@@ -34,30 +34,32 @@ export function Dashboard() {
         <div className="flex items-center gap-2.5"><img src="/mesh0.svg" className="size-7 rounded-lg" alt="" /><span className="font-semibold text-[15px] tracking-tight">mesh0</span><Badge tone="accent">prototype</Badge></div>
         <nav className="flex items-center gap-1 ml-6">
           <button className={clsx('tab', tab === 'projects' && 'active')} onClick={() => setTab('projects')}>Projects</button>
-          <button className={clsx('tab', tab === 'usage' && 'active')} onClick={() => setTab('usage')}>Usage & pricing</button>
+          <button className={clsx('tab', tab === 'usage' && 'active')} onClick={() => setTab('usage')}>{isLocal ? 'Runs & storage' : 'Usage & pricing'}</button>
         </nav>
         <div className="flex-1" />
-        {account && <div className="flex items-center gap-2 text-[12.5px]"><Coins size={14} className="text-amber" /><span className="mono">{fmtCredits(account.balance_credits)}</span><span className="text-fg-4">≈ {fmtUsd(account.balance_credits * account.pricing.credit_usd)}</span></div>}
+        {isLocal && <Badge tone="success"><WifiOff size={11} className="inline -mt-0.5 mr-1" />works offline</Badge>}
+        {account && !isLocal && <div className="flex items-center gap-2 text-[12.5px]"><Coins size={14} className="text-amber" /><span className="mono">{fmtCredits(account.balance_credits)}</span><span className="text-fg-4">≈ {fmtUsd(account.balance_credits * account.pricing.credit_usd)}</span></div>}
         <button className="btn-primary" onClick={() => setOpen(true)}><Plus size={14} /> New project</button>
       </header>
 
       <main className="max-w-[1240px] mx-auto px-6 py-8">
-        {offline && <div className="mb-5 flex items-center justify-between rounded-lg border border-danger/40 bg-danger-soft px-4 py-2.5 text-[12.5px]"><span><b>Cannot reach the meshing service.</b> Start it with <span className="mono">make api</span> and retry.</span><button className="btn-secondary btn-sm" onClick={load}>Retry</button></div>}
+        {offline && isLocal && <div className="mb-5 rounded-lg border border-danger/40 bg-danger-soft px-4 py-2.5 text-[12.5px]"><b>This browser blocks local storage.</b> mesh0 keeps projects in IndexedDB; allow site data (or leave private browsing) and reload.</div>}
+        {offline && !isLocal && <div className="mb-5 flex items-center justify-between rounded-lg border border-danger/40 bg-danger-soft px-4 py-2.5 text-[12.5px]"><span><b>Cannot reach the meshing service.</b> Start it with <span className="mono">make api</span> and retry.</span><button className="btn-secondary btn-sm" onClick={load}>Retry</button></div>}
         {tab === 'projects' ? (
           <>
             <section className="grid grid-cols-1 lg:grid-cols-[1.4fr_1fr] gap-5 mb-10">
               <div className="card p-6 relative overflow-hidden">
                 <div className="absolute -right-16 -top-16 size-64 rounded-full bg-accent/10 blur-3xl pointer-events-none" />
-                <div className="text-[11px] uppercase tracking-[0.1em] text-accent font-semibold mb-2">Cloud FEA · Mesher</div>
-                <h1 className="text-[26px] font-semibold tracking-tight leading-tight max-w-[520px]">Industry-grade meshing in the browser, priced by the second.</h1>
-                <p className="text-fg-3 mt-2 max-w-[560px]">Upload a STEP file, inspect and heal the geometry, control sizing, inflation layers and named selections like you would in Ansys Meshing, and export a solver-ready CalculiX deck. Every job shows its cost before it runs and its receipt after.</p>
+                <div className="text-[11px] uppercase tracking-[0.1em] text-accent font-semibold mb-2">{isLocal ? 'FEA · Mesher · on your device' : 'Cloud FEA · Mesher'}</div>
+                <h1 className="text-[26px] font-semibold tracking-tight leading-tight max-w-[520px]">{isLocal ? 'Industry-grade meshing that runs entirely in your browser.' : 'Industry-grade meshing in the browser, priced by the second.'}</h1>
+                <p className="text-fg-3 mt-2 max-w-[560px]">Upload a STEP file, inspect and heal the geometry, control sizing, inflation layers and named selections like you would in Ansys Meshing, and export a solver-ready CalculiX deck. {isLocal ? 'gmsh and OpenCASCADE run on this device as WebAssembly: your geometry never leaves it, and it works offline.' : 'Every job shows its cost before it runs and its receipt after.'}</p>
                 <div className="flex items-center gap-2 mt-5">
                   <button className="btn-primary h-9" onClick={() => setOpen(true)}><Upload size={14} /> Upload geometry</button>
                   <button className="btn-secondary h-9" onClick={() => setOpen(true)}><Sparkles size={14} /> Start from a sample</button>
                 </div>
                 <div className="flex flex-wrap gap-1.5 mt-5 text-[11px]">{['STEP', 'IGES', 'BREP', 'STL', 'Tet / Hex / Shell', 'Linear & quadratic', 'Inflation layers', 'Named selections', 'CalculiX .inp', 'gmsh · OpenCASCADE'].map((t) => <span key={t} className="chip">{t}</span>)}</div>
               </div>
-              <PricingCard account={account} />
+              {isLocal ? <DeviceCard account={account} /> : <PricingCard account={account} />}
             </section>
 
             <div className="flex items-center justify-between mb-3">
@@ -82,7 +84,7 @@ export function Dashboard() {
                     <div className="grid grid-cols-3 gap-2">
                       <Stat label="Bodies" value={p.geometry?.stats?.bodies ?? '–'} />
                       <Stat label="Meshes" value={p.mesh_ids.length} />
-                      <Stat label="Spent" value={fmtCredits(p.credits_spent)} />
+                      {isLocal ? <Stat label="Updated" value={timeAgo(p.updated_at)} mono={false} /> : <Stat label="Spent" value={fmtCredits(p.credits_spent)} />}
                     </div>
                     <div className="flex items-center justify-between text-[11.5px]">
                       {p.geometry ? <Badge tone={p.geometry.status === 'ready' ? 'success' : p.geometry.status === 'failed' ? 'danger' : 'warning'}>{p.geometry.status}</Badge> : <Badge>empty</Badge>}
@@ -98,6 +100,30 @@ export function Dashboard() {
         )}
       </main>
       <NewProjectDialog open={open} onClose={() => setOpen(false)} samples={samples} onCreated={(id) => navigate(`/p/${id}`)} />
+    </div>
+  )
+}
+
+function DeviceCard({ account }: { account: Account | null }) {
+  const [health, setHealth] = useState<Awaited<ReturnType<typeof api.health>> | null>(null)
+  useEffect(() => { api.health().then(setHealth).catch(() => undefined) }, [])
+  const isolated = typeof self !== 'undefined' && self.crossOriginIsolated
+  return (
+    <div className="card p-5 flex flex-col gap-3">
+      <div className="flex items-center justify-between"><span className="section-title flex items-center gap-1.5"><Cpu size={12} /> Runs on this device</span><Badge tone="success">free · private</Badge></div>
+      <div className="grid grid-cols-2 gap-3">
+        <Stat label="Mesher" value={health ? `gmsh ${health.gmsh.split(' ')[0]}` : '…'} sub="OpenCASCADE 7.8 · WebAssembly" />
+        <Stat label="Cost" value="Free" sub="no meter, no account" />
+        <Stat label="Projects" value={account ? account.projects : '…'} sub={account ? `${fmtBytes(account.storage_bytes)} used in this browser, incl. the offline copy of the app` : ''} />
+        <Stat label="Offline" value={'serviceWorker' in navigator ? 'Ready' : 'Unavailable'} sub={isolated ? 'cross-origin isolated' : 'reload once to enable threads'} />
+      </div>
+      {account?.pricing.billing_charter && <ul className="text-[11.5px] text-fg-3 flex flex-col gap-0.5 list-disc pl-4">{account.pricing.billing_charter.map((r) => <li key={r}>{r}</li>)}</ul>}
+      <div className="text-[11px] text-fg-4">Typical quadratic tet meshes in a browser tab:</div>
+      <div className="grid grid-cols-3 gap-2">
+        {account?.pricing.examples?.map((e) => (
+          <div key={e.label} className="rounded-md border border-line-1 bg-bg-1 p-2 text-[11.5px]"><div className="text-fg-2 font-medium">{e.label}</div><div className="text-fg-4 flex items-center gap-1"><Clock size={10} /> ~{fmtDuration(e.seconds)}</div></div>
+        ))}
+      </div>
     </div>
   )
 }
@@ -137,7 +163,8 @@ function UsageTab({ account, projects }: { account: Account | null; projects: Pr
   return (
     <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-5">
       <div className="card">
-        <div className="panel-header">Ledger · every charge, itemised</div>
+        <div className="panel-header">{isLocal ? 'Runs on this device · every job, itemised' : 'Ledger · every charge, itemised'}</div>
+        {account.ledger.length === 0 && <div className="px-4 py-6 text-[12.5px] text-fg-4">No meshes generated yet.</div>}
         <div className="divide-y divide-line-1">
           {account.ledger.map((l) => (
             <div key={l.id} className="flex items-center gap-3 px-4 py-2.5 text-[12.5px]">
@@ -145,13 +172,21 @@ function UsageTab({ account, projects }: { account: Account | null; projects: Pr
               <div className="flex-1 min-w-0">
                 <div className="truncate">{l.description}</div>
                 <div className="text-[11px] text-fg-4">{new Date(l.at).toLocaleString()}{l.project_id && <> · <Link className="hover:text-accent" to={`/p/${l.project_id}`}>{projects.find((p) => p.id === l.project_id)?.name ?? l.project_id}</Link></>}
-                  {l.detail?.wall_seconds != null && <> · {fmtDuration(l.detail.wall_seconds as number)} × {String(l.detail.cores)} cores × {Number(l.detail.rate).toPrecision(3)} cr/core·s{l.detail.minimum_applied ? ` = ${Number(l.detail.metered_credits).toFixed(3)} cr, minimum applied` : ''}</>}</div>
+                  {l.detail?.wall_seconds != null && (isLocal ? <> · {fmtDuration(l.detail.wall_seconds as number)}</> : <> · {fmtDuration(l.detail.wall_seconds as number)} × {String(l.detail.cores)} cores × {Number(l.detail.rate).toPrecision(3)} cr/core·s{l.detail.minimum_applied ? ` = ${Number(l.detail.metered_credits).toFixed(3)} cr, minimum applied` : ''}</>)}</div>
               </div>
-              <span className={clsx('mono', l.credits < 0 ? 'text-fg-1' : 'text-success')}>{l.credits > 0 ? '+' : ''}{l.credits.toFixed(3)} cr</span>
+              {isLocal ? <span className="mono text-success">free</span> : <span className={clsx('mono', l.credits < 0 ? 'text-fg-1' : 'text-success')}>{l.credits > 0 ? '+' : ''}{l.credits.toFixed(3)} cr</span>}
             </div>
           ))}
         </div>
       </div>
+      {isLocal ? (
+        <div className="card p-5 text-[12.5px] text-fg-3 flex flex-col gap-2 self-start">
+          <div className="section-title flex items-center gap-1.5"><Cpu size={12} /> Local meshing</div>
+          <p>Every geometry import and mesh runs in a Web Worker in this tab, on gmsh {`5.0`} and OpenCASCADE compiled to WebAssembly. Nothing is uploaded and nothing is billed.</p>
+          <p>Projects, meshes and exports are kept in this browser ({fmtBytes(account.storage_bytes)} used, including the ~42 MB offline copy of the app). Clearing site data removes them; export the .inp / .msh files you want to keep.</p>
+          <p>Very large meshes are limited by the browser's memory (about 2.5 M elements).</p>
+        </div>
+      ) : (
       <div className="flex flex-col gap-4">
         <div className="card p-5 grid grid-cols-2 gap-4">
           <Stat label="Balance" value={fmtCredits(account.balance_credits)} sub={fmtUsd(account.balance_credits * account.pricing.credit_usd)} />
@@ -166,6 +201,7 @@ function UsageTab({ account, projects }: { account: Account | null; projects: Pr
           <p>Solver runs (CalculiX, later Code_Aster) will be billed the same way: core-seconds at a published rate, estimate first.</p>
         </div>
       </div>
+      )}
     </div>
   )
 }

@@ -1,0 +1,330 @@
+/** Geometry job: import -> heal -> topology report -> small-feature detection -> viewport tessellation
+ * (twin of worker/geometry_worker.py). */
+import type { BodyInfo, EdgeInfo, FaceInfo, GeometryTopology, HealingSettings, SmallFeature, VertexInfo } from '../lib/types.ts'
+import { DEFAULT_GLOBAL } from '../lib/types.ts'
+import { pack, type PackBuffer } from './binary.ts'
+import { bbox, boundary, entities, mass, uniqueAbsTags, type Emitter, type Gmsh } from './gmsh.ts'
+import { detectStepUnits, entityName, initGmsh, loadGeometry, modelBbox, type ImportNotes } from './geometryIo.ts'
+import { resolveSizes } from './sizing.ts'
+
+function center(gmsh: Gmsh, dim: number, tag: number): number[] {
+  try {
+    const c = gmsh.model.occ.getCenterOfMass(dim, tag)
+    return [c.x, c.y, c.z]
+  } catch {
+    const b = bbox(gmsh, dim, tag)
+    return [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2]
+  }
+}
+
+export function analyzeTopology(gmsh: Gmsh, filename: string, fmt: string, healing: HealingSettings, notes: ImportNotes, source?: Uint8Array): GeometryTopology {
+  const { bbox: box, diag } = modelBbox(gmsh)
+  const bodies: BodyInfo[] = []
+  const faces: FaceInfo[] = []
+  const edges: EdgeInfo[] = []
+  const vertices: VertexInfo[] = []
+  const bodyOfFace = new Map<number, number[]>()
+  const isCad = notes.source_kind === 'cad'
+
+  for (const [i, [d, t]] of entities(gmsh, 3).entries()) {
+    const ftags = uniqueAbsTags(boundary(gmsh, [[d, t]], false, false, false))
+    // combined=false: shared edges would cancel out in a combined boundary of a closed shell
+    const etags = uniqueAbsTags(boundary(gmsh, ftags.map((f) => [2, f]), false, false, false))
+    for (const f of ftags) bodyOfFace.set(f, [...(bodyOfFace.get(f) ?? []), t])
+    bodies.push({
+      tag: t,
+      name: entityName(gmsh, d, t, `Body ${i + 1}`),
+      volume: isCad ? mass(gmsh, 3, t) : 0.0,
+      area: isCad ? ftags.reduce((a, f) => a + mass(gmsh, 2, f), 0) : 0.0,
+      bbox: bbox(gmsh, d, t),
+      centroid: isCad ? center(gmsh, d, t) : [0, 0, 0],
+      face_tags: ftags,
+      edge_tags: etags,
+    })
+  }
+
+  for (const [d, t] of entities(gmsh, 2)) {
+    faces.push({
+      tag: t,
+      type: gmsh.model.getType(d, t).entityType,
+      area: isCad ? mass(gmsh, 2, t) : 0.0,
+      body_tags: bodyOfFace.get(t) ?? [],
+      edge_tags: uniqueAbsTags(boundary(gmsh, [[d, t]], false, false, false)),
+      bbox: bbox(gmsh, d, t),
+    })
+  }
+
+  for (const [d, t] of entities(gmsh, 1)) {
+    const adj = gmsh.model.getAdjacencies(d, t)
+    edges.push({ tag: t, type: gmsh.model.getType(d, t).entityType, length: isCad ? mass(gmsh, 1, t) : 0.0, face_tags: [...adj.upward], vertex_tags: [...adj.downward] })
+  }
+
+  for (const [d, t] of entities(gmsh, 0)) {
+    const up = gmsh.model.getAdjacencies(d, t).upward
+    const b = bbox(gmsh, d, t)
+    vertices.push({ tag: t, xyz: [b[0], b[1], b[2]], edge_tags: [...up] })
+  }
+
+  // ---- small feature detection -------------------------------------------------------
+  const thr = healing.small_feature_fraction * diag
+  const small: SmallFeature[] = []
+  const lengthByTag = new Map(edges.map((e) => [e.tag, e.length]))
+  if (isCad) {
+    for (const e of edges) {
+      if (e.length > 0 && e.length < thr) {
+        small.push({ kind: 'short_edge', dim: 1, tag: e.tag, value: e.length, threshold: thr,
+          hint: 'Short edge forces tiny elements nearby. Consider merging adjacent faces (virtual topology) or a local minimum size.' })
+      }
+    }
+    for (const f of faces) {
+      if (f.area <= 0) continue
+      const perim = f.edge_tags.reduce((a, et) => a + (lengthByTag.get(et) ?? 0), 0)
+      if (f.area < thr * thr) {
+        small.push({ kind: 'small_face', dim: 2, tag: f.tag, value: f.area, threshold: thr * thr,
+          hint: 'Very small face. It will be captured by small elements; merge it into a neighbour if it is not structurally relevant.' })
+      } else if (perim > 0 && f.area / (perim * perim) < 0.006) {
+        small.push({ kind: 'sliver_face', dim: 2, tag: f.tag, value: f.area / (perim * perim), threshold: 0.006,
+          hint: 'Sliver face (very high aspect ratio). Expect poorly shaped elements unless it is merged or refined.' })
+      }
+    }
+    for (const b of bodies) {
+      if (b.volume > 0 && b.volume < thr ** 3) {
+        small.push({ kind: 'tiny_body', dim: 3, tag: b.tag, value: b.volume, threshold: thr ** 3, hint: 'Tiny body; probably a modelling artefact.' })
+      }
+    }
+  }
+
+  // ---- suggested sizing: identical to the automatic sizing at the default fineness ----
+  const [suggMax, suggMin] = resolveSizes(DEFAULT_GLOBAL, diag)
+  const totalVolume = bodies.reduce((a, b) => a + b.volume, 0)
+  const suggested = {
+    max_size: round(suggMax, 4),
+    min_size: round(suggMin, 4),
+    curvature_normal_angle: DEFAULT_GLOBAL.curvature_normal_angle,
+    growth_rate: DEFAULT_GLOBAL.growth_rate,
+    estimated_elements_default: totalVolume > 0 ? Math.trunc(totalVolume / (0.14 * (suggMax * 0.65) ** 3)) : 0,
+  }
+
+  const isStep = fmt === '.step' || fmt === '.stp'
+  let units = isStep && source ? detectStepUnits(source) : null
+  const warningsExtra: string[] = []
+  if (units === null) {
+    units = 'mm'
+    if (isStep) warningsExtra.push('No length unit declared in the file; assuming millimetres.')
+  }
+  return {
+    source_filename: filename, format: fmt, units, bbox: box, diagonal: diag, bodies, faces, edges, vertices, small_features: small,
+    healing_applied: { ...healing },
+    stats: {
+      bodies: bodies.length, faces: faces.length, edges: edges.length, vertices: vertices.length,
+      volume: totalVolume, area: bodies.reduce((a, b) => a + b.area, 0),
+      small_features: small.length, fragmented: Boolean(notes.fragmented), source_kind: notes.source_kind,
+    },
+    suggested,
+    warnings: [...notes.warnings, ...warningsExtra],
+  }
+}
+
+/** Python's round(x, n) for display values (half-even differences are irrelevant at 4 decimals). */
+function round(x: number, n: number): number {
+  return Number(x.toFixed(n))
+}
+
+/** Map gmsh node tags to their position in the returned node list (np.argsort + searchsorted in Python). */
+function tagIndex(tags: number[]): Map<number, number> {
+  const m = new Map<number, number>()
+  for (let i = 0; i < tags.length; i++) m.set(tags[i], i)
+  return m
+}
+
+/** Coarse curvature-adapted surface mesh used only for display + picking. */
+export function tessellate(gmsh: Gmsh, diag: number): { buffers: Record<string, PackBuffer>; meta: Record<string, unknown> } {
+  gmsh.option.setNumber('Mesh.MeshSizeFromCurvature', 40)
+  gmsh.option.setNumber('Mesh.MeshSizeMax', diag / 30)
+  gmsh.option.setNumber('Mesh.MeshSizeMin', diag / 1500)
+  gmsh.option.setNumber('Mesh.MeshSizeExtendFromBoundary', 1)
+  gmsh.option.setNumber('Mesh.Algorithm', 6)
+  gmsh.option.setNumber('Mesh.ElementOrder', 1)
+  gmsh.option.setNumber('Mesh.Optimize', 0)
+  gmsh.model.mesh.generate(2)
+
+  const positions: Float32Array[] = []
+  const normals: Float32Array[] = []
+  const indices: Uint32Array[] = []
+  const faceOfVertex: Uint32Array[] = []
+  const faceRanges: { tag: number; start: number; count: number }[] = []
+  let vcount = 0
+  let icount = 0
+  for (const [, f] of entities(gmsh, 2)) {
+    let nodes: { nodeTags: number[]; coord: number[]; parametricCoord: number[] }
+    try {
+      nodes = gmsh.model.mesh.getNodes(2, f, true, true)
+    } catch {
+      continue
+    }
+    const nv = nodes.nodeTags.length
+    if (nv === 0) continue
+    const local = tagIndex(nodes.nodeTags)
+    const els = gmsh.model.mesh.getElements(2, f)
+    const tri: number[] = []
+    els.elementTypes.forEach((et, k) => {
+      const en = els.nodeTags[k]
+      if (et === 2) for (const n of en) tri.push(local.get(n)!)
+      else if (et === 3) {
+        for (let q = 0; q < en.length; q += 4) {
+          const [a, b, c, d] = [local.get(en[q])!, local.get(en[q + 1])!, local.get(en[q + 2])!, local.get(en[q + 3])!]
+          tri.push(a, b, c, a, c, d)
+        }
+      }
+    })
+    if (!tri.length) continue
+    // python orders quads' two halves after all triangles of the block: [q012 for all] + [q023 for all]
+    reorderQuadHalves(els, tri)
+    const coords = nodes.coord
+    // normals from parametrisation, oriented to agree with the triangle winding
+    let nrm: Float64Array
+    try {
+      const n = gmsh.model.getNormal(f, nodes.parametricCoord).normals
+      if (n.length !== coords.length) throw new Error('normal count')
+      nrm = Float64Array.from(n)
+    } catch {
+      nrm = new Float64Array(coords.length)
+    }
+    const nt = tri.length / 3
+    const acc = new Float64Array(coords.length)
+    let agree = 0
+    const fn = new Float64Array(nt * 3)
+    for (let t = 0; t < nt; t++) {
+      const i0 = tri[t * 3] * 3, i1 = tri[t * 3 + 1] * 3, i2 = tri[t * 3 + 2] * 3
+      const ax = coords[i1] - coords[i0], ay = coords[i1 + 1] - coords[i0 + 1], az = coords[i1 + 2] - coords[i0 + 2]
+      const bx = coords[i2] - coords[i0], by = coords[i2 + 1] - coords[i0 + 1], bz = coords[i2 + 2] - coords[i0 + 2]
+      const cx = ay * bz - az * by, cy = az * bx - ax * bz, cz = ax * by - ay * bx
+      fn[t * 3] = cx; fn[t * 3 + 1] = cy; fn[t * 3 + 2] = cz
+      // accumulate geometric normals for vertices lacking a parametric normal
+      for (const i of [i0, i1, i2]) { acc[i] += cx; acc[i + 1] += cy; acc[i + 2] += cz }
+    }
+    for (let v = 0; v < nv; v++) {
+      if (Math.hypot(nrm[v * 3], nrm[v * 3 + 1], nrm[v * 3 + 2]) < 1e-12) { nrm[v * 3] = acc[v * 3]; nrm[v * 3 + 1] = acc[v * 3 + 1]; nrm[v * 3 + 2] = acc[v * 3 + 2] }
+    }
+    for (let t = 0; t < nt; t++) {
+      for (let c = 0; c < 3; c++) {
+        let s = 0
+        for (let k = 0; k < 3; k++) s += nrm[tri[t * 3 + k] * 3 + c]
+        agree += fn[t * 3 + c] * s
+      }
+    }
+    const sign = agree < 0 ? -1 : 1
+    const n32 = new Float32Array(nv * 3)
+    for (let v = 0; v < nv; v++) {
+      const l = Math.hypot(nrm[v * 3], nrm[v * 3 + 1], nrm[v * 3 + 2]) || 1
+      for (let c = 0; c < 3; c++) n32[v * 3 + c] = (sign * nrm[v * 3 + c]) / l
+    }
+    positions.push(Float32Array.from(coords))
+    normals.push(n32)
+    indices.push(Uint32Array.from(tri, (x) => x + vcount))
+    faceOfVertex.push(new Uint32Array(nv).fill(f))
+    faceRanges.push({ tag: f, start: icount, count: tri.length })
+    vcount += nv
+    icount += tri.length
+  }
+
+  const edgePos: Float32Array[] = []
+  const edgeIds: Uint32Array[] = []
+  const edgeRanges: { tag: number; start: number; count: number }[] = []
+  let ecount = 0
+  for (const [, e] of entities(gmsh, 1)) {
+    const els = gmsh.model.mesh.getElements(1, e)
+    const seg: number[] = []
+    els.elementTypes.forEach((et, k) => { if (et === 1) for (const n of els.nodeTags[k]) seg.push(n) })
+    if (!seg.length) continue
+    const nodes = gmsh.model.mesh.getNodes(1, e, true, false)
+    const local = tagIndex(nodes.nodeTags)
+    const pts = new Float32Array(seg.length * 3)
+    seg.forEach((n, i) => { const j = local.get(n)! * 3; pts[i * 3] = nodes.coord[j]; pts[i * 3 + 1] = nodes.coord[j + 1]; pts[i * 3 + 2] = nodes.coord[j + 2] })
+    edgePos.push(pts)
+    edgeIds.push(new Uint32Array(seg.length).fill(e))
+    edgeRanges.push({ tag: e, start: ecount, count: seg.length })
+    ecount += seg.length
+  }
+
+  const vertPos: number[] = []
+  const vertTags: number[] = []
+  for (const [d, v] of entities(gmsh, 0)) {
+    const b = bbox(gmsh, d, v)
+    vertPos.push(b[0], b[1], b[2])
+    vertTags.push(v)
+  }
+
+  const cat = <T extends Float32Array | Uint32Array>(parts: T[], Ctor: { new (n: number): T }): T => {
+    const out = new Ctor(parts.reduce((a, p) => a + p.length, 0))
+    let o = 0
+    for (const p of parts) { out.set(p, o); o += p.length }
+    return out
+  }
+  const P = cat(positions, Float32Array)
+  const E = cat(edgePos, Float32Array)
+  const buffers: Record<string, PackBuffer> = {
+    positions: { data: P, shape: [P.length / 3, 3] },
+    normals: { data: cat(normals, Float32Array), shape: [P.length / 3, 3] },
+    indices: { data: cat(indices, Uint32Array), shape: [icount] },
+    faceId: { data: cat(faceOfVertex, Uint32Array), shape: [vcount] },
+    edgePositions: { data: E, shape: [E.length / 3, 3] },
+    edgeId: { data: cat(edgeIds, Uint32Array), shape: [ecount] },
+    vertexPositions: { data: Float32Array.from(vertPos), shape: [vertTags.length, 3] },
+    vertexTag: { data: Uint32Array.from(vertTags), shape: [vertTags.length] },
+  }
+  return { buffers, meta: { kind: 'tessellation', faces: faceRanges, edges: edgeRanges, triangles: Math.trunc(icount / 3) } }
+}
+
+/** The Python worker emits per element block: triangles, or for quads [all (0,1,2) halves] then [all (0,2,3) halves]. */
+function reorderQuadHalves(els: { elementTypes: number[]; nodeTags: number[][] }, tri: number[]): void {
+  if (!els.elementTypes.includes(3)) return
+  let o = 0
+  els.elementTypes.forEach((et, k) => {
+    const n = els.nodeTags[k].length
+    if (et === 2) { o += n; return }
+    if (et !== 3) return
+    const nq = n / 4
+    const block = tri.slice(o, o + nq * 6)
+    const first: number[] = []
+    const second: number[] = []
+    for (let q = 0; q < nq; q++) { first.push(...block.slice(q * 6, q * 6 + 3)); second.push(...block.slice(q * 6 + 3, q * 6 + 6)) }
+    tri.splice(o, nq * 6, ...first, ...second)
+    o += nq * 6
+  })
+}
+
+export interface GeometryInput { filename: string; source: Uint8Array; healing: HealingSettings; threads?: number }
+export interface GeometryOutput { topology: GeometryTopology; tessellation: ArrayBuffer; stats: GeometryTopology['stats']; units: string; triangles: number }
+
+/** Run the whole geometry job on an initialised-but-idle gmsh module. */
+export function runGeometry(gmsh: Gmsh, input: GeometryInput, emit: Emitter): GeometryOutput {
+  initGmsh(gmsh, input.threads ?? 1)
+  try {
+    gmsh.model.add('geometry')
+    emit.progress(5, 'import', `Importing ${input.filename}`)
+    const path = writeSource(gmsh, input.filename, input.source)
+    const notes = loadGeometry(gmsh, path, input.healing, emit)
+    for (const w of notes.warnings) emit.log(w, 'warning')
+    emit.progress(35, 'topology', 'Analysing topology')
+    const topo = analyzeTopology(gmsh, input.filename, notes.format, input.healing, notes, input.source)
+    emit.log(`Topology: ${topo.stats.bodies} bodies, ${topo.stats.faces} faces, ${topo.stats.edges} edges, ${topo.stats.small_features} small features flagged`)
+    emit.progress(55, 'tessellate', 'Tessellating for display')
+    const { buffers, meta } = tessellate(gmsh, topo.diagonal)
+    meta.bbox = topo.bbox
+    const tessellation = pack(buffers, meta)
+    emit.progress(100, 'done', 'Geometry ready')
+    return { topology: topo, tessellation, stats: topo.stats, units: topo.units, triangles: meta.triangles as number }
+  } finally {
+    try { gmsh.finalize() } catch { /* already finalised */ }
+  }
+}
+
+/** Stage the source file in gmsh's in-memory filesystem; the extension decides the importer. */
+export function writeSource(gmsh: Gmsh, filename: string, bytes: Uint8Array): string {
+  const m = /\.[^./\\]+$/.exec(filename)
+  const path = `/job/source${m ? m[0].toLowerCase() : ''}`
+  try { gmsh.FS.mkdirTree('/job') } catch { /* exists */ }
+  gmsh.FS.writeFile(path, bytes)
+  return path
+}

@@ -3,15 +3,18 @@
 mesh0 is a cloud FEA platform in the making. Its hero feature is an industry-standard mesher that runs in the
 browser: upload CAD, inspect and heal the geometry, control the mesh the way you would in Ansys Meshing or
 HyperMesh (global sizing, curvature capture, body/face/edge/vertex sizing, inflation layers, regions of
-influence, named selections), check element quality, and export a solver-ready CalculiX deck. Every job shows
-its cost before it runs and an itemised receipt after: **transparent pricing is the product**.
+influence, named selections), check element quality, and export a solver-ready CalculiX deck.
 
-This repository contains the working prototype:
+**The web app ships as a PWA with no backend**: gmsh and OpenCASCADE run in the browser as WebAssembly, one Web
+Worker per job; projects live in IndexedDB; a service worker makes it installable and fully offline. The same UI
+can still drive the Python meshing service (`VITE_BACKEND=server`), where every job shows its cost before it runs
+and an itemised receipt after.
 
 | Part | Stack | Path |
 | --- | --- | --- |
+| Web app (PWA) | Vite, React 19, TypeScript, Tailwind v4, react-three-fiber, zustand | `apps/web` |
+| In-browser engine | TypeScript port of the workers on **gmsh 5.0 / OpenCASCADE 7.8 (WebAssembly)** | `apps/web/src/engine`, `apps/web/src/local` |
 | Meshing service | Python 3.11+, FastAPI, **gmsh 4.15 / OpenCASCADE 7.8**, NumPy | `services/mesher` |
-| Web app | Vite, React 19, TypeScript, Tailwind v4, react-three-fiber, zustand | `apps/web` |
 | Docs | architecture, research notes, roadmap, open decisions | `docs/` |
 
 ![workspace](docs/images/workspace-mesh.png)
@@ -20,25 +23,47 @@ This repository contains the working prototype:
 | --- | --- | --- |
 | ![cad](docs/images/workspace-cad.png) | ![cut](docs/images/section-cut.png) | ![dash](docs/images/dashboard.png) |
 
-## Quick start
+## Quick start (PWA, no backend)
 
-Prerequisites: Python ≥ 3.11, Node ≥ 20. On Linux gmsh needs the OpenGL/X11 runtime libraries even headless:
+Prerequisite: Node ≥ 22.
+
+```bash
+cd apps/web && npm install
+npm run dev           # http://localhost:5173 — meshing runs in the browser
+npm run build         # static site in apps/web/dist: deploy to any static host (see "Deploying")
+```
+
+Open http://localhost:5173, click **New project**, pick a sample part (or drop your own STEP), then:
+*Global settings → Generate mesh*. Try a face sizing, an inflation control, a named selection and the section
+cut (`X`). Export the `.inp` from the mesh inspector. After the first visit it works offline and can be installed.
+
+### Deploying
+
+The build is static files. gmsh-wasm is a pthreads build, so pages must be **cross-origin isolated**:
+
+* Netlify / Cloudflare Pages: `dist/_headers` already sets `Cross-Origin-Opener-Policy: same-origin` and
+  `Cross-Origin-Embedder-Policy: require-corp`. Elsewhere, set those two headers on every response.
+* Hosts that cannot set headers (GitHub Pages) still work: the service worker adds them, and the app reloads itself
+  once on the first visit.
+* First load downloads ~42 MB (gmsh-core.wasm is 41 MB, 12 MB gzipped); afterwards everything is served from
+  the service-worker cache.
+
+### With the meshing service
+
+Prerequisites: Python ≥ 3.11. On Linux gmsh needs the OpenGL/X11 runtime libraries even headless:
 `apt-get install libglu1-mesa libgl1 libxrender1 libxcursor1 libxft2 libxinerama1`.
 
 ```bash
 make setup            # pip install + npm install + regenerate sample STEP parts
 make api              # meshing service on http://localhost:8000 (OpenAPI docs at /docs)
-make web              # web app on http://localhost:5173 (proxies /api to the service)
+make web-server       # web app on http://localhost:5173 (proxies /api to the service)
 ```
 
-Open http://localhost:5173, click **New project**, pick a sample part (or drop your own STEP), then:
-*Global settings → Generate mesh*. Try a face sizing, an inflation control, a named selection and the section
-cut (`X`). Export the `.inp` from the mesh inspector.
+Tests: `make test` (TypeScript typecheck, pytest, and the engine tests: the TypeScript engine on gmsh-wasm checked
+against the Python workers — identical topology reports, byte-identical .inp writer, statistically equal meshes) and
+`make test-e2e` (the built PWA in headless Chromium: sample → geometry → mesh → .inp, then again offline).
 
-Tests: `make test` (TypeScript typecheck + pytest: gmsh node-ordering self-check against gmsh's own writer,
-full pipeline on the sample parts, API flow).
-
-Single container: `make build && docker compose up --build` builds the web app and serves it from the API.
+Single container: `make docker` builds the service client of the web app and serves it from the API.
 
 ## What the prototype does
 
@@ -64,7 +89,7 @@ through the real volume elements, not just the skin).
 `*SURFACE, TYPE=ELEMENT` with correct S1…S6 face ids, gmsh→Abaqus node reordering for C3D10/C3D20/C3D15
 (verified against gmsh's own writer in the tests); plus `.msh`, `.vtk`, `.unv`, `.bdf`.
 
-**Transparent pricing** — published constants (`/api/pricing`): 1 credit = $0.01, meshing 12 credits per
+**Transparent pricing** (service mode; meshing in the PWA runs on the user's device and is free) — published constants (`/api/pricing`): 1 credit = $0.01, meshing 12 credits per
 core-hour ($0.12, billed per second), 1 credit floor per job, 500 free credits a month. A pre-run **estimate**
 (elements, nodes, time, credits) is produced by a fast surface-mesh probe and the same formula that bills the
 real job on measured wall-clock × cores. Every charge lands in an itemised ledger with seconds, cores and rate.
@@ -73,12 +98,16 @@ The research behind the numbers (every incumbent hides its unit price) is in [do
 ## Repository layout
 
 ```
-apps/web/                 React workspace + dashboard
-  src/lib                 API client, M0B binary parser, types mirroring the Python models
+apps/web/                 React workspace + dashboard (PWA)
+  src/engine              TypeScript twin of the Python workers on gmsh-wasm (geometry, sizing, mesh, quality, .inp, M0B)
+  src/local               in-browser backend: same API as the service, IndexedDB store, one engine Web Worker per job
+  src/sw.js               service worker template (precache incl. gmsh-wasm, cross-origin isolation headers)
+  src/lib                 API client (local or server), M0B binary parser, types mirroring the Python models
   src/store/workspace.ts  all workspace state (selection, settings draft, jobs, meshes, display)
   src/components/viewport CAD model with GPU highlight states + BVH picking, mesh skin, overlays
   src/components/workspace outline tree, inspector editors, generate/estimate card, dock, toolbar
   src/workers/cut.worker.ts interior section cut
+  tests/                  engine tests + parity with the Python workers (node --test), tests/e2e: PWA in Chromium
 services/mesher/
   mesh0_mesher/models.py  API contract (pydantic)
   mesh0_mesher/worker/    gmsh workers: geometry_io, geometry_worker, sizing, mesh_worker, quality, elements, inp_writer, binary
@@ -95,4 +124,6 @@ that still need an owner's answer.
 
 ## License
 
-Proprietary — © mesh0. gmsh is GPL-2+ and is used here as an unmodified separate process; see docs/DECISIONS.md.
+Proprietary — © mesh0. gmsh is GPL-2+. The service runs it as an unmodified separate process; **the PWA ships
+gmsh-wasm (gmsh and OpenCASCADE statically linked, GPL-2.0-or-later) to every visitor, which the separate-process
+argument does not cover** — see the open licensing question in docs/DECISIONS.md before a commercial launch.

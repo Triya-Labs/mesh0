@@ -1,11 +1,12 @@
 import { Calculator, Hexagon, Loader2, Square } from 'lucide-react'
 import { useEffect } from 'react'
+import { isLocal } from '../../lib/api'
 import { fmtCredits, fmtDuration, fmtInt, fmtUsd } from '../../lib/format'
 import { activeJob, useWorkspace } from '../../store/workspace'
 import { ProgressBar, Tooltip } from '../ui'
-import { useReducer } from 'react'
+import { useReducer, useState } from 'react'
 
-/** Transparent-cost "Generate" card: estimate before you pay, live meter while it runs. */
+/** Transparent-cost "Generate" card: estimate before you pay, live meter while it runs (local mode: free, on this device). */
 export function GenerateCard() {
   const topology = useWorkspace((s) => s.topology)
   const estimate = useWorkspace((s) => s.estimate)
@@ -32,18 +33,21 @@ export function GenerateCard() {
   return (
     <div className="border-t border-line-1 bg-bg-2 p-3 flex flex-col gap-2.5">
       <div className="flex items-center justify-between">
-        <span className="section-title flex items-center gap-1.5"><Calculator size={12} /> Cost estimate</span>
+        <span className="section-title flex items-center gap-1.5"><Calculator size={12} /> {isLocal ? 'Estimate' : 'Cost estimate'}</span>
         <button className="btn-ghost btn-sm" disabled={!ready || estimating} onClick={() => runEstimate()}>{estimating ? <Loader2 size={12} className="spin" /> : null} {estimateStale ? 'Re-estimate' : 'Refresh'}</button>
       </div>
       <div className={`grid grid-cols-4 gap-2 transition-opacity ${estimateStale && !estimating ? 'opacity-60' : ''}`}>
         <Cell label="Elements" value={estimate ? `~${fmtInt(estimate.elements)}` : '–'} />
         <Cell label="Nodes" value={estimate ? `~${fmtInt(estimate.nodes)}` : '–'} />
-        <Cell label="Time" value={estimate ? `~${fmtDuration(estimate.seconds)}` : '–'} sub={estimate ? `${estimate.cores} cores` : ''} />
-        <Cell label="Cost" value={estimate ? fmtCredits(estimate.credits) : '–'} sub={estimate ? fmtUsd(estimate.usd) : ''} accent />
+        <Cell label="Time" value={estimate ? `~${fmtDuration(estimate.seconds)}` : '–'} sub={estimate ? (isLocal ? 'this device' : `${estimate.cores} cores`) : ''} />
+        {isLocal
+          ? <Cell label="Cost" value={estimate ? 'Free' : '–'} sub={estimate ? `~${estimate.breakdown.memory_gb} GB RAM` : ''} accent />
+          : <Cell label="Cost" value={estimate ? fmtCredits(estimate.credits) : '–'} sub={estimate ? fmtUsd(estimate.usd) : ''} accent />}
       </div>
       {estimate?.warnings.map((w, i) => <div key={i} className="text-[11px] text-warning">{w}</div>)}
       {overBalance && <div className="text-[11px] text-danger">Estimated cost exceeds your balance of {fmtCredits(balance)}.</div>}
-      {estimate && (
+      {estimate && isLocal && <div className="text-[10.5px] text-fg-4">gmsh and OpenCASCADE run in this browser (WebAssembly): free, private, works offline.</div>}
+      {estimate && !isLocal && (
         <Tooltip label={`rate ${estimate.breakdown.rate_credits_per_core_second} cr / core·s · generation ${estimate.breakdown.generation}s · 2nd order ${estimate.breakdown.second_order}s · export ${estimate.breakdown.export}s`}>
           <div className="text-[10.5px] text-fg-4 cursor-help">Billed on actual wall-clock × cores. Estimate is an upper-ish bound; you pay the metered time.</div>
         </Tooltip>
@@ -52,7 +56,7 @@ export function GenerateCard() {
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between text-[12px]"><span className="text-fg-2">{job.message || job.phase}</span><span className="mono text-fg-3">{Math.round(job.progress)}%</span></div>
           <ProgressBar value={job.progress} />
-          <div className="flex items-center justify-between text-[11px] text-fg-4"><span>{job.cpu_cores} cores · <LiveMeter startedAt={job.started_at} cores={job.cpu_cores} rate={pricing?.mesh_credits_per_core_second ?? 12 / 3600} min={pricing?.mesh_min_credits ?? 1} /></span>
+          <div className="flex items-center justify-between text-[11px] text-fg-4"><span>{isLocal ? <>on this device · <Elapsed startedAt={job.started_at} /></> : <>{job.cpu_cores} cores · <LiveMeter startedAt={job.started_at} cores={job.cpu_cores} rate={pricing?.mesh_credits_per_core_second ?? 12 / 3600} min={pricing?.mesh_min_credits ?? 1} /></>}</span>
             <button className="btn-danger btn-sm" onClick={() => cancelJob(job.id)}><Square size={10} /> Cancel</button></div>
         </div>
       ) : (
@@ -73,6 +77,13 @@ function Cell({ label, value, sub, accent }: { label: string; value: string; sub
       {sub && <span className="text-[10.5px] text-fg-4 truncate">{sub}</span>}
     </div>
   )
+}
+
+function Elapsed({ startedAt }: { startedAt: string | null }) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 500); return () => clearInterval(t) }, [])
+  const s = startedAt ? (now - new Date(startedAt).getTime()) / 1000 : 0
+  return <span className="mono">{fmtDuration(Math.max(0, s))}</span>
 }
 
 function LiveMeter({ startedAt, cores, rate, min }: { startedAt: string | null; cores: number; rate: number; min: number }) {

@@ -1,0 +1,14 @@
+{
+  "name": "mesh0-gmsh-wasm-spike",
+  "private": true,
+  "type": "module",
+  "description": "Replays the native mesh0 worker gmsh call traces against gmsh-wasm (Node + browser)",
+  "scripts": {
+    "node": "node run-node.mjs out/native-mesh/trace.json",
+    "browser": "node run-browser.mjs",
+    "serve": "node serve.mjs"
+  },
+  "dependencies": {
+    "@loumalouomega/gmsh-wasm": "0.4.0"
+  }
+}

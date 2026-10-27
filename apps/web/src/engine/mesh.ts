@@ -1,0 +1,643 @@
+/** Mesh job: geometry -> settings -> gmsh -> quality/statistics -> viewer buffers -> solver exports
+ * (twin of worker/mesh_worker.py). */
+import type { MeshSettings, QualityMetric, WorstElement } from '../lib/types.ts'
+import { pack, type PackBuffer } from './binary.ts'
+import { CCX_SUPPORTED, FACES, FAMILY, FaceTable, GMSH_TYPES, sortedKey, toAbaqus } from './elements.ts'
+import { bbox, boundary, entities, flatten, tagsOf, uniqueAbsTags, type DimTag, type Emitter, type Gmsh } from './gmsh.ts'
+import { errorText, initGmsh, loadGeometry, modelBbox } from './geometryIo.ts'
+import { writeSource } from './geometry.ts'
+import { writeInp, type InpBlock } from './inpWriter.ts'
+import { computeMetrics, summarize, worstElements, type MetricArrays } from './quality.ts'
+import { applyGlobal, buildFields, layerHeights, type Sizes } from './sizing.ts'
+
+export const EXPORTS = { inp: 'mesh.inp', msh: 'mesh.msh', vtk: 'mesh.vtk', unv: 'mesh.unv', bdf: 'mesh.bdf' } as const
+export type ExportFormat = keyof typeof EXPORTS
+
+const MAX_LAYER_FRACTION = 0.08 // total layer thickness vs. the body's smallest extent; beyond this the offset surface self-intersects
+const NO_PARENT = 0xffffffff
+/** HXT in the WASM build occasionally leaves near-degenerate tets that native gmsh does not (see spikes/gmsh-wasm);
+ * a tetrahedral mesh whose worst tet is below this gamma is re-meshed with Delaunay. */
+export const SLIVER_GAMMA = 0.01
+
+/** The 3D mesher failed (or left slivers); gmsh's internal state must be rebuilt before another attempt. */
+export class VolumeMeshError extends Error {}
+
+export interface MeshInput {
+  filename: string
+  source: Uint8Array
+  settings: MeshSettings
+  mode: 'mesh' | 'estimate'
+  bodyNames: Record<number, string>
+  meshName: string
+  units?: string
+}
+
+export interface MeshResultSummary {
+  num_nodes: number; num_elements: number; element_counts: Record<string, number>; per_body: { tag: number; name: string; elements: number }[]
+  quality: QualityMetric[]; worst_elements: WorstElement[]; wall_seconds: number; mesh_seconds: number; cpu_cores: number; exports: string[]
+  warnings: string[]; bbox: number[]; dim: number; order: number; sizes: Sizes; skin_triangles: number
+  selections: { name: string; dim: number; count: number }[]
+}
+export interface RawEstimate { surface_elements: number; elements: number; nodes: number; volume: number; area: number; hmax: number; hmin: number }
+
+export type MeshOutput =
+  | { mode: 'mesh'; summary: MeshResultSummary; buffer: ArrayBuffer; inp: string[]; msh: Uint8Array | null; seconds: number }
+  | { mode: 'estimate'; estimate: RawEstimate; warnings: string[]; seconds: number }
+
+// ----------------------------------------------------------------------------------------------
+// helpers
+// ----------------------------------------------------------------------------------------------
+function entitySets(gmsh: Gmsh) {
+  return { face: new Set(tagsOf(gmsh, 2)), edge: new Set(tagsOf(gmsh, 1)), vol: new Set(tagsOf(gmsh, 3)), vertex: new Set(tagsOf(gmsh, 0)) }
+}
+
+/** Extrude true boundary layers *into* the body from selected faces.
+ * Returns {original volume: [replacement volumes]} and the control ids that fell back to graded refinement. */
+function prismLayers(gmsh: Gmsh, settings: MeshSettings, warnings: string[], emit: Emitter): { replaced: Map<number, number[]>; fallbacks: string[] } {
+  const replaced = new Map<number, number[]>()
+  const fallbacks: string[] = []
+  const controls = settings.inflation_controls.filter((c) => c.enabled && c.method === 'prism_layers')
+  if (!controls.length) return { replaced, fallbacks }
+  for (const v of tagsOf(gmsh, 3)) {
+    const vfaces = uniqueAbsTags(boundary(gmsh, [[3, v]], false, false, false))
+    let sel: number[] = []
+    let first: number | null = null, growth = 1, nlay = 1
+    const used: string[] = []
+    for (const c of controls) {
+      const bodyScoped = c.scope === 'body' && c.entities.some((e) => e.dim === 3 && e.tag === v)
+      const faceScoped = c.scope === 'faces' ? c.entities.filter((e) => e.dim === 2 && vfaces.includes(e.tag)).map((e) => e.tag) : []
+      if (!bodyScoped && !faceScoped.length) continue
+      sel = bodyScoped ? vfaces : [...sel, ...faceScoped]
+      used.push(c.id)
+      if (first === null) { first = c.first_layer_thickness; growth = c.growth_rate; nlay = c.num_layers }
+    }
+    sel = [...new Set(sel)].sort((a, b) => a - b)
+    if (!sel.length || first === null) continue
+    // faces shared with another body (conformal interfaces) cannot carry one-sided prism layers
+    const shared = sel.filter((f) => gmsh.model.getAdjacencies(2, f).upward.length > 1)
+    if (shared.length) {
+      warnings.push(`Body ${v}: ${shared.length} interface face(s) shared with another body were excluded from the inflation layers.`)
+      sel = sel.filter((f) => !shared.includes(f))
+      if (!sel.length) { fallbacks.push(...used); continue }
+    }
+    const whole = sel.length === vfaces.length
+    if (!whole) {
+      warnings.push(`Body ${v}: inflation on a subset of faces uses graded near-wall refinement (extruded prism layers need the whole body surface).`)
+      fallbacks.push(...used)
+      continue
+    }
+    const heights = layerHeights(first, growth, nlay)
+    const bb = bbox(gmsh, 3, v)
+    const extent = Math.min(bb[3] - bb[0], bb[4] - bb[1], bb[5] - bb[2])
+    if (heights[heights.length - 1] > MAX_LAYER_FRACTION * extent) {
+      warnings.push(`Body ${v}: total inflation thickness ${fmt4(heights[heights.length - 1])} exceeds ${Math.round(MAX_LAYER_FRACTION * 100)}% of the body's smallest extent ` +
+        `(${fmt4(extent)}); prism layers would self-intersect, so graded near-wall refinement was used instead.`)
+      fallbacks.push(...used)
+      continue
+    }
+    try {
+      // negative surface tags extrude along the inward normal (OCC solid faces point outward)
+      const ext: DimTag[] = []
+      const flat = gmsh.model.geo.extrudeBoundaryLayer(sel.flatMap((f) => [2, -f]), new Array(nlay).fill(1), heights, whole).outDimTags
+      for (let i = 0; i + 1 < flat.length; i += 2) ext.push([flat[i], flat[i + 1]])
+      const tops = ext.filter((e, i) => i < ext.length - 1 && e[0] === 2 && ext[i + 1][0] === 3)
+      const blVols = ext.filter((e) => e[0] === 3).map((e) => e[1])
+      gmsh.model.geo.synchronize()
+      gmsh.model.removeEntities([3, v], false)
+      const loopFaces = tops.map(([, t]) => t) // whole body: the layer tops close the core
+      const sl = gmsh.model.geo.addSurfaceLoop(loopFaces)
+      const nv = gmsh.model.geo.addVolume([sl])
+      gmsh.model.geo.synchronize()
+      replaced.set(v, [...blVols, nv])
+      emit.log(`Inflation: ${nlay} layers on ${sel.length} face(s) of body ${v} (prisms)`)
+    } catch (e) {
+      warnings.push(`Body ${v}: prism layers failed (${errorText(e)}); graded near-wall refinement was used instead.`)
+      emit.log(`Inflation failed on body ${v}: ${errorText(e)}`, 'warning')
+      fallbacks.push(...used)
+    }
+  }
+  return { replaced, fallbacks }
+}
+
+/** Python's "{:.4g}" for the messages above. */
+function fmt4(x: number): string {
+  return String(Number(x.toPrecision(4)))
+}
+
+interface Groups {
+  bodies: { tag: number; name: string; physical: number; volumes: number[] }[]
+  selections: { name: string; dim: number; tags: number[] }[]
+}
+
+function physicalGroups(gmsh: Gmsh, settings: MeshSettings, bodyNames: Record<number, string>, replaced: Map<number, number[]>, warnings: string[]): Groups {
+  gmsh.model.removePhysicalGroups([])
+  const groups: Groups = { bodies: [], selections: [] }
+  const bodyTags = new Set(tagsOf(gmsh, 3))
+  const assigned = new Set<number>()
+  for (const [orig, name] of Object.entries(bodyNames)) {
+    const o = Number(orig)
+    const tags = (replaced.get(o) ?? [o]).filter((t) => bodyTags.has(t))
+    if (!tags.length) continue
+    const pg = gmsh.model.addPhysicalGroup(3, tags, -1, `Body_${name}`)
+    groups.bodies.push({ tag: o, name, physical: pg, volumes: tags })
+    tags.forEach((t) => assigned.add(t))
+  }
+  for (const t of [...bodyTags].sort((a, b) => a - b)) {
+    if (assigned.has(t)) continue
+    const pg = gmsh.model.addPhysicalGroup(3, [t], -1, `Body_${t}`)
+    groups.bodies.push({ tag: t, name: `Body ${t}`, physical: pg, volumes: [t] })
+  }
+  for (const sel of settings.named_selections) {
+    const bydim = new Map<number, number[]>()
+    for (const e of sel.entities) bydim.set(e.dim, [...(bydim.get(e.dim) ?? []), e.tag])
+    for (const [dim, all] of bydim) {
+      const existing = new Set(tagsOf(gmsh, dim))
+      const tags = all.filter((t) => existing.has(t))
+      if (!tags.length) { warnings.push(`Named selection '${sel.name}': entities no longer exist after healing`); continue }
+      gmsh.model.addPhysicalGroup(dim, tags, -1, sel.name)
+      groups.selections.push({ name: sel.name, dim, tags })
+    }
+  }
+  return groups
+}
+
+interface Block { gmshType: number; ccx: string; tags: number[]; conn: Int32Array; nn: number; nc: number; dim: number; offset: number }
+
+/** Nodes (sorted by tag, compact 0-based ids) and element blocks (3D if present else 2D). */
+function collectMesh(gmsh: Gmsh): { coords: Float64Array; lut: Int32Array; blocks: Block[]; dim: number } {
+  const { nodeTags, coord } = gmsh.model.mesh.getNodes(-1, -1, false, false)
+  const order = Array.from(nodeTags.keys()).sort((a, b) => nodeTags[a] - nodeTags[b])
+  const coords = new Float64Array(nodeTags.length * 3)
+  let maxTag = 0
+  for (const t of nodeTags) if (t > maxTag) maxTag = t
+  // dense lookup table: compact id = position in sorted tags (tags are near-contiguous)
+  const lut = new Int32Array(maxTag + 1).fill(-1)
+  order.forEach((src, i) => {
+    coords[i * 3] = coord[src * 3]; coords[i * 3 + 1] = coord[src * 3 + 1]; coords[i * 3 + 2] = coord[src * 3 + 2]
+    lut[nodeTags[src]] = i
+  })
+  const dim = entities(gmsh, 3).length && gmsh.model.mesh.getElements(3, -1).elementTypes.length ? 3 : 2
+  const els = gmsh.model.mesh.getElements(dim, -1)
+  const blocks: Block[] = []
+  els.elementTypes.forEach((et, k) => {
+    if (!(et in GMSH_TYPES)) return
+    const [ccx, , nn, nc] = GMSH_TYPES[et]
+    const nd = els.nodeTags[k]
+    const conn = new Int32Array(nd.length)
+    for (let i = 0; i < nd.length; i++) conn[i] = lut[nd[i]]
+    blocks.push({ gmshType: et, ccx, tags: els.elementTags[k], conn, nn, nc, dim, offset: 0 })
+  })
+  // order: tets, hexes, wedges, pyramids, then 2D (stable, like Python's list.sort)
+  const rank: Record<number, number> = { 4: 0, 11: 0, 5: 1, 17: 1, 12: 1, 6: 2, 18: 2, 13: 2, 7: 3, 19: 3, 14: 3 }
+  blocks.sort((a, b) => (rank[a.gmshType] ?? 9) - (rank[b.gmshType] ?? 9))
+  let off = 0
+  for (const b of blocks) { b.offset = off; off += b.tags.length }
+  return { coords, lut, blocks, dim }
+}
+
+function corners(b: Block): Int32Array {
+  if (b.nc === b.nn) return b.conn
+  const E = b.tags.length
+  const out = new Int32Array(E * b.nc)
+  for (let e = 0; e < E; e++) for (let k = 0; k < b.nc; k++) out[e * b.nc + k] = b.conn[e * b.nn + k]
+  return out
+}
+
+interface Skin { tris: Uint32Array; face: Uint32Array; elem: Uint32Array; flag: Uint8Array }
+
+/** Boundary faces of the volume mesh -> triangles, parent element, local face, geometric face tag. */
+function skin(gmsh: Gmsh, blocks: Block[], dim: number, lut: Int32Array): { skin: Skin; faceElements: Map<number, [number, number][]> } {
+  let table: FaceTable | null = null
+  let faceParent = new Int32Array(0)
+  let faceLocal = new Int8Array(0)
+  if (dim === 3) {
+    const total = blocks.reduce((a, b) => a + b.tags.length * FACES[FAMILY[b.gmshType]].length, 0)
+    table = new FaceTable(total)
+    faceParent = new Int32Array(total)
+    faceLocal = new Int8Array(total)
+    let idx = 0
+    for (const b of blocks) {
+      const faces = FACES[FAMILY[b.gmshType]]
+      for (let e = 0; e < b.tags.length; e++) {
+        const base = e * b.nn
+        for (let k = 0; k < faces.length; k++) {
+          const ids = faces[k].map((c) => b.conn[base + c] + 1) // 1-based for hashing (0 = padding)
+          const [p, q, r, s] = sortedKey(ids)
+          table.add(p, q, r, s, idx)
+          faceParent[idx] = b.offset + e
+          faceLocal[idx] = k
+          idx++
+        }
+      }
+    }
+  }
+
+  // map geometric faces -> boundary faces using the 2D elements of each surface entity
+  const tris: number[] = [], triFace: number[] = [], triElem: number[] = [], triFlag: number[] = []
+  const faceElements = new Map<number, [number, number][]>()
+  for (const [, f] of entities(gmsh, 2)) {
+    const els = gmsh.model.mesh.getElements(2, f)
+    els.elementTypes.forEach((et, k) => {
+      if (!(et in GMSH_TYPES)) return
+      const nn = GMSH_TYPES[et][2], nc = GMSH_TYPES[et][3]
+      const nd = els.nodeTags[k]
+      const cs: number[][] = []
+      const par: number[] = []
+      const loc: number[] = []
+      for (let i = 0; i < nd.length; i += nn) {
+        const c = Array.from({ length: nc }, (_, j) => lut[nd[i + j]])
+        if (table) {
+          const [p, q, r, s] = sortedKey(c.map((x) => x + 1))
+          const slot = table.find(p, q, r, s)
+          if (slot < 0 || table.count[slot] !== 1) continue // interior interface between bodies: not part of the skin
+          const fi = table.first[slot]
+          cs.push(c); par.push(faceParent[fi]); loc.push(faceLocal[fi])
+        } else {
+          cs.push(c); par.push(NO_PARENT); loc.push(0)
+        }
+      }
+      if (!cs.length) return
+      if (nc === 3) {
+        for (let i = 0; i < cs.length; i++) { tris.push(...cs[i]); triFlag.push(0); triFace.push(f); triElem.push(par[i]) }
+      } else {
+        for (let i = 0; i < cs.length; i++) { tris.push(cs[i][0], cs[i][1], cs[i][2]); triFlag.push(1); triFace.push(f); triElem.push(par[i]) }
+        for (let i = 0; i < cs.length; i++) { tris.push(cs[i][0], cs[i][2], cs[i][3]); triFlag.push(2); triFace.push(f); triElem.push(par[i]) }
+      }
+      const list = faceElements.get(f) ?? []
+      for (let i = 0; i < cs.length; i++) list.push([par[i], loc[i]])
+      faceElements.set(f, list)
+    })
+  }
+  return {
+    skin: { tris: Uint32Array.from(tris), face: Uint32Array.from(triFace), elem: Uint32Array.from(triElem), flag: Uint8Array.from(triFlag) },
+    faceElements,
+  }
+}
+
+/** Volume and area from OCC when available, else from the surface mesh (divergence theorem). */
+function volumeAndArea(gmsh: Gmsh): { V: number; A: number } {
+  const vols = tagsOf(gmsh, 3)
+  const faces = tagsOf(gmsh, 2)
+  try {
+    const V = vols.reduce((a, v) => a + gmsh.model.occ.getMass(3, v).mass, 0)
+    const A = faces.reduce((a, f) => a + gmsh.model.occ.getMass(2, f).mass, 0) || 1.0
+    return { V, A }
+  } catch { /* discrete geometry: fall back to the surface mesh */ }
+  const { nodeTags, coord } = gmsh.model.mesh.getNodes(-1, -1, false, false)
+  const local = new Map<number, number>()
+  nodeTags.forEach((t, i) => local.set(t, i))
+  let V = 0, A = 0
+  const els = gmsh.model.mesh.getElements(2, -1)
+  els.elementTypes.forEach((et, k) => {
+    const info = GMSH_TYPES[et]
+    if (!info || info[3] !== 3) return
+    const nn = info[2]
+    const nd = els.nodeTags[k]
+    for (let i = 0; i < nd.length; i += nn) {
+      const [a, b, c] = [local.get(nd[i])! * 3, local.get(nd[i + 1])! * 3, local.get(nd[i + 2])! * 3]
+      const ux = coord[b] - coord[a], uy = coord[b + 1] - coord[a + 1], uz = coord[b + 2] - coord[a + 2]
+      const vx = coord[c] - coord[a], vy = coord[c + 1] - coord[a + 1], vz = coord[c + 2] - coord[a + 2]
+      const cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx
+      A += Math.hypot(cx, cy, cz) / 2
+      V += (coord[a] * cx + coord[a + 1] * cy + coord[a + 2] * cz) / 6
+    }
+  })
+  return { V: Math.abs(V), A: A || 1.0 }
+}
+
+/** Cheap estimate from the surface mesh: N3D ~ k * V * (T/A)^1.5 for a size-graded tet mesh. */
+function estimateFromSurface(gmsh: Gmsh, settings: MeshSettings): Omit<RawEstimate, 'hmax' | 'hmin'> {
+  const T = gmsh.model.mesh.getElements(2, -1).elementTags.reduce((a, t) => a + t.length, 0)
+  const { V, A } = volumeAndArea(gmsh)
+  const gs = settings.global_settings
+  let nEl: number, nNodes: number
+  if (gs.element_type.startsWith('surface') || V <= 0) {
+    nEl = T
+    nNodes = Math.trunc(T * (gs.element_order === 1 ? 0.55 : 2.1))
+  } else {
+    // calibrated on gmsh HXT meshes (bracket, housing, flange at several sizes); interior coarsening: surface
+    // refinement does not extend to the core
+    const nTet = Math.max(T, Math.trunc(1.13 * V * (T / A) ** 1.5))
+    if (gs.element_type === 'hexahedral') {
+      nEl = nTet * 4
+      nNodes = Math.trunc(nEl * (gs.element_order === 1 ? 1.1 : 4.2))
+    } else {
+      nEl = nTet
+      nNodes = Math.trunc(nEl * (gs.element_order === 1 ? 0.27 : 1.45))
+    }
+  }
+  return { surface_elements: T, elements: Math.trunc(nEl), nodes: nNodes, volume: V, area: A }
+}
+
+/** Sorted unique pairs (np.unique(axis=0)). */
+function uniquePairs(list: [number, number][]): [number, number][] {
+  const s = list.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1])
+  return s.filter((p, i) => i === 0 || p[0] !== s[i - 1][0] || p[1] !== s[i - 1][1])
+}
+
+// ----------------------------------------------------------------------------------------------
+// main
+// ----------------------------------------------------------------------------------------------
+function run(gmsh: Gmsh, input: MeshInput, settingsIn: MeshSettings, warnings: string[], tStart: number, emit: Emitter, checkSlivers: boolean): MeshOutput {
+  let settings = settingsIn
+  const gs = settings.global_settings
+  gmsh.model.add('mesh')
+  emit.progress(2, 'import', `Importing ${input.filename}`)
+  const path = writeSource(gmsh, input.filename, input.source)
+  const notes = loadGeometry(gmsh, path, settings.healing, emit)
+  warnings.push(...notes.warnings)
+  const { bbox: box, diag } = modelBbox(gmsh)
+
+  // restrict to selected bodies
+  if (settings.bodies.length) {
+    const keep = new Set(settings.bodies)
+    const drop = entities(gmsh, 3).filter(([, t]) => !keep.has(t))
+    if (drop.length) gmsh.model.removeEntities(flatten(drop), true)
+  }
+  const hasVolume = entities(gmsh, 3).length > 0
+  const wantVolume = (gs.element_type === 'tetrahedral' || gs.element_type === 'hexahedral') && hasVolume
+  if ((gs.element_type === 'tetrahedral' || gs.element_type === 'hexahedral') && !hasVolume) warnings.push('No solid body available; generating a surface mesh instead.')
+
+  for (const vt of settings.virtual_topology) {
+    try {
+      gmsh.model.mesh.setCompound(vt.dim, vt.tags)
+    } catch (e) {
+      warnings.push(`Virtual topology '${vt.name}' ignored: ${errorText(e)}`)
+    }
+  }
+
+  const sizes = applyGlobal(gmsh, gs, diag, wantVolume, settings)
+  if (gs.quad_recombine_surface && wantVolume) warnings.push('Quad surface recombination is ignored for volume meshes: it would create pyramid elements that CalculiX cannot read.')
+  let sets = entitySets(gmsh)
+  emit.log(`Global size: max ${fmt4(sizes.hmax)}, min ${fmt4(sizes.hmin)} (model diagonal ${fmt4(diag)})`)
+  if (sizes.effective_min < sizes.hmin) emit.log(`Minimum size lowered to ${fmt4(sizes.effective_min)} so that local controls are honoured`)
+  // stale references after a re-import are reported before any compute is spent
+  const existing = (dim: number) => ({ 0: sets.vertex, 1: sets.edge, 2: sets.face, 3: sets.vol } as Record<number, Set<number>>)[dim] ?? new Set<number>()
+  for (const sel of settings.named_selections) {
+    const missing = sel.entities.filter((e) => !existing(e.dim).has(e.tag))
+    if (missing.length) warnings.push(`Named selection '${sel.name}': ${missing.length} entit${missing.length === 1 ? 'y' : 'ies'} no longer exist (geometry was re-imported).`)
+  }
+  for (const c of settings.sizing_controls) {
+    if (c.enabled && c.entities.some((e) => !existing(e.dim).has(e.tag))) warnings.push(`Sizing '${c.name}' refers to entities that no longer exist.`)
+  }
+
+  if (input.mode === 'estimate') {
+    warnings.push(...buildFields(gmsh, settings, sizes.hmax, sizes.hmin, sets.face, sets.edge, sets.vol, sets.vertex))
+    emit.progress(20, 'estimate', 'Surface meshing for estimate')
+    gmsh.option.setNumber('Mesh.ElementOrder', 1)
+    gmsh.model.mesh.generate(2)
+    const est = { ...estimateFromSurface(gmsh, settings), hmax: sizes.hmax, hmin: sizes.hmin }
+    emit.progress(100, 'done', 'Estimate ready')
+    return { mode: 'estimate', estimate: est, warnings, seconds: (performance.now() - tStart) / 1000 }
+  }
+
+  let replaced = new Map<number, number[]>()
+  const order = gs.element_order
+  if (wantVolume && settings.inflation_controls.some((c) => c.enabled && c.method === 'prism_layers')) {
+    if (gs.element_type === 'hexahedral') {
+      warnings.push('Prism inflation layers are not combined with hexahedral subdivision; layers skipped.')
+    } else {
+      emit.progress(8, 'surface', 'Surface meshing before inflation layers')
+      gmsh.option.setNumber('Mesh.ElementOrder', 1)
+      gmsh.model.mesh.generate(2)
+      const r = prismLayers(gmsh, settings, warnings, emit)
+      replaced = r.replaced
+      if (r.fallbacks.length) {
+        // graded refinement for the controls that could not be extruded
+        settings = { ...settings, inflation_controls: settings.inflation_controls.map((c) => (r.fallbacks.includes(c.id) ? { ...c, method: 'graded_refinement' } : c)) }
+      }
+      gmsh.option.setNumber('Mesh.ElementOrder', order)
+      if (replaced.size && order === 2) {
+        // curved mid-side nodes in thin extruded layers invert elements and stall the high-order optimiser
+        gmsh.option.setNumber('Mesh.SecondOrderLinear', 1)
+        gmsh.option.setNumber('Mesh.HighOrderOptimize', 0)
+        warnings.push('Quadratic elements with inflation layers use straight mid-side nodes (no curved-element optimisation).')
+      }
+    }
+  }
+
+  // size fields after the layer step so that body-scoped controls follow the replacement volumes
+  sets = entitySets(gmsh)
+  warnings.push(...buildFields(gmsh, settings, sizes.hmax, sizes.hmin, sets.face, sets.edge, sets.vol, sets.vertex, replaced))
+  const groups = physicalGroups(gmsh, settings, input.bodyNames, replaced, warnings)
+
+  emit.progress(10, 'meshing', 'Meshing')
+  const tMesh = performance.now()
+  try {
+    gmsh.model.mesh.generate(wantVolume ? 3 : 2)
+  } catch (e) {
+    // gmsh reports HXT failures ("HXT 3D mesh failed", PLC errors) as plain errors; the caller rebuilds gmsh and may retry
+    if (wantVolume) throw new VolumeMeshError(errorText(e))
+    throw e
+  }
+  const meshSeconds = (performance.now() - tMesh) / 1000
+  emit.progress(72, 'quality', 'Computing quality metrics')
+
+  const { coords, lut, blocks, dim } = collectMesh(gmsh)
+  if (!blocks.length) throw new Error('Mesher produced no elements')
+  if (wantVolume) {
+    for (const v of tagsOf(gmsh, 3)) {
+      if (gmsh.model.mesh.getElements(3, v).elementTypes.length === 0) warnings.push(`Volume ${v} produced no elements (open shell or failed boundary recovery); check the geometry for gaps.`)
+    }
+  }
+  const metric = computeMetrics(gmsh, blocks.map((b) => ({ gmshType: b.gmshType, tags: b.tags, corners: corners(b), nc: b.nc })), order, coords)
+  const arrays: MetricArrays = metric.arrays
+  warnings.push(...metric.warnings)
+  if (checkSlivers) {
+    let slivers = 0
+    for (const b of blocks) {
+      if (b.gmshType !== 4 && b.gmshType !== 11) continue
+      for (let i = b.offset; i < b.offset + b.tags.length; i++) if (arrays.gamma[i] < SLIVER_GAMMA) slivers++
+    }
+    if (slivers) throw new VolumeMeshError(`left ${slivers} near-degenerate tetrahedr${slivers === 1 ? 'on' : 'a'} with gamma < ${SLIVER_GAMMA}`)
+  }
+  const nElem = blocks.reduce((a, b) => a + b.tags.length, 0)
+  // centroids on corner nodes
+  const cent = new Float64Array(nElem * 3)
+  const typeNames: string[] = new Array(nElem)
+  for (const b of blocks) {
+    for (let e = 0; e < b.tags.length; e++) {
+      const g = b.offset + e
+      typeNames[g] = b.ccx
+      for (let k = 0; k < b.nc; k++) {
+        const n = b.conn[e * b.nn + k] * 3
+        cent[g * 3] += coords[n]; cent[g * 3 + 1] += coords[n + 1]; cent[g * 3 + 2] += coords[n + 2]
+      }
+      cent[g * 3] /= b.nc; cent[g * 3 + 1] /= b.nc; cent[g * 3 + 2] /= b.nc
+    }
+  }
+  const quality = summarize(arrays)
+  const worst = worstElements(arrays, cent, typeNames)
+
+  emit.progress(80, 'skin', 'Extracting surface skin')
+  const { skin: sk, faceElements } = skin(gmsh, blocks, dim, lut)
+
+  // element -> body index
+  const elemBody = new Uint16Array(nElem)
+  const perBody: { tag: number; name: string; elements: number }[] = []
+  if (dim === 3) {
+    const index = new Map<number, number>()
+    for (const b of blocks) b.tags.forEach((t, i) => index.set(t, b.offset + i))
+    groups.bodies.forEach((g, bi) => {
+      let count = 0
+      for (const v of g.volumes) {
+        for (const tags of gmsh.model.mesh.getElements(3, v).elementTags) {
+          for (const t of tags) {
+            const gi = index.get(t)
+            if (gi === undefined) continue
+            elemBody[gi] = bi
+            count++
+          }
+        }
+      }
+      perBody.push({ tag: g.tag, name: g.name, elements: count })
+    })
+  }
+
+  emit.progress(86, 'export', 'Writing solver files')
+  const exports: string[] = []
+  // --- CalculiX deck ---
+  const inpBlocks: InpBlock[] = []
+  let first = 1
+  for (const b of blocks) {
+    const ab = toAbaqus(b.conn, b.nn, b.gmshType)
+    const conn = new Int32Array(ab.conn.length)
+    for (let i = 0; i < conn.length; i++) conn[i] = ab.conn[i] + 1
+    inpBlocks.push({ ccx: b.ccx, conn, width: ab.width, elset: `ALL_${b.ccx}`, firstId: first })
+    first += b.tags.length
+  }
+  const elsets = new Map<string, number[]>()
+  groups.bodies.forEach((g, bi) => {
+    const ids: number[] = []
+    for (let i = 0; i < nElem; i++) if (elemBody[i] === bi) ids.push(i + 1)
+    elsets.set(`BODY_${g.name}`, ids)
+  })
+  const nodeSets = new Map<string, number[]>()
+  const surfaces = new Map<string, [number, number][]>()
+  for (const s of groups.selections) {
+    const ids = new Set<number>()
+    for (const t of s.tags) for (const n of gmsh.model.mesh.getNodes(s.dim, t, true, false).nodeTags) ids.add(lut[n] + 1)
+    nodeSets.set(s.name, [...ids].sort((a, b) => a - b))
+    if (s.dim === 2 && dim === 3) {
+      const fe = s.tags.flatMap((t) => faceElements.get(t) ?? []).filter(([e]) => e !== NO_PARENT)
+      if (s.tags.some((t) => faceElements.has(t))) surfaces.set(s.name, uniquePairs(fe).map(([e, l]) => [e + 1, l + 1]))
+    }
+    if (s.dim === 3) {
+      const tagsSet = new Set(s.tags)
+      const selIdx = new Set(groups.bodies.map((g, bi) => (tagsSet.has(g.tag) || g.volumes.some((v) => tagsSet.has(v)) ? bi : -1)).filter((bi) => bi >= 0))
+      if (selIdx.size) {
+        const ids: number[] = []
+        for (let i = 0; i < nElem; i++) if (selIdx.has(elemBody[i])) ids.push(i + 1)
+        elsets.set(s.name, ids)
+      }
+    }
+  }
+  const written = new Uint8Array(nElem + 1)
+  for (const ib of inpBlocks) if (CCX_SUPPORTED.has(ib.ccx)) written.fill(1, ib.firstId, ib.firstId + ib.conn.length / ib.width)
+  for (const [k, v] of elsets) elsets.set(k, v.filter((id) => written[id]))
+  for (const [k, v] of surfaces) surfaces.set(k, v.filter(([e]) => written[e]))
+  const deck = writeInp({
+    heading: `mesh0 - ${input.meshName || 'mesh'} - ${input.filename}`, nodes: coords, blocks: inpBlocks, nodeSets, elementSets: elsets, surfaces, units: input.units || 'mm',
+  })
+  exports.push('inp')
+  if (deck.skippedTypes.length) warnings.push(`Element types not supported by CalculiX were left out of the .inp: ${deck.skippedTypes.join(', ')}`)
+  // --- gmsh master file (binary); vtk/unv/bdf are derived from it on demand (see exportMesh) ---
+  gmsh.option.setNumber('Mesh.SaveAll', 1)
+  gmsh.option.setNumber('Mesh.Binary', 1)
+  gmsh.option.setNumber('Mesh.MshFileVersion', 4.1)
+  let msh: Uint8Array | null = null
+  try {
+    gmsh.write('/job/mesh.msh')
+    msh = gmsh.FS.readFile('/job/mesh.msh') as Uint8Array
+    exports.push('msh', 'vtk', 'unv', 'bdf')
+  } catch (e) {
+    warnings.push(`Export msh failed: ${errorText(e)}`)
+  }
+
+  emit.progress(94, 'pack', 'Packing viewer buffers')
+  const buffers: Record<string, PackBuffer> = { nodes: { data: Float32Array.from(coords), shape: [coords.length / 3, 3] } }
+  const typeMeta = []
+  for (const b of blocks) {
+    const name = `conn_${b.gmshType}`
+    buffers[name] = { data: Uint32Array.from(corners(b)), shape: [b.tags.length, b.nc] }
+    typeMeta.push({ gmsh_type: b.gmshType, ccx: b.ccx, count: b.tags.length, corners: b.nc, nodes_per_element: b.nn, offset: b.offset, buffer: name, dim: b.dim })
+  }
+  for (const [k, a] of Object.entries(arrays)) {
+    // np.nan_to_num(a, nan=0.0, posinf=1e6, neginf=-1e6)
+    buffers[`q_${k}`] = { data: Float32Array.from(a, (v) => (Number.isNaN(v) ? 0 : v === Infinity ? 1e6 : v === -Infinity ? -1e6 : v)), shape: [a.length] }
+  }
+  buffers.elemBody = { data: elemBody, shape: [nElem] }
+  buffers.skinTris = { data: sk.tris, shape: [sk.tris.length / 3, 3] }
+  buffers.skinFace = { data: sk.face, shape: [sk.face.length] }
+  buffers.skinElem = { data: sk.elem, shape: [sk.elem.length] }
+  buffers.skinFlag = { data: sk.flag, shape: [sk.flag.length] }
+  const elementCounts: Record<string, number> = {}
+  for (const b of blocks) elementCounts[b.ccx] = (elementCounts[b.ccx] ?? 0) + b.tags.length
+  const wall = (performance.now() - tStart) / 1000
+  const meta = {
+    kind: 'mesh', dim, order, types: typeMeta, num_nodes: coords.length / 3, num_elements: nElem, bbox: box, bodies: perBody, skin_triangles: sk.tris.length / 3,
+  }
+  const buffer = pack(buffers, meta)
+  const summary: MeshResultSummary = {
+    num_nodes: coords.length / 3, num_elements: nElem, element_counts: elementCounts, per_body: perBody, quality, worst_elements: worst,
+    wall_seconds: round3(wall), mesh_seconds: round3(meshSeconds), cpu_cores: gs.threads, exports, warnings, bbox: box, dim, order, sizes,
+    skin_triangles: sk.tris.length / 3, selections: groups.selections.map((s) => ({ name: s.name, dim: s.dim, count: s.tags.length })),
+  }
+  emit.progress(100, 'done', `${nElem.toLocaleString('en-US')} elements, ${(coords.length / 3).toLocaleString('en-US')} nodes`)
+  return { mode: 'mesh', summary, buffer, inp: deck.text, msh, seconds: wall }
+}
+
+function round3(x: number): number {
+  return Math.round(x * 1000) / 1000
+}
+
+/** Run a mesh or estimate job. HXT is fastest but strict: when it fails, or leaves slivers, the job is retried once with
+ * Delaunay (hex subdivision always meshes with Delaunay, see sizing.applyGlobal, so it has nothing to retry). */
+export function runMesh(gmsh: Gmsh, input: MeshInput, emit: Emitter): MeshOutput {
+  const tStart = performance.now()
+  const settings = input.settings
+  const warnings: string[] = []
+  const gs0 = settings.global_settings
+  const attempts: (MeshSettings['global_settings']['algorithm_3d'] | null)[] = gs0.algorithm_3d === 'hxt' && gs0.element_type === 'tetrahedral' ? [null, 'delaunay'] : [null]
+  for (const [i, override] of attempts.entries()) {
+    const current = override === null ? settings : { ...settings, global_settings: { ...settings.global_settings, algorithm_3d: override } }
+    initGmsh(gmsh, current.global_settings.threads, 4)
+    gmsh.option.setNumber('General.Terminal', 1) // gmsh's own log lines are relayed to the job log
+    try {
+      return run(gmsh, input, current, warnings, tStart, emit, i + 1 < attempts.length && input.mode === 'mesh')
+    } catch (e) {
+      if (e instanceof VolumeMeshError && i + 1 < attempts.length) {
+        const msg = `HXT could not mesh this geometry (${e.message}); retrying with the Delaunay algorithm.`
+        // warnings collected by the failed attempt are re-collected by the next one
+        warnings.length = 0
+        warnings.push(msg)
+        emit.log(msg, 'warning')
+        emit.progress(10, 'meshing', 'Retrying with Delaunay')
+        continue
+      }
+      if (e instanceof VolumeMeshError) throw new Error(`Volume meshing failed: ${e.message}`)
+      throw e
+    } finally {
+      try { gmsh.finalize() } catch { /* already finalised */ }
+    }
+  }
+  throw new Error('unreachable')
+}
+
+/** Derive vtk/unv/bdf from the binary .msh master (twin of worker/export_worker.py). */
+export function exportMesh(gmsh: Gmsh, msh: Uint8Array, format: Exclude<ExportFormat, 'inp' | 'msh'>): Uint8Array {
+  gmsh.initialize()
+  gmsh.option.setNumber('General.Terminal', 0)
+  try {
+    try { gmsh.FS.mkdirTree('/job') } catch { /* exists */ }
+    gmsh.FS.writeFile('/job/mesh.msh', msh)
+    gmsh.open('/job/mesh.msh')
+    gmsh.option.setNumber('Mesh.SaveAll', 1)
+    gmsh.option.setNumber('Mesh.Binary', 0)
+    gmsh.write(`/job/${EXPORTS[format]}`)
+    return gmsh.FS.readFile(`/job/${EXPORTS[format]}`) as Uint8Array
+  } finally {
+    gmsh.finalize()
+  }
+}
+

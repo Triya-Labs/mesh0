@@ -1,6 +1,6 @@
-import { Download, Layers, Ruler, Tag, Trash2, Crosshair, RefreshCw, Hexagon, AlertTriangle, Sparkles, Upload } from 'lucide-react'
+import { Download, Layers, Loader2, Ruler, Tag, Trash2, Crosshair, RefreshCw, Hexagon, AlertTriangle, Sparkles, Upload } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { api } from '../../lib/api'
+import { api, isLocal } from '../../lib/api'
 import { ENTITY_LABEL, ENTITY_PLURAL, fmtBytes, fmtCredits, fmtDuration, fmtInt, fmtNum, timeAgo } from '../../lib/format'
 import type { GlobalMeshSettings, HealingSettings, InflationControl, NamedSelection, RefinementRegion, SizingControl } from '../../lib/types'
 import { useWorkspace } from '../../store/workspace'
@@ -284,7 +284,7 @@ function GlobalPanel() {
         <Toggle checked={gs.optimize_netgen} onChange={(v) => updateGlobal({ optimize_netgen: v })} label="Netgen optimizer (slower, better)" />
         {gs.element_order === 2 && gs.element_type !== 'hexahedral' && <Field label="Curved element optimization"><Select value={gs.high_order_optimize} onChange={(v) => updateGlobal({ high_order_optimize: v })} options={[{ value: 'optimization', label: 'Local optimization (fast)' }, { value: 'fast_curving', label: 'Fast curving' }, { value: 'elastic_optimization', label: 'Elastic + optimization (slow)' }, { value: 'elastic', label: 'Elastic analogy' }, { value: 'none', label: 'None' }]} /></Field>}
         <Field label="Smoothing steps" inline><NumberField value={gs.smoothing_steps} onChange={(v) => updateGlobal({ smoothing_steps: Math.round(v) })} step={1} min={0} max={20} width="w-28" /></Field>
-        <Field label="Threads" hint={`CPU cores for the meshing job; billed per core-second. This server allows up to ${maxThreads}.`} inline><NumberField value={gs.threads} onChange={(v) => updateGlobal({ threads: Math.max(1, Math.min(maxThreads, Math.round(v))) })} step={1} min={1} max={maxThreads} width="w-28" /></Field>
+        {!isLocal && <Field label="Threads" hint={`CPU cores for the meshing job; billed per core-second. This server allows up to ${maxThreads}.`} inline><NumberField value={gs.threads} onChange={(v) => updateGlobal({ threads: Math.max(1, Math.min(maxThreads, Math.round(v))) })} step={1} min={1} max={maxThreads} width="w-28" /></Field>}
       </Collapsible>
     </div>
   )
@@ -442,6 +442,20 @@ function SelectionPanel({ c }: { c: NamedSelection }) {
   )
 }
 
+function ExportButton({ projectId, meshId, fmt, label }: { projectId: string; meshId: string; fmt: string; label: string }) {
+  const [busy, setBusy] = useState(false)
+  const toast = useWorkspace((s) => s.toast)
+  const save = async () => {
+    setBusy(true)
+    try { await api.download(projectId, meshId, fmt) } catch (e) { toast({ kind: 'error', title: `Export ${fmt} failed`, detail: (e as Error).message }) } finally { setBusy(false) }
+  }
+  return (
+    <button className={`btn-secondary btn-sm justify-start ${fmt === 'inp' ? 'col-span-2 border-accent/40' : ''}`} onClick={save} disabled={busy} data-export={fmt}>
+      {busy ? <Loader2 size={12} className="spin" /> : <Download size={12} />} {label}
+    </button>
+  )
+}
+
 function MeshPanel({ id }: { id: string }) {
   const m = useWorkspace((s) => s.meshes.find((x) => x.id === id))
   const projectId = useWorkspace((s) => s.projectId)
@@ -455,7 +469,7 @@ function MeshPanel({ id }: { id: string }) {
   const sicn = m.quality.find((q) => q.name === 'element_quality') ?? m.quality.find((q) => q.name === 'sicn')
   return (
     <div>
-      <Header title={m.name} subtitle={`${timeAgo(m.created_at)} · ${fmtDuration(m.wall_seconds)} on ${m.cpu_cores} cores · ${fmtCredits(m.cost_credits)}`} icon={<Hexagon size={15} />}
+      <Header title={m.name} subtitle={isLocal ? `${timeAgo(m.created_at)} · ${fmtDuration(m.wall_seconds)} on this device` : `${timeAgo(m.created_at)} · ${fmtDuration(m.wall_seconds)} on ${m.cpu_cores} cores · ${fmtCredits(m.cost_credits)}`} icon={<Hexagon size={15} />}
         actions={<button className="icon-btn hover:text-danger" title="Delete mesh" onClick={() => { if (confirm(`Delete mesh "${m.name}"?`)) void deleteMesh(m.id) }}><Trash2 size={13} /></button>} />
       <div className="flex flex-col gap-3">
         {activeMeshId !== m.id && <button className="btn-primary w-full" onClick={() => openMesh(m.id)}>Show in viewport</button>}
@@ -464,7 +478,7 @@ function MeshPanel({ id }: { id: string }) {
           <Stat label="Elements" value={fmtInt(m.num_elements)} sub={Object.entries(m.element_counts).map(([k, v]) => `${k} ${fmtInt(v)}`).join(' · ')} />
           <Stat label="Nodes" value={fmtInt(m.num_nodes)} sub={gs.element_order === 2 ? 'quadratic' : 'linear'} />
           <Stat label="Min element quality" value={sicn ? fmtNum(sicn.min, 3) : '–'} sub={sicn ? `${fmtInt(sicn.below_threshold)} below ${sicn.threshold}` : ''} />
-          <Stat label="Cost" value={fmtCredits(m.cost_credits)} sub={m.metered_credits != null && m.cost_credits > m.metered_credits ? `min. applied · metered ${fmtCredits(m.metered_credits)}` : `${m.wall_seconds.toFixed(1)} s × ${m.cpu_cores} cores`} />
+          {isLocal ? <Stat label="Runtime" value={fmtDuration(m.wall_seconds)} sub={`meshing ${fmtDuration(m.mesh_seconds ?? 0)} · free`} /> : <Stat label="Cost" value={fmtCredits(m.cost_credits)} sub={m.metered_credits != null && m.cost_credits > m.metered_credits ? `min. applied · metered ${fmtCredits(m.metered_credits)}` : `${m.wall_seconds.toFixed(1)} s × ${m.cpu_cores} cores`} />}
         </div>
         {m.warnings.length > 0 && <div className="flex flex-col gap-1">{m.warnings.map((w, i) => <div key={i} className="text-[11.5px] text-warning flex gap-1.5"><AlertTriangle size={12} className="shrink-0 mt-0.5" />{w}</div>)}</div>}
         <div>
@@ -480,7 +494,7 @@ function MeshPanel({ id }: { id: string }) {
           <div className="section-title mb-1.5">Export</div>
           <div className="grid grid-cols-2 gap-1.5">
             {[['inp', 'CalculiX / Abaqus .inp'], ['msh', 'gmsh .msh 4.1'], ['vtk', 'VTK legacy'], ['unv', 'Ideas UNV'], ['bdf', 'Nastran BDF']].filter(([fmt]) => m.exports.includes(fmt)).map(([fmt, label]) => (
-              <a key={fmt} className={`btn-secondary btn-sm justify-start ${fmt === 'inp' ? 'col-span-2 border-accent/40' : ''}`} href={api.exportUrl(projectId, m.id, fmt)} download><Download size={12} /> {label}</a>
+              <ExportButton key={fmt} projectId={projectId} meshId={m.id} fmt={fmt} label={label} />
             ))}
           </div>
           <div className="text-[11px] text-fg-4 mt-1.5">The .inp carries node/element sets per body and named selection plus element-face surfaces, ready for *BOUNDARY, *CLOAD and *DSLOAD cards.</div>

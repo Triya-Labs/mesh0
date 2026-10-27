@@ -1,0 +1,100 @@
+/** End-to-end: the production build in headless Chromium, with no meshing service anywhere.
+ * Build first (npm run build); run with npm run test:e2e. Screenshots land in test-results/. */
+import assert from 'node:assert/strict'
+import { mkdirSync, readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { after, before, test } from 'node:test'
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright'
+import { preview, type PreviewServer } from 'vite'
+const WEB = resolve(import.meta.dirname, '../..')
+const SHOTS = resolve(WEB, 'test-results')
+mkdirSync(SHOTS, { recursive: true })
+
+let server: PreviewServer
+let browser: Browser
+let context: BrowserContext
+let page: Page
+let url: string
+const errors: string[] = []
+
+before(async () => {
+  server = await preview({ root: WEB, preview: { port: 4179, strictPort: true, host: '127.0.0.1' }, logLevel: 'warn' })
+  url = `http://127.0.0.1:4179/`
+  browser = await chromium.launch()
+  context = await browser.newContext({ acceptDownloads: true, viewport: { width: 1440, height: 900 } })
+  page = await context.newPage()
+  page.on('pageerror', (e) => errors.push(e.message))
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
+})
+
+after(async () => {
+  await browser?.close()
+  await new Promise<void>((r) => server?.httpServer.close(() => r()))
+})
+
+async function waitForToast(title: string, timeout = 180_000) {
+  await page.getByText(title, { exact: true }).first().waitFor({ timeout })
+}
+
+async function download(fmt: string): Promise<string> {
+  const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 120_000 }), page.locator(`[data-export="${fmt}"]`).click()])
+  return readFileSync((await dl.path())!, 'utf8')
+}
+
+test('the app is a cross-origin isolated, installable PWA', async () => {
+  await page.goto(url)
+  await page.getByText('Industry-grade meshing that runs entirely in your browser.').waitFor()
+  assert.equal(await page.evaluate(() => self.crossOriginIsolated), true)
+  // the service worker installs and precaches the app, gmsh-wasm and the samples
+  await page.evaluate(() => navigator.serviceWorker.ready)
+  const cached = await page.evaluate(async () => {
+    const keys = await caches.keys()
+    const c = await caches.open(keys.find((k) => k.startsWith('mesh0-'))!)
+    return (await c.keys()).map((r) => new URL(r.url).pathname)
+  })
+  for (const p of ['/', '/gmsh/gmsh-core.wasm', '/gmsh/gmsh.mjs', '/samples/bracket.step', '/manifest.webmanifest', '/icons/icon-512.png']) assert.ok(cached.includes(p), p)
+  const manifest = await (await page.request.get(`${url}manifest.webmanifest`)).json()
+  assert.equal(manifest.display, 'standalone')
+  assert.ok(manifest.icons.some((i: { sizes: string }) => i.sizes === '512x512'))
+})
+
+test('sample project: geometry, estimate, mesh and .inp export, all in the browser', async () => {
+  await page.getByRole('button', { name: 'New project' }).first().click()
+  await page.getByRole('button', { name: /^Bracket/ }).click()
+  await page.getByRole('button', { name: 'Create project' }).click()
+  await page.waitForURL(/\/p\/prj_/)
+  await waitForToast('Geometry ready')
+  await page.getByText('units mm · 1 bodies · 14 faces').waitFor()
+  // the estimate runs automatically once the geometry is ready
+  await page.getByText('Free', { exact: true }).waitFor({ timeout: 120_000 })
+  await page.screenshot({ path: resolve(SHOTS, 'pwa-geometry.png') })
+  await page.getByRole('button', { name: /Generate mesh/ }).click()
+  await waitForToast('Mesh generated')
+  await page.getByText(/C3D10 \d/).first().waitFor()
+  await page.screenshot({ path: resolve(SHOTS, 'pwa-mesh.png') })
+  const deck = await download('inp')
+  assert.ok(deck.startsWith('*HEADING\nmesh0 - Mesh 1 - bracket.step'))
+  assert.ok(deck.includes('*ELEMENT, TYPE=C3D10, ELSET=ALL_C3D10'))
+  assert.ok(deck.includes('*ELSET, ELSET=BODY_BODY_1'))
+  const vtk = await download('vtk') // derived from the .msh master by a worker on first request
+  assert.ok(vtk.startsWith('# vtk DataFile'))
+})
+
+test('offline: projects persist and meshing still works without a network', async () => {
+  await context.setOffline(true)
+  await page.goto(url)
+  await page.getByText('Bracket', { exact: true }).first().waitFor()
+  await page.getByText('Bracket', { exact: true }).first().click()
+  await page.waitForURL(/\/p\/prj_/)
+  await page.getByText('units mm · 1 bodies · 14 faces').waitFor({ timeout: 60_000 })
+  await page.getByRole('button', { name: /Generate mesh/ }).click()
+  await waitForToast('Mesh generated')
+  await page.screenshot({ path: resolve(SHOTS, 'pwa-offline-mesh.png') })
+  const deck = await download('inp')
+  assert.ok(deck.includes('*ELEMENT, TYPE=C3D10'))
+  await context.setOffline(false)
+})
+
+test('no page errors', () => {
+  assert.deepEqual(errors.filter((e) => !/favicon|Failed to load resource/.test(e)), [])
+})

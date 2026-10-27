@@ -10,7 +10,7 @@ COPY services/mesher/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY services/mesher/ ./
-# optional: a built web app at /app/web-dist is served by the API
+# optional: the service client of the web app (make build-server) at /app/web-dist is served by the API
 COPY apps/web/dist/ /app/web-dist/
 ENV MESH0_WEB_DIST=/app/web-dist MESH0_DATA_DIR=/data
 VOLUME ["/data"]

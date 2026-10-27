@@ -1,0 +1,20 @@
+{
+  "name": "mesh0 — FEA mesher",
+  "short_name": "mesh0",
+  "description": "Industry-grade finite-element meshing in the browser: gmsh and OpenCASCADE run on your device as WebAssembly, offline.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0b0f14",
+  "theme_color": "#0b0f14",
+  "categories": ["productivity", "utilities"],
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/mesh0.svg", "sizes": "any", "type": "image/svg+xml" }
+  ],
+  "file_handlers": [
+    { "action": "/", "accept": { "model/step": [".step", ".stp"], "model/iges": [".iges", ".igs"], "model/stl": [".stl"] } }
+  ]
+}

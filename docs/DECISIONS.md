@@ -18,6 +18,11 @@ product owner should confirm.
 | Persistence | JSON files per project in the prototype | Keeps the prototype dependency-free; `store.py` is the single swap point for Postgres/S3. |
 | Multi-body | Fragment on import (conformal, shared faces) by default, switchable | Conformal meshes are what most structural assemblies want; contact-based (non-conformal) workflows can turn it off per project. |
 
+| Delivery | **PWA without a backend** is the default build: the Python workers are ported to TypeScript (`apps/web/src/engine`) on gmsh-wasm, projects live in IndexedDB, a service worker makes it offline-capable; `VITE_BACKEND=server` keeps the FastAPI service as an option | The owner asked to ship the app with WASM. The spike in `spikes/gmsh-wasm` showed every gmsh/OCC call the workers make works in WASM with identical topology and statistically equal meshes; the engine tests keep the two implementations in lockstep. |
+| Pricing in the PWA | Local meshing is **free**: no credits, no meter; the UI shows run time and memory instead of cost, and the ledger records runs at 0 credits | There is nothing to meter when the user's CPU does the work, and any client-side counter can be bypassed. The service keeps its pricing for cloud jobs. |
+| HXT in the browser | Single browser thread; HXT result with near-degenerate tets (gamma < 0.01) is re-meshed with Delaunay; HXT failures retry with Delaunay (also fixed in the service) | gmsh-wasm's OpenMP threads give no speed-up and its HXT sometimes leaves slivers that native gmsh does not (spike). |
+| In-browser limits | 2.5 M elements, 200 MB uploads | wasm32 caps a module at 4 GB; measured browser memory is ~2.5–4 KB per element. |
+
 ## Open questions for the owner
 1. **Pricing numbers** — the rates are placeholders. What is the target gross margin and the infrastructure
    cost per core-hour? Should there be a monthly plan with included credits in addition to pay-as-you-go?
@@ -28,3 +33,13 @@ product owner should confirm.
 5. **Data residency / retention** — how long are geometries and meshes kept; EU-only hosting?
 6. **Branding** — the "mesh0" name and the cyan/amber dark theme are provisional.
 7. **GPL review** — confirm the "gmsh as a separate process" boundary with legal before commercial launch.
+8. **GPL and the PWA (blocking for a proprietary launch)** — the PWA distributes gmsh-wasm, a GPL-2.0-or-later
+   binary with gmsh and OpenCASCADE statically linked, to every visitor, and the app's code calls it in the same
+   page. The separate-process argument does not obviously apply. Options: publish the web app under the GPL, buy
+   gmsh's commercial licence from its authors, or get counsel's opinion that the Web Worker + message-passing
+   boundary is sufficient.
+9. **Business model of the PWA** — local meshing cannot be billed per second. Licence/subscription for the app,
+   free local meshing with paid cloud solving, or a hybrid (local up to N elements, cloud beyond)?
+10. **gmsh-wasm supply chain** — the WASM build is a third-party package (`@loumalouomega/gmsh-wasm` 0.4.0, gmsh
+    5.0 dev, pinned). Own the build (pin gmsh + OCCT, fix OpenMP threading and the typed-array marshalling) before
+    relying on it in production.

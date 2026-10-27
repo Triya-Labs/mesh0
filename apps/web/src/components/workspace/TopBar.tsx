@@ -1,8 +1,8 @@
 import { clsx } from 'clsx'
-import { ArrowLeft, Coins, PanelLeft, PanelRight, Share2, Zap } from 'lucide-react'
+import { ArrowLeft, Coins, Cpu, PanelLeft, PanelRight, Share2, Zap } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
-import { api } from '../../lib/api'
+import { api, isLocal } from '../../lib/api'
 import { fmtCredits, fmtDuration } from '../../lib/format'
 import type { Account } from '../../lib/types'
 import { activeJob, useWorkspace } from '../../store/workspace'
@@ -20,6 +20,7 @@ export function TopBar() {
   useEffect(() => { setName(project?.name ?? '') }, [project?.name])
   useEffect(() => {
     let alive = true
+    if (isLocal) return
     const load = () => api.account().then((a) => alive && setAccount(a)).catch(() => undefined)
     load()
     const t = setInterval(load, 8000)
@@ -49,12 +50,18 @@ export function TopBar() {
           {running && <div className="w-24 h-1 rounded-full bg-bg-5 overflow-hidden"><div className="h-full bg-accent transition-[width]" style={{ width: `${job.progress}%` }} /></div>}
         </div>
       )}
-      <Tooltip label={account ? `${account.plan} · 1 credit = $${account.pricing.credit_usd.toFixed(2)}` : 'Credits'}>
+      {isLocal ? (
+        <Tooltip label="gmsh and OpenCASCADE run in this browser (WebAssembly): free, private, offline-capable">
+          <Link to="/?tab=usage" className="flex items-center gap-1.5 h-8 px-2.5 rounded-md border border-line-2 bg-bg-3 text-[12px] hover:bg-bg-4">
+            <Cpu size={13} className="text-accent" /><span>On this device</span>
+          </Link>
+        </Tooltip>
+      ) : <Tooltip label={account ? `${account.plan} · 1 credit = $${account.pricing.credit_usd.toFixed(2)}` : 'Credits'}>
         <Link to="/?tab=usage" className="flex items-center gap-1.5 h-8 px-2.5 rounded-md border border-line-2 bg-bg-3 text-[12px] hover:bg-bg-4">
           <Coins size={13} className="text-amber" />
           <span className="mono">{account ? fmtCredits(account.balance_credits) : '…'}</span>
         </Link>
-      </Tooltip>
+      </Tooltip>}
       <button className="btn-secondary btn-sm" onClick={() => navigator.clipboard?.writeText(window.location.href)} title="Copy link"><Share2 size={13} /> Share</button>
       <div className="w-px h-5 bg-line-2 mx-1" />
       <button className={clsx('icon-btn', leftOpen && 'active')} onClick={() => togglePanel('left')} title="Toggle outline"><PanelLeft size={15} /></button>
