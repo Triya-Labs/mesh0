@@ -1,4 +1,5 @@
-// Cloudflare Workers (static assets) deployment of the PWA, used by Workers Builds (Git integration) and `npx wrangler deploy`.
+// Optional: deploy the PWA as a Cloudflare Worker with static assets (`npx wrangler deploy` from the repository root).
+// The default deployment is Cloudflare Pages via .github/workflows/deploy.yml.
 {
   "name": "mesh0",
   "compatibility_date": "2026-10-01",
