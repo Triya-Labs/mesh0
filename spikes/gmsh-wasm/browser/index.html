@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="manifest" href="manifest.webmanifest">
+  <title>gmsh-wasm spike</title>
+  <style>body { font: 14px/1.4 system-ui, sans-serif; margin: 16px; } pre { white-space: pre-wrap; }</style>
+</head>
+<body>
+  <h1>gmsh-wasm spike</h1>
+  <p>Replays the native mesh0 worker call traces in a Web Worker. Query: <code>?trace=…&amp;threads=N</code></p>
+  <pre id="out">starting…</pre>
+  <script type="module">
+    const out = document.getElementById('out')
+    const say = (s) => { out.textContent += '\n' + s }
+    const q = new URLSearchParams(location.search)
+
+    // service worker: caches the app shell + the wasm so the page works offline (PWA)
+    window.swReady = 'serviceWorker' in navigator
+      ? navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then(() => true)
+      : Promise.resolve(false)
+
+    window.runTrace = (trace, threads) => new Promise((resolve) => {
+      const w = new Worker('worker.mjs', { type: 'module' })
+      const t = performance.now()
+      w.onmessage = ({ data }) => {
+        if (data.log) return say(data.log)
+        w.terminate()  // the equivalent of the job process exiting: all gmsh state is gone
+        if (data.report) data.report.jobWallSeconds = (performance.now() - t) / 1000
+        resolve(data)
+      }
+      w.postMessage({ traceUrl: `../out/${trace}/trace.json`, threads, files: { 'bracket.step': '../../../services/mesher/samples/bracket.step', 'flange.step': '../../../services/mesher/samples/flange.step', 'housing.step': '../../../services/mesher/samples/housing.step' } })
+    })
+
+    say(`crossOriginIsolated=${self.crossOriginIsolated} cores=${navigator.hardwareConcurrency}`)
+    if (q.get('trace')) {
+      const r = await window.runTrace(q.get('trace'), q.get('threads') ? Number(q.get('threads')) : null)
+      say(JSON.stringify(r.report ? { tally: r.report.tally, wasm: r.report.wasmSummary, seconds: r.report.jobWallSeconds } : r, null, 1))
+    }
+  </script>
+</body>
+</html>
