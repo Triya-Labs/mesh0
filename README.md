@@ -48,6 +48,9 @@ The build is static files. gmsh-wasm is a pthreads build, so pages must be **cro
 * First load downloads ~42 MB (gmsh-core.wasm is 41 MB, 12 MB gzipped); afterwards everything is served from
   the service-worker cache. The wasm ships as 20 MB parts (`dist/gmsh/wasm.json`), which the engine worker joins,
   so no file exceeds host limits such as Cloudflare Pages' 25 MiB.
+* **Cloudflare Workers** (static assets, Git integration "Workers Builds"): `wrangler.jsonc` at the repository root
+  builds `apps/web` and serves `apps/web/dist` (SPA fallback, `_headers` applied); the Worker is named `mesh0`. Locally:
+  `npx wrangler deploy` (or `--dry-run` to check the build and asset limits without credentials).
 * **Cloudflare Pages**: `.github/workflows/deploy.yml` builds and deploys on every push to `main` (project `mesh0`,
   created on the first run). Add the repository secrets `CLOUDFLARE_API_TOKEN` (Account → Cloudflare Pages → Edit)
   and `CLOUDFLARE_ACCOUNT_ID`, or run `npx wrangler pages deploy apps/web/dist --project-name=mesh0` by hand.
