@@ -7,8 +7,8 @@ import { healingWithDefaults, withDefaults } from '../engine/settings.ts'
 import type { Api, BackendMode, Health } from '../lib/api'
 import { ApiError } from '../lib/apiError'
 import type { Account, GeometryState, GeometryTopology, HealingSettings, Job, LedgerEntry, MeshSettings, MeshSummary, Project, Sample } from '../lib/types'
-import { db, update } from './db'
-import { manager, newId, utcnow } from './jobs'
+import { db, update, upsert } from './db'
+import { jobLockName, manager, newId, utcnow } from './jobs'
 import { estimate as priceEstimate, MAX_ELEMENTS, rates } from './pricing'
 
 const MAX_UPLOAD_MB = 200
@@ -61,9 +61,10 @@ async function getAccount(): Promise<Pick<Account, 'name' | 'plan' | 'balance_cr
 }
 
 async function record(entry: Omit<LedgerEntry, 'id' | 'at'>): Promise<void> {
-  const acc = await getAccount()
-  acc.ledger = [{ id: newId('txn'), at: utcnow(), ...entry }, ...acc.ledger].slice(0, 500)
-  await db.put('docs', K.account, acc)
+  // read-modify-write in one transaction: two jobs finishing together must not lose an entry
+  await upsert<Awaited<ReturnType<typeof getAccount>>>(K.account, await getAccount(), (acc) => {
+    acc.ledger = [{ id: newId('txn'), at: utcnow(), ...entry }, ...acc.ledger].slice(0, 500)
+  })
 }
 
 let persistAsked = false
@@ -91,31 +92,32 @@ async function ingestGeometry(p: Project, bytes: Uint8Array, filename: string, h
   let fmt: string
   try { fmt = detectFormat(filename) } catch (e) { throw new ApiError(400, (e as Error).message) }
   for (const old of manager.running(p.id, 'geometry')) manager.cancel(old.id) // a newer upload supersedes a running import
-  await Promise.all((['source', 'topology', 'tess'] as const).map((n) => db.del('blobs', K.geo(p.id, n))))
-  await db.put('blobs', K.geo(p.id, 'source'), bytes.slice().buffer)
   const job = manager.newJob(p.id, 'geometry', 1)
+  // mark the geometry as processing first: from here on no mesh or estimate can start on the outputs deleted below
   await updateProject(p.id, (proj) => {
     proj.geometry = { filename, format: fmt, size_bytes: bytes.byteLength, uploaded_at: utcnow(), status: 'processing', job_id: job.id, error: null, stats: {} }
     proj.mesh_settings.healing = healing
   })
+  await Promise.all((['topology', 'tess'] as const).map((n) => db.del('blobs', K.geo(p.id, n))))
+  await db.put('blobs', K.geo(p.id, 'source'), bytes.slice().buffer)
   const req: EngineRequest = { kind: 'geometry', filename, source: bytes, healing }
-  manager.start(job, req, async (j, result) => {
+  manager.start(job, req, async (j, result, status) => {
     const cur = await db.get<Project>('docs', K.project(p.id))
     if (!cur?.geometry || cur.geometry.job_id !== j.id) return // superseded by a newer upload or deleted
-    if (j.status === 'succeeded' && result?.kind === 'geometry') {
+    if (status === 'succeeded' && result?.kind === 'geometry') {
       await db.put('blobs', K.geo(p.id, 'topology'), result.output.topology)
       await db.put('blobs', K.geo(p.id, 'tess'), result.output.tessellation)
       j.result = { stats: result.output.stats, units: result.output.units, seconds: result.seconds, triangles: result.output.triangles }
     }
     await updateProject(p.id, (proj) => {
       if (!proj.geometry || proj.geometry.job_id !== j.id) return
-      if (j.status === 'succeeded' && result) {
+      if (status === 'succeeded' && result) {
         proj.geometry.status = 'ready'
         proj.geometry.stats = (j.result?.stats ?? {}) as GeometryState['stats']
         proj.geometry.error = null
       } else {
         proj.geometry.status = 'failed'
-        proj.geometry.error = j.error ?? (j.status === 'cancelled' ? 'Geometry processing was cancelled' : 'Geometry processing failed')
+        proj.geometry.error = j.error ?? (status === 'cancelled' ? 'Geometry processing was cancelled' : 'Geometry processing failed')
       }
     })
   })
@@ -228,11 +230,11 @@ export const localApi: Api = {
   estimate: async (id, settings) => {
     const p = await readyProject(id)
     for (const old of manager.running(id, 'estimate')) manager.cancel(old.id) // a newer estimate supersedes a running one
+    const req = await meshRequest(p, settings, 'estimate', 'estimate') // before the job exists: a failure here leaves no zombie job
     const job = manager.newJob(id, 'estimate', 1)
-    const req = await meshRequest(p, settings, 'estimate', 'estimate')
     const gs = settings.global_settings
-    manager.start(job, req, (j, result) => {
-      if (j.status !== 'succeeded' || result?.kind !== 'estimate') return
+    manager.start(job, req, (j, result, status) => {
+      if (status !== 'succeeded' || result?.kind !== 'estimate') return
       const est = result.estimate
       const e = { ...priceEstimate(est.elements, est.nodes, est.surface_elements, gs.algorithm_3d, gs.element_order, gs.element_type, result.warnings), hmax: est.hmax, hmin: est.hmin }
       j.result = { estimate: e }
@@ -251,10 +253,10 @@ export const localApi: Api = {
     }
     const mid = newId('msh')
     const meshName = name || `Mesh ${p.mesh_ids.length + 1}`
+    const req = await meshRequest(p, settings, 'mesh', meshName) // before the job exists: a failure here leaves no zombie job
     const job = manager.newJob(id, 'mesh', 1)
-    const req = await meshRequest(p, settings, 'mesh', meshName)
-    manager.start(job, req, async (j, result: EngineResult | null) => {
-      if (j.status !== 'succeeded' || result?.kind !== 'mesh') return
+    manager.start(job, req, async (j, result: EngineResult | null, status) => {
+      if (status !== 'succeeded' || result?.kind !== 'mesh') return
       if (!(await db.get('docs', K.project(id)))) return // project deleted meanwhile
       const s = result.summary
       await db.put('blobs', K.meshFile(id, mid, 'mesh.m0b'), result.buffer)
@@ -267,7 +269,12 @@ export const localApi: Api = {
         bbox: s.bbox, skin_triangles: s.skin_triangles, mesh_seconds: s.mesh_seconds, metered_credits: 0,
       }
       await db.put('docs', K.mesh(id, mid), summary)
-      await updateProject(id, (proj) => { proj.mesh_ids.push(mid) })
+      if (!(await updateProject(id, (proj) => { proj.mesh_ids.push(mid) }))) {
+        // the project was deleted while the results were being written: do not leave orphaned blobs behind
+        await db.delPrefix('blobs', `blob/${id}/meshes/${mid}/`)
+        await db.del('docs', K.mesh(id, mid))
+        return
+      }
       await record({ project_id: id, job_id: j.id, kind: 'mesh', credits: 0, description: `Mesh '${meshName}' - ${s.num_elements.toLocaleString('en-US')} elements · on this device`,
         detail: { wall_seconds: j.wall_seconds, cores: j.cpu_cores, rate: 0, metered_credits: 0, minimum_applied: false, mesh_id: mid } })
       j.cost_credits = 0
@@ -306,7 +313,7 @@ export const localApi: Api = {
     setTimeout(() => URL.revokeObjectURL(url), 60_000)
   },
 
-  jobs: async (projectId) => manager.list(projectId).map((j) => ({ ...j, log: j.log.slice(-5) })),
+  jobs: async (projectId) => manager.list(projectId).filter((j) => (j.kind as string) !== 'export').map((j) => ({ ...j, log: j.log.slice(-5) })),
   job: async (jobId, since = 0) => {
     const j = manager.get(jobId) ?? notFound('Job')
     return { ...j, log: j.log.slice(since), log_offset: since, log_total: j.log.length }
@@ -341,15 +348,19 @@ async function exportBlob(pid: string, mid: string, fmt: string): Promise<Blob> 
   if (fmt !== 'vtk' && fmt !== 'unv' && fmt !== 'bdf') throw new ApiError(404, 'Export not found')
   const msh = await db.get<ArrayBuffer>('blobs', K.meshFile(pid, mid, EXPORTS.msh))
   if (!msh) throw new ApiError(404, 'Export not found')
-  // an internal job: never listed, dropped as soon as the file is cached
+  // an internal job: filtered out of jobs() and dropped when it settles (success, failure or cancellation)
   const job = manager.newJob(pid, 'export' as Job['kind'], 1)
-  const data = await new Promise<Uint8Array>((resolve, reject) => {
-    manager.start(job, { kind: 'export', msh: new Uint8Array(msh), format: fmt }, (j, result) => {
-      if (j.status === 'succeeded' && result?.kind === 'export') resolve(result.data)
-      else reject(new ApiError(500, `Export ${fmt} failed${j.error ? `: ${j.error}` : ''}`))
+  let data: Uint8Array
+  try {
+    data = await new Promise<Uint8Array>((resolve, reject) => {
+      manager.start(job, { kind: 'export', msh: new Uint8Array(msh), format: fmt }, (j, result, status) => {
+        if (status === 'succeeded' && result?.kind === 'export') resolve(result.data)
+        else reject(new ApiError(500, `Export ${fmt} ${status === 'cancelled' ? 'was cancelled' : 'failed'}${j.error ? `: ${j.error}` : ''}`))
+      })
     })
-  })
-  manager.drop(job.id)
+  } finally {
+    manager.drop(job.id)
+  }
   const blob = new Blob([data as BlobPart])
   await db.put('blobs', key, blob)
   return blob
@@ -357,10 +368,19 @@ async function exportBlob(pid: string, mid: string, fmt: string): Promise<Blob> 
 
 /** Jobs that were running when the page was closed can never finish: mark them so the UI recovers (main.py lifespan). */
 export async function recoverInterrupted(): Promise<void> {
+  let alive = new Set<string>()
+  if (navigator.locks?.query) {
+    // jobs running in other tabs hold a Web Lock (local/jobs.ts); without the Locks API we cannot tell, so do nothing
+    alive = new Set(((await navigator.locks.query()).held ?? []).map((l) => l.name ?? ''))
+  } else return
   for (const p of await db.list<Project>('docs', 'project/')) {
-    if (p.geometry?.status === 'processing' && !manager.get(p.geometry.job_id ?? '')) {
+    const jid = p.geometry?.job_id ?? ''
+    if (p.geometry?.status === 'processing' && !manager.get(jid) && !alive.has(jobLockName(jid))) {
       await updateProject(p.id, (proj) => {
-        if (proj.geometry) { proj.geometry.status = 'failed'; proj.geometry.error = 'The page was closed while the geometry was being processed. Re-import it.' }
+        if (proj.geometry?.status === 'processing' && proj.geometry.job_id === jid) {
+          proj.geometry.status = 'failed'
+          proj.geometry.error = 'The page was closed while the geometry was being processed. Re-import it.'
+        }
       })
     }
   }

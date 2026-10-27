@@ -42,21 +42,34 @@ export const db = {
   delPrefix: (store: Store, prefix: string) => tx<undefined>(store, 'readwrite', (s) => s.delete(range(prefix))),
 }
 
-/** Read-modify-write a document inside one transaction so concurrent writers cannot lose each other's updates. */
-export async function update<T>(key: string, mutate: (v: T) => T | void): Promise<T | undefined> {
+/** Read-modify-write a document inside one transaction so concurrent writers cannot lose each other's updates.
+ * Resolves to the new value, or undefined when the document does not exist (and `init` is not given). */
+export async function update<T>(key: string, mutate: (v: T) => T | void, init?: T): Promise<T | undefined> {
   const d = await open()
   return new Promise((resolve, reject) => {
     const t = d.transaction('docs', 'readwrite')
     const s = t.objectStore('docs')
     let out: T | undefined
+    let failure: unknown = null
     const req = s.get(key)
     req.onsuccess = () => {
-      const cur = req.result as T | undefined
+      const cur = (req.result as T | undefined) ?? init
       if (cur === undefined) return
-      out = (mutate(cur) as T | undefined) ?? cur
-      s.put(out, key)
+      try {
+        out = (mutate(cur) as T | undefined) ?? cur
+        s.put(out, key)
+      } catch (e) {
+        failure = e
+        t.abort()
+      }
     }
     t.oncomplete = () => resolve(out)
     t.onerror = () => reject(t.error)
+    t.onabort = () => reject(failure ?? t.error ?? new Error('IndexedDB transaction aborted'))
   })
+}
+
+/** update() that creates the document from `init` when it does not exist yet. */
+export function upsert<T>(key: string, init: T, mutate: (v: T) => T | void): Promise<T | undefined> {
+  return update(key, mutate, init)
 }

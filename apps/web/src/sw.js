@@ -9,7 +9,8 @@ const CACHE = `mesh0-${VERSION}`
 const SCOPE = self.registration.scope
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(PRECACHE.map((p) => new URL(p, SCOPE).href))).then(() => self.skipWaiting()))
+  // cache: 'reload' bypasses the HTTP cache, so a host caching index.html or gmsh/*.mjs cannot seed a new version with stale files
+  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(PRECACHE.map((p) => new Request(new URL(p, SCOPE).href, { cache: 'reload' })))).then(() => self.skipWaiting()))
 })
 
 self.addEventListener('activate', (event) => {

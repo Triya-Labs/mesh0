@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -47,9 +47,12 @@ function localBackend(enabled: boolean): Plugin {
       // service worker: precache everything the app needs, versioned by the content of the build
       const files = [...Object.keys(bundle), ...publicFiles(), ...GMSH_FILES.map((f) => `gmsh/${f}`), ...SAMPLES.map((f) => `samples/${f}`)]
         .filter((f) => !f.endsWith('.map') && !f.endsWith('.woff') && f !== 'sw.js' && f !== '_headers') // every target browser uses .woff2
+      // version = content of everything precached: bundle file names carry content hashes, the rest is hashed here
       const hash = createHash('sha256')
       for (const f of Object.keys(bundle).sort()) hash.update(f)
-      for (const f of GMSH_FILES) hash.update(String(statSync(resolve(GMSH_DIST, f)).size))
+      for (const f of GMSH_FILES) hash.update(readFileSync(resolve(GMSH_DIST, f)))
+      for (const f of SAMPLES) hash.update(readFileSync(resolve(SAMPLES_DIR, f)))
+      for (const f of publicFiles().sort()) hash.update(f).update(readFileSync(resolve(PUBLIC_DIR, f)))
       const sw = readFileSync(resolve(import.meta.dirname, 'src/sw.js'), 'utf8')
         .replace('__VERSION__', hash.digest('hex').slice(0, 12))
         .replace('__PRECACHE__', JSON.stringify(['./', ...files.filter((f) => f !== 'index.html')]))

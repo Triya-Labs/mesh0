@@ -28,7 +28,9 @@ export function newId(prefix: string): string {
 export const utcnow = () => new Date().toISOString()
 
 type Listener = (job: Job) => void
-type Done = (job: Job, result: EngineResult | null) => Promise<void> | void
+/** Publishes a finished job (store writes). Runs for every outcome, like the service's on_done callbacks; `status` is
+ * the outcome, while `job.status` still reads 'running' so nobody sees the final state before the results exist. */
+type Done = (job: Job, result: EngineResult | null, status: Job['status']) => Promise<void> | void
 
 /** Creates the engine worker; tests replace it. */
 export let createWorker = (): Worker => new Worker(new URL('../engine/worker.ts', import.meta.url), { type: 'module', name: 'mesh0-engine' })
@@ -39,6 +41,9 @@ class JobManager {
   private workers = new Map<string, Worker>()
   private listeners = new Map<string, Set<Listener>>()
   private t0 = new Map<string, number>()
+  private dones = new Map<string, Done>()
+  private releases = new Map<string, () => void>()
+  private timers = new Map<string, ReturnType<typeof setTimeout>>()
 
   create(job: Job): Job {
     this.jobs.set(job.id, job)
@@ -66,10 +71,13 @@ class JobManager {
   start(job: Job, req: EngineRequest, done?: Done, transfer: Transferable[] = []): Job {
     const w = createWorker()
     this.workers.set(job.id, w)
+    if (done) this.dones.set(job.id, done)
+    // a Web Lock held while the job runs tells other tabs it is alive (see localApi.recoverInterrupted)
+    void navigator.locks?.request(jobLockName(job.id), () => new Promise<void>((r) => this.releases.set(job.id, r))).catch(() => undefined)
     this.t0.set(job.id, performance.now())
     Object.assign(job, { status: 'running', started_at: utcnow(), phase: 'starting', message: 'Starting worker' })
     this.bump(job)
-    const timer = setTimeout(() => this.finish(job, 'failed', null, done, `Job exceeded the ${JOB_TIMEOUT_S}s time limit`, 'Timed out'), JOB_TIMEOUT_S * 1000)
+    this.timers.set(job.id, setTimeout(() => this.finish(job, 'failed', null, done, `Job exceeded the ${JOB_TIMEOUT_S}s time limit`, 'Timed out'), JOB_TIMEOUT_S * 1000))
     w.onmessage = ({ data }: MessageEvent<EngineMessage>) => {
       if (job.status !== 'running') return
       if (data.type === 'progress') {
@@ -82,11 +90,9 @@ class JobManager {
       } else if (data.type === 'gmsh') {
         this.gmshLine(job, data.line)
       } else if (data.type === 'result') {
-        clearTimeout(timer)
         void this.finish(job, 'succeeded', data.result, done)
         return
       } else if (data.type === 'error') {
-        clearTimeout(timer)
         for (const l of (data.stack ?? '').split('\n').slice(-12)) if (l.trim()) this.log(job, l, 'debug')
         void this.finish(job, 'failed', null, done, data.error)
         return
@@ -94,7 +100,6 @@ class JobManager {
       this.bump(job)
     }
     w.onerror = (ev) => {
-      clearTimeout(timer)
       ev.preventDefault()
       void this.finish(job, 'failed', null, done, ev.message || 'The mesher crashed (out of memory?)')
     }
@@ -107,7 +112,7 @@ class JobManager {
     if (!job) return undefined
     if (job.status === 'queued' || job.status === 'running') {
       this.log(job, 'Job cancelled', 'warning')
-      void this.finish(job, 'cancelled', null, undefined, null, 'Cancelled')
+      void this.finish(job, 'cancelled', null, this.dones.get(id), null, 'Cancelled')
     }
     return job
   }
@@ -115,6 +120,7 @@ class JobManager {
   drop(id: string): void {
     this.jobs.delete(id)
     this.listeners.delete(id)
+    this.dones.delete(id)
   }
 
   forget(projectId: string): void {
@@ -133,9 +139,12 @@ class JobManager {
   }
 
   private async finish(job: Job, status: Job['status'], result: EngineResult | null, done?: Done, error: string | null = null, message?: string) {
-    if (job.status !== 'running' && job.status !== 'queued') return
-    // listeners must not see the final status before `done` has published the results (store writes)
+    if ((job.status !== 'running' && job.status !== 'queued') || this.finalizing.has(job.id)) return
+    // neither listeners nor get()/list() may see the final status before `done` has published the results
     this.finalizing.add(job.id)
+    this.dones.delete(job.id)
+    clearTimeout(this.timers.get(job.id))
+    this.timers.delete(job.id)
     clearTimeout(this.pending.get(job.id))
     this.pending.delete(job.id)
     // terminating the worker is the only way to be sure gmsh's global state (and its memory) is gone
@@ -143,19 +152,22 @@ class JobManager {
     this.workers.delete(job.id)
     job.wall_seconds = Math.round((performance.now() - (this.t0.get(job.id) ?? performance.now()))) / 1000
     job.finished_at = utcnow()
-    job.status = status
-    if (status === 'succeeded') { job.progress = 100; job.phase = 'done' }
     if (error) { job.error = scrubPaths(error); job.message = message ?? 'Failed'; this.log(job, job.error, 'error') }
     else if (message) job.message = message
+    let final = status
     if (done) {
       try {
-        await done(job, result)
+        await done(job, result, status)
       } catch (e) {
-        job.status = 'failed'
+        final = 'failed'
         job.error = `Post-processing failed: ${(e as Error).message}`
         this.log(job, job.error, 'error')
       }
     }
+    job.status = final
+    if (final === 'succeeded') { job.progress = 100; job.phase = 'done' }
+    this.releases.get(job.id)?.()
+    this.releases.delete(job.id)
     this.finalizing.delete(job.id)
     this.bump(job)
   }
@@ -210,6 +222,8 @@ class JobManager {
     }
   }
 }
+
+export const jobLockName = (id: string) => `mesh0-job-${id}`
 
 /** Never show in-worker file paths in user-facing logs: keep the basename only. */
 export function scrubPaths(text: string): string {
