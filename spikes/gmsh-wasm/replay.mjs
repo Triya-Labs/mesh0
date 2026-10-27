@@ -78,6 +78,9 @@ function pairs(flat) {
   return out
 }
 
+// calls whose result legitimately depends on the mesher/version; everything after them is compared by value
+const MESHING = new Set(['model.mesh.generate', 'model.mesh.classifySurfaces'])
+
 function index(descriptor) {
   const m = new Map()
   for (const fn of descriptor.functions) m.set([...fn.path, fn.js].join('.'), fn)
@@ -109,6 +112,7 @@ export function replay(gmsh, descriptor, trace, files, opts = {}) {
   const outputs = {}
   let summary = {}
   let meshed = false
+  let prev = null // { call, res } of the previous call, for the one data-dependent argument below
   const t0 = performance.now()
 
   for (const [i, call] of trace.calls.entries()) {
@@ -124,6 +128,13 @@ export function replay(gmsh, descriptor, trace, files, opts = {}) {
       if (opts.options && call.fn === 'option.setNumber' && a.name === 'value' && call.args.name in opts.options) v = opts.options[call.args.name]
       if (opts.threads != null && call.fn === 'option.setNumber' && /^(General\.NumThreads|Mesh\.MaxNumThreads[123]D)$/.test(call.args.name) && a.name === 'value') v = opts.threads
       args.push(v)
+    }
+    // geometry_io.load_geometry (STL branch) builds the volume from the classified surfaces it just listed:
+    // addSurfaceLoop([t for _, t in getEntities(2)]). Classification of a discrete mesh can legitimately differ,
+    // so feed this run's own list forward instead of the native tags.
+    if (call.fn === 'model.geo.addSurfaceLoop' && prev?.call.fn === 'model.getEntities' && prev.call.args.dim === 2 && prev.res
+        && call.args.surfaceTags.length * 2 === prev.call.result.n) {
+      args[0] = pairs(prev.res.dimTags).map(([, t]) => t)
     }
     for (const a of fn.args) {
       if (!PATH_PARAMS.has(a.name) || a.output) continue
@@ -146,12 +157,14 @@ export function replay(gmsh, descriptor, trace, files, opts = {}) {
     agg.calls++; agg.wasm += dt; agg.native += call.t
     timings.set(call.fn, agg)
 
+    prev = { call, res: err === null ? res : null }
+
     if (call.error !== undefined || err !== null) {
       // the native worker may have caught and handled an exception; the replay must fail the same way
       const ok = call.error !== undefined && err !== null
       const verdict = ok ? 'same' : meshed ? 'mesh-dependent' : 'differs'
       tally[verdict] = (tally[verdict] ?? 0) + 1
-      if (call.fn === 'model.mesh.generate') meshed = true
+      if (MESHING.has(call.fn)) meshed = true
       if (!ok) diffs.push({ i, fn: call.fn, args: summarizeArgs(call.args), verdict, native: call.error ?? 'ok', wasm: err ?? 'ok' })
       continue
     }
@@ -160,7 +173,7 @@ export function replay(gmsh, descriptor, trace, files, opts = {}) {
     // after generate() the mesh itself may legitimately differ (gmsh versions), and later getters
     // receive the native mesh's element tags, so they are compared through meshSummary() instead
     if (meshed && verdict === 'differs') verdict = 'mesh-dependent'
-    if (call.fn === 'model.mesh.generate') meshed = true
+    if (MESHING.has(call.fn)) meshed = true
     tally[verdict] = (tally[verdict] ?? 0) + 1
     if (verdict !== 'same') diffs.push({ i, fn: call.fn, args: summarizeArgs(call.args), verdict, native: call.result, wasm: fp })
     if (call.fn === 'write') {

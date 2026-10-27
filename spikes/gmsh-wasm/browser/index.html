@@ -30,7 +30,7 @@
         if (data.report) data.report.jobWallSeconds = (performance.now() - t) / 1000
         resolve(data)
       }
-      w.postMessage({ traceUrl: `../out/${trace}/trace.json`, threads, files: { 'bracket.step': '../../../services/mesher/samples/bracket.step', 'flange.step': '../../../services/mesher/samples/flange.step', 'housing.step': '../../../services/mesher/samples/housing.step' } })
+      w.postMessage({ traceUrl: `../out/${trace}/trace.json`, threads, files: { 'bracket.step': '../../../services/mesher/samples/bracket.step', 'flange.step': '../../../services/mesher/samples/flange.step', 'housing.step': '../../../services/mesher/samples/housing.step', 'bracket.stl': '../out/bracket.stl' } })
     })
 
     say(`crossOriginIsolated=${self.crossOriginIsolated} cores=${navigator.hardwareConcurrency}`)

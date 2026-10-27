@@ -8,25 +8,21 @@ call recorded (`record_trace.py`), and the identical call sequence is replayed a
 headless Chromium inside a module Web Worker on a cross-origin-isolated page with a service worker. Every result
 is fingerprinted (count + sum of all returned numbers, strings verbatim) and compared. Because gmsh's meshers
 are not bit-reproducible across versions or thread counts, the final meshes are compared by value
-(`mesh_summary` / `meshSummary`: element and node counts, CAD volume, summed element volume, SICN and gamma).
+(`mesh_summary` / `meshSummary`: element counts by type, node count and bounding box, CAD volume, and the
+nine quality measures `quality.py` reads, including summed element volume, SICN and gamma).
 
 ## Run it
 
 ```bash
 pip install -r ../../services/mesher/requirements.txt   # native gmsh 4.15.2 (Linux needs libglu1-mesa libgl1 libxrender1 libxcursor1 libxft2 libxinerama1)
 npm install
-S=../../services/mesher/samples
-python3 record_trace.py geometry $S/bracket.step out/native-geometry 1
-python3 record_trace.py mesh     $S/bracket.step out/native-mesh 1
-python3 record_trace.py mesh     $S/flange.step  out/native-flange-1mm 4 '{"element_order":1,"size_mode":"manual","max_size":1.0}'
-# inflation layers (same settings as tests/test_pipeline.py), see "Inflation layers" below
-python3 record_trace.py mesh $S/bracket.step out/native-prism-linear 1 '{"global_settings":{"element_order":1,"fineness":0.3},"inflation_controls":[{"scope":"body","entities":[{"dim":3,"tag":1}],"first_layer_thickness":0.4,"growth_rate":1.3,"num_layers":3}]}'
-python3 record_trace.py mesh $S/bracket.step out/native-prism-quadratic 1 '{"global_settings":{"element_order":2,"fineness":0.3},"inflation_controls":[{"scope":"body","entities":[{"dim":3,"tag":1}],"first_layer_thickness":0.3,"growth_rate":1.2,"num_layers":2}]}'
-python3 record_trace.py mesh $S/bracket.step out/native-graded-faces 1 '{"global_settings":{"element_order":1,"fineness":0.3},"inflation_controls":[{"scope":"faces","entities":[{"dim":2,"tag":1},{"dim":2,"tag":2}],"first_layer_thickness":0.2,"growth_rate":1.2,"num_layers":5}]}'
-node run-node.mjs out/native-mesh/trace.json         # replay in Node, prints the report
+python3 cases.py                                     # record every native trace listed in cases.py (writes out/bracket.stl first)
+python3 cases.py hex-linear stl-mesh                 # or just some cases
+node run-node.mjs out/native-mesh/trace.json         # replay one trace in Node, prints the report
 GMSH_OPTIONS='{"Mesh.Algorithm3D":1}' node run-node.mjs out/native-graded-faces/trace.json   # override a recorded option
+node run-browser.mjs                                 # default cases in headless Chromium (+ offline rerun) -> out/wasm-browser.json
 OUT=out/wasm-browser-inflation.json node run-browser.mjs native-prism-linear:1 native-prism-quadratic:1 native-graded-faces:1 native-prism-linear:4
-node run-browser.mjs                                 # replay in headless Chromium (+ offline rerun), writes out/wasm-browser.json
+OUT=out/wasm-browser-features.json node run-browser.mjs vt-compound:1 vt-compound-delaunay:1 vt-side-faces:1 regions:1 edge-divisions:1 hex-linear:1 hex-quadratic:4 stl-mesh:1 housing-geometry:1 housing-inflation:1 housing-inflation-delaunay:1
 node serve.mjs                                       # or open http://127.0.0.1:8123/spikes/gmsh-wasm/browser/index.html?trace=native-mesh
 ```
 
@@ -113,6 +109,54 @@ layers on a subset of faces, which fall back to graded refinement through `Dista
   `meshSummary` therefore re-queries every measure with the WASM mesh's own tags.
 * Timing: with layers, gmsh time is 2.4–4× native, the same range as without layers.
 
+### Virtual topology, refinement regions, edge divisions, hex, STL, multi-body (Chromium; Node agrees)
+
+Case settings are in `cases.py`. Quality is min gamma for tets and min SICN for hexes (gamma is undefined for
+hexes). "Calls" counts gmsh calls whose result is identical / within 1e-4 / different *before* meshing.
+
+| Case | gmsh features exercised | Calls | Elements, native → wasm | Σ element volume | min quality, native → wasm | gmsh time, native → wasm |
+| --- | --- | --- | --- | --- | --- | --- |
+| `vt-compound` (fillet face 2 + cylinder face 11), HXT | `setCompound` | 140 / 0 / 0 | **fails in both**: HXT "PLC Error: a segment and a facet intersect" | – | – | 1.11 → 1.92 s |
+| `vt-side-faces` (faces 3+4, edges 2+3), HXT | `setCompound` dim 1 and 2 | 139 / 0 / 0 | **fails in both**, same HXT error | – | – | 0.35 → 1.27 s |
+| `vt-compound-delaunay` | `setCompound` + Delaunay | 149 / 0 / 0 | 7 586 → 7 631 C3D4 | 95 062.4 → 95 055.7 | 0.300 → 0.301 | 0.51 → 1.81 s |
+| `regions` (sphere r 15 @ boss, box 20×20×10) | `Ball`, `Box` fields, `Min` | 165 / 0 / 0 | 116 978 → 116 830 | 94 833.3 → 94 833.1 | 0.180 → **0.099** (1 element < 0.1) | 1.51 → 2.90 s |
+| `edge-divisions` (35 on edges 2, 13; 0.8 mm on edge 11) | `setTransfiniteCurve`, `Distance`/`Threshold` on curves | 169 / 0 / 0 | 26 366 → 26 243 | 94 944.7 → 94 944.6 | 0.254 → 0.261 | 1.13 → 3.73 s |
+| `hex-linear` | `SubdivisionAlgorithm 2` on Delaunay | 151 / 0 / 0 | 32 544 → 32 676 C3D8 | 95 096.1 → 95 094.2 | SICN 0.061 → 0.182 | 1.80 → 3.58 s |
+| `hex-quadratic` (4 threads) | subdivision + 20-node serendipity | 150 / 0 / 0 | 30 984 → 30 936 C3D20 | 95 070.6 → 95 066.6 | SICN 0.145 → 0.179 | 8.09 → 20.03 s |
+| `stl-mesh` (bracket STL, 25 688 triangles) | `merge`, `classifySurfaces`, `createGeometry`, geo volume | 64 / 0 / 0 | 153 490 → **125 746** | 94 794.1 → 94 804.1 | 0.102 → **0.025** (2 < 0.1) | 5.05 → 7.68 s |
+| `housing-geometry` (4 bodies) | `fragment` (conformal assembly) | 622 / 4 / 4 | – | – | – | 0.72 → 1.66 s |
+| `housing-inflation` (body 2), HXT | interface-face exclusion → graded refinement on a conformal assembly | 213 / 0 / 0 | 5 408 → 5 393 | 51 969.0 → 51 969.0 (CAD 52 004.2) | 0.310 → 0.311 | 0.55 → 1.56 s |
+| `housing-inflation-delaunay` | same with Delaunay | 214 / 1 / 0 | 5 295 → 5 301 | 51 969.0 → 51 969.0 | 0.302 → 0.272 | 0.49 → 1.66 s |
+
+* **Everything the app uses works in WASM.** Compounds, Ball/Box fields, transfinite curves, hex
+  subdivision, STL reconstruction and the conformal multi-body assembly all run, with every gmsh call before
+  meshing returning the native result. The only exceptions are the known `getEntityName` labels (the 4
+  housing differences) and the STL classification below. Element counts are within 1 % of native except for
+  STL, volumes match to 4–6 significant figures, and all four housing bodies are meshed (1 601 / 3 392 / 83 / 332
+  elements natively).
+* **The two virtual-topology cases fail in WASM exactly as they do natively.** The failure itself is a native
+  mesh0 problem, not a WASM one (see "Found in the app" below).
+* **STL classification differs.** On the same STL, `classifySurfaces(40°)` + `createGeometry` gives
+  **75 surfaces / 200 curves natively and 63 / 170 in WASM**, deterministically. Both are valid patchings
+  (the CAD has 14 faces), but they produce different meshes: 18 % fewer elements and 2 elements below gamma
+  0.1 in WASM. STL is fragile in both builds: with Delaunay, native has 7 slivers (min gamma 0.002) and WASM
+  9. To compare the STL mesh, the replay passes WASM's own surface list to `addSurfaceLoop`, which is what
+  `load_geometry` does. Every later topology call of `stl-geometry` then refers to the native patch tags, so
+  that worker can only be compared up to the classification.
+* **HXT quality is again slightly worse in WASM** for `regions`: 1 element at gamma 0.099 vs a native minimum
+  of 0.180, while WASM Delaunay on the same replay gives 0.300 (native Delaunay 0.212). It is milder than the
+  graded-refinement slivers, but the same pattern: HXT in this build occasionally leaves poor tets that native
+  4.15.2 does not.
+* Timing stays at 1.5–3.5× native per case.
+
+### Found in the app (native, not WASM)
+
+`mesh_worker.main` is meant to retry with Delaunay when HXT fails (`ARCHITECTURE.md`: "when HXT fails the worker
+finalises gmsh ... and retries once with Delaunay"), but it only catches `VolumeMeshError`, and nothing ever
+raises it. gmsh raises a plain `Exception("HXT 3D mesh failed")`, so both virtual-topology jobs simply fail.
+With Delaunay the same compound meshes cleanly (`vt-compound-delaunay`). The fix belongs in
+`services/mesher`, independent of the PWA.
+
 ### PWA / backend-free
 
 * Runs in a **module Web Worker**, one gmsh instance per job, and `worker.terminate()` after the job: the
@@ -129,8 +173,7 @@ layers on a subset of faces, which fall back to graded refinement through `Dista
 
 * The NumPy half of the workers (quality metrics beyond gmsh's, skin extraction, `.inp` writer, M0B packing)
   needs porting to TypeScript; the spike only proves the gmsh/OCC half.
-* Virtual topology (`setCompound`), sphere/box regions, edge divisions, STL classification, hex
-  subdivision and multi-body (housing) inflation with excluded interface faces were not exercised. They are in
-  the binding (342 functions) but untested.
+* Vertex sizing, body sizing, body subsets (`settings.bodies`), quad surface meshes, the estimate mode, IGES/BREP
+  input and the export worker (`.vtk`/`.unv`/`.bdf` writers) were not exercised.
 * Safari / Firefox, mobile memory limits, and meshes above ~1 M elements.
 * Licensing: the package is GPL-2.0-or-later because gmsh is statically linked (see the study).
