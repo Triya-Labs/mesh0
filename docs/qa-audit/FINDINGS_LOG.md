@@ -70,3 +70,16 @@ the housing sample with a lid group ties correctly (ccx reaction −500 N); C04'
 | F-30 | PWA tab crashes meshing E02 v1 at default settings (4/4, fresh contexts); server meshes it (5.5k elements). | `MESH0_QA_MODES=pwa … --grep 'sweep/E02/'` | P0 (crash, PWA) |
 | F-31 | PWA `.msh` unreadable by 64-bit gmsh (= F-24). | `sweep/A01_step/` | P1 |
 | F-32 | F03: fineness 0.2→0.8 changes element count only ×1.03 (~795k): fineness slider ineffective on this part (recorded as pass by the lane; to triage in Wave 3). | `sweep/F03` | P2 (triage) |
+
+## Wave 2D UI (PR #27): 75 rows, 67 pass, 8 fail
+
+Passes worth noting: mass panel matches analytic steel/aluminium mass and inertia (A01, A02); all 28 shortcuts, 7 views,
+ortho, render modes, stale marks, F01 diagnostics card and all 5 retries. F-4 confirmed in the UI (A03 mass rows blocked).
+Missing stable selectors: `tests/agentic/suites/ui/README.md` (P3 testability).
+
+| # | Finding | Rerun (`run.sh ui --grep …`) | Provisional severity |
+| --- | --- | --- | --- |
+| F-33 | Node mode picks the wrong node: clicking A01's front face (y=0) returns nodes on x=0 / y=100 faces, 100–118 mm from the click, both modes and both projections; id/coords match `*NODE`, so the panel looks right while naming the wrong node. | `"standard\|node-mode"`, `ui/server` | P1 |
+| F-34 | Right-click menu "Select other" does nothing (pick stack emptied, selection unchanged); N key works. | `ui/select/behind` | P2 |
+| F-35 | Histogram bin edge: min-angle bin 45–49.5 isolates 4,773 vs label 4,770 (float32 buffer vs float64 binning). | `histogram` | P3 |
+| F-36 | Per-body colour/transparency lost on reload (display-only store state reset by `openProject`). | `body-colour` | P2 |
