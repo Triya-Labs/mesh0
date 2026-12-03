@@ -4,6 +4,7 @@
 import type { Gmsh } from './gmsh.ts'
 import type { EngineMessage, EngineRequest, EngineResult } from './protocol.ts'
 import { runGeometry } from './geometry.ts'
+import { runMeasure } from './measure.ts'
 import { exportMesh, runMesh } from './mesh.ts'
 
 declare const self: DedicatedWorkerGlobalScope
@@ -35,6 +36,8 @@ self.onmessage = async ({ data: req }: MessageEvent<EngineRequest>) => {
       const output = runGeometry(gmsh, { filename: req.filename, source: req.source, healing: req.healing, threads: 1 }, emit)
       result = { kind: 'geometry', output, seconds: (performance.now() - t0) / 1000 }
       transfer = [output.tessellation]
+    } else if (req.kind === 'measure') {
+      result = { kind: 'measure', measurement: runMeasure(gmsh, req) }
     } else if (req.kind === 'export') {
       const data = exportMesh(gmsh, req.msh, req.format)
       result = { kind: 'export', data }

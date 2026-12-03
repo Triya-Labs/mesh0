@@ -6,7 +6,7 @@ import { EXPORTS } from '../engine/mesh.ts'
 import { healingWithDefaults, withDefaults } from '../engine/settings.ts'
 import type { Api, BackendMode, Health } from '../lib/api'
 import { ApiError } from '../lib/apiError'
-import type { Account, GeometryState, GeometryTopology, HealingSettings, Job, LedgerEntry, MeshSettings, MeshSummary, Project, Sample } from '../lib/types'
+import type { Account, GeometryState, GeometryTopology, HealingSettings, Job, LedgerEntry, Measurement, MeshSettings, MeshSummary, Project, Sample } from '../lib/types'
 import { db, update, upsert } from './db'
 import { jobLockName, manager, newId, utcnow } from './jobs'
 import { estimate as priceEstimate, MAX_ELEMENTS, rates } from './pricing'
@@ -220,6 +220,24 @@ export const localApi: Api = {
     const t = await db.get<ArrayBuffer>('blobs', K.geo(id, 'tess'))
     if (!p.geometry || p.geometry.status !== 'ready' || !t) throw new ApiError(404, 'Tessellation not available yet')
     return t
+  },
+
+  measure: async (id, a, b) => {
+    const p = await readyProject(id)
+    const topo = await topologyOf(id)
+    const source = await sourceBytes(id)
+    // an internal job like exports: filtered out of jobs() and dropped when it settles
+    const job = manager.newJob(id, 'export' as Job['kind'], 1)
+    try {
+      return await new Promise<Measurement>((resolve, reject) => {
+        manager.start(job, { kind: 'measure', filename: p.geometry!.filename, source, healing: healingWithDefaults(topo.healing_applied), a, b }, (j, result, status) => {
+          if (status === 'succeeded' && result?.kind === 'measure') resolve(result.measurement)
+          else reject(new ApiError(status === 'failed' && /No entity/.test(j.error ?? '') ? 400 : 500, `Measurement ${status === 'cancelled' ? 'was cancelled' : 'failed'}${j.error ? `: ${j.error}` : ''}`))
+        })
+      })
+    } finally {
+      manager.drop(job.id)
+    }
   },
 
   getSettings: async (id) => (await getProject(id)).mesh_settings,

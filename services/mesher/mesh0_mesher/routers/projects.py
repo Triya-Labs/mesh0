@@ -1,8 +1,12 @@
 """Projects, geometry upload/processing and topology access."""
 from __future__ import annotations
 
+import json
 import os
 import shutil
+import subprocess
+import sys
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +18,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from .. import store
 from ..config import settings
 from ..jobs import manager
-from ..models import GeometryState, HealingSettings, Job, MeshSettings, Project, ProjectCreate, ProjectUpdate, utcnow
+from ..models import GeometryState, HealingSettings, Job, MeasureRequest, Measurement, MeshSettings, Project, ProjectCreate, ProjectUpdate, utcnow
 from ..worker.geometry_io import SUPPORTED, detect_format
 
 router = APIRouter(prefix="/api", tags=["projects"])
@@ -222,6 +226,39 @@ def tessellation(pid: str) -> Any:
     if not p.geometry or p.geometry.status != "ready" or not f.exists():
         raise HTTPException(404, "Tessellation not available yet")
     return FileResponse(f, media_type="application/octet-stream", headers={"Cache-Control": "no-cache"})
+
+
+MEASURE_TIMEOUT_S = 120
+
+
+@router.post("/projects/{pid}/geometry/measure")
+def measure(pid: str, req: MeasureRequest) -> Measurement:
+    """Minimum distance (and angle) between two entities of the processed geometry. Re-imports the source in a worker
+    process with the healing the topology was built with, so tags match the topology report."""
+    p = _project_or_404(pid)
+    src = store.geometry_dir(pid) / f"source{p.geometry.format}" if p.geometry else None
+    if not p.geometry or p.geometry.status != "ready" or not src or not src.exists():
+        raise HTTPException(409, "Geometry is not ready")
+    topo_file = store.geometry_dir(pid) / "topology.json"
+    healing = json.loads(topo_file.read_text()).get("healing_applied") if topo_file.exists() else None
+    job_dir = store.project_dir(pid) / f"measure-{os.getpid()}-{threading.get_ident()}"
+    job_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        (job_dir / "input.json").write_text(json.dumps({"source_path": str(src), "filename": p.geometry.filename,
+                                                        "healing": healing or p.mesh_settings.healing.model_dump(), "a": req.a.model_dump(), "b": req.b.model_dump()}))
+        try:
+            proc = subprocess.run([sys.executable, "-m", "mesh0_mesher.worker.measure_worker", str(job_dir)], capture_output=True, text=True,
+                                  cwd=str(Path(__file__).resolve().parents[2]), timeout=MEASURE_TIMEOUT_S)
+        except subprocess.TimeoutExpired:
+            raise HTTPException(504, "Measurement timed out")
+        events = [json.loads(line) for line in proc.stdout.splitlines() if line.startswith("{")]
+        res = next((e for e in events if e.get("event") == "result"), None)
+        if res is None:
+            err = next((e.get("error", "") for e in events if e.get("event") == "error"), "Measurement failed")
+            raise HTTPException(400 if err.startswith("ValueError") else 500, err.split(": ", 1)[-1])
+        return Measurement.model_validate(res["measurement"])
+    finally:
+        shutil.rmtree(job_dir, ignore_errors=True)
 
 
 @router.get("/projects/{pid}/geometry/source")

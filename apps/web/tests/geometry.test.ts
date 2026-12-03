@@ -6,6 +6,8 @@ import { test } from 'node:test'
 import { runGeometry, writeSource } from '../src/engine/geometry.ts'
 import { initGmsh, loadGeometry } from '../src/engine/geometryIo.ts'
 import { bbox, entities } from '../src/engine/gmsh.ts'
+import { runMeasure } from '../src/engine/measure.ts'
+import type { EntityRef } from '../src/lib/types.ts'
 import { withDefaults } from '../src/engine/settings.ts'
 import { parseM0B } from '../src/lib/m0b.ts'
 import { PYTHON_SKIP, SAMPLES, diff, maxOf, newGmsh, quiet, runPythonWorker, sample } from './helpers.ts'
@@ -104,4 +106,33 @@ test('STL input is classified into faces and closed into a volume', async () => 
 test('unsupported formats are rejected with the service message', async () => {
   const { gmsh } = await newGmsh()
   assert.throws(() => runGeometry(gmsh, { filename: 'part.dwg', source: new Uint8Array(4), healing: withDefaults().healing }, quiet), /Unsupported geometry format '\.dwg'/)
+})
+
+test('measure: distance and angle between two entities, identical to the Python worker', async () => {
+  const { gmsh } = await newGmsh()
+  const topo = runGeometry(gmsh, { filename: 'interference.step', source: sample('interference.step'), healing: withDefaults().healing }, quiet).topology
+  const gap = topo.gaps[0]
+  const body = topo.bodies.find((b) => b.tag === gap.body_a)!
+  const faces = topo.faces.filter((f) => body.face_tags.includes(f.tag))
+  const top = faces.reduce((m, f) => (f.bbox[2] > m.bbox[2] ? f : m))
+  const side = faces.find((f) => Math.abs(f.bbox[0] - f.bbox[3]) < 1e-6)!
+  const edge = topo.edges.find((e) => top.edge_tags.includes(e.tag))!
+  const cases: [EntityRef, EntityRef, number, number | null][] = [
+    [{ dim: 3, tag: gap.body_a }, { dim: 3, tag: gap.body_b }, 0.05, null],
+    [{ dim: 2, tag: top.tag }, { dim: 2, tag: side.tag }, 0, 90],
+    [{ dim: 1, tag: edge.tag }, { dim: 2, tag: top.tag }, 0, 0],
+  ]
+  for (const [a, b, dist, angle] of cases) {
+    const { gmsh: g } = await newGmsh()
+    const m = runMeasure(g, { filename: 'interference.step', source: sample('interference.step'), healing: withDefaults().healing, a, b })
+    assert.ok(Math.abs(m.distance - dist) < 1e-9, `${JSON.stringify([a, b])}: ${m.distance}`)
+    if (angle === null) assert.equal(m.angle_deg, null)
+    else assert.ok(Math.abs(m.angle_deg! - angle) < 1e-6, `${JSON.stringify([a, b])}: ${m.angle_deg}`)
+    if (!PYTHON_SKIP) {
+      const py = runPythonWorker('measure_worker', { source_path: join(SAMPLES, 'interference.step'), filename: 'interference.step', healing: {}, a, b })
+      assert.equal(diff(m, (py.result as { measurement: unknown }).measurement, 1e-7), null)
+    }
+  }
+  const { gmsh: g } = await newGmsh()
+  assert.throws(() => runMeasure(g, { filename: 'interference.step', source: sample('interference.step'), healing: withDefaults().healing, a: { dim: 2, tag: 99999 }, b: { dim: 2, tag: top.tag } }), /No entity/)
 })
