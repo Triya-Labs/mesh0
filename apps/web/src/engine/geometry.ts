@@ -4,7 +4,7 @@ import type { BodyInfo, EdgeInfo, FaceInfo, Gap, GeometryTopology, HealingSettin
 import { DEFAULT_GLOBAL } from '../lib/types.ts'
 import { pack, type PackBuffer } from './binary.ts'
 import { bbox, boundary, entities, mass, uniqueAbsTags, type Emitter, type Gmsh } from './gmsh.ts'
-import { entityName, initGmsh, loadGeometry, modelBbox, type Fingerprint, type ImportNotes } from './geometryIo.ts'
+import { entityName, errorText, initGmsh, loadGeometry, modelBbox, type Fingerprint, type ImportNotes } from './geometryIo.ts'
 import { resolveSizes } from './sizing.ts'
 import { bodyContactArea, commonEdgeLength } from './groups.ts'
 
@@ -278,8 +278,50 @@ function tagIndex(tags: number[]): Map<number, number> {
   return m
 }
 
-/** Coarse curvature-adapted surface mesh used only for display + picking. */
-export function tessellate(gmsh: Gmsh, diag: number): { buffers: Record<string, PackBuffer>; meta: Record<string, unknown> } {
+/** generate(2), skipping the faces gmsh cannot mesh: an error names the face ("Impossible to mesh periodic surface 1"),
+ * which is hidden (Mesh.MeshOnlyVisible) before the next try. Twin of geometry_worker._generate_display_mesh. */
+function generateDisplayMesh(gmsh: Gmsh, faces: number[]): { skipped: Set<number>; errors: string[] } {
+  const skipped = new Set<number>()
+  const errors: string[] = []
+  try {
+    for (let k = 0; k <= faces.length; k++) {
+      try {
+        gmsh.model.mesh.generate(2)
+        break
+      } catch (e) {
+        // gmsh-wasm prefixes the C-API function name ("gmshModelMeshGenerate: "), Python's message has none
+        const msg = errorText(e).replace(/^(Error: )?gmsh\w+: /, '')
+        errors.push(msg)
+        const m = /surface (\d+)/.exec(msg)
+        const tag = m ? Number(m[1]) : null
+        if (tag === null || skipped.has(tag) || !faces.includes(tag)) break // no face to blame: keep what was meshed
+        skipped.add(tag)
+        gmsh.model.mesh.clear()
+        gmsh.option.setNumber('Mesh.MeshOnlyVisible', 1)
+        gmsh.model.setVisibility([2, tag], 0, false)
+      }
+    }
+  } finally {
+    if (skipped.size) {
+      gmsh.model.setVisibility([...skipped].sort((a, b) => a - b).flatMap((t) => [2, t]), 1, false)
+      gmsh.option.setNumber('Mesh.MeshOnlyVisible', 0)
+    }
+  }
+  return { skipped, errors }
+}
+
+/** Warning naming the faces the display tessellation left out. Twin of geometry_worker.tessellation_warning. */
+export function tessellationWarning(missing: number[], errors: string[]): string {
+  const one = missing.length === 1
+  const why = errors.length ? ` (gmsh: ${errors[0]})` : ''
+  return `${one ? 'Face' : 'Faces'} ${missing.join(', ')} could not be tessellated for display and ${one ? 'is' : 'are'} not drawn${why}. `
+    + `Meshing ${one ? 'it' : 'them'} will probably fail too.`
+}
+
+/** Coarse curvature-adapted surface mesh used only for display + picking.
+ * Fault tolerant per face, so a display problem never fails an import (F-4): a face gmsh cannot mesh, or whose
+ * triangles cannot be read, is left out and named in a warning (pushed to warnings and logged). */
+export function tessellate(gmsh: Gmsh, diag: number, warnings?: string[], emit?: Emitter): { buffers: Record<string, PackBuffer>; meta: Record<string, unknown> } {
   gmsh.option.setNumber('Mesh.MeshSizeFromCurvature', 40)
   gmsh.option.setNumber('Mesh.MeshSizeMax', diag / 30)
   gmsh.option.setNumber('Mesh.MeshSizeMin', diag / 1500)
@@ -287,38 +329,48 @@ export function tessellate(gmsh: Gmsh, diag: number): { buffers: Record<string, 
   gmsh.option.setNumber('Mesh.Algorithm', 6)
   gmsh.option.setNumber('Mesh.ElementOrder', 1)
   gmsh.option.setNumber('Mesh.Optimize', 0)
-  gmsh.model.mesh.generate(2)
+  const faceTags = entities(gmsh, 2).map(([, f]) => f)
+  const { errors } = generateDisplayMesh(gmsh, faceTags)
 
   const positions: Float32Array[] = []
   const normals: Float32Array[] = []
   const indices: Uint32Array[] = []
   const faceOfVertex: Uint32Array[] = []
   const faceRanges: { tag: number; start: number; count: number }[] = []
+  const missing: number[] = []
   let vcount = 0
   let icount = 0
-  for (const [, f] of entities(gmsh, 2)) {
+  for (const f of faceTags) {
     let nodes: { nodeTags: number[]; coord: number[]; parametricCoord: number[] }
+    let els: { elementTypes: number[]; nodeTags: number[][] }
     try {
       nodes = gmsh.model.mesh.getNodes(2, f, true, true)
+      els = gmsh.model.mesh.getElements(2, f)
     } catch {
+      missing.push(f)
       continue
     }
     const nv = nodes.nodeTags.length
-    if (nv === 0) continue
+    if (nv === 0) { missing.push(f); continue }
     const local = tagIndex(nodes.nodeTags)
-    const els = gmsh.model.mesh.getElements(2, f)
     const tri: number[] = []
+    let corrupt = false
+    const at = (n: number): number => {
+      const i = local.get(n)
+      if (i === undefined) { corrupt = true; return 0 }
+      return i
+    }
     els.elementTypes.forEach((et, k) => {
       const en = els.nodeTags[k]
-      if (et === 2) for (const n of en) tri.push(local.get(n)!)
+      if (et === 2) for (const n of en) tri.push(at(n))
       else if (et === 3) {
         for (let q = 0; q < en.length; q += 4) {
-          const [a, b, c, d] = [local.get(en[q])!, local.get(en[q + 1])!, local.get(en[q + 2])!, local.get(en[q + 3])!]
+          const [a, b, c, d] = [at(en[q]), at(en[q + 1]), at(en[q + 2]), at(en[q + 3])]
           tri.push(a, b, c, a, c, d)
         }
       }
     })
-    if (!tri.length) continue
+    if (!tri.length || corrupt) { missing.push(f); continue } // corrupt: a triangle node that is not on the face
     // python orders quads' two halves after all triangles of the block: [q012 for all] + [q023 for all]
     reorderQuadHalves(els, tri)
     const coords = nodes.coord
@@ -374,12 +426,19 @@ export function tessellate(gmsh: Gmsh, diag: number): { buffers: Record<string, 
   const edgeRanges: { tag: number; start: number; count: number }[] = []
   let ecount = 0
   for (const [, e] of entities(gmsh, 1)) {
-    const els = gmsh.model.mesh.getElements(1, e)
+    let els: { elementTypes: number[]; nodeTags: number[][] }
+    let nodes: { nodeTags: number[]; coord: number[] }
+    try {
+      els = gmsh.model.mesh.getElements(1, e)
+      nodes = gmsh.model.mesh.getNodes(1, e, true, false)
+    } catch {
+      continue
+    }
     const seg: number[] = []
     els.elementTypes.forEach((et, k) => { if (et === 1) for (const n of els.nodeTags[k]) seg.push(n) })
     if (!seg.length) continue
-    const nodes = gmsh.model.mesh.getNodes(1, e, true, false)
     const local = tagIndex(nodes.nodeTags)
+    if (seg.some((n) => !local.has(n))) continue
     const pts = new Float32Array(seg.length * 3)
     seg.forEach((n, i) => { const j = local.get(n)! * 3; pts[i * 3] = nodes.coord[j]; pts[i * 3 + 1] = nodes.coord[j + 1]; pts[i * 3 + 2] = nodes.coord[j + 2] })
     edgePos.push(pts)
@@ -413,6 +472,11 @@ export function tessellate(gmsh: Gmsh, diag: number): { buffers: Record<string, 
     edgeId: { data: cat(edgeIds, Uint32Array), shape: [ecount] },
     vertexPositions: { data: Float32Array.from(vertPos), shape: [vertTags.length, 3] },
     vertexTag: { data: Uint32Array.from(vertTags), shape: [vertTags.length] },
+  }
+  if (missing.length) {
+    const w = tessellationWarning(missing, errors)
+    emit?.log(w, 'warning')
+    warnings?.push(w)
   }
   return { buffers, meta: { kind: 'tessellation', faces: faceRanges, edges: edgeRanges, triangles: Math.trunc(icount / 3) } }
 }
@@ -451,7 +515,7 @@ export function runGeometry(gmsh: Gmsh, input: GeometryInput, emit: Emitter): Ge
     const topo = analyzeTopology(gmsh, input.filename, notes.format, input.healing, notes)
     emit.log(`Topology: ${topo.stats.bodies} bodies, ${topo.stats.faces} faces, ${topo.stats.edges} edges, ${topo.stats.small_features} small features flagged`)
     emit.progress(55, 'tessellate', 'Tessellating for display')
-    const { buffers, meta } = tessellate(gmsh, topo.diagonal)
+    const { buffers, meta } = tessellate(gmsh, topo.diagonal, topo.warnings, emit)
     meta.bbox = topo.bbox
     const tessellation = pack(buffers, meta)
     emit.progress(100, 'done', 'Geometry ready')

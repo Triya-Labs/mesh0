@@ -122,9 +122,80 @@ function importCad(gmsh: Gmsh, path: string, ext: string, fixed: Uint8Array | nu
   if (![0, 1, 2, 3].some((d) => entities(gmsh, d).length)) throw new Error(NO_GEOMETRY)
 }
 
-function heal(gmsh: Gmsh, h: HealingSettings, tolerance: number, surfaceOnly: boolean): void {
-  gmsh.model.occ.healShapes([], tolerance, h.fix_degenerated, h.fix_small_edges, h.fix_small_faces, h.sew_faces && surfaceOnly, h.make_solids && surfaceOnly)
-  gmsh.model.occ.synchronize()
+/** ShapeFix pass over the whole model, or, with keep, over every top-level entity except those. Surface-only input is
+ * sewn as a whole, so there keep switches the three small-feature fixes off for the whole pass (they are what removes
+ * the pole edges) instead of leaving faces out of the sewing. Twin of geometry_io._heal. */
+function heal(gmsh: Gmsh, h: HealingSettings, tolerance: number, surfaceOnly: boolean, keep: number[] = []): void {
+  if (!keep.length) {
+    gmsh.model.occ.healShapes([], tolerance, h.fix_degenerated, h.fix_small_edges, h.fix_small_faces, h.sew_faces && surfaceOnly, h.make_solids && surfaceOnly)
+    gmsh.model.occ.synchronize()
+    return
+  }
+  if (surfaceOnly) {
+    gmsh.model.occ.healShapes([], tolerance, false, false, false, h.sew_faces, h.make_solids)
+    gmsh.model.occ.synchronize()
+    return
+  }
+  const others = entities(gmsh, 3).filter(([, t]) => !keep.includes(t))
+  if (others.length) {
+    gmsh.model.occ.healShapes(flatten(others), tolerance, h.fix_degenerated, h.fix_small_edges, h.fix_small_faces, false, false)
+    gmsh.model.occ.synchronize()
+    removeUnbound(gmsh, 3)
+  }
+}
+
+/** Number of degenerated curves (zero length: the pole edges of a sphere or a cone apex) in each top-level entity of
+ * dimension top (3: bodies, 2: faces); entities without any are left out. Twin of geometry_io.degenerate_curves. */
+export function degenerateCurves(gmsh: Gmsh, top: number): Map<number, number> {
+  const out = new Map<number, number>()
+  const { diag } = modelBbox(gmsh)
+  for (const [, t] of entities(gmsh, top)) {
+    let curves: Set<number>
+    try {
+      curves = new Set(dimTagPairs(gmsh.model.getBoundary([top, t], false, false, false).outDimTags).map(([, c]) => Math.abs(c)))
+      if (top === 3) {
+        curves = new Set([...curves].flatMap((f) => dimTagPairs(gmsh.model.getBoundary([2, f], false, false, false).outDimTags).map(([, c]) => Math.abs(c))))
+      }
+    } catch {
+      continue
+    }
+    const n = [...curves].filter((c) => isDegenerate(gmsh, c, diag)).length
+    if (n) out.set(t, n)
+  }
+  return out
+}
+
+/** A closed curve of (numerically) zero length, as ShapeFix's degenerated edges are: both ends on the same point, length
+ * at most 1e-9 of the model diagonal (OCC reports 0 or round-off like 2e-14). */
+function isDegenerate(gmsh: Gmsh, curve: number, diag: number): boolean {
+  const ends = new Set(dimTagPairs(gmsh.model.getBoundary([1, curve], false, false, false).outDimTags).map(([, p]) => Math.abs(p)))
+  return ends.size <= 1 && mass(gmsh, 1, curve) <= 1e-9 * diag
+}
+
+/** Top-level entities that had degenerated curves before healing and have fewer now. Healing keeps the tags of the
+ * entities it fixes; when it changed them, every entity that had degenerated curves counts. Twin of geometry_io.lost_poles. */
+export function lostPoles(gmsh: Gmsh, top: number, before: Map<number, number>): number[] {
+  if (!before.size) return []
+  const after = degenerateCurves(gmsh, top)
+  const tags = new Set(entities(gmsh, top).map(([, t]) => t))
+  const sorted = [...before.keys()].sort((a, b) => a - b)
+  if (!sorted.every((t) => tags.has(t))) {
+    const sum = (m: Map<number, number>) => [...m.values()].reduce((a, b) => a + b, 0)
+    return sum(after) < sum(before) ? sorted : []
+  }
+  return sorted.filter((t) => (after.get(t) ?? 0) < before.get(t)!)
+}
+
+/** Remove the lower-dimensional entities left without a parent: healing part of a model leaves the old faces, curves
+ * and points of the healed bodies behind as free entities. Twin of geometry_io._remove_unbound. */
+function removeUnbound(gmsh: Gmsh, top: number): void {
+  for (let dim = top - 1; dim >= 0; dim--) {
+    const free = entities(gmsh, dim).filter(([d, t]) => gmsh.model.getAdjacencies(d, t).upward.length === 0)
+    if (free.length) {
+      gmsh.model.occ.remove(flatten(free))
+      gmsh.model.occ.synchronize()
+    }
+  }
 }
 
 /** Surface-only input that the healing tolerance did not close: sew and make solids with the larger tolerances of
@@ -194,12 +265,26 @@ export function loadGeometry(gmsh: Gmsh, path: string, healing: HealingSettings,
       // on solid models it would merge touching bodies.
       const surfaceOnly = nvol === 0 && entities(gmsh, 2).length > 0
       const base = healing.tolerance > 0 ? healing.tolerance : 1e-8
+      const top = nvol ? 3 : 2
+      const poles = degenerateCurves(gmsh, top)
       heal(gmsh, healing, base, surfaceOnly)
+      const keep = lostPoles(gmsh, top, poles)
+      if (keep.length) {
+        // ShapeFix removed the degenerated (pole) edges of a periodic face (a sphere): gmsh cannot mesh that face any
+        // more (F-4). Import again and leave those bodies unhealed.
+        gmsh.clear()
+        importCad(gmsh, path, ext, fixed?.fixed ?? null)
+        heal(gmsh, healing, base, surfaceOnly, keep)
+        const what = keep.length === 1 ? (top === 3 ? 'body' : 'face') : (top === 3 ? 'bodies' : 'faces')
+        const shown = keep.join(', ')
+        emit.log(`Healing would remove the degenerated (pole) edges of periodic faces in ${what} ${shown}; kept them unhealed`)
+        notes.warnings.push(`Healing left ${what} ${shown} unhealed: it would remove the degenerated (pole) edges of periodic faces (spheres, cones, ...), which then cannot be meshed.`)
+      }
       if (surfaceOnly && healing.sew_faces && healing.make_solids && !entities(gmsh, 3).length) {
         sewSurfaces(gmsh, base, units, notes, () => {
           gmsh.clear()
           importCad(gmsh, path, ext, fixed?.fixed ?? null)
-          heal(gmsh, healing, base, surfaceOnly)
+          heal(gmsh, healing, base, surfaceOnly, keep)
         }, emit)
       } else if (surfaceOnly && entities(gmsh, 3).length) {
         notes.warnings.push(`Surfaces were sewn into solid bodies during healing (sewing tolerance ${fmtG(base)} ${units}).`)

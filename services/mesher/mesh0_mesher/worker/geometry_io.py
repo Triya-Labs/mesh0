@@ -131,12 +131,28 @@ def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_inter
             # (IGES, surface-only STEP): on solid models it would merge touching bodies.
             surface_only = nvol == 0 and len(gmsh.model.getEntities(2)) > 0
             base = healing.tolerance if healing.tolerance > 0 else 1e-8
+            top = 3 if nvol else 2
+            poles = degenerate_curves(top)
             _heal(healing, base, surface_only)
+            keep = lost_poles(top, poles)
+            if keep:
+                # ShapeFix removed the degenerated (pole) edges of a periodic face (a sphere): gmsh cannot mesh that
+                # face any more (F-4). Import again and leave those bodies unhealed.
+                gmsh.clear()
+                _import_cad(path, ext, fixed)
+                _heal(healing, base, surface_only, keep=keep)
+                what = ("body" if top == 3 else "face") if len(keep) == 1 else ("bodies" if top == 3 else "faces")
+                shown = ", ".join(str(t) for t in keep)
+                log(f"Healing would remove the degenerated (pole) edges of periodic faces in {what} {shown}; "
+                    "kept them unhealed")
+                notes["warnings"].append(
+                    f"Healing left {what} {shown} unhealed: it would remove the degenerated (pole) edges of "
+                    "periodic faces (spheres, cones, ...), which then cannot be meshed.")
             if surface_only and healing.sew_faces and healing.make_solids and not gmsh.model.getEntities(3):
                 def restore() -> None:
                     gmsh.clear()
                     _import_cad(path, ext, fixed)
-                    _heal(healing, base, surface_only)
+                    _heal(healing, base, surface_only, keep=keep)
 
                 _sew_surfaces(base, healing.target_unit, notes, restore, log)
             elif surface_only and gmsh.model.getEntities(3):
@@ -242,16 +258,82 @@ def _import_cad(path: str, ext: str, fixed: bytes | None) -> None:
         raise ValueError(NO_GEOMETRY)
 
 
-def _heal(healing: HealingSettings, tolerance: float, surface_only: bool) -> None:
-    gmsh.model.occ.healShapes(
-        tolerance=tolerance,
-        fixDegenerated=healing.fix_degenerated,
-        fixSmallEdges=healing.fix_small_edges,
-        fixSmallFaces=healing.fix_small_faces,
-        sewFaces=healing.sew_faces and surface_only,
-        makeSolids=healing.make_solids and surface_only,
-    )
-    gmsh.model.occ.synchronize()
+def _heal(healing: HealingSettings, tolerance: float, surface_only: bool, keep: list[int] | None = None) -> None:
+    """ShapeFix pass over the whole model, or, with keep, over every top-level entity except those.
+
+    Surface-only input is sewn as a whole, so there keep switches the three small-feature fixes off for the whole pass
+    (they are what removes the pole edges) instead of leaving faces out of the sewing."""
+    if not keep:
+        gmsh.model.occ.healShapes(
+            tolerance=tolerance,
+            fixDegenerated=healing.fix_degenerated,
+            fixSmallEdges=healing.fix_small_edges,
+            fixSmallFaces=healing.fix_small_faces,
+            sewFaces=healing.sew_faces and surface_only,
+            makeSolids=healing.make_solids and surface_only,
+        )
+        gmsh.model.occ.synchronize()
+        return
+    if surface_only:
+        gmsh.model.occ.healShapes(tolerance=tolerance, fixDegenerated=False, fixSmallEdges=False, fixSmallFaces=False,
+                                  sewFaces=healing.sew_faces, makeSolids=healing.make_solids)
+        gmsh.model.occ.synchronize()
+        return
+    others = [(3, t) for _, t in gmsh.model.getEntities(3) if t not in keep]
+    if others:
+        gmsh.model.occ.healShapes(others, tolerance=tolerance, fixDegenerated=healing.fix_degenerated,
+                                  fixSmallEdges=healing.fix_small_edges, fixSmallFaces=healing.fix_small_faces,
+                                  sewFaces=False, makeSolids=False)
+        gmsh.model.occ.synchronize()
+        _remove_unbound(3)
+
+
+def degenerate_curves(top: int) -> dict[int, int]:
+    """Number of degenerated curves (zero length: the pole edges of a sphere or a cone apex) in each top-level entity
+    of dimension top (3: bodies, 2: faces). Entities without any are left out."""
+    out: dict[int, int] = {}
+    _, diag = model_bbox()
+    for _, t in gmsh.model.getEntities(top):
+        try:
+            curves = {abs(c) for _, c in gmsh.model.getBoundary([(top, t)], combined=False, oriented=False, recursive=False)}
+            if top == 3:
+                curves = {abs(c) for f in curves
+                          for _, c in gmsh.model.getBoundary([(2, f)], combined=False, oriented=False, recursive=False)}
+        except Exception:  # pragma: no cover - depends on the geometry
+            continue
+        n = sum(1 for c in curves if _is_degenerate(c, diag))
+        if n:
+            out[t] = n
+    return out
+
+
+def _is_degenerate(curve: int, diag: float) -> bool:
+    """A closed curve of (numerically) zero length, as ShapeFix's degenerated edges are: both ends on the same point,
+    length at most 1e-9 of the model diagonal (OCC reports 0 or round-off like 2e-14)."""
+    ends = {abs(p) for _, p in gmsh.model.getBoundary([(1, curve)], combined=False, oriented=False, recursive=False)}
+    return len(ends) <= 1 and _occ_mass(1, curve) <= 1e-9 * diag
+
+
+def lost_poles(top: int, before: dict[int, int]) -> list[int]:
+    """Top-level entities that had degenerated curves before healing and have fewer now. Healing keeps the tags of the
+    entities it fixes; when it changed them, every entity that had degenerated curves counts."""
+    if not before:
+        return []
+    after = degenerate_curves(top)
+    tags = {t for _, t in gmsh.model.getEntities(top)}
+    if not set(before) <= tags:
+        return sorted(before) if sum(after.values()) < sum(before.values()) else []
+    return sorted(t for t, n in before.items() if after.get(t, 0) < n)
+
+
+def _remove_unbound(top: int) -> None:
+    """Remove the lower-dimensional entities left without a parent: healing part of a model leaves the old faces,
+    curves and points of the healed bodies behind as free entities."""
+    for dim in range(top - 1, -1, -1):
+        free = [(dim, t) for _, t in gmsh.model.getEntities(dim) if len(gmsh.model.getAdjacencies(dim, t)[0]) == 0]
+        if free:
+            gmsh.model.occ.remove(free)
+            gmsh.model.occ.synchronize()
 
 
 def _sew_surfaces(base: float, units: str, notes: dict[str, Any], restore, log=ipc.log) -> None:
