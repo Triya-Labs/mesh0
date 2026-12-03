@@ -4,6 +4,7 @@ import { fmtInt } from '../../lib/format'
 import { useWorkspace, type SelectionMode } from '../../store/workspace'
 import { Kbd, Segmented, Slider, Tooltip } from '../ui'
 import { cssGradient } from '../../lib/colormap'
+import { metricFor } from '../../lib/gates'
 
 export function ViewportToolbar() {
   const mode = useWorkspace((s) => s.selectionMode)
@@ -15,7 +16,7 @@ export function ViewportToolbar() {
   const meshLoading = useWorkspace((s) => s.meshLoading)
   const selected = useWorkspace((s) => s.selected)
   const hovered = useWorkspace((s) => s.hovered)
-  const quality = useWorkspace((s) => s.meshes.find((m) => m.id === s.activeMeshId)?.quality.find((q) => q.name === s.display.qualityMetric))
+  const quality = useWorkspace((s) => metricFor(s.meshes.find((m) => m.id === s.activeMeshId), s.display.qualityMetric))
   const modes: { value: SelectionMode; label: React.ReactNode; title: string }[] = [
     { value: 'body', label: <Box size={13} />, title: 'Select bodies (1)' },
     { value: 'face', label: <Square size={13} />, title: 'Select faces (2)' },
@@ -64,7 +65,9 @@ export function ViewportToolbar() {
         <div className="absolute left-3 bottom-3 glass rounded-lg border border-line-2 p-2.5 w-56 shadow-lg">
           <div className="text-[11px] text-fg-2 font-medium mb-1">{quality.label}</div>
           <div className="h-2.5 rounded" style={{ background: quality.higher_is_better ? cssGradient('quality') : `linear-gradient(90deg, ${cssGradient('quality').replace('linear-gradient(90deg, ', '').replace(/\)$/, '')})`.replace('90deg', '270deg') }} />
-          <div className="flex justify-between text-[10px] mono text-fg-4 mt-0.5"><span>{quality.range_min}</span><span>threshold {quality.threshold}</span><span>{quality.range_max}</span></div>
+          {quality.name === 'gate'
+            ? <div className="flex justify-between text-[10px] mono text-fg-4 mt-0.5"><span>fail</span><span>warn</span><span>pass</span></div>
+            : <div className="flex justify-between text-[10px] mono text-fg-4 mt-0.5"><span>{quality.range_min}</span><span>threshold {quality.threshold}</span><span>{quality.range_max}</span></div>}
         </div>
       )}
 
