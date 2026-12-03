@@ -2,10 +2,11 @@ import { Download, Layers, Loader2, Ruler, Tag, Trash2, Crosshair, RefreshCw, He
 import { useEffect, useRef, useState } from 'react'
 import { api, isLocal } from '../../lib/api'
 import { ENTITY_LABEL, ENTITY_PLURAL, fmtBytes, fmtCredits, fmtDuration, fmtInt, fmtNum, timeAgo } from '../../lib/format'
-import type { EntityRef, GlobalMeshSettings, GeometryTopology, HealingSettings, InflationControl, LengthUnit, NamedSelection, RefinementRegion, SizingControl, SplitOperation } from '../../lib/types'
+import type { EntityRef, GlobalMeshSettings, HexFormulation, GeometryTopology, HealingSettings, InflationControl, LengthUnit, NamedSelection, RefinementRegion, SizingControl, SplitOperation } from '../../lib/types'
 import { DEFAULT_HEALING } from '../../lib/types'
 import { displayBodyName, operationsPending, useWorkspace } from '../../store/workspace'
 import { sectionPlane, unit } from '../../lib/plane'
+import { solverType } from '../../engine/elements'
 import { Collapsible, Field, NumberField, Row, Segmented, Select, Slider, Stat, TextField, Toggle } from '../ui'
 import { EntityList } from './EntityList'
 import { InterfacesSection, MeasurePanel } from './Interfaces'
@@ -405,10 +406,23 @@ function EntityPanel() {
 
 const ELEMENT_TYPES: { value: GlobalMeshSettings['element_type']; label: string; title: string }[] = [
   { value: 'tetrahedral', label: 'Tet', title: 'Tetrahedral (C3D4 / C3D10)' },
-  { value: 'hexahedral', label: 'Hex', title: 'Hexahedral by subdivision (C3D8 / C3D20)' },
+  { value: 'hexahedral', label: 'Hex', title: 'Hexahedral by subdivision (C3D8I / C3D20R by default)' },
   { value: 'surface_tri', label: 'Tri', title: 'Surface triangles (S3 / S6)' },
   { value: 'surface_quad', label: 'Quad', title: 'Surface quads (S4 / S8)' },
 ]
+
+// CalculiX hex formulations per element order (see engine/elements.ts HEX_FORMULATIONS)
+const HEX_FORMULATION_OPTIONS: Record<1 | 2, { value: HexFormulation; label: string }[]> = {
+  2: [
+    { value: 'default', label: 'Reduced integration, C3D20R (recommended)' },
+    { value: 'full', label: 'Full integration, C3D20' },
+  ],
+  1: [
+    { value: 'default', label: 'Incompatible modes, C3D8I (recommended)' },
+    { value: 'full', label: 'Full integration, C3D8 (locks in bending)' },
+    { value: 'reduced', label: 'Reduced integration, C3D8R (hourglassing)' },
+  ],
+}
 
 function GlobalPanel() {
   const gs = useWorkspace((s) => s.settings.global_settings)
@@ -436,6 +450,11 @@ function GlobalPanel() {
           <Segmented value={gs.element_order} onChange={(v) => updateGlobal({ element_order: v })} options={[{ value: 1, label: 'Linear' }, { value: 2, label: 'Quadratic' }]} className="w-full" />
         </Field>
         {gs.element_order === 2 && gs.element_type === 'hexahedral' && <Toggle checked={gs.serendipity} onChange={(v) => updateGlobal({ serendipity: v })} label="Serendipity (20-node hex)" hint="Off: 27-node Lagrange elements" />}
+        {gs.element_type === 'hexahedral' && (
+          <Field label="Hex formulation" hint={`Written to the .inp as ${solverType(gs.element_order === 2 ? 'C3D20' : 'C3D8', gs.hex_formulation ?? 'default')}. Wedges (C3D6 / C3D15) and tets have one formulation in CalculiX.`}>
+            <Select value={HEX_FORMULATION_OPTIONS[gs.element_order].some((o) => o.value === gs.hex_formulation) ? gs.hex_formulation! : 'default'} onChange={(v) => updateGlobal({ hex_formulation: v })} options={HEX_FORMULATION_OPTIONS[gs.element_order]} />
+          </Field>
+        )}
         {gs.element_type === 'hexahedral' && <div className="text-[11.5px] text-fg-4 bg-bg-1 border border-line-1 rounded-md p-2">Hexahedra are created by subdividing a tetrahedral mesh (4 hexes per tet). Robust on any CAD, but element quality is lower than a swept/mapped hex mesh.</div>}
       </Collapsible>
       <Collapsible title="Sizing">

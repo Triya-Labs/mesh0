@@ -84,8 +84,9 @@ def test_mesh_tet_quadratic_with_controls(tmp_path):
 
 
 def test_mesh_hex_and_surface(tmp_path):
-    r, _ = _mesh(tmp_path / "h", "bracket", {"global_settings": {"element_type": "hexahedral", "element_order": 1, "fineness": 0.2}})
-    assert set(r["summary"]["element_counts"]) == {"C3D8"}
+    r, out = _mesh(tmp_path / "h", "bracket", {"global_settings": {"element_type": "hexahedral", "element_order": 1, "fineness": 0.2}})
+    assert set(r["summary"]["element_counts"]) == {"C3D8I"}  # incompatible modes by default for linear hexes
+    assert "*ELEMENT, TYPE=C3D8I" in (out / "mesh.inp").read_text()
     r, _ = _mesh(tmp_path / "s", "bracket", {"global_settings": {"element_type": "surface_quad", "element_order": 1, "fineness": 0.2}})
     assert "S4" in r["summary"]["element_counts"]
 
@@ -160,7 +161,8 @@ def test_local_sizing_below_global_min_is_honoured(tmp_path):
 
 def test_hex20_lines_fit_calculix(tmp_path):
     r, out = _mesh(tmp_path, "bracket", {"global_settings": {"element_type": "hexahedral", "element_order": 2, "fineness": 0.15}})
-    assert "C3D20" in r["summary"]["element_counts"]
+    assert set(r["summary"]["element_counts"]) == {"C3D20R"}  # reduced integration by default for quadratic hexes
+    assert "*ELEMENT, TYPE=C3D20R" in (out / "mesh.inp").read_text()
     for line in (out / "mesh.inp").read_text().splitlines():
         if line and not line.startswith("*"):
             assert len([x for x in line.split(",") if x.strip()]) <= 16, line
