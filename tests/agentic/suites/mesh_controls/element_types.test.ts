@@ -1,6 +1,6 @@
 /** 2B: element type × order. Tet linear / quadratic on A01–A06 and B02, hex (subdivision) linear / quadratic on
  * A01–A06, shell tri / quad × linear / quadratic on A01 and B02, all at default sizing.
- * Oracles: inp_validate (CalculiX types, order, hex defaults C3D8I / C3D20R, winding, mid-side nodes, isoparametric
+ * Oracles: inp_validate (CalculiX types, order, hex defaults C3D8 / C3D20R, winding, mid-side nodes, isoparametric
  * volume vs the manifest within its mesh_volume_rel) and, for shells, the Gauss area of the surface mesh vs the
  * manifest area. Known: F-2 (subdivided hexes do not follow curved faces), F-4 (A03 does not import). */
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -21,7 +21,7 @@ const PLAN: Record<string, Variant[]> = {
   A05: [...TET, ...HEX], A06: [...TET, ...HEX], B02: [...TET, ...SHELL],
 }
 const EXPECTED_TYPES: Record<string, string[]> = {
-  tet1: ['C3D4'], tet2: ['C3D10'], hex1: ['C3D8I'], hex2: ['C3D20R'], tri1: ['S3'], tri2: ['S6'], quad1: ['S4'], quad2: ['S8'],
+  tet1: ['C3D4'], tet2: ['C3D10'], hex1: ['C3D8'], hex2: ['C3D20R'], tri1: ['S3'], tri2: ['S6'], quad1: ['S4'], quad2: ['S8'],
 }
 const CURVED = new Set(['A02', 'A03', 'A04', 'A05'])
 const VOLUME_CHECKS = ['syntax', 'node_count_per_type', 'ccx_element_types', 'element_order', 'hex_element_type', 'winding_positive_jacobian', 'midside_nodes_on_edges', 'mesh_volume_vs_truth']
