@@ -1,0 +1,384 @@
+{
+  "id": "E02",
+  "version": 1,
+  "v1": "E/E02_assembly_reordered.v1.step",
+  "v2": "E/E02_assembly_reordered.v2.step",
+  "resolve": "Every {name, locator} becomes an EntityRef (tag + fingerprint) on the v1 topology. operations[].body resolves on v1 imported without operations; every other reference resolves on v1 with these healing settings and operations applied. virtual_topology[].entities become VirtualTopology.tags; bodies (bodies to mesh) become tags; anything left out is suppressed.",
+  "settings": {
+    "global_settings": {
+      "element_type": "tetrahedral",
+      "element_order": 2
+    },
+    "healing": {
+      "body_groups": [
+        {
+          "id": "grp_ab",
+          "name": "A and B",
+          "bodies": [
+            {
+              "name": "A",
+              "locator": {
+                "dim": 3,
+                "point": [
+                  15.0,
+                  15.0,
+                  15.0
+                ]
+              }
+            },
+            {
+              "name": "B",
+              "locator": {
+                "dim": 3,
+                "point": [
+                  60.0,
+                  15.0,
+                  15.0
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "sizing_controls": [
+      {
+        "id": "siz_body_a",
+        "name": "Body A",
+        "kind": "body",
+        "entities": [
+          {
+            "name": "A",
+            "locator": {
+              "dim": 3,
+              "point": [
+                15.0,
+                15.0,
+                15.0
+              ]
+            }
+          }
+        ],
+        "element_size": 4.0
+      },
+      {
+        "id": "siz_b_top",
+        "name": "B top",
+        "kind": "face",
+        "entities": [
+          {
+            "name": "B_top",
+            "locator": {
+              "dim": 2,
+              "point": [
+                60.0,
+                15.0,
+                30.0
+              ],
+              "normal": [
+                0.0,
+                0.0,
+                1.0
+              ]
+            }
+          }
+        ],
+        "element_size": 1.5
+      },
+      {
+        "id": "siz_c_edge",
+        "name": "C edge",
+        "kind": "edge",
+        "entities": [
+          {
+            "name": "C_edge",
+            "locator": {
+              "dim": 1,
+              "point": [
+                95.0,
+                0.0,
+                10.0
+              ]
+            }
+          }
+        ],
+        "element_size": 1.0
+      },
+      {
+        "id": "siz_a_vertex",
+        "name": "A vertex",
+        "kind": "vertex",
+        "entities": [
+          {
+            "name": "A_vertex",
+            "locator": {
+              "dim": 0,
+              "point": [
+                0.0,
+                0.0,
+                0.0
+              ]
+            }
+          }
+        ],
+        "element_size": 0.5
+      }
+    ],
+    "inflation_controls": [
+      {
+        "id": "inf_b",
+        "name": "B wall layers",
+        "scope": "faces",
+        "entities": [
+          {
+            "name": "B_wall",
+            "locator": {
+              "dim": 2,
+              "point": [
+                70.0,
+                15.0,
+                15.0
+              ]
+            }
+          }
+        ],
+        "first_layer_thickness": 0.2,
+        "num_layers": 3
+      }
+    ],
+    "named_selections": [
+      {
+        "id": "sel_c_top",
+        "name": "C_TOP_RIGHT",
+        "entities": [
+          {
+            "name": "C_top_right",
+            "locator": {
+              "dim": 2,
+              "point": [
+                105.0,
+                15.0,
+                10.0
+              ],
+              "normal": [
+                0.0,
+                0.0,
+                1.0
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "virtual_topology": [
+      {
+        "id": "vt_a",
+        "name": "A corner",
+        "dim": 2,
+        "entities": [
+          {
+            "name": "A_xmax",
+            "locator": {
+              "dim": 2,
+              "point": [
+                30.0,
+                15.0,
+                15.0
+              ],
+              "normal": [
+                1.0,
+                0.0,
+                0.0
+              ]
+            }
+          },
+          {
+            "name": "A_ymin",
+            "locator": {
+              "dim": 2,
+              "point": [
+                15.0,
+                0.0,
+                15.0
+              ],
+              "normal": [
+                0.0,
+                -1.0,
+                0.0
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "bodies": [
+      {
+        "name": "A",
+        "locator": {
+          "dim": 3,
+          "point": [
+            15.0,
+            15.0,
+            15.0
+          ]
+        }
+      },
+      {
+        "name": "C_left",
+        "locator": {
+          "dim": 3,
+          "point": [
+            95.0,
+            15.0,
+            5.0
+          ]
+        }
+      },
+      {
+        "name": "C_right",
+        "locator": {
+          "dim": 3,
+          "point": [
+            105.0,
+            15.0,
+            5.0
+          ]
+        }
+      }
+    ],
+    "operations": [
+      {
+        "id": "op_split_c",
+        "name": "Split C at x=100",
+        "kind": "split",
+        "body": {
+          "name": "C",
+          "locator": {
+            "dim": 3,
+            "point": [
+              100.0,
+              15.0,
+              5.0
+            ]
+          }
+        },
+        "point": [
+          100,
+          15,
+          5
+        ],
+        "normal": [
+          1,
+          0,
+          0
+        ],
+        "keep": "both"
+      }
+    ]
+  },
+  "expect": [
+    {
+      "owner_kind": "sizing",
+      "owner_id": "siz_body_a",
+      "ref": "A",
+      "expect": "found",
+      "why": "same bodies written in another order: gmsh tags shuffle, every reference must be found (remapped where the tag changed), none lost"
+    },
+    {
+      "owner_kind": "sizing",
+      "owner_id": "siz_b_top",
+      "ref": "B_top",
+      "expect": "found",
+      "why": "same bodies written in another order: gmsh tags shuffle, every reference must be found (remapped where the tag changed), none lost"
+    },
+    {
+      "owner_kind": "sizing",
+      "owner_id": "siz_c_edge",
+      "ref": "C_edge",
+      "expect": "found",
+      "why": "same bodies written in another order: gmsh tags shuffle, every reference must be found (remapped where the tag changed), none lost"
+    },
+    {
+      "owner_kind": "sizing",
+      "owner_id": "siz_a_vertex",
+      "ref": "A_vertex",
+      "expect": "found",
+      "why": "same bodies written in another order: gmsh tags shuffle, every reference must be found (remapped where the tag changed), none lost"
+    },
+    {
+      "owner_kind": "inflation",
+      "owner_id": "inf_b",
+      "ref": "B_wall",
+      "expect": "found",
+      "why": "same bodies written in another order: gmsh tags shuffle, every reference must be found (remapped where the tag changed), none lost"
+    },
+    {
+      "owner_kind": "selection",
+      "owner_id": "sel_c_top",
+      "ref": "C_top_right",
+      "expect": "found",
+      "why": "same bodies written in another order: gmsh tags shuffle, every reference must be found (remapped where the tag changed), none lost"
+    },
+    {
+      "owner_kind": "virtual",
+      "owner_id": "vt_a",
+      "ref": "A_xmax",
+      "expect": "found",
+      "why": "same bodies written in another order: gmsh tags shuffle, every reference must be found (remapped where the tag changed), none lost"
+    },
+    {
+      "owner_kind": "virtual",
+      "owner_id": "vt_a",
+      "ref": "A_ymin",
+      "expect": "found",
+      "why": "same bodies written in another order: gmsh tags shuffle, every reference must be found (remapped where the tag changed), none lost"
+    },
+    {
+      "owner_kind": "bodies",
+      "owner_id": "bodies",
+      "ref": "A",
+      "expect": "found",
+      "why": "same bodies written in another order: gmsh tags shuffle, every reference must be found (remapped where the tag changed), none lost"
+    },
+    {
+      "owner_kind": "bodies",
+      "owner_id": "bodies",
+      "ref": "C_left",
+      "expect": "found",
+      "why": "same bodies written in another order: gmsh tags shuffle, every reference must be found (remapped where the tag changed), none lost"
+    },
+    {
+      "owner_kind": "bodies",
+      "owner_id": "bodies",
+      "ref": "C_right",
+      "expect": "found",
+      "why": "same bodies written in another order: gmsh tags shuffle, every reference must be found (remapped where the tag changed), none lost"
+    },
+    {
+      "owner_kind": "operation",
+      "owner_id": "op_split_c",
+      "ref": "C",
+      "expect": "found",
+      "why": "same bodies written in another order: gmsh tags shuffle, every reference must be found (remapped where the tag changed), none lost"
+    },
+    {
+      "owner_kind": "body_group",
+      "owner_id": "grp_ab",
+      "ref": "A",
+      "expect": "found",
+      "why": "same bodies written in another order: gmsh tags shuffle, every reference must be found (remapped where the tag changed), none lost"
+    },
+    {
+      "owner_kind": "body_group",
+      "owner_id": "grp_ab",
+      "ref": "B",
+      "expect": "found",
+      "why": "same bodies written in another order: gmsh tags shuffle, every reference must be found (remapped where the tag changed), none lost"
+    }
+  ],
+  "expect_legend": {
+    "found": "kept or remapped (tags may or may not change)",
+    "unmatched": "reported unmatched, kept in unresolved, control outdated",
+    "ambiguous": "reported ambiguous"
+  }
+}
