@@ -11,7 +11,7 @@ import type { EntityRef, Fingerprint, GeometryTopology, MappingItem, MappingStat
 export const CENTROID_TOL = 1e-3
 export const SIZE_TOL = 0.01
 
-type Topo = Pick<GeometryTopology, 'diagonal' | 'bodies' | 'faces' | 'edges' | 'vertices'>
+type Topo = Pick<GeometryTopology, 'diagonal' | 'bodies' | 'faces' | 'edges' | 'vertices' | 'scale_applied'>
 type Dim = 0 | 1 | 2 | 3
 
 const center = (bb: number[]) => [(bb[0] + bb[3]) / 2, (bb[1] + bb[4]) / 2, (bb[2] + bb[5]) / 2]
@@ -75,12 +75,21 @@ export function matchRef(dim: number, tag: number, fp: Fingerprint | null, next:
 
 const ref = (dim: number, tag: number, fingerprint: Fingerprint | null): EntityRef => ({ dim: dim as Dim, tag, fingerprint })
 
+/** The fingerprint of the same entity after a uniform scale by r about the origin (a unit / scale change). */
+export function scaleFingerprint(fp: Fingerprint | null, dim: number, r: number): Fingerprint | null {
+  if (!fp || r === 1) return fp
+  return { ...fp, centroid: (fp.centroid ?? []).map((c) => c * r), bbox: (fp.bbox ?? []).map((c) => c * r), size: (fp.size || 0) * r ** dim }
+}
+
 export interface RemapReport { counts: Record<MappingStatus, number>; items: MappingItem[] }
 
 /** Re-attach every entity reference in `settings` to `newTopo` (pure: returns a new settings object and the report). */
 export function remapSettings(settings: MeshSettings, oldTopo: Partial<Topo> | null | undefined, newTopo: Partial<Topo>): { settings: MeshSettings; report: RemapReport } {
   const s: MeshSettings = structuredClone(settings)
   const old = new Index(oldTopo), next = new Index(newTopo)
+  // a unit or scale change moves every entity: compare the old fingerprints scaled to the new geometry
+  const ratio = oldTopo ? (newTopo.scale_applied || 1.0) / (oldTopo.scale_applied || 1.0) : 1.0
+  const prior = (dim: number, fp: Fingerprint | null) => scaleFingerprint(fp, dim, ratio)
   const counts: Record<MappingStatus, number> = { kept: 0, remapped: 0, unmatched: 0, ambiguous: 0 }
   const items: MappingItem[] = []
   const note = (kind: MappingItem['owner_kind'], owner: { id?: string; name?: string }, dim: number, tag: number, status: MappingStatus, newTag: number | null, cands: number[]) => {
@@ -98,10 +107,10 @@ export function remapSettings(settings: MeshSettings, oldTopo: Partial<Topo> | n
       const dim = Number(r.dim), tag = Number(r.tag)
       const fp = r.fingerprint || (wasLost ? null : old.get(dim, tag))
       if (wasLost && !fp) { lost.push(r); continue }
-      const [status, nt, cands] = matchRef(dim, tag, fp, next)
+      const [status, nt, cands] = matchRef(dim, tag, prior(dim, fp), next)
       if (wasLost && (status === 'unmatched' || status === 'ambiguous')) { lost.push(r); continue }
       note(kind, owner, dim, tag, status, nt, cands)
-      if (nt === null) lost.push(ref(dim, tag, fp))
+      if (nt === null) lost.push(ref(dim, tag, prior(dim, fp)))
       else if (!seen.has(`${dim}:${nt}`)) {
         seen.add(`${dim}:${nt}`)
         out.push(ref(dim, nt, next.get(dim, nt)))
@@ -124,7 +133,7 @@ export function remapSettings(settings: MeshSettings, oldTopo: Partial<Topo> | n
     const tags: number[] = []
     const lostTags: number[] = [...(vt.unresolved ?? [])]
     for (const t of vt.tags ?? []) {
-      const [status, nt, cands] = matchRef(dim, Number(t), old.get(dim, Number(t)), next)
+      const [status, nt, cands] = matchRef(dim, Number(t), prior(dim, old.get(dim, Number(t))), next)
       note('virtual', vt, dim, Number(t), status, nt, cands)
       if (nt === null) lostTags.push(Number(t))
       else if (!tags.includes(nt)) tags.push(nt)
@@ -138,7 +147,7 @@ export function remapSettings(settings: MeshSettings, oldTopo: Partial<Topo> | n
     const owner = { id: 'bodies', name: 'Bodies to mesh' }
     const kept: number[] = []
     for (const t of s.bodies) {
-      const [status, nt, cands] = matchRef(3, Number(t), old.get(3, Number(t)), next)
+      const [status, nt, cands] = matchRef(3, Number(t), prior(3, old.get(3, Number(t))), next)
       note('bodies', owner, 3, Number(t), status, nt, cands)
       if (nt !== null && !kept.includes(nt)) kept.push(nt)
     }
@@ -150,10 +159,10 @@ export function remapSettings(settings: MeshSettings, oldTopo: Partial<Topo> | n
     const dim = Number(r.dim), tag = Number(r.tag)
     const fp = r.fingerprint || (bn.outdated ? null : old.get(dim, tag))
     if (!fp && bn.outdated) continue
-    const [status, nt, cands] = matchRef(dim, tag, fp, next)
+    const [status, nt, cands] = matchRef(dim, tag, prior(dim, fp), next)
     if (bn.outdated && nt === null) continue
     note('body_name', { id: `body:${tag}`, name: bn.name ?? '' }, dim, tag, status, nt, cands)
-    if (nt === null) { bn.entity = ref(dim, tag, fp); bn.outdated = true }
+    if (nt === null) { bn.entity = ref(dim, tag, prior(dim, fp)); bn.outdated = true }
     else { bn.entity = ref(dim, nt, next.get(dim, nt)); bn.outdated = false }
   }
 
@@ -190,6 +199,7 @@ export function bodyNames(topo: Pick<GeometryTopology, 'bodies'>, settings: Pick
 
 // ---- geometry hash --------------------------------------------------------------------------------
 function num(v: unknown): string {
+  if (v === null || v === undefined) return 'null'
   if (typeof v === 'boolean') return v ? 'true' : 'false'
   if (typeof v === 'number') return v.toExponential(14).replace(/e([+-])0*(\d)/, 'e$1$2')
   return String(v)

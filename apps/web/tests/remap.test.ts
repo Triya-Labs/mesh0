@@ -73,6 +73,7 @@ test('replacing the bracket with a moved-hole variant reports the hole as unmatc
 for (const [label, a, b, ha, hb] of [
   ['bracket -> moved-hole bracket', 'bracket', 'bracket_moved_hole', {}, {}],
   ['housing conformal -> not conformal', 'housing', 'housing', {}, { conformal_assembly: false }],
+  ['flange mm -> m', 'flange', 'flange', {}, { target_unit: 'm' }],
 ] as const) {
   test(`${label}: identical to remap.py`, { skip: PYTHON_SKIP }, async () => {
     const before = await topology(a, ha)
@@ -82,6 +83,7 @@ for (const [label, a, b, ha, hb] of [
     const theirs = python(PY_REMAP, { settings: s, old: before, new: after }) as typeof ours
     assert.equal(diff(ours, theirs, 1e-12), null)
     assert.ok(ours.report.counts.kept > 0)
+    if (ha !== hb && 'target_unit' in hb) assert.equal(ours.report.counts.unmatched + ours.report.counts.remapped, 0)
   })
 }
 

@@ -54,6 +54,13 @@ class HealingSettings(BaseModel):
     # Defeaturing threshold as a fraction of the bounding-box diagonal; edges / faces smaller than this
     # are reported as small features and (when fix_small_* is on) passed to OCC's fixers.
     small_feature_fraction: float = 0.004
+    # Units. STEP/IGES coordinates are converted to millimetres by OpenCASCADE on import using the unit the
+    # file declares; BREP/STL/OBJ carry no unit. source_unit overrides how the file's numbers are read
+    # ("auto" = the declared unit, or mm when none), target_unit is the model / solver-deck unit, and
+    # scale_factor is an extra uniform scale (escape hatch for files modelled at the wrong scale).
+    source_unit: Literal["auto", "mm", "cm", "m", "in", "ft"] = "auto"
+    target_unit: Literal["mm", "m"] = "mm"
+    scale_factor: float = Field(default=1.0, gt=0)
     # Bodies closer than this (model units, not touching) are reported as gaps in the topology report.
     gap_tolerance: float = 0.1
 
@@ -74,6 +81,8 @@ class BodyInfo(BaseModel):
     area: float
     bbox: list[float]
     centroid: list[float]
+    # inertia tensor about the centroid for unit density (row-major 3x3, model units^5)
+    inertia: list[float] = []
     face_tags: list[int]
     edge_tags: list[int]
 
@@ -144,7 +153,9 @@ class MeasureRequest(BaseModel):
 class GeometryTopology(BaseModel):
     source_filename: str
     format: str
-    units: str = "mm"
+    units: str = "mm"                 # unit of the model coordinates (after scaling) = deck unit
+    source_units: str | None = None   # unit declared in the file (STEP), None when the format has none
+    scale_applied: float = 1.0        # uniform scale applied on import
     bbox: list[float]
     diagonal: float
     bodies: list[BodyInfo]

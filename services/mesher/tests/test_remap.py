@@ -140,3 +140,15 @@ def test_api_reheal_and_replace_reattach_controls(tmp_path):
     c = proj["mesh_settings"]["sizing_controls"][0]
     assert c["outdated"] and c["entities"] == [] and c["unresolved"][0]["tag"] == moved
     client.delete(f"/api/projects/{pid}")
+
+
+def test_unit_change_keeps_every_control(tmp_path):
+    """Converting to metres scales every centroid by 0.001: references still match (tags are unchanged)."""
+    before = topology(tmp_path, "flange", {})
+    after = topology(tmp_path, "flange", {"target_unit": "m"})
+    assert abs(after["scale_applied"] - 0.001) < 1e-12
+    out, report = remap_settings(all_refs_settings(before), before, after)
+    assert report["counts"]["unmatched"] == 0 and report["counts"]["ambiguous"] == 0 and report["counts"]["remapped"] == 0
+    assert not out["body_names"][0]["outdated"]
+    back, report2 = remap_settings(out, after, before)
+    assert report2["counts"]["unmatched"] == 0 and report2["counts"]["remapped"] == 0

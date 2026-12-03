@@ -96,6 +96,14 @@ def match_ref(dim: int, tag: int, fp: dict[str, Any] | None, new: _Index) -> tup
     return "unmatched", None, []
 
 
+def scale_fingerprint(fp: dict[str, Any] | None, dim: int, r: float) -> dict[str, Any] | None:
+    """The fingerprint of the same entity after a uniform scale by r about the origin (a unit / scale change)."""
+    if fp is None or r == 1.0:
+        return fp
+    return {**fp, "centroid": [c * r for c in fp.get("centroid") or []], "bbox": [c * r for c in fp.get("bbox") or []],
+            "size": float(fp.get("size") or 0.0) * r ** dim}
+
+
 def _ref(dim: int, tag: int, fp: dict[str, Any] | None) -> dict[str, Any]:
     return {"dim": dim, "tag": tag, "fingerprint": fp}
 
@@ -107,6 +115,11 @@ def remap_settings(settings: dict[str, Any], old_topo: dict[str, Any] | None, ne
     """
     s = copy.deepcopy(settings)
     old, new = _Index(old_topo), _Index(new_topo)
+    # a unit or scale change moves every entity: compare the old fingerprints scaled to the new geometry
+    ratio = float(new_topo.get("scale_applied") or 1.0) / float((old_topo or {}).get("scale_applied") or 1.0) if old_topo else 1.0
+
+    def prior(dim: int, fp: dict[str, Any] | None) -> dict[str, Any] | None:
+        return scale_fingerprint(fp, dim, ratio)
     counts = {"kept": 0, "remapped": 0, "unmatched": 0, "ambiguous": 0}
     items: list[dict[str, Any]] = []
 
@@ -127,13 +140,13 @@ def remap_settings(settings: dict[str, Any], old_topo: dict[str, Any] | None, ne
             if was_lost and fp is None:
                 lost.append(r)
                 continue
-            status, nt, cands = match_ref(dim, tag, fp, new)
+            status, nt, cands = match_ref(dim, tag, prior(dim, fp), new)
             if was_lost and status in ("unmatched", "ambiguous"):
                 lost.append(r)  # still lost: not reported again
                 continue
             note(kind, owner, dim, tag, status, nt, cands)
             if nt is None:
-                lost.append(_ref(dim, tag, fp))
+                lost.append(_ref(dim, tag, prior(dim, fp)))
             elif (dim, nt) not in seen:
                 seen.add((dim, nt))
                 out.append(_ref(dim, nt, new.get(dim, nt)))
@@ -149,7 +162,7 @@ def remap_settings(settings: dict[str, Any], old_topo: dict[str, Any] | None, ne
         tags: list[int] = []
         lost_tags: list[int] = list(vt.get("unresolved", []))
         for t in vt.get("tags", []):
-            status, nt, cands = match_ref(dim, int(t), old.get(dim, int(t)), new)
+            status, nt, cands = match_ref(dim, int(t), prior(dim, old.get(dim, int(t))), new)
             note("virtual", vt, dim, int(t), status, nt, cands)
             if nt is None:
                 lost_tags.append(int(t))
@@ -162,7 +175,7 @@ def remap_settings(settings: dict[str, Any], old_topo: dict[str, Any] | None, ne
         owner = {"id": "bodies", "name": "Bodies to mesh"}
         kept_bodies: list[int] = []
         for t in s["bodies"]:
-            status, nt, cands = match_ref(3, int(t), old.get(3, int(t)), new)
+            status, nt, cands = match_ref(3, int(t), prior(3, old.get(3, int(t))), new)
             note("bodies", owner, 3, int(t), status, nt, cands)
             if nt is not None and nt not in kept_bodies:
                 kept_bodies.append(nt)
@@ -174,12 +187,12 @@ def remap_settings(settings: dict[str, Any], old_topo: dict[str, Any] | None, ne
         fp = r.get("fingerprint") or (None if bn.get("outdated") else old.get(dim, tag))
         if fp is None and bn.get("outdated"):
             continue
-        status, nt, cands = match_ref(dim, tag, fp, new)
+        status, nt, cands = match_ref(dim, tag, prior(dim, fp), new)
         if bn.get("outdated") and nt is None:
             continue
         note("body_name", {"id": f"body:{tag}", "name": bn.get("name", "")}, dim, tag, status, nt, cands)
         if nt is None:
-            bn["entity"], bn["outdated"] = _ref(dim, tag, fp), True
+            bn["entity"], bn["outdated"] = _ref(dim, tag, prior(dim, fp)), True
         else:
             bn["entity"], bn["outdated"] = _ref(dim, nt, new.get(dim, nt)), False
 
@@ -206,6 +219,8 @@ def with_fingerprints(settings: dict[str, Any], topo: dict[str, Any]) -> dict[st
 
 # ---- geometry hash ------------------------------------------------------------------------------
 def _num(v: Any) -> str:
+    if v is None:
+        return "null"
     if isinstance(v, bool):
         return "true" if v else "false"
     if isinstance(v, (int, float)):
