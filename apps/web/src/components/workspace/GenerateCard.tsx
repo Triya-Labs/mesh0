@@ -1,5 +1,6 @@
 import { Calculator, Hexagon, Loader2, Square } from 'lucide-react'
 import { useEffect } from 'react'
+import { solverType } from '../../engine/elements'
 import { isLocal } from '../../lib/api'
 import { fmtCredits, fmtDuration, fmtInt, fmtUsd } from '../../lib/format'
 import { activeJob, useWorkspace } from '../../store/workspace'
@@ -62,7 +63,7 @@ export function GenerateCard() {
       ) : (
         <button className="btn-primary w-full h-9 text-[13px]" disabled={!canGenerate} onClick={() => generateMesh()}>
           <Hexagon size={14} /> Generate mesh
-          <span className="ml-1 text-[11px] opacity-80 font-normal">{gs.element_type === 'tetrahedral' ? (gs.element_order === 2 ? 'C3D10' : 'C3D4') : gs.element_type === 'hexahedral' ? (gs.element_order === 2 ? 'C3D20' : 'C3D8') : 'shell'}</span>
+          <span className="ml-1 text-[11px] opacity-80 font-normal">{gs.element_type === 'tetrahedral' ? (gs.element_order === 2 ? 'C3D10' : 'C3D4') : gs.element_type === 'hexahedral' ? solverType(gs.element_order === 2 ? 'C3D20' : 'C3D8', gs.hex_formulation ?? 'default') : 'shell'}</span>
         </button>
       )}
     </div>

@@ -49,6 +49,12 @@ Press `?` (or the **?** button in the toolbar) for the full list of keyboard sho
 order (linear / quadratic), automatic fineness or manual min/max sizes, growth rate, curvature capture with the
 normal angle, algorithms and optimisation under *Advanced*.
 
+**Hex formulation** (shown when the shape is Hex) picks the CalculiX element written to the `.inp`. Quadratic
+hexes default to `C3D20R` (reduced integration, no volumetric or shear locking) with `C3D20` (full integration)
+as the alternative. Linear hexes default to `C3D8I` (incompatible modes, accurate in bending) with `C3D8` (full
+integration, locks in bending) and `C3D8R` (reduced integration, needs fine meshes to avoid hourglassing).
+Tets (`C3D4` / `C3D10`) and prism-layer wedges (`C3D6` / `C3D15`) have a single formulation in CalculiX.
+
 **Local controls** (outline → Mesh → `+`, or the quick-action buttons in the inspector when something is
 selected):
 * **Sizing** on bodies, faces, edges (size or number of divisions) or vertices, with growth rate and

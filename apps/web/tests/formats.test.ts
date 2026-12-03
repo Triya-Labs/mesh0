@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { pack } from '../src/engine/binary.ts'
+import { CCX_SUPPORTED, solverType, type HexFormulation } from '../src/engine/elements.ts'
 import { fmtG, safeName, writeInp, type InpBlock } from '../src/engine/inpWriter.ts'
 import { parseM0B } from '../src/lib/m0b.ts'
 import { PYTHON_SKIP, python } from './helpers.ts'
@@ -76,4 +77,14 @@ print(json.dumps({"meta": meta, "buffers": {k: [v.dtype.str, list(v.shape), v.ra
   assert.deepEqual(theirs.buffers.conn, ['<u4', [1, 3], [0, 1, 2]])
   assert.deepEqual(theirs.buffers.flag, ['|u1', [3], [1, 2, 3]])
   assert.deepEqual(theirs.buffers.body, ['<u2', [1], [7]])
+})
+
+test('hex formulation names match the Python worker', { skip: PYTHON_SKIP }, () => {
+  const cases: [string, HexFormulation][] = []
+  for (const ccx of ['C3D8', 'C3D20', 'C3D15', 'C3D10']) for (const f of ['default', 'full', 'reduced', 'incompatible'] as HexFormulation[]) cases.push([ccx, f])
+  const theirs = python('import json,sys\nfrom mesh0_mesher.worker.elements import solver_type\nprint(json.dumps([solver_type(c, f) for c, f in json.load(sys.stdin)]))', cases) as string[]
+  assert.deepEqual(cases.map(([c, f]) => solverType(c, f)), theirs)
+  assert.equal(solverType('C3D20'), 'C3D20R')
+  assert.equal(solverType('C3D8'), 'C3D8I')
+  for (const t of theirs) assert.ok(CCX_SUPPORTED.has(t), t)
 })

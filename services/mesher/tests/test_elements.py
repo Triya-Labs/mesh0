@@ -6,7 +6,7 @@ import textwrap
 
 import numpy as np
 
-from mesh0_mesher.worker.elements import GMSH_TYPES, to_abaqus
+from mesh0_mesher.worker.elements import CCX_SUPPORTED, GMSH_TYPES, solver_type, to_abaqus
 
 SCRIPT = textwrap.dedent('''
 import gmsh, json, sys
@@ -93,3 +93,12 @@ def test_type_table_consistent():
         if perm is not None:
             assert len(perm) <= nn and len(set(perm)) == len(perm)
             assert perm[:nc] == list(range(nc)), "corner nodes keep their order"
+
+
+def test_hex_formulation_names():
+    assert solver_type("C3D20") == "C3D20R" and solver_type("C3D8") == "C3D8I"
+    assert solver_type("C3D20", "full") == "C3D20" and solver_type("C3D20", "incompatible") == "C3D20R"
+    assert solver_type("C3D8", "full") == "C3D8" and solver_type("C3D8", "reduced") == "C3D8R"
+    assert solver_type("C3D15", "reduced") == "C3D15" and solver_type("C3D10", "full") == "C3D10"
+    for f in ("default", "full", "reduced", "incompatible"):
+        assert solver_type("C3D8", f) in CCX_SUPPORTED and solver_type("C3D20", f) in CCX_SUPPORTED
