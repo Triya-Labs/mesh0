@@ -1,0 +1,41 @@
+{
+  "name": "E02-v1-pwa",
+  "at": "2026-12-03T15:16:55.307Z",
+  "url": null,
+  "events": [
+    {
+      "kind": "crash",
+      "text": "page crashed (renderer process gone, often OOM)",
+      "at": 1796311015096
+    }
+  ],
+  "console": [],
+  "scenario": {
+    "import": {
+      "status": "succeeded",
+      "error": null,
+      "seconds": 1.8057618420000072
+    },
+    "mesh": {
+      "status": "failed",
+      "error": "page crashed during this step: page.evaluate: Target crashed ",
+      "seconds": 0
+    },
+    "export": {
+      "status": "not_run",
+      "error": null,
+      "seconds": 0,
+      "bytes": 0
+    },
+    "source_units": "mm",
+    "scale_applied": 1,
+    "interfaces": 0,
+    "gaps": 0,
+    "small_features": 0,
+    "warnings": [],
+    "gates": null,
+    "page_errors": [
+      "crash: page crashed (renderer process gone, often OOM)"
+    ]
+  }
+}

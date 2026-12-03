@@ -1,0 +1,32 @@
+{
+  "name": "D01-stl-server",
+  "target_logs": "",
+  "scenario": {
+    "import": {
+      "status": "succeeded",
+      "error": null,
+      "seconds": 21.140463229000016
+    },
+    "mesh": {
+      "status": "timeout",
+      "error": "budget of 30000 ms exceeded; cancelled (backend status cancelled)",
+      "seconds": 30.04074163099998
+    },
+    "export": {
+      "status": "not_run",
+      "error": null,
+      "seconds": 0,
+      "bytes": 0
+    },
+    "source_units": null,
+    "scale_applied": 1,
+    "interfaces": 0,
+    "gaps": 0,
+    "small_features": 0,
+    "warnings": [
+      "STL files carry no length unit; numbers were read as millimetres."
+    ],
+    "gates": null,
+    "page_errors": []
+  }
+}
