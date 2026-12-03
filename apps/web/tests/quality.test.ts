@@ -114,3 +114,13 @@ test('meshes carry gates, a gate buffer, DOF and QUALITY_ element sets', async (
   assert.ok(deck.includes('*ELSET, ELSET=QUALITY_WARN'))
   assert.equal(deck.includes('*ELSET, ELSET=QUALITY_FAIL'), summary.gates.failed_elements > 0)
 })
+
+test('histogram bins isolate the values they count, with open edge bins', async () => {
+  const { binRange, inRange } = await import('../src/lib/gates.ts')
+  const q = { range_min: 0, range_max: 1, counts: [0, 0, 0, 0] }
+  assert.deepEqual(binRange(q, 0), [-Infinity, 0.25])
+  assert.deepEqual(binRange(q, 1), [0.25, 0.5])
+  assert.deepEqual(binRange(q, 3), [0.75, Infinity])
+  assert.ok(inRange(-3, ...binRange(q, 0)) && inRange(0.25, ...binRange(q, 1)) && !inRange(0.5, ...binRange(q, 1)))
+  assert.ok(inRange(1, ...binRange(q, 3)) && inRange(7, ...binRange(q, 3)))
+})
