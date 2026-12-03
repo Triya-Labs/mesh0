@@ -154,6 +154,8 @@ export interface SizingControl {
   /** set when a geometry change left references that could not be matched; they are kept in `unresolved` */
   outdated?: boolean
   unresolved?: EntityRef[]
+  /** scoped by a named selection (its id): its entities are used when a job is sent, so later edits to the set apply */
+  named_selection?: string | null
 }
 
 export interface InflationControl {
@@ -168,6 +170,8 @@ export interface InflationControl {
   method: 'prism_layers' | 'graded_refinement'
   outdated?: boolean
   unresolved?: EntityRef[]
+  /** scoped by a named selection (its id): its entities are used when a job is sent, so later edits to the set apply */
+  named_selection?: string | null
 }
 
 export interface RefinementRegion {

@@ -27,3 +27,18 @@ export class StateTexture {
 
   dispose() { this.texture.dispose() }
 }
+
+/** Per-entity RGBA style: rgb colour (linear) and alpha = opacity, 0 alpha meaning "no style". */
+export class StyleTexture extends StateTexture {
+  setStyles(styles: Map<number, { rgb: [number, number, number]; opacity: number }>) {
+    this.data.fill(0)
+    for (const [t, s] of styles) {
+      const o = t * 4
+      this.data[o] = Math.round(s.rgb[0] * 255)
+      this.data[o + 1] = Math.round(s.rgb[1] * 255)
+      this.data[o + 2] = Math.round(s.rgb[2] * 255)
+      this.data[o + 3] = Math.max(1, Math.round(Math.min(1, Math.max(0.05, s.opacity)) * 255))
+    }
+    this.texture.needsUpdate = true
+  }
+}

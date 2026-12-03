@@ -1,5 +1,5 @@
 import { clsx } from 'clsx'
-import { AlertTriangle, Box, ChevronRight, Circle, Eye, EyeOff, Hexagon, Layers, Minus, Plus, Ruler, Settings2, Square, Tag, Wrench, Boxes, Crosshair, Scissors } from 'lucide-react'
+import { AlertTriangle, Box, ChevronRight, Circle, Eye, EyeOff, Hexagon, Layers, Minus, Plus, Ruler, Settings2, Square, Tag, Wrench, Boxes, Crosshair, Scissors, Focus } from 'lucide-react'
 import { useRef, useState, type ReactNode } from 'react'
 import { fmtCompact, fmtInt } from '../../lib/format'
 import type { EntityRef } from '../../lib/types'
@@ -35,6 +35,7 @@ export function OutlineTree() {
   const hovered = useWorkspace((s) => s.hovered)
   const activeMeshId = useWorkspace((s) => s.activeMeshId)
   const hiddenBodies = useWorkspace((s) => s.display.hiddenBodies)
+  const bodyStyles = useWorkspace((s) => s.display.bodyStyles)
   const renamingBody = useWorkspace((s) => s.renamingBody)
   const { inspect, select, hover, focus, toggleBodyHidden, openMesh, addSizing, addInflation, addRegion, addNamedSelection, addSplit, setSelectionMode, setDock } = useWorkspace.getState()
   const [open, setOpen] = useState<Record<string, boolean>>({ geometry: true, mesh: true, meshes: true })
@@ -77,7 +78,9 @@ export function OutlineTree() {
                     onClick={() => { setSelectionMode('body'); select(ref); inspect({ kind: 'body', tag: b.tag }) }} onHover={(h) => hover(h ? ref : null)}
                     right={
                       <span className="flex items-center gap-1">
+                        {bodyStyles[b.tag] && <span className="size-2.5 rounded-full border border-line-2" title="Display colour" style={{ background: bodyStyles[b.tag].color ?? '#9fb0c3', opacity: Math.max(0.3, bodyStyles[b.tag].opacity) }} />}
                         <button className="icon-btn size-5 opacity-0 group-hover:opacity-100" title="Zoom to body" onClick={(e) => { e.stopPropagation(); focus(b.bbox) }}><Crosshair size={11} /></button>
+                        <button className="icon-btn size-5 opacity-0 group-hover:opacity-100" title="Isolate (I)" onClick={(e) => { e.stopPropagation(); useWorkspace.getState().isolateBodies([b.tag]) }}><Focus size={11} /></button>
                         <button className={clsx('icon-btn size-5', hidden ? 'opacity-100 text-fg-4' : 'opacity-0 group-hover:opacity-100')} title={hidden ? 'Show body' : 'Hide body'} onClick={(e) => { e.stopPropagation(); toggleBodyHidden(b.tag) }}>{hidden ? <EyeOff size={11} /> : <Eye size={11} />}</button>
                       </span>
                     } />

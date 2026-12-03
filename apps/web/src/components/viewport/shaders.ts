@@ -46,6 +46,10 @@ export const CAD_FRAG = /* glsl */ `
   uniform float opacity;
   uniform vec4 clipPlane;
   uniform float clipEnabled;
+  // per-face display style: rgb colour (linear), a = opacity (0 = no style)
+  uniform sampler2D styleTex;
+  // 0 draws every face; 1 only opaque faces (depth write on); 2 only see-through faces (depth write off)
+  uniform int drawPass;
   varying vec3 vNormal;
   varying vec3 vView;
   varying float vFaceId;
@@ -61,15 +65,19 @@ export const CAD_FRAG = /* glsl */ `
     vec3 n = normalize(vNormal);
     vec3 v = normalize(vView);
     if (!gl_FrontFacing) n = -n;
-    vec3 albedo = baseColor;
+    vec4 sty = texelFetch(styleTex, tc, 0);
+    vec3 albedo = sty.a > 0.0 ? sty.rgb : baseColor;
     float metal = 0.35;
-    if (state == 3) albedo = mix(baseColor, tintColor, 0.55);
+    if (state == 3) albedo = mix(albedo, tintColor, 0.55);
     if (state == 2) albedo = selectColor;
     if (state == 1) albedo = hoverColor;
     if (state == 5) albedo = mix(selectColor, hoverColor, 0.5);
     vec3 col = shade(n, v, albedo, metal);
-    float a = opacity;
+    float a = opacity * (sty.a > 0.0 ? sty.a : 1.0);
     if (state == 1 || state == 2 || state == 5) a = max(a, 0.92);
+    bool seeThrough = a < 0.995;
+    if (drawPass == 1 && seeThrough) discard;
+    if (drawPass == 2 && !seeThrough) discard;
     gl_FragColor = vec4(col, a);
     #include <colorspace_fragment>
   }

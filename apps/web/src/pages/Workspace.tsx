@@ -106,6 +106,9 @@ function useShortcuts() {
         case '4': s.setSelectionMode('vertex'); break
         case 'n': s.selectOther(); break
         case 'b': s.setBoxMode(!s.boxMode); break
+        case 'h': s.hideBodies(s.selectionBodies()); break
+        case 'i': s.isolateBodies(s.selectionBodies()); break
+        case 'a': if (!e.shiftKey) return; s.showAllBodies(); break
         case 'e': s.setDisplay({ showEdges: !s.display.showEdges }); break
         case 'q': if (s.meshBuffers) s.setDisplay({ qualityMetric: s.display.qualityMetric ? null : 'element_quality' }); break
         default: return
