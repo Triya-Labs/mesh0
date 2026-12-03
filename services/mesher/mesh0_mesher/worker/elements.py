@@ -36,11 +36,12 @@ FAMILY = {4: "tet", 11: "tet", 5: "hex", 17: "hex", 12: "hex", 6: "wedge", 18: "
 CCX_SUPPORTED = {"C3D4", "C3D10", "C3D8", "C3D8I", "C3D8R", "C3D20", "C3D20R", "C3D6", "C3D15", "S3", "S4", "S6", "S8", "T3D2", "T3D3"}
 
 # Hex integration / formulation -> CalculiX element name. "default" is C3D20R for quadratic hexes (reduced
-# integration, no locking, the usual structural choice) and C3D8I for linear hexes (incompatible modes, no
-# shear locking in bending). "incompatible" has no 20-node variant, so it falls back to C3D20R.
-# Wedges (C3D6 / C3D15) and tets have a single full-integration formulation in CalculiX and are unchanged.
+# integration, no locking, the usual structural choice) and C3D8 for linear hexes. mesh0's linear hexes come from
+# subdividing tets, and incompatible modes (C3D8I) are 8-11 % too flexible on their distorted corners and do not converge
+# with refinement (F-3), so C3D8I is written only when asked for explicitly. "incompatible" has no 20-node variant, so it
+# falls back to C3D20R. Wedges (C3D6 / C3D15) and tets have a single full-integration formulation in CalculiX.
 HEX_FORMULATIONS = {
-    "C3D8": {"default": "C3D8I", "incompatible": "C3D8I", "full": "C3D8", "reduced": "C3D8R"},
+    "C3D8": {"default": "C3D8", "incompatible": "C3D8I", "full": "C3D8", "reduced": "C3D8R"},
     "C3D20": {"default": "C3D20R", "reduced": "C3D20R", "incompatible": "C3D20R", "full": "C3D20"},
 }
 
@@ -49,6 +50,28 @@ def solver_type(ccx: str, hex_formulation: str = "default") -> str:
     """CalculiX element name for a base element name under the chosen hex formulation."""
     table = HEX_FORMULATIONS.get(ccx)
     return table.get(hex_formulation, table["default"]) if table else ccx
+
+
+LINEAR_HEX_DEFAULT_WARNING = ("Linear hexes are written as C3D8 (full integration). Hexes made by subdividing tets are "
+                              "distorted and stiff in bending; quadratic hexes (C3D20R) are recommended.")
+LINEAR_HEX_INCOMPATIBLE_WARNING = ("C3D8I (incompatible modes) on hexes made by subdividing tets is 8-11 % too flexible "
+                                   "in bending and does not converge with refinement; use quadratic hexes (C3D20R).")
+
+
+def hex_formulation_warning(base_types, hex_formulation: str = "default") -> str | None:
+    """Warning for the linear-hex formulation actually written, given the base (gmsh-derived) element names."""
+    if "C3D8" not in set(base_types):
+        return None
+    name = solver_type("C3D8", hex_formulation)
+    if name == "C3D8I":
+        return LINEAR_HEX_INCOMPATIBLE_WARNING
+    if hex_formulation == "default":
+        return LINEAR_HEX_DEFAULT_WARNING
+    return None
+
+
+# corner scaled Jacobian stencils: (corner, three neighbours in right-handed order) of a positively oriented gmsh hex
+HEX_CORNER_STENCIL = ((0, 1, 3, 4), (1, 2, 0, 5), (2, 3, 1, 6), (3, 0, 2, 7), (4, 7, 5, 0), (5, 4, 6, 1), (6, 5, 7, 2), (7, 6, 4, 3))
 
 
 PYRAMID_TYPES = (7, 19, 14)  # gmsh PYR5 / PYR13 / PYR14

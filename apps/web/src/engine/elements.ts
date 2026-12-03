@@ -108,11 +108,12 @@ export function unsupportedTypes(names: Iterable<string>): string[] {
 export type HexFormulation = 'default' | 'reduced' | 'full' | 'incompatible'
 
 /** Hex integration / formulation -> CalculiX element name. "default" is C3D20R for quadratic hexes (reduced
- * integration, no locking) and C3D8I for linear hexes (incompatible modes, no shear locking in bending).
- * "incompatible" has no 20-node variant, so it falls back to C3D20R. Wedges (C3D6 / C3D15) and tets have a
- * single full-integration formulation in CalculiX and are unchanged. */
+ * integration, no locking) and C3D8 for linear hexes. mesh0's linear hexes come from subdividing tets, and
+ * incompatible modes (C3D8I) are 8-11 % too flexible on their distorted corners and do not converge with refinement
+ * (F-3), so C3D8I is written only when asked for explicitly. "incompatible" has no 20-node variant, so it falls back
+ * to C3D20R. Wedges (C3D6 / C3D15) and tets have a single full-integration formulation in CalculiX. Twin of elements.py. */
 export const HEX_FORMULATIONS: Record<string, Record<HexFormulation, string>> = {
-  C3D8: { default: 'C3D8I', incompatible: 'C3D8I', full: 'C3D8', reduced: 'C3D8R' },
+  C3D8: { default: 'C3D8', incompatible: 'C3D8I', full: 'C3D8', reduced: 'C3D8R' },
   C3D20: { default: 'C3D20R', reduced: 'C3D20R', incompatible: 'C3D20R', full: 'C3D20' },
 }
 
@@ -121,6 +122,22 @@ export function solverType(ccx: string, hexFormulation: HexFormulation = 'defaul
   const table = HEX_FORMULATIONS[ccx]
   return table ? (table[hexFormulation] ?? table.default) : ccx
 }
+
+export const LINEAR_HEX_DEFAULT_WARNING = 'Linear hexes are written as C3D8 (full integration). Hexes made by subdividing tets are '
+  + 'distorted and stiff in bending; quadratic hexes (C3D20R) are recommended.'
+export const LINEAR_HEX_INCOMPATIBLE_WARNING = 'C3D8I (incompatible modes) on hexes made by subdividing tets is 8-11 % too flexible '
+  + 'in bending and does not converge with refinement; use quadratic hexes (C3D20R).'
+
+/** Warning for the linear-hex formulation actually written, given the base (gmsh-derived) element names. */
+export function hexFormulationWarning(baseTypes: Iterable<string>, hexFormulation: HexFormulation = 'default'): string | null {
+  if (!new Set(baseTypes).has('C3D8')) return null
+  if (solverType('C3D8', hexFormulation) === 'C3D8I') return LINEAR_HEX_INCOMPATIBLE_WARNING
+  if (hexFormulation === 'default') return LINEAR_HEX_DEFAULT_WARNING
+  return null
+}
+
+/** Corner scaled Jacobian stencils: (corner, three neighbours in right-handed order) of a positively oriented gmsh hex. */
+export const HEX_CORNER_STENCIL: [number, number, number, number][] = [[0, 1, 3, 4], [1, 2, 0, 5], [2, 3, 1, 6], [3, 0, 2, 7], [4, 7, 5, 0], [5, 4, 6, 1], [6, 5, 7, 2], [7, 6, 4, 3]]
 
 /** Reorder row-major (E, n) gmsh connectivity into Abaqus/CalculiX node order; returns (E, perm.length). */
 export function toAbaqus(conn: Int32Array, nodesPerElement: number, gmshType: number): { conn: Int32Array; width: number } {

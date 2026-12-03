@@ -89,8 +89,9 @@ def test_mesh_tet_quadratic_with_controls(tmp_path):
 
 def test_mesh_hex_and_surface(tmp_path):
     r, out = _mesh(tmp_path / "h", "bracket", {"global_settings": {"element_type": "hexahedral", "element_order": 1, "fineness": 0.2}})
-    assert set(r["summary"]["element_counts"]) == {"C3D8I"}  # incompatible modes by default for linear hexes
-    assert "*ELEMENT, TYPE=C3D8I" in (out / "mesh.inp").read_text()
+    assert set(r["summary"]["element_counts"]) == {"C3D8"}  # full integration by default for subdivision hexes (F-3)
+    deck = (out / "mesh.inp").read_text()
+    assert "*ELEMENT, TYPE=C3D8" in deck and "TYPE=C3D8I" not in deck
     r, _ = _mesh(tmp_path / "s", "bracket", {"global_settings": {"element_type": "surface_quad", "element_order": 1, "fineness": 0.2}})
     assert "S4" in r["summary"]["element_counts"]
 

@@ -78,8 +78,8 @@ test('quadratic tets with face sizing and named selections', async () => {
 
 test('hexahedra by subdivision and quad shells', async () => {
   const h = await mesh('bracket', { global_settings: { element_type: 'hexahedral', element_order: 1, fineness: 0.2 } })
-  assert.deepEqual(Object.keys(h.summary.element_counts), ['C3D8I']) // incompatible modes by default for linear hexes
-  assert.ok(inp(h).includes('*ELEMENT, TYPE=C3D8I'))
+  assert.deepEqual(Object.keys(h.summary.element_counts), ['C3D8']) // full integration by default for subdivision hexes (F-3)
+  assert.ok(inp(h).includes('*ELEMENT, TYPE=C3D8') && !inp(h).includes('TYPE=C3D8I'))
   const s = await mesh('bracket', { global_settings: { element_type: 'surface_quad', element_order: 1, fineness: 0.2 } })
   assert.ok('S4' in s.summary.element_counts)
 })
