@@ -6,6 +6,7 @@ import type { MeshBuffers } from '../../lib/m0b'
 import { useWorkspace } from '../../store/workspace'
 import { COLORS, useClipPlane } from './CadModel'
 import { SKIN_FRAG, SKIN_VERT } from './shaders'
+import { metricFor } from '../../lib/gates'
 
 const INTERIOR_CUT_LIMIT = 1_500_000
 
@@ -98,13 +99,13 @@ export function MeshSkin({ mesh }: { mesh: MeshBuffers }) {
   }), [lut])
   useEffect(() => () => { material.dispose(); lut.dispose() }, [material, lut])
 
-  const quality = useWorkspace((s) => s.meshes.find((m) => m.id === s.activeMeshId)?.quality)
+  const activeMesh = useWorkspace((s) => s.meshes.find((m) => m.id === s.activeMeshId))
   useFrame(() => {
     const u = material.uniforms
     u.showEdges.value = display.showMeshEdges ? 1 : 0
     u.opacity.value = display.transparent ? 0.5 : 1
     material.depthWrite = !display.transparent
-    const qm = metric && quality ? quality.find((q) => q.name === metric) : null
+    const qm = metricFor(activeMesh, metric)
     u.useQuality.value = qm ? 1 : 0
     if (qm) { u.qMin.value = qm.range_min; u.qMax.value = qm.range_max; u.qFlip.value = qm.higher_is_better ? 0 : 1 }
     // shader clipping only when the worker did not already remove the elements

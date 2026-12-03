@@ -79,6 +79,10 @@ def test_mesh_tet_quadratic_with_controls(tmp_path):
     buffers, meta = unpack((out / "mesh.m0b").read_bytes())
     n = meta["num_elements"]
     assert buffers["q_sicn"].shape == (n,) and buffers["skinTris"].shape[1] == 3
+    g = s["gates"]
+    assert g["verdict"] in ("pass", "warn") and buffers["q_gate"].shape == (n,) and s["dof"] == 3 * meta["num_nodes"]
+    assert ("*ELSET, ELSET=QUALITY_WARN" in inp) == (g["warned_elements"] > 0)
+    assert {q["name"] for q in s["quality"]} >= {"min_angle", "max_angle", "shape_factor"} and all("tail" in q for q in s["quality"])
     assert buffers["skinElem"].max() < n and buffers["skinTris"].max() < meta["num_nodes"]
     assert (out / "mesh.msh").stat().st_size > 1000  # vtk/unv/bdf are derived on demand
 

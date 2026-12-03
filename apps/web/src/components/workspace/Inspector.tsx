@@ -8,9 +8,10 @@ import { fingerprintOf } from '../../engine/remap'
 import { renamed, safeName } from '../../engine/inpWriter'
 import { displayBodyName, operationsPending, useWorkspace } from '../../store/workspace'
 import { sectionPlane, unit } from '../../lib/plane'
-import { Collapsible, Field, NumberField, Row, Segmented, Select, Slider, Stat, TextField, Toggle } from '../ui'
+import { Badge, Collapsible, Field, NumberField, Row, Segmented, Select, Slider, Stat, TextField, Toggle } from '../ui'
 import { EntityList } from './EntityList'
 import { InterfacesSection, MeasurePanel } from './Interfaces'
+import { GATE_METRIC, VERDICT_LABEL, VERDICT_TONE } from '../../lib/gates'
 
 /** Mirror of services/mesher sizing.resolve_sizes so the UI quotes the sizes the backend will use. */
 export function effectiveSizes(gs: GlobalMeshSettings, diag: number): { max: number; min: number } {
@@ -761,13 +762,15 @@ function MeshPanel({ id }: { id: string }) {
           <Stat label="Elements" value={fmtInt(m.num_elements)} sub={Object.entries(m.element_counts).map(([k, v]) => `${k} ${fmtInt(v)}`).join(' · ')} />
           <Stat label="Nodes" value={fmtInt(m.num_nodes)} sub={gs.element_order === 2 ? 'quadratic' : 'linear'} />
           <Stat label="Min element quality" value={sicn ? fmtNum(sicn.min, 3) : '–'} sub={sicn ? `${fmtInt(sicn.below_threshold)} below ${sicn.threshold}` : ''} />
+          {m.gates && <Stat label="Quality gates" value={<Badge tone={VERDICT_TONE[m.gates.verdict]}>{VERDICT_LABEL[m.gates.verdict]}</Badge>} sub={m.gates.verdict === 'pass' ? 'spec 4.3 checks' : `${fmtInt(m.gates.failed_elements)} fail · ${fmtInt(m.gates.warned_elements)} warn`} />}
+          {!!m.dof && <Stat label="Degrees of freedom" value={fmtInt(m.dof)} sub="3 per node" />}
           {isLocal ? <Stat label="Runtime" value={fmtDuration(m.wall_seconds)} sub={`meshing ${fmtDuration(m.mesh_seconds ?? 0)} · free`} /> : <Stat label="Cost" value={fmtCredits(m.cost_credits)} sub={m.metered_credits != null && m.cost_credits > m.metered_credits ? `min. applied · metered ${fmtCredits(m.metered_credits)}` : `${m.wall_seconds.toFixed(1)} s × ${m.cpu_cores} cores`} />}
         </div>
         {m.warnings.length > 0 && <div className="flex flex-col gap-1">{m.warnings.map((w, i) => <div key={i} className="text-[11.5px] text-warning flex gap-1.5"><AlertTriangle size={12} className="shrink-0 mt-0.5" />{w}</div>)}</div>}
         <div>
           <div className="section-title mb-1.5">Display</div>
           <Field label="Color by quality">
-            <Select value={display.qualityMetric ?? ''} onChange={(v) => setDisplay({ qualityMetric: v || null })} options={[{ value: '', label: 'Plain shading' }, ...m.quality.map((q) => ({ value: q.name, label: q.label }))]} />
+            <Select value={display.qualityMetric ?? ''} onChange={(v) => setDisplay({ qualityMetric: v || null })} options={[{ value: '', label: 'Plain shading' }, ...(m.gates ? [{ value: 'gate', label: GATE_METRIC.label }] : []), ...m.quality.map((q) => ({ value: q.name, label: q.label }))]} />
           </Field>
           <Toggle checked={display.showMeshEdges} onChange={(v) => setDisplay({ showMeshEdges: v })} label="Element edges" />
           <Toggle checked={display.showWorst} onChange={(v) => setDisplay({ showWorst: v })} label="Mark 25 worst elements" />
