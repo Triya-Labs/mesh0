@@ -4,6 +4,7 @@ import type { HealingSettings, OperationStatus, SplitOperation } from '../lib/ty
 import { bbox, entities, flatten, mass, pairs as dimTagPairs, type DimTag, type Emitter, type Gmsh } from './gmsh.ts'
 import { activeGroups, applyGroups, type GroupPart, type Tie } from './groups.ts'
 import { applyOperations } from './operations.ts'
+import { buildShell, closureWarning, type MassProps, type ShellStats } from './meshShell.ts'
 
 export const CAD_FORMATS = ['.step', '.stp', '.iges', '.igs', '.brep', '.brp']
 export const MESH_FORMATS = ['.stl', '.obj', '.off', '.ply']
@@ -226,7 +227,7 @@ export type InterferencePair =
   | { kind: 'gap'; a: number; b: number; distance: number; point_a: number[]; point_b: number[] }
 export interface Interference { pairs: InterferencePair[]; bodies: Record<number, { full: Fingerprint; pieces: Fingerprint[] }> }
 
-export interface ImportNotes { format: string; warnings: string[]; source_kind: 'cad' | 'mesh'; fragmented?: boolean; classified_faces?: number; sew_tolerance?: number; interference?: Interference; operations: OperationStatus[]; groups?: GroupPart[]; ties?: Tie[] }
+export interface ImportNotes { format: string; warnings: string[]; source_kind: 'cad' | 'mesh'; fragmented?: boolean; classified_faces?: number; mesh_shell?: MeshShellNotes; sew_tolerance?: number; interference?: Interference; operations: OperationStatus[]; groups?: GroupPart[]; ties?: Tie[] }
 
 /** Import CAD or mesh geometry (already written to `path` in gmsh's MEMFS) into the current model and replay the
  * geometry operations; notes.operations holds one status per operation (see operations.ts).
@@ -334,23 +335,92 @@ export function loadGeometry(gmsh: Gmsh, path: string, healing: HealingSettings,
       gmsh.model.mesh.affineTransform([scale, 0, 0, 0, 0, scale, 0, 0, 0, 0, scale, 0])
       emit.log(`Scaled geometry by ${scale} (${source} -> ${units})`)
     }
-    // reconstruct CAD-like topology from the discrete surface: classify by dihedral angle
-    const angle = 40.0
-    gmsh.model.mesh.classifySurfaces((angle * Math.PI) / 180, true, true, Math.PI)
-    gmsh.model.mesh.createGeometry()
-    const surfaces = entities(gmsh, 2)
-    try {
-      const loop = gmsh.model.geo.addSurfaceLoop(surfaces.map(([, t]) => t))
-      gmsh.model.geo.addVolume([loop])
-      gmsh.model.geo.synchronize()
-    } catch (e) {
-      notes.warnings.push(`Surface mesh is not a closed shell; volume could not be created (${errorText(e)}).`)
-      gmsh.model.geo.synchronize()
-    }
-    notes.classified_faces = surfaces.length
+    // reconstruct CAD-like topology from the input triangles in our own code (meshShell), not gmsh's classifySurfaces,
+    // so both engines get the same faces (F-17); no volume unless the shell is closed (F-16)
+    buildMeshSource(gmsh, notes, emit)
     notes.operations = operations.map((o) => ({ id: o.id ?? '', status: 'unsupported', body_tag: null, candidates: [], pieces: [], message: 'Geometry operations need CAD input (STEP, IGES, BREP).' }))
   }
   return notes
+}
+
+/** Mass properties of a mesh source's closed shells (bodies by volume tag), face areas and curve lengths. */
+export interface MeshShellNotes {
+  closed: boolean; stats: ShellStats; bodies: Map<number, MassProps>; faces: Map<number, { area: number; centroid: number[] }>
+  edges: Map<number, number>
+}
+
+/** Replace the merged triangles by discrete entities from meshShell.buildShell: points, curves and faces carrying the
+ * input triangles, reparametrised for meshing (createGeometry), and one volume per closed shell (cavities as inner
+ * loops). An open or non-manifold shell gets a "not closed" warning and no volume. Twin of
+ * geometry_io.build_mesh_source. */
+export function buildMeshSource(gmsh: Gmsh, notes: ImportNotes, emit: Emitter): void {
+  const all = gmsh.model.mesh.getNodes(-1, -1, false, false)
+  const pos = new Map<number, number>()
+  all.nodeTags.forEach((t, i) => pos.set(t, i))
+  const els = gmsh.model.mesh.getElements(2, -1)
+  const tris: number[] = []
+  els.elementTypes.forEach((et, k) => {
+    const en = els.nodeTags[k]
+    if (et === 2) for (const x of en) tris.push(pos.get(x)!)
+    else if (et === 3) { // quads (OBJ/PLY): two triangles each
+      for (let q = 0; q < en.length; q += 4) {
+        const [a, b, c, d] = [pos.get(en[q])!, pos.get(en[q + 1])!, pos.get(en[q + 2])!, pos.get(en[q + 3])!]
+        tris.push(a, b, c, a, c, d)
+      }
+    }
+  })
+  const shell = buildShell(all.coord, tris)
+  const st = shell.stats
+  emit.log(`Mesh source: ${st.triangles} triangles, ${st.nodes} nodes, ${st.shells} shell(s), ${st.free_edges} free / `
+    + `${st.nonmanifold_edges} non-manifold edges -> ${shell.faces.length} faces, ${shell.curves.length} curves`)
+  if (st.degenerate_triangles || st.duplicate_triangles) {
+    notes.warnings.push(`Mesh source: ignored ${st.degenerate_triangles} degenerate and ${st.duplicate_triangles} duplicate triangles.`)
+  }
+  const w = closureWarning(st)
+  if (w) notes.warnings.push(w)
+  gmsh.model.removeEntities(gmsh.model.getEntities(-1).dimTags, true)
+  gmsh.model.mesh.clear()
+  const owner = new Uint8Array(shell.nodes.length)
+  const addNodes = (dim: number, tag: number, ids: number[]) => {
+    const mine = ids.filter((v) => !owner[v])
+    for (const v of mine) owner[v] = 1
+    if (mine.length) gmsh.model.mesh.addNodes(dim, tag, mine.map((v) => v + 1), mine.flatMap((v) => shell.nodes[v]))
+  }
+  const pointTag = new Map(shell.points.map((v, i) => [v, i + 1]))
+  for (const [v, t] of pointTag) {
+    gmsh.model.addDiscreteEntity(0, t)
+    addNodes(0, t, [v])
+  }
+  for (const c of shell.curves) {
+    const ch = c.nodes
+    gmsh.model.addDiscreteEntity(1, c.tag, [pointTag.get(ch[0])!, pointTag.get(ch[ch.length - 1])!])
+    addNodes(1, c.tag, ch.slice(1, -1))
+    const seg: number[] = []
+    for (let k = 0; k < ch.length - 1; k++) seg.push(ch[k] + 1, ch[k + 1] + 1)
+    gmsh.model.mesh.addElementsByType(c.tag, 1, [], seg)
+  }
+  for (const f of shell.faces) {
+    gmsh.model.addDiscreteEntity(2, f.tag, f.curves)
+    addNodes(2, f.tag, [...new Set(f.tris)].sort((p, q) => p - q))
+    gmsh.model.mesh.addElementsByType(f.tag, 2, [], f.tris.map((v) => v + 1))
+  }
+  gmsh.model.mesh.createGeometry()
+  for (const b of shell.bodies) {
+    try {
+      const loops = b.shells.map((fs) => gmsh.model.geo.addSurfaceLoop(fs))
+      gmsh.model.geo.addVolume(loops, b.tag)
+    } catch (e) {
+      notes.warnings.push(`Closed surface ${b.tag} could not be turned into a volume (${errorText(e)}).`)
+    }
+  }
+  gmsh.model.geo.synchronize()
+  notes.classified_faces = shell.faces.length
+  notes.mesh_shell = {
+    closed: shell.closed, stats: st,
+    bodies: new Map(shell.bodies.map((b) => [b.tag, { volume: b.volume, area: b.area, centroid: b.centroid, inertia: b.inertia }])),
+    faces: new Map(shell.faces.map((f) => [f.tag, { area: f.area, centroid: f.centroid }])),
+    edges: shell.curve_length,
+  }
 }
 
 export const MAX_INTERFERENCE_PAIRS = 2000

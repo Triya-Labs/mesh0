@@ -709,7 +709,7 @@ function run(gmsh: Gmsh, input: MeshInput, settingsIn: MeshSettings, warnings: s
 
   const compounds = applyVirtualTopology(gmsh, settings, warnings, emit)
 
-  const sizes = applyGlobal(gmsh, gs, diag, wantVolume, settings, compounds.length)
+  const sizes = applyGlobal(gmsh, gs, diag, wantVolume, settings, compounds.length, notes.source_kind === 'mesh')
   if (compounds.length && gs.element_order === 2) {
     warnings.push('Quadratic elements with virtual topology use straight mid-side nodes (no curved-element optimisation): curved mid-side nodes invert the elements that cross a dissolved edge.')
   }

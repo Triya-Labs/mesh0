@@ -53,20 +53,25 @@ export function analyzeTopology(gmsh: Gmsh, filename: string, fmt: string, heali
   const vertices: VertexInfo[] = []
   const bodyOfFace = new Map<number, number[]>()
   const isCad = notes.source_kind === 'cad'
+  // mesh sources: mass properties from the closed triangle shells (meshShell, divergence theorem; F-8)
+  const shellBodies = notes.mesh_shell?.bodies ?? new Map()
+  const shellFaces = notes.mesh_shell?.faces ?? new Map()
+  const shellEdges = notes.mesh_shell?.edges ?? new Map()
 
   for (const [i, [d, t]] of entities(gmsh, 3).entries()) {
     const ftags = uniqueAbsTags(boundary(gmsh, [[d, t]], false, false, false))
     // combined=false: shared edges would cancel out in a combined boundary of a closed shell
     const etags = uniqueAbsTags(boundary(gmsh, ftags.map((f) => [2, f]), false, false, false))
     for (const f of ftags) bodyOfFace.set(f, [...(bodyOfFace.get(f) ?? []), t])
+    const sb = shellBodies.get(t)
     bodies.push({
       tag: t,
       name: entityName(gmsh, d, t, `Body ${i + 1}`),
-      volume: isCad ? mass(gmsh, 3, t) : 0.0,
-      area: isCad ? ftags.reduce((a, f) => a + mass(gmsh, 2, f), 0) : 0.0,
+      volume: isCad ? mass(gmsh, 3, t) : (sb?.volume ?? 0.0),
+      area: isCad ? ftags.reduce((a, f) => a + mass(gmsh, 2, f), 0) : (sb?.area ?? 0.0),
       bbox: bbox(gmsh, d, t),
-      centroid: isCad ? center(gmsh, d, t) : [0, 0, 0],
-      inertia: isCad ? inertia(gmsh, d, t) : [],
+      centroid: isCad ? center(gmsh, d, t) : (sb ? [...sb.centroid] : [0, 0, 0]),
+      inertia: isCad ? inertia(gmsh, d, t) : (sb ? [...sb.inertia] : []),
       face_tags: ftags,
       edge_tags: etags,
     })
@@ -78,18 +83,18 @@ export function analyzeTopology(gmsh: Gmsh, filename: string, fmt: string, heali
     faces.push({
       tag: t,
       type: gmsh.model.getType(d, t).entityType,
-      area: isCad ? mass(gmsh, 2, t) : 0.0,
+      area: isCad ? mass(gmsh, 2, t) : (shellFaces.get(t)?.area ?? 0.0),
       body_tags: bodyOfFace.get(t) ?? [],
       edge_tags: uniqueAbsTags(boundary(gmsh, [[d, t]], false, false, false)),
       bbox: fbb,
-      centroid: isCad ? center(gmsh, d, t) : bboxCenter(fbb),
+      centroid: isCad ? center(gmsh, d, t) : (shellFaces.has(t) ? [...shellFaces.get(t)!.centroid] : bboxCenter(fbb)),
     })
   }
 
   for (const [d, t] of entities(gmsh, 1)) {
     const adj = gmsh.model.getAdjacencies(d, t)
     const ebb = bbox(gmsh, d, t)
-    edges.push({ tag: t, type: gmsh.model.getType(d, t).entityType, length: isCad ? mass(gmsh, 1, t) : 0.0, face_tags: [...adj.upward], vertex_tags: [...adj.downward],
+    edges.push({ tag: t, type: gmsh.model.getType(d, t).entityType, length: isCad ? mass(gmsh, 1, t) : (shellEdges.get(t) ?? 0.0), face_tags: [...adj.upward], vertex_tags: [...adj.downward],
       bbox: ebb, centroid: isCad ? center(gmsh, d, t) : bboxCenter(ebb) })
   }
 
@@ -321,7 +326,9 @@ export function tessellationWarning(missing: number[], errors: string[]): string
 /** Coarse curvature-adapted surface mesh used only for display + picking.
  * Fault tolerant per face, so a display problem never fails an import (F-4): a face gmsh cannot mesh, or whose
  * triangles cannot be read, is left out and named in a warning (pushed to warnings and logged). */
-export function tessellate(gmsh: Gmsh, diag: number, warnings?: string[], emit?: Emitter): { buffers: Record<string, PackBuffer>; meta: Record<string, unknown> } {
+/** mesh_source: the faces already carry the input triangles (geometryIo.buildMeshSource); they are drawn as they are,
+ * with normals from the triangles, instead of re-meshing the discrete surfaces (F-38). */
+export function tessellate(gmsh: Gmsh, diag: number, warnings?: string[], emit?: Emitter, meshSource = false): { buffers: Record<string, PackBuffer>; meta: Record<string, unknown> } {
   gmsh.option.setNumber('Mesh.MeshSizeFromCurvature', 40)
   gmsh.option.setNumber('Mesh.MeshSizeMax', diag / 30)
   gmsh.option.setNumber('Mesh.MeshSizeMin', diag / 1500)
@@ -330,7 +337,7 @@ export function tessellate(gmsh: Gmsh, diag: number, warnings?: string[], emit?:
   gmsh.option.setNumber('Mesh.ElementOrder', 1)
   gmsh.option.setNumber('Mesh.Optimize', 0)
   const faceTags = entities(gmsh, 2).map(([, f]) => f)
-  const { errors } = generateDisplayMesh(gmsh, faceTags)
+  const errors = meshSource ? [] : generateDisplayMesh(gmsh, faceTags).errors
 
   const positions: Float32Array[] = []
   const normals: Float32Array[] = []
@@ -377,6 +384,7 @@ export function tessellate(gmsh: Gmsh, diag: number, warnings?: string[], emit?:
     // normals from parametrisation, oriented to agree with the triangle winding
     let nrm: Float64Array
     try {
+      if (meshSource) throw new Error('facet normals') // the parametrisation of a discrete face is not its surface normal
       const n = gmsh.model.getNormal(f, nodes.parametricCoord).normals
       if (n.length !== coords.length) throw new Error('normal count')
       nrm = Float64Array.from(n)
@@ -515,7 +523,7 @@ export function runGeometry(gmsh: Gmsh, input: GeometryInput, emit: Emitter): Ge
     const topo = analyzeTopology(gmsh, input.filename, notes.format, input.healing, notes)
     emit.log(`Topology: ${topo.stats.bodies} bodies, ${topo.stats.faces} faces, ${topo.stats.edges} edges, ${topo.stats.small_features} small features flagged`)
     emit.progress(55, 'tessellate', 'Tessellating for display')
-    const { buffers, meta } = tessellate(gmsh, topo.diagonal, topo.warnings, emit)
+    const { buffers, meta } = tessellate(gmsh, topo.diagonal, topo.warnings, emit, notes.source_kind === 'mesh')
     meta.bbox = topo.bbox
     const tessellation = pack(buffers, meta)
     emit.progress(100, 'done', 'Geometry ready')
