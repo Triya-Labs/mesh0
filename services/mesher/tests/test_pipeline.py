@@ -184,3 +184,55 @@ def test_estimate_mode(tmp_path):
     r, _ = _mesh(tmp_path, "bracket", {"global_settings": {"element_order": 2}}, mode="estimate")
     est = r["estimate"]
     assert est["elements"] > est["surface_elements"] > 0 and est["nodes"] > est["elements"]
+
+
+def _elements_through_thickness(out: Path, thickness: float) -> float:
+    """thickness / median z-extent of the tets: about 1 when tets span a sheet, n when there are n elements through it."""
+    from mesh0_mesher.worker.binary import unpack
+
+    buffers, meta = unpack((out / "mesh.m0b").read_bytes())
+    nodes = buffers["nodes"].reshape(-1, 3)
+    t = next(t for t in meta["types"] if t["corners"] == 4)
+    z = nodes[buffers[t["buffer"]].reshape(-1, t["corners"])[:, :4]][:, :, 2]
+    return thickness / float(np.median(z.max(axis=1) - z.min(axis=1)))
+
+
+def test_proximity_pairs_on_thin_plate():
+    """The 2 mm sheet pairs its top and bottom faces; the 3 mm slot pairs its two walls."""
+    import gmsh
+
+    from mesh0_mesher.models import GlobalMeshSettings, HealingSettings
+    from mesh0_mesher.worker.geometry_io import load_geometry, model_bbox
+    from mesh0_mesher.worker.sizing import find_proximity, proximity_limit, resolve_sizes
+
+    gmsh.initialize()
+    try:
+        gmsh.option.setNumber("General.Terminal", 0)
+        load_geometry(str(SAMPLES / "thin_plate.step"), HealingSettings(), log=lambda *a, **k: None)
+        _, diag = model_bbox()
+        gs = GlobalMeshSettings()
+        hmax, _ = resolve_sizes(gs, diag)
+        pairs = find_proximity(proximity_limit(gs, hmax), diag)
+    finally:
+        gmsh.finalize()
+    assert sorted(round(g, 6) for _, _, g in pairs) == [2.0, 3.0], pairs
+
+
+def test_proximity_refines_through_thin_plate(tmp_path):
+    base = {"element_order": 1, "threads": 1}
+    _, out_off = _mesh(tmp_path / "off", "thin_plate", {"global_settings": base})
+    _, out_on = _mesh(tmp_path / "on", "thin_plate", {"global_settings": {**base, "capture_proximity": True}})
+    # size field gap / 3 across the 2 mm sheet; unstructured tets come out ~1.2x the field size, so ~2.5 through it
+    assert _elements_through_thickness(out_off, 2.0) < 1.2
+    assert _elements_through_thickness(out_on, 2.0) > 2.2, _elements_through_thickness(out_on, 2.0)
+
+
+def test_proximity_detection_is_cheap_on_housing(tmp_path):
+    """Detection alone (cells_across=1 finds no gap under hmax on housing) adds < 30% to the job's wall time."""
+    def wall(sub, gs):
+        r, _ = _mesh(tmp_path / sub, "housing", {"global_settings": {"element_order": 1, "threads": 1, **gs}})
+        return r["summary"]["wall_seconds"]
+
+    off = min(wall(f"off{i}", {}) for i in range(2))
+    on = min(wall(f"on{i}", {"capture_proximity": True, "proximity_cells_across": 1}) for i in range(2))
+    assert on < off * 1.3, (on, off)

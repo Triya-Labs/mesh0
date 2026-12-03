@@ -127,7 +127,8 @@ class GlobalMeshSettings(BaseModel):
     growth_rate: float = Field(default=1.5, ge=1.05, le=3.0)
     capture_curvature: bool = True
     curvature_normal_angle: float = Field(default=36.0, ge=3, le=90)  # Ansys "fine" span angle; CFD uses 18  # degrees; elements per 2pi = 360/angle
-    capture_proximity: bool = False  # reserved: not implemented in the prototype backend
+    capture_proximity: bool = False  # refine narrow gaps between faces of the same body (wall thickness, slots)
+    proximity_cells_across: int = Field(default=3, ge=1, le=10)  # elements across a narrow gap
     algorithm_2d: Algorithm2D = "frontal_delaunay"
     algorithm_3d: Algorithm3D = "hxt"
     optimize: bool = True

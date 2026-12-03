@@ -20,6 +20,7 @@ const SAMPLES: Record<string, Omit<Sample, 'id' | 'size_bytes'>> = {
   flange: { name: 'Pipe flange', file: 'flange.step', description: 'Thin-wall flange with a bolt circle: curvature capture', difficulty: 'medium' },
   housing: { name: 'Housing assembly', file: 'housing.step', description: 'Two bodies sharing a contact face: conformal multi-body mesh', difficulty: 'medium' },
   tiny_features: { name: 'Small features', file: 'tiny_features.step', description: 'Sliver faces, short edges and a 0.8 mm hole: small-feature detection', difficulty: 'hard' },
+  thin_plate: { name: 'Thin plate', file: 'thin_plate.step', description: '2 mm sheet with a hole and a slot: proximity capture', difficulty: 'medium' },
 }
 
 // ---- storage layout -------------------------------------------------------------------------------

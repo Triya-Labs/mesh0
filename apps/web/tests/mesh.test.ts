@@ -7,7 +7,12 @@ import { test } from 'node:test'
 import { runMesh, SLIVER_GAMMA, type MeshOutput } from '../src/engine/mesh.ts'
 import { withDefaults, type MeshSettingsInput } from '../src/engine/settings.ts'
 import { parseM0B, type MeshMeta } from '../src/lib/m0b.ts'
-import { PYTHON_SKIP, SAMPLES, maxOf, newGmsh, quiet, runPythonWorker, sample } from './helpers.ts'
+import { writeSource } from '../src/engine/geometry.ts'
+import { initGmsh, loadGeometry, modelBbox } from '../src/engine/geometryIo.ts'
+import { tagsOf } from '../src/engine/gmsh.ts'
+import { findProximity, proximityGroups, proximityLimit, resolveSizes, type ProximityPair } from '../src/engine/sizing.ts'
+import { DEFAULT_GLOBAL, DEFAULT_HEALING } from '../src/lib/types.ts'
+import { PYTHON_SKIP, SAMPLES, maxOf, newGmsh, python, quiet, runPythonWorker, sample } from './helpers.ts'
 
 type Mesh = Extract<MeshOutput, { mode: 'mesh' }>
 
@@ -202,4 +207,71 @@ test('default bracket mesh agrees with the Python worker', { skip: PYTHON_SKIP }
     assert.ok(rel(o.mean, q.mean) < 0.03, `${q.name} mean ${o.mean} vs ${q.mean}`)
   }
   assert.ok(rel(ours.skin_triangles, theirs.skin_triangles) < 0.03)
+})
+
+/** thickness / median z-extent of the tets: about 1 when tets span a sheet, n when there are n elements through it. */
+function elementsThroughThickness(r: Mesh, thickness: number): number {
+  const { buffers: b, meta } = buffers(r)
+  const t = meta.types.find((x) => x.corners === 4)!
+  const c = b[t.buffer]
+  const ext: number[] = []
+  for (let e = 0; e < t.count; e++) {
+    let lo = Infinity, hi = -Infinity
+    for (let k = 0; k < 4; k++) {
+      const z = b.nodes[c[e * t.corners + k] * 3 + 2]
+      lo = Math.min(lo, z)
+      hi = Math.max(hi, z)
+    }
+    ext.push(hi - lo)
+  }
+  ext.sort((x, y) => x - y)
+  const n = ext.length
+  const median = n % 2 ? ext[(n - 1) / 2] : (ext[n / 2 - 1] + ext[n / 2]) / 2
+  return thickness / median
+}
+
+test('proximity capture refines through a thin plate', async () => {
+  const off = await mesh('thin_plate', { global_settings: { element_order: 1 } })
+  const on = await mesh('thin_plate', { global_settings: { element_order: 1, capture_proximity: true } })
+  // size field gap / 3 across the 2 mm sheet; unstructured tets come out ~1.2x the field size, so ~2.5 through it
+  assert.ok(elementsThroughThickness(off, 2) < 1.2)
+  assert.ok(elementsThroughThickness(on, 2) > 2.2, String(elementsThroughThickness(on, 2)))
+})
+
+test('proximity pairs agree with the Python worker', { skip: PYTHON_SKIP }, async () => {
+  const names = ['bracket', 'flange', 'housing', 'tiny_features', 'thin_plate']
+  const theirs = python(`
+import json, sys, gmsh
+from mesh0_mesher.models import GlobalMeshSettings, HealingSettings
+from mesh0_mesher.worker.geometry_io import load_geometry, model_bbox
+from mesh0_mesher.worker.sizing import find_proximity, proximity_groups, proximity_limit, resolve_sizes
+gmsh.initialize()
+gmsh.option.setNumber("General.Terminal", 0)
+out = {}
+for n in json.load(sys.stdin):
+    gmsh.model.add(n)
+    load_geometry(f"samples/{n}.step", HealingSettings(), log=lambda *a, **k: None)
+    _, diag = model_bbox()
+    gs = GlobalMeshSettings()
+    hmax, hmin = resolve_sizes(gs, diag)
+    pairs = find_proximity(proximity_limit(gs, hmax), diag)
+    faces = {t for _, t in gmsh.model.getEntities(2)}
+    out[n] = {"pairs": pairs, "groups": proximity_groups(pairs, faces, hmax, hmin, gs.proximity_cells_across)}
+    gmsh.model.remove()
+print(json.dumps(out))`, names) as Record<string, { pairs: ProximityPair[]; groups: [number[], number, number][] }>
+  for (const name of names) {
+    const { gmsh } = await newGmsh()
+    initGmsh(gmsh, 1)
+    gmsh.model.add(name)
+    loadGeometry(gmsh, writeSource(gmsh, `${name}.step`, sample(`${name}.step`)), DEFAULT_HEALING, quiet)
+    const { diag } = modelBbox(gmsh)
+    const [hmax, hmin] = resolveSizes(DEFAULT_GLOBAL, diag)
+    const ours = findProximity(gmsh, proximityLimit(DEFAULT_GLOBAL, hmax), diag)
+    const py = theirs[name]
+    assert.deepEqual(ours.map(([a, b]) => [a, b]), py.pairs.map(([a, b]) => [a, b]), name)
+    ours.forEach(([, , g], i) => assert.ok(Math.abs(g - py.pairs[i][2]) < 1e-6, `${name} gap ${g}`))
+    const groups = proximityGroups(ours, new Set(tagsOf(gmsh, 2)), hmax, hmin, DEFAULT_GLOBAL.proximity_cells_across)
+    assert.deepEqual(groups.map(([f]) => f), py.groups.map(([f]) => f), name)
+    groups.forEach(([, size, gap], i) => assert.ok(Math.abs(size - py.groups[i][1]) < 1e-9 && Math.abs(gap - py.groups[i][2]) < 1e-6, name))
+  }
 })
