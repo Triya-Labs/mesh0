@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import sys
 import time
 import traceback
@@ -315,8 +316,40 @@ def build_interfaces(notes: dict, faces: list[dict], bodies: list[dict], diag: f
     return interfaces, gaps
 
 
-def tessellate(diag: float) -> tuple[dict[str, np.ndarray], dict]:
-    """Coarse curvature-adapted surface mesh used only for display + picking."""
+def _generate_display_mesh(faces: list[int]) -> tuple[set[int], list[str]]:
+    """generate(2), skipping the faces gmsh cannot mesh: an error names the face ("Impossible to mesh periodic surface
+    1"), which is hidden (Mesh.MeshOnlyVisible) before the next try. Returns the skipped faces and the errors."""
+    import gmsh
+
+    skipped: set[int] = set()
+    errors: list[str] = []
+    try:
+        for _ in range(len(faces) + 1):
+            try:
+                gmsh.model.mesh.generate(2)
+                break
+            except Exception as e:
+                errors.append(str(e))
+                m = re.search(r"surface (\d+)", str(e))
+                tag = int(m.group(1)) if m else None
+                if tag is None or tag in skipped or tag not in faces:
+                    break  # no face to blame: keep what was meshed
+                skipped.add(tag)
+                gmsh.model.mesh.clear()
+                gmsh.option.setNumber("Mesh.MeshOnlyVisible", 1)
+                gmsh.model.setVisibility([(2, tag)], 0)
+    finally:
+        if skipped:
+            gmsh.model.setVisibility([(2, t) for t in sorted(skipped)], 1)
+            gmsh.option.setNumber("Mesh.MeshOnlyVisible", 0)
+    return skipped, errors
+
+
+def tessellate(diag: float, warnings: list[str] | None = None) -> tuple[dict[str, np.ndarray], dict]:
+    """Coarse curvature-adapted surface mesh used only for display + picking.
+
+    Fault tolerant per face, so a display problem never fails an import (F-4): a face gmsh cannot mesh, or whose
+    triangles cannot be read, is left out and named in a warning (appended to warnings and logged)."""
     import gmsh
 
     gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", 40)
@@ -326,23 +359,31 @@ def tessellate(diag: float) -> tuple[dict[str, np.ndarray], dict]:
     gmsh.option.setNumber("Mesh.Algorithm", 6)
     gmsh.option.setNumber("Mesh.ElementOrder", 1)
     gmsh.option.setNumber("Mesh.Optimize", 0)
-    gmsh.model.mesh.generate(2)
+    face_tags = [f for _, f in gmsh.model.getEntities(2)]
+    _, errors = _generate_display_mesh(face_tags)
 
     positions, normals, indices, face_of_vertex = [], [], [], []
     face_ranges = []
+    missing: list[int] = []
     vcount = 0
     icount = 0
-    for d, f in gmsh.model.getEntities(2):
+    for f in face_tags:
         try:
             ntags, coords, params = gmsh.model.mesh.getNodes(2, f, includeBoundary=True, returnParametricCoord=True)
         except Exception:
+            missing.append(f)
             continue
         if len(ntags) == 0:
+            missing.append(f)
             continue
         coords = np.asarray(coords, dtype=np.float64).reshape(-1, 3)
         sorted_tags = np.sort(np.asarray(ntags, dtype=np.int64))
         perm = np.argsort(np.asarray(ntags, dtype=np.int64))
-        etypes, etags, enodes = gmsh.model.mesh.getElements(2, f)
+        try:
+            etypes, etags, enodes = gmsh.model.mesh.getElements(2, f)
+        except Exception:
+            missing.append(f)
+            continue
         tris = []
         for et, en in zip(etypes, enodes):
             en = np.asarray(en, dtype=np.int64)
@@ -352,9 +393,14 @@ def tessellate(diag: float) -> tuple[dict[str, np.ndarray], dict]:
                 q = en.reshape(-1, 4)
                 tris.append(np.concatenate([q[:, [0, 1, 2]], q[:, [0, 2, 3]]], axis=0))
         if not tris:
+            missing.append(f)
             continue
         tri = np.concatenate(tris, axis=0)
-        tri_local = perm[np.searchsorted(sorted_tags, tri)]
+        pos = np.searchsorted(sorted_tags, tri)
+        if np.any(pos >= len(sorted_tags)) or np.any(sorted_tags[np.minimum(pos, len(sorted_tags) - 1)] != tri):
+            missing.append(f)  # a triangle node that is not on the face: corrupt display mesh
+            continue
+        tri_local = perm[pos]
         # normals from parametrisation, oriented to agree with the triangle winding
         try:
             nrm = np.asarray(gmsh.model.getNormal(f, params), dtype=np.float64).reshape(-1, 3)
@@ -388,16 +434,22 @@ def tessellate(diag: float) -> tuple[dict[str, np.ndarray], dict]:
     edge_pos, edge_ids, edge_ranges = [], [], []
     ecount = 0
     for d, e in gmsh.model.getEntities(1):
-        etypes, etags, enodes = gmsh.model.mesh.getElements(1, e)
-        segs = [np.asarray(en, dtype=np.int64).reshape(-1, 2) for et, en in zip(etypes, enodes) if et == 1]
-        if not segs:
+        try:
+            etypes, etags, enodes = gmsh.model.mesh.getElements(1, e)
+            segs = [np.asarray(en, dtype=np.int64).reshape(-1, 2) for et, en in zip(etypes, enodes) if et == 1]
+            if not segs:
+                continue
+            seg = np.concatenate(segs, axis=0)
+            ntags, coords, _ = gmsh.model.mesh.getNodes(1, e, includeBoundary=True)
+        except Exception:
             continue
-        seg = np.concatenate(segs, axis=0)
-        ntags, coords, _ = gmsh.model.mesh.getNodes(1, e, includeBoundary=True)
         ntags = np.asarray(ntags, dtype=np.int64)
         perm_e = np.argsort(ntags)
         coords = np.asarray(coords, dtype=np.float64).reshape(-1, 3)
-        idx = perm_e[np.searchsorted(ntags[perm_e], seg)]
+        pos_e = np.searchsorted(ntags[perm_e], seg)
+        if np.any(pos_e >= len(ntags)) or np.any(ntags[perm_e][np.minimum(pos_e, len(ntags) - 1)] != seg):
+            continue
+        idx = perm_e[pos_e]
         pts = coords[idx.ravel()]
         edge_pos.append(pts.astype(np.float32))
         edge_ids.append(np.full(pts.shape[0], e, dtype=np.uint32))
@@ -426,7 +478,21 @@ def tessellate(diag: float) -> tuple[dict[str, np.ndarray], dict]:
         "vertexTag": np.asarray(vert_tags, dtype=np.uint32),
     }
     meta = {"kind": "tessellation", "faces": face_ranges, "edges": edge_ranges, "triangles": int(icount // 3)}
+    if missing:
+        w = tessellation_warning(missing, errors)
+        ipc.log(w, "warning")
+        if warnings is not None:
+            warnings.append(w)
     return buffers, meta
+
+
+def tessellation_warning(missing: list[int], errors: list[str]) -> str:
+    """Warning naming the faces the display tessellation left out."""
+    faces = ", ".join(str(f) for f in missing)
+    why = f" (gmsh: {errors[0]})" if errors else ""
+    return (f"{'Face' if len(missing) == 1 else 'Faces'} {faces} could not be tessellated for display and "
+            f"{'is' if len(missing) == 1 else 'are'} not drawn{why}. Meshing {'it' if len(missing) == 1 else 'them'} "
+            "will probably fail too.")
 
 
 def main(job_dir: str) -> None:
@@ -449,7 +515,7 @@ def main(job_dir: str) -> None:
         ipc.log(f"Topology: {topo['stats']['bodies']} bodies, {topo['stats']['faces']} faces, {topo['stats']['edges']} edges, "
                 f"{topo['stats']['small_features']} small features flagged")
         ipc.progress(55, "tessellate", "Tessellating for display")
-        buffers, meta = tessellate(topo["diagonal"])
+        buffers, meta = tessellate(topo["diagonal"], topo["warnings"])
         meta["bbox"] = topo["bbox"]
         (out_dir / "tess.m0b").write_bytes(pack(buffers, meta))
         (out_dir / "topology.json").write_text(json.dumps(topo))
