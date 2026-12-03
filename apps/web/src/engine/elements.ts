@@ -33,7 +33,24 @@ export const FACES: Record<Family, number[][]> = {
   pyr: [[0, 1, 2, 3], [0, 4, 1], [1, 4, 2], [2, 4, 3], [3, 4, 0]],
 }
 export const FAMILY: Record<number, Family> = { 4: 'tet', 11: 'tet', 5: 'hex', 17: 'hex', 12: 'hex', 6: 'wedge', 18: 'wedge', 13: 'wedge', 7: 'pyr', 19: 'pyr', 14: 'pyr' }
-export const CCX_SUPPORTED = new Set(['C3D4', 'C3D10', 'C3D8', 'C3D20', 'C3D6', 'C3D15', 'S3', 'S4', 'S6', 'S8', 'T3D2', 'T3D3'])
+export const CCX_SUPPORTED = new Set(['C3D4', 'C3D10', 'C3D8', 'C3D8I', 'C3D8R', 'C3D20', 'C3D20R', 'C3D6', 'C3D15', 'S3', 'S4', 'S6', 'S8', 'T3D2', 'T3D3'])
+
+export type HexFormulation = 'default' | 'reduced' | 'full' | 'incompatible'
+
+/** Hex integration / formulation -> CalculiX element name. "default" is C3D20R for quadratic hexes (reduced
+ * integration, no locking) and C3D8I for linear hexes (incompatible modes, no shear locking in bending).
+ * "incompatible" has no 20-node variant, so it falls back to C3D20R. Wedges (C3D6 / C3D15) and tets have a
+ * single full-integration formulation in CalculiX and are unchanged. */
+export const HEX_FORMULATIONS: Record<string, Record<HexFormulation, string>> = {
+  C3D8: { default: 'C3D8I', incompatible: 'C3D8I', full: 'C3D8', reduced: 'C3D8R' },
+  C3D20: { default: 'C3D20R', reduced: 'C3D20R', incompatible: 'C3D20R', full: 'C3D20' },
+}
+
+/** CalculiX element name for a base element name under the chosen hex formulation. */
+export function solverType(ccx: string, hexFormulation: HexFormulation = 'default'): string {
+  const table = HEX_FORMULATIONS[ccx]
+  return table ? (table[hexFormulation] ?? table.default) : ccx
+}
 
 /** Reorder row-major (E, n) gmsh connectivity into Abaqus/CalculiX node order; returns (E, perm.length). */
 export function toAbaqus(conn: Int32Array, nodesPerElement: number, gmshType: number): { conn: Int32Array; width: number } {
