@@ -206,6 +206,27 @@ test('split a body by the section plane and rebuild the geometry', async () => {
   await page.screenshot({ path: resolve(SHOTS, 'pwa-split.png') })
 })
 
+test('a failed mesh explains itself: diagnostics card, Locate and the retry menu', async () => {
+  await page.goto(url)
+  await page.getByRole('button', { name: 'New project' }).first().click()
+  await page.locator('input[type="file"]').setInputFiles(resolve(WEB, '../../services/mesher/samples/self_intersecting.step'))
+  await page.getByRole('button', { name: 'Create project' }).click()
+  await page.waitForURL(/\/p\/prj_/)
+  await waitForToast('Geometry ready')
+  await page.getByRole('button', { name: /Generate mesh/ }).click()
+  await waitForToast('Meshing failed')
+  const card = page.locator('[data-testid="diagnostics-card"]')
+  await card.waitFor()
+  assert.match(await card.innerText(), /intersects itself/)
+  await card.getByText(/^Surface \d+$/).first().waitFor()
+  await card.getByRole('button', { name: 'Locate' }).click()
+  await page.locator('.tree-row').filter({ hasText: 'Last mesh job failed' }).waitFor()
+  await card.getByRole('button', { name: /Retry/ }).click()
+  await page.getByRole('menuitem', { name: /Coarsen the failing faces/ }).waitFor()
+  await page.screenshot({ path: resolve(SHOTS, 'pwa-mesh-diagnostics.png') })
+  await page.keyboard.press('Escape')
+})
+
 test('no page errors', () => {
   assert.deepEqual(errors.filter((e) => !/favicon|Failed to load resource/.test(e)), [])
 })
