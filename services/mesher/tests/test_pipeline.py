@@ -184,3 +184,63 @@ def test_estimate_mode(tmp_path):
     r, _ = _mesh(tmp_path, "bracket", {"global_settings": {"element_order": 2}}, mode="estimate")
     est = r["estimate"]
     assert est["elements"] > est["surface_elements"] > 0 and est["nodes"] > est["elements"]
+
+
+def test_interfaces_overlaps_and_gaps(tmp_path):
+    ev = run_worker("mesh0_mesher.worker.geometry_worker", tmp_path / "g",
+                    {"source_path": str(SAMPLES / "interference.step"), "filename": "interference.step", "healing": {}, "out_dir": str(tmp_path / "g" / "out")})
+    topo = json.loads((tmp_path / "g" / "out" / "topology.json").read_text())
+    assert result_of(ev)["stats"]["overlaps"] == 1
+    # A and B overlap (their overlap region becomes a fifth body), D rests on A, C is 0.05 mm from B
+    assert topo["stats"]["bodies"] == 5
+    kinds = sorted(i["kind"] for i in topo["interfaces"])
+    assert kinds == ["contact", "overlap"]
+    overlap = next(i for i in topo["interfaces"] if i["kind"] == "overlap")
+    assert overlap["volume"] == pytest.approx(6000.0, rel=1e-6)
+    assert len(overlap["overlap_bodies"]) == 1 and overlap["face_tags"]
+    vol = {b["tag"]: b["volume"] for b in topo["bodies"]}
+    assert vol[overlap["overlap_bodies"][0]] == pytest.approx(6000.0, rel=1e-6)
+    assert vol[overlap["body_a"]] == pytest.approx(18000.0) and vol[overlap["body_b"]] == pytest.approx(18000.0)
+    contact = next(i for i in topo["interfaces"] if i["kind"] == "contact")
+    assert contact["area"] == pytest.approx(750.0) and sorted(round(vol[contact[k]]) for k in ("body_a", "body_b")) == [7500, 18000]
+    assert len(topo["gaps"]) == 1
+    gap = topo["gaps"][0]
+    assert gap["distance"] == pytest.approx(0.05, abs=1e-9)
+    assert sorted(round(vol[gap[k]]) for k in ("body_a", "body_b")) == [12000, 18000]
+    # within the default 0.1 mm gap tolerance only; a tighter tolerance drops the gap
+    run_worker("mesh0_mesher.worker.geometry_worker", tmp_path / "h",
+               {"source_path": str(SAMPLES / "interference.step"), "filename": "interference.step", "healing": {"gap_tolerance": 0.01},
+                "out_dir": str(tmp_path / "h" / "out")})
+    assert json.loads((tmp_path / "h" / "out" / "topology.json").read_text())["gaps"] == []
+
+
+def test_housing_contacts_from_shared_faces(tmp_path):
+    run_worker("mesh0_mesher.worker.geometry_worker", tmp_path / "g",
+               {"source_path": str(SAMPLES / "housing.step"), "filename": "housing.step", "healing": {}, "out_dir": str(tmp_path / "g" / "out")})
+    topo = json.loads((tmp_path / "g" / "out" / "topology.json").read_text())
+    assert [i["kind"] for i in topo["interfaces"]] == ["contact"] * 3
+    faces = {f["tag"]: f for f in topo["faces"]}
+    for i in topo["interfaces"]:
+        assert all(sorted(faces[t]["body_tags"]) == [i["body_a"], i["body_b"]] for t in i["face_tags"])
+
+
+@pytest.mark.parametrize("sample", ["interference", "housing"])
+def test_interface_detection_keeps_entity_tags(sample):
+    """The mesh job imports without the checks: both must produce the same model, tag for tag."""
+    code = f"""
+import json, gmsh
+from mesh0_mesher.models import HealingSettings
+from mesh0_mesher.worker.geometry_io import init_gmsh, load_geometry
+init_gmsh()
+out = []
+for detect in (False, True):
+    gmsh.model.add(str(detect))
+    load_geometry({str(SAMPLES / f'{sample}.step')!r}, HealingSettings(), log=lambda *a: None, detect_interfaces=detect)
+    out.append([[list(e) for e in gmsh.model.getEntities(d)] + [list(gmsh.model.getBoundingBox(*e)) for e in gmsh.model.getEntities(d)] for d in range(4)])
+    gmsh.model.remove()
+print(json.dumps(out))
+"""
+    p = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True)
+    assert p.returncode == 0, p.stderr[-2000:]
+    plain, detected = json.loads(p.stdout.strip().splitlines()[-1])
+    assert plain == detected

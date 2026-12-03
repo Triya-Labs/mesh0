@@ -24,6 +24,7 @@ SAMPLES = {
     "flange": {"name": "Pipe flange", "file": "flange.step", "description": "Thin-wall flange with a bolt circle: curvature capture", "difficulty": "medium"},
     "housing": {"name": "Housing assembly", "file": "housing.step", "description": "Two bodies sharing a contact face: conformal multi-body mesh", "difficulty": "medium"},
     "tiny_features": {"name": "Small features", "file": "tiny_features.step", "description": "Sliver faces, short edges and a 0.8 mm hole: small-feature detection", "difficulty": "hard"},
+    "interference": {"name": "Overlaps and gaps", "file": "interference.step", "description": "Unfused blocks that overlap, touch and nearly touch: interface detection", "difficulty": "medium"},
 }
 
 

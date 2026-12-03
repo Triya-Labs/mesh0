@@ -3,12 +3,14 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { runGeometry } from '../src/engine/geometry.ts'
+import { runGeometry, writeSource } from '../src/engine/geometry.ts'
+import { initGmsh, loadGeometry } from '../src/engine/geometryIo.ts'
+import { bbox, entities } from '../src/engine/gmsh.ts'
 import { withDefaults } from '../src/engine/settings.ts'
 import { parseM0B } from '../src/lib/m0b.ts'
 import { PYTHON_SKIP, SAMPLES, diff, maxOf, newGmsh, quiet, runPythonWorker, sample } from './helpers.ts'
 
-const CASES: [string, number][] = [['bracket', 1], ['housing', 4], ['tiny_features', 1], ['flange', 1]]
+const CASES: [string, number][] = [['bracket', 1], ['housing', 4], ['tiny_features', 1], ['flange', 1], ['interference', 5]]
 
 for (const [name, bodies] of CASES) {
   test(`${name}: topology report and tessellation`, async () => {
@@ -38,6 +40,43 @@ for (const [name, bodies] of CASES) {
     // every value derived from the B-rep (tags, types, areas, volumes, bboxes, adjacency, small features, suggested
     // sizes, units) must match; only floating-point noise from a different OCC build is tolerated
     assert.equal(diff(ours, theirs, 1e-7), null)
+  })
+}
+
+test('interference: overlaps, contacts and gaps between bodies', async () => {
+  const { gmsh } = await newGmsh()
+  const topo = runGeometry(gmsh, { filename: 'interference.step', source: sample('interference.step'), healing: withDefaults().healing }, quiet).topology
+  const vol = new Map(topo.bodies.map((b) => [b.tag, Math.round(b.volume)]))
+  assert.deepEqual(topo.interfaces.map((i) => i.kind), ['overlap', 'contact'])
+  const [overlap, contact] = topo.interfaces
+  assert.ok(Math.abs(overlap.volume - 6000) < 1e-6 * 6000)
+  assert.deepEqual([vol.get(overlap.body_a), vol.get(overlap.body_b)], [18000, 18000])
+  assert.equal(overlap.overlap_bodies.length, 1)
+  assert.equal(vol.get(overlap.overlap_bodies[0]), 6000)
+  assert.ok(Math.abs(contact.area - 750) < 1e-6)
+  assert.deepEqual([vol.get(contact.body_a), vol.get(contact.body_b)].sort(), [18000, 7500].sort())
+  assert.equal(topo.gaps.length, 1)
+  assert.ok(Math.abs(topo.gaps[0].distance - 0.05) < 1e-9)
+  assert.equal(topo.stats.overlaps, 1)
+  // a tighter gap tolerance drops the gap
+  const { gmsh: g2 } = await newGmsh()
+  const tight = runGeometry(g2, { filename: 'interference.step', source: sample('interference.step'), healing: { ...withDefaults().healing, gap_tolerance: 0.01 } }, quiet).topology
+  assert.deepEqual(tight.gaps, [])
+})
+
+for (const name of ['interference', 'housing']) {
+  test(`${name}: interface detection leaves the model the mesh job sees unchanged`, async () => {
+    const snapshot = async (detect: boolean) => {
+      const { gmsh } = await newGmsh()
+      initGmsh(gmsh)
+      gmsh.model.add('m')
+      const path = writeSource(gmsh, `${name}.step`, sample(`${name}.step`))
+      loadGeometry(gmsh, path, withDefaults().healing, quiet, detect)
+      const out = [0, 1, 2, 3].map((d) => entities(gmsh, d).map(([dd, t]) => [t, ...bbox(gmsh, dd, t)]))
+      gmsh.finalize()
+      return out
+    }
+    assert.equal(diff(await snapshot(true), await snapshot(false), 1e-12), null)
   })
 }
 
