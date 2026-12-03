@@ -85,6 +85,7 @@ test('hex formulation names match the Python worker', { skip: PYTHON_SKIP }, () 
   const theirs = python('import json,sys\nfrom mesh0_mesher.worker.elements import solver_type\nprint(json.dumps([solver_type(c, f) for c, f in json.load(sys.stdin)]))', cases) as string[]
   assert.deepEqual(cases.map(([c, f]) => solverType(c, f)), theirs)
   assert.equal(solverType('C3D20'), 'C3D20R')
-  assert.equal(solverType('C3D8'), 'C3D8I')
+  assert.equal(solverType('C3D8'), 'C3D8')
+  assert.equal(solverType('C3D8', 'incompatible'), 'C3D8I')
   for (const t of theirs) assert.ok(CCX_SUPPORTED.has(t), t)
 })

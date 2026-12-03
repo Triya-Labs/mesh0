@@ -1,5 +1,6 @@
 /** Element quality metrics in the vocabulary engineers expect (twin of worker/quality.py). */
 import type { GateRule, MeshGates, QualityMetric, WorstElement } from '../lib/types.ts'
+import { HEX_CORNER_STENCIL } from './elements.ts'
 import type { Gmsh } from './gmsh.ts'
 
 // metric name -> [label, higher_is_better, histogram range, threshold drawn on the histogram = the gate's WARN level]
@@ -125,6 +126,29 @@ export function elementAngles(gmshType: number, corners: Int32Array, nc: number,
   return [amin, amax]
 }
 
+/** Min over the 8 corners of the scaled Jacobian: the triple product of the three edges leaving each corner divided by
+ * their lengths (1 = right angles, <= 0 = folded or inverted). Row-major (E, nc) 0-based gmsh-ordered corners; 0 for an
+ * element with a zero-length edge. gmsh's minSJ is a constant 0.2327 on subdivision hexes (C-1). Twin of quality.py. */
+export function hexCornerScaledJacobian(corners: Int32Array, nc: number, coords: Float64Array): Float64Array {
+  const E = nc ? corners.length / nc : 0
+  const out = new Float64Array(E)
+  for (let e = 0; e < E; e++) {
+    let lo = Infinity
+    for (const [c, a, b, d] of HEX_CORNER_STENCIL) {
+      const p = corners[e * nc + c] * 3, pa = corners[e * nc + a] * 3, pb = corners[e * nc + b] * 3, pd = corners[e * nc + d] * 3
+      const ux = coords[pa] - coords[p], uy = coords[pa + 1] - coords[p + 1], uz = coords[pa + 2] - coords[p + 2]
+      const vx = coords[pb] - coords[p], vy = coords[pb + 1] - coords[p + 1], vz = coords[pb + 2] - coords[p + 2]
+      const wx = coords[pd] - coords[p], wy = coords[pd + 1] - coords[p + 1], wz = coords[pd + 2] - coords[p + 2]
+      const det = (uy * vz - uz * vy) * wx + (uz * vx - ux * vz) * wy + (ux * vy - uy * vx) * wz
+      const scale = Math.hypot(ux, uy, uz) * Math.hypot(vx, vy, vz) * Math.hypot(wx, wy, wz)
+      const sj = scale > 0 ? det / scale : 0
+      if (sj < lo) lo = sj
+    }
+    out[e] = lo
+  }
+  return out
+}
+
 /** Per-element arrays in global (block) order. */
 export function computeMetrics(gmsh: Gmsh, blocks: TypeBlock[], order: number, coords: Float64Array): { arrays: MetricArrays; warnings: string[] } {
   const warnings: string[] = []
@@ -166,8 +190,10 @@ export function computeMetrics(gmsh: Gmsh, blocks: TypeBlock[], order: number, c
       for (let i = 0; i < n; i++) jac[i] = dmax[i] > 0 ? dmin[i] / dmax[i] : 0.0
     } else if (isTet || isTri) {
       jac = nanArr() // identically 1 for straight-sided simplices: not informative
+    } else if (FAMILY_Q[blk.gmshType] === 'hex') {
+      jac = hexCornerScaledJacobian(blk.corners, blk.nc, coords) // min corner scaled Jacobian (C-1)
     } else {
-      jac = sj // scaled Jacobian of hexes / prisms / quads
+      jac = sj // scaled Jacobian of prisms / quads
     }
     parts.element_quality.push(eq)
     parts.sicn.push(sicn)

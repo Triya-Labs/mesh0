@@ -18,7 +18,7 @@ import numpy as np
 from ..models import MeshSettings
 from . import ipc
 from .binary import pack
-from .elements import CCX_SUPPORTED, FAMILY, GMSH_TYPES, PYRAMID_TYPES, WEDGE_QUADS, bilinear_centre_equation, diagonal_rotation, face_centre_equation, face_keys, hash_keys, solver_type, split_pyramids_centre, split_pyramids_quadratic, to_abaqus, unsupported_types
+from .elements import CCX_SUPPORTED, FAMILY, GMSH_TYPES, PYRAMID_TYPES, WEDGE_QUADS, bilinear_centre_equation, diagonal_rotation, face_centre_equation, face_keys, hash_keys, hex_formulation_warning, solver_type, split_pyramids_centre, split_pyramids_quadratic, to_abaqus, unsupported_types
 from .geometry_io import init_gmsh, load_geometry, model_bbox
 from .inp_writer import renamed, write_inp
 from .quality import compute_metrics, evaluate_gates, gate_summary, node_checks, simplex_mask, summarize, worst_elements
@@ -615,7 +615,10 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     ipc.progress(72, "quality", "Computing quality metrics")
 
     coords, ntags_sorted, blocks, dim = _collect_mesh(order)
-    for b in blocks:  # solver formulation (C3D20R / C3D8I ...) names the block everywhere: deck, counts, viewer
+    hex_warning = hex_formulation_warning([b["ccx"] for b in blocks], gs.hex_formulation)
+    if hex_warning:
+        warnings.append(hex_warning)
+    for b in blocks:  # solver formulation (C3D20R / C3D8 ...) names the block everywhere: deck, counts, viewer
         b["ccx"] = solver_type(b["ccx"], gs.hex_formulation)
     if not blocks:
         raise RuntimeError("Mesher produced no elements")
