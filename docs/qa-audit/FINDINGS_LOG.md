@@ -23,3 +23,17 @@ Raw findings as lanes report them. Wave 4 turns these into PR blueprints in GAP_
 * Plan deviations accepted from 1A: D02 expects `scale_applied` 1.0 (OCC converts declared STEP units itself; the
   reported `source_units` is the thing under test); entities smaller than the locator tolerance use an `at` point;
   the 0.05 and 0.08 mm gaps are measured body to body; remap truth lists only non-kept items (MappingReport omits kept).
+
+## Wave 2A import/healing (PR #24): 412 rows, 366 pass, 39 fail, 1 timeout, 6 known_gap
+
+Confirmed in both modes: F-4, F-5, F-6 (server exit -11, PWA "null function"; backend survives), F-7, F-8, F-9, F-10.
+
+| # | Finding | Rerun | Provisional severity |
+| --- | --- | --- | --- |
+| F-11 | D02 `source_unit=mm` override has no effect (still 101.6 mm edge, expected 4 mm); works on D03. | `run.sh import_healing --grep "units D02"` | P1 |
+| F-12 | D02 `source_unit=in` scales by 25.4 a second time (2580 mm edge): silent wrong geometry. Likely same root as F-5. | same | P0 (silent wrong geometry) |
+| F-13 | C04 with groups {base},{blocks}: faces unshared but **0 tied interfaces** (expected 2); `groups.py:_common_area` `occ.intersect` on coplanar faces returns nothing → no `*TIE`. | `--grep "conformal C04"` | P0 (assembly silently unconnected) |
+| F-14 | C01 with `conformal_assembly=false` still shares the contact face; its interface area is 0. | `--grep "conformal C01"` | P1 |
+| F-15 | D04 healing off: 5/13/9 faces/edges/vertices vs manifest 5/20/20; triage importer merge vs manifest. | `--grep "healing D04"` | triage |
+| F-16 | D05 leaky STL: server times out at 30 s (stuck tessellating); PWA imports with no "not closed" warning. | `--grep "corrupt D05 leaky"` | P1 (hang) / P2 |
+| F-17 | STL topology parity: server 32/76/46 vs PWA 18/44/29. | pwa_parity | P2 |
