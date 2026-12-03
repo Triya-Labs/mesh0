@@ -1,13 +1,13 @@
 /** Mesh job: geometry -> settings -> gmsh -> quality/statistics -> viewer buffers -> solver exports
  * (twin of worker/mesh_worker.py). */
-import type { MeshSettings, QualityMetric, WorstElement } from '../lib/types.ts'
+import type { MeshGates, MeshSettings, QualityMetric, WorstElement } from '../lib/types.ts'
 import { pack, type PackBuffer } from './binary.ts'
 import { CCX_SUPPORTED, FACES, FAMILY, FaceTable, GMSH_TYPES, solverType, sortedKey, toAbaqus } from './elements.ts'
 import { bbox, boundary, entities, flatten, tagsOf, uniqueAbsTags, type DimTag, type Emitter, type Gmsh } from './gmsh.ts'
 import { errorText, initGmsh, loadGeometry, modelBbox } from './geometryIo.ts'
 import { writeSource } from './geometry.ts'
 import { writeInp, type InpBlock } from './inpWriter.ts'
-import { computeMetrics, summarize, worstElements, type MetricArrays } from './quality.ts'
+import { computeMetrics, evaluateGates, gateSummary, nodeChecks, simplexMask, summarize, worstElements, type MetricArrays } from './quality.ts'
 import { applyGlobal, buildFields, findProximity, layerHeights, proximityLimit, type ProximityPair, type Sizes } from './sizing.ts'
 
 export const EXPORTS = { inp: 'mesh.inp', msh: 'mesh.msh', vtk: 'mesh.vtk', unv: 'mesh.unv', bdf: 'mesh.bdf' } as const
@@ -34,7 +34,7 @@ export interface MeshInput {
 
 export interface MeshResultSummary {
   num_nodes: number; num_elements: number; element_counts: Record<string, number>; per_body: { tag: number; name: string; elements: number }[]
-  quality: QualityMetric[]; worst_elements: WorstElement[]; wall_seconds: number; mesh_seconds: number; cpu_cores: number; exports: string[]
+  quality: QualityMetric[]; gates: MeshGates; dof: number; worst_elements: WorstElement[]; wall_seconds: number; mesh_seconds: number; cpu_cores: number; exports: string[]
   warnings: string[]; bbox: number[]; dim: number; order: number; sizes: Sizes; skin_triangles: number
   selections: { name: string; dim: number; count: number }[]
 }
@@ -476,6 +476,8 @@ function run(gmsh: Gmsh, input: MeshInput, settingsIn: MeshSettings, warnings: s
   }
   const quality = summarize(arrays)
   const worst = worstElements(arrays, cent, typeNames)
+  const gate = evaluateGates(arrays, simplexMask(blocks.map((b) => ({ gmshType: b.gmshType, tags: b.tags }))))
+  const gates = gateSummary(gate.status, [...gate.rules, ...nodeChecks(coords, blocks.map((b) => b.conn), diag)])
 
   emit.progress(80, 'skin', 'Extracting surface skin')
   const { skin: sk, faceElements } = skin(gmsh, blocks, dim, lut)
@@ -542,6 +544,12 @@ function run(gmsh: Gmsh, input: MeshInput, settingsIn: MeshSettings, warnings: s
   }
   const written = new Uint8Array(nElem + 1)
   for (const ib of inpBlocks) if (CCX_SUPPORTED.has(ib.ccx)) written.fill(1, ib.firstId, ib.firstId + ib.conn.length / ib.width)
+  // elements that fail / warn the quality gates, ready to inspect in the solver pre-processor
+  for (const [name, level] of [['QUALITY_FAIL', 2], ['QUALITY_WARN', 1]] as const) {
+    const ids: number[] = []
+    for (let i = 0; i < nElem; i++) if (gate.status[i] === level) ids.push(i + 1)
+    if (ids.length) elsets.set(name, ids)
+  }
   for (const [k, v] of elsets) elsets.set(k, v.filter((id) => written[id]))
   for (const [k, v] of surfaces) surfaces.set(k, v.filter(([e]) => written[e]))
   const deck = writeInp({
@@ -574,6 +582,8 @@ function run(gmsh: Gmsh, input: MeshInput, settingsIn: MeshSettings, warnings: s
     // np.nan_to_num(a, nan=0.0, posinf=1e6, neginf=-1e6)
     buffers[`q_${k}`] = { data: Float32Array.from(a, (v) => (Number.isNaN(v) ? 0 : v === Infinity ? 1e6 : v === -Infinity ? -1e6 : v)), shape: [a.length] }
   }
+  // gate status as a colour-by value: 1 pass, 0.5 warn, 0 fail (higher is better)
+  buffers.q_gate = { data: Float32Array.from(gate.status, (v) => (v === 2 ? 0 : v === 1 ? 0.5 : 1)), shape: [nElem] }
   buffers.elemBody = { data: elemBody, shape: [nElem] }
   buffers.skinTris = { data: sk.tris, shape: [sk.tris.length / 3, 3] }
   buffers.skinFace = { data: sk.face, shape: [sk.face.length] }
@@ -587,7 +597,7 @@ function run(gmsh: Gmsh, input: MeshInput, settingsIn: MeshSettings, warnings: s
   }
   const buffer = pack(buffers, meta)
   const summary: MeshResultSummary = {
-    num_nodes: coords.length / 3, num_elements: nElem, element_counts: elementCounts, per_body: perBody, quality, worst_elements: worst,
+    num_nodes: coords.length / 3, num_elements: nElem, element_counts: elementCounts, per_body: perBody, quality, gates, dof: 3 * (coords.length / 3), worst_elements: worst,
     wall_seconds: round3(wall), mesh_seconds: round3(meshSeconds), cpu_cores: gs.threads, exports, warnings, bbox: box, dim, order, sizes,
     skin_triangles: sk.tris.length / 3, selections: groups.selections.map((s) => ({ name: s.name, dim: s.dim, count: s.tags.length })),
   }

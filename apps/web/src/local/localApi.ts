@@ -301,7 +301,7 @@ export const localApi: Api = {
       if (result.msh) await db.put('blobs', K.meshFile(id, mid, EXPORTS.msh), result.msh.buffer)
       const summary: MeshSummary = {
         id: mid, project_id: id, name: meshName, created_at: utcnow(), settings,
-        num_nodes: s.num_nodes, num_elements: s.num_elements, element_counts: s.element_counts, per_body: s.per_body, quality: s.quality,
+        num_nodes: s.num_nodes, num_elements: s.num_elements, element_counts: s.element_counts, per_body: s.per_body, quality: s.quality, gates: s.gates, dof: s.dof,
         worst_elements: s.worst_elements, wall_seconds: j.wall_seconds, cpu_cores: j.cpu_cores, cost_credits: 0, exports: s.exports, warnings: s.warnings,
         bbox: s.bbox, skin_triangles: s.skin_triangles, mesh_seconds: s.mesh_seconds, metered_credits: 0, geometry_hash: geometryHash,
       }

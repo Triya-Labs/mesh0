@@ -2,20 +2,35 @@
 from __future__ import annotations
 
 import math
+import warnings
 from typing import Any
 
 import gmsh
 import numpy as np
 
-# metric name -> (label, higher_is_better, range, acceptance threshold)
+# metric name -> (label, higher_is_better, histogram range, threshold drawn on the histogram = the gate's WARN level)
 METRICS: dict[str, tuple[str, bool, tuple[float, float], float]] = {
     "element_quality": ("Element quality (Ansys)", True, (0.0, 1.0), 0.05),
     "sicn": ("SICN (gmsh)", True, (0.0, 1.0), 0.1),
     "gamma": ("Gamma (radius ratio)", True, (0.0, 1.0), 0.15),
-    "aspect": ("Edge ratio (max/min edge)", False, (1.0, 10.0), 8.0),
-    "skewness": ("Skewness", False, (0.0, 1.0), 0.95),
-    "jacobian": ("Jacobian (min/max det J)", True, (0.0, 1.0), 0.2),
+    "aspect": ("Edge ratio (max/min edge)", False, (1.0, 30.0), 10.0),
+    "skewness": ("Skewness", False, (0.0, 1.0), 0.9),
+    "jacobian": ("Jacobian (min/max det J)", True, (0.0, 1.0), 0.1),
+    "min_angle": ("Min angle (dihedral / corner)", True, (0.0, 90.0), 10.0),
+    "max_angle": ("Max angle (dihedral / corner)", False, (60.0, 180.0), 160.0),
+    "shape_factor": ("Tet shape factor (Abaqus)", True, (0.0, 1.0), 1e-4),
 }
+
+# ClearFEA gate table (spec 4.3): FAIL blocks a run, WARN needs acknowledgement. Angle limits follow Abaqus:
+# simplices (tet, tri) 5-170 degrees, hexes / wedges / quads 10-160 degrees.
+JACOBIAN_FAIL = 0.025
+JACOBIAN_WARN = 0.1
+ASPECT_WARN = 10.0
+ASPECT_HARD = 30.0
+ANGLE_LIMITS = {True: (5.0, 170.0), False: (10.0, 160.0)}  # simplex? -> (min, max)
+SHAPE_FACTOR_WARN = 1e-4
+SKEWNESS_WARN = 0.9
+NODE_TOL = 1e-9  # coincident-node tolerance as a fraction of the bounding-box diagonal
 # the worst-element list reports 1-based ids matching the .inp numbering
 BINS = 20
 
@@ -40,6 +55,14 @@ _EDGES = {
     "tri": [(0, 1), (1, 2), (2, 0)],
     "quad": [(0, 1), (1, 2), (2, 3), (3, 0)],
 }
+# faces as corner loops (for corner angles) and the tet's edges with the two vertices opposite them (dihedrals)
+_FACES = {
+    "hex": [(0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)],
+    "wedge": [(0, 2, 1), (3, 4, 5), (0, 1, 4, 3), (1, 2, 5, 4), (2, 0, 3, 5)],
+    "tri": [(0, 1, 2)],
+    "quad": [(0, 1, 2, 3)],
+}
+_TET_DIHEDRAL = [(0, 1, 2, 3), (0, 2, 1, 3), (0, 3, 1, 2), (1, 2, 0, 3), (1, 3, 0, 2), (2, 3, 0, 1)]
 _FAMILY = {4: "tet", 11: "tet", 5: "hex", 17: "hex", 12: "hex", 6: "wedge", 18: "wedge", 13: "wedge", 7: "pyr", 19: "pyr", 14: "pyr",
            2: "tri", 9: "tri", 3: "quad", 16: "quad", 10: "quad"}
 
@@ -60,6 +83,40 @@ def ansys_element_quality(gmsh_type: int, corners: np.ndarray, coords: np.ndarra
         else:
             q = c * np.abs(measure) / np.sqrt(sum_l2) ** 3
     return np.clip(np.nan_to_num(q, nan=0.0), 0.0, 1.0)
+
+
+def _angle(u: np.ndarray, v: np.ndarray) -> np.ndarray:
+    """Angle in degrees between row vectors (NaN for zero-length vectors)."""
+    nu = np.linalg.norm(u, axis=1)
+    nv = np.linalg.norm(v, axis=1)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        c = np.einsum("ij,ij->i", u, v) / (nu * nv)
+    return np.degrees(np.arccos(np.clip(c, -1.0, 1.0)))
+
+
+def element_angles(gmsh_type: int, corners: np.ndarray, coords: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(min, max) angle per element in degrees: dihedral angles for tets, face corner angles for every other shape
+    (Abaqus' definition). NaN where not defined (pyramids)."""
+    fam = _FAMILY.get(gmsh_type)
+    n = len(corners)
+    if fam is None or n == 0 or fam == "pyr":
+        return np.full(n, np.nan), np.full(n, np.nan)
+    angles = []
+    if fam == "tet":
+        for i, j, k, l in _TET_DIHEDRAL:
+            pi, pj, pk, pl = (coords[corners[:, x]] for x in (i, j, k, l))
+            e = pj - pi
+            angles.append(_angle(np.cross(e, pk - pi), np.cross(e, pl - pi)))
+    else:
+        for face in _FACES[fam]:
+            m = len(face)
+            for a in range(m):
+                p = coords[corners[:, face[a]]]
+                angles.append(_angle(coords[corners[:, face[a - 1]]] - p, coords[corners[:, face[(a + 1) % m]]] - p))
+    A = np.vstack(angles)
+    with warnings.catch_warnings():  # all-NaN columns (degenerate elements) stay NaN
+        warnings.simplefilter("ignore", RuntimeWarning)
+        return np.nanmin(A, axis=0), np.nanmax(A, axis=0)
 
 
 def compute_metrics(type_blocks: list[dict[str, Any]], order: int, coords: np.ndarray | None = None) -> tuple[dict[str, np.ndarray], list[str]]:
@@ -114,6 +171,14 @@ def compute_metrics(type_blocks: list[dict[str, Any]], order: int, coords: np.nd
         out["aspect"].append(aspect)
         out["skewness"].append(skew)
         out["jacobian"].append(jac)
+        if coords is not None and "corners" in blk:
+            amin, amax = element_angles(blk["gmsh_type"], blk["corners"], coords)
+        else:
+            amin = amax = np.full(len(tags), np.nan)
+        out["min_angle"].append(amin)
+        out["max_angle"].append(amax)
+        # Abaqus tet shape factor = volume / volume of the equilateral tet with the same circumradius = 1 - skewness
+        out["shape_factor"].append(1.0 - skew if is_tet else np.full(len(tags), np.nan))
     arrays = {k: (np.concatenate(v) if v else np.zeros(0)) for k, v in out.items()}
     n_inv = int(np.sum(arrays["sicn"] < 0)) if arrays["sicn"].size else 0
     if n_inv:
@@ -133,8 +198,10 @@ def summarize(arrays: dict[str, np.ndarray]) -> list[dict[str, Any]]:
         clipped = np.clip(finite, lo, hi)
         counts, _ = np.histogram(clipped, bins=BINS, range=(lo, hi))
         below = int(np.sum(finite < thr)) if hib else int(np.sum(finite > thr))
+        tail = float(np.percentile(finite, 0.1 if hib else 99.9))
         entry = {
             "name": key, "label": label, "min": float(finite.min()), "max": float(finite.max()), "mean": float(finite.mean()),
+            "std": float(finite.std()), "tail": tail,
             "range_min": lo, "range_max": hi, "counts": [int(c) for c in counts], "threshold": thr,
             "below_threshold": below, "higher_is_better": hib,
         }
@@ -156,3 +223,67 @@ def worst_elements(arrays: dict[str, np.ndarray], centroids: np.ndarray, type_na
          "skewness": float(arrays["skewness"][i]), "centroid": [float(v) for v in centroids[i]]}
         for i in order
     ]
+
+
+def simplex_mask(type_blocks: list[dict[str, Any]]) -> np.ndarray:
+    """Per element (global order): True for tets / triangles, which use the simplex angle limits."""
+    parts = [np.full(len(b["tags"]), b["gmsh_type"] in (4, 11, 2, 9)) for b in type_blocks]
+    return np.concatenate(parts) if parts else np.zeros(0, dtype=bool)
+
+
+def evaluate_gates(arrays: dict[str, np.ndarray], simplex: np.ndarray) -> tuple[np.ndarray, list[dict[str, Any]]]:
+    """Per-element gate status (0 pass, 1 warn, 2 fail) and one row per rule with its element count (spec 4.3)."""
+    n = len(simplex)
+
+    def arr(k: str) -> np.ndarray:
+        a = arrays.get(k)
+        return a if a is not None and len(a) == n else np.full(n, np.nan)
+
+    with np.errstate(invalid="ignore"):
+        sicn, jac, aspect, skew = arr("sicn"), arr("jacobian"), arr("aspect"), arr("skewness")
+        amin, amax, shape = arr("min_angle"), arr("max_angle"), arr("shape_factor")
+        lo = np.where(simplex, ANGLE_LIMITS[True][0], ANGLE_LIMITS[False][0])
+        hi = np.where(simplex, ANGLE_LIMITS[True][1], ANGLE_LIMITS[False][1])
+        rules = [
+            ("inverted", "Inverted or degenerate (SICN <= 0)", "fail", sicn <= 0),
+            ("jacobian_fail", f"Jacobian < {JACOBIAN_FAIL}", "fail", jac < JACOBIAN_FAIL),
+            ("jacobian_warn", f"Jacobian < {JACOBIAN_WARN}", "warn", (jac >= JACOBIAN_FAIL) & (jac < JACOBIAN_WARN)),
+            ("aspect_warn", f"Edge ratio > {ASPECT_WARN:g}", "warn", aspect > ASPECT_WARN),
+            ("aspect_hard", f"Edge ratio > {ASPECT_HARD:g} (hard warning)", "warn", aspect > ASPECT_HARD),
+            ("min_angle_warn", "Min angle < 5 deg (tet, tri) / 10 deg (hex, wedge, quad)", "warn", amin < lo),
+            ("max_angle_warn", "Max angle > 170 deg (tet, tri) / 160 deg (hex, wedge, quad)", "warn", amax > hi),
+            ("shape_factor_warn", f"Tet shape factor < {SHAPE_FACTOR_WARN:g}", "warn", shape < SHAPE_FACTOR_WARN),
+            ("skewness_warn", f"Skewness > {SKEWNESS_WARN}", "warn", skew > SKEWNESS_WARN),
+        ]
+    status = np.zeros(n, dtype=np.uint8)
+    rows = []
+    for rid, label, level, mask in rules:
+        mask = np.asarray(mask, dtype=bool)
+        status[mask] = np.maximum(status[mask], 2 if level == "fail" else 1)
+        rows.append({"id": rid, "label": label, "level": level, "count": int(mask.sum()), "unit": "elements"})
+    return status, rows
+
+
+def node_checks(coords: np.ndarray, conns: list[np.ndarray], diag: float) -> list[dict[str, Any]]:
+    """Mesh-level gate rows: nodes no element uses, and coincident nodes that were not merged."""
+    used = np.zeros(len(coords), dtype=bool)
+    for c in conns:
+        used[np.asarray(c, dtype=np.int64).ravel()] = True
+    free = int(len(coords) - used.sum())
+    dup = 0
+    if len(coords):
+        tol = max(diag, 1e-300) * NODE_TOL
+        keys = np.floor(coords / tol + 0.5).astype(np.int64)
+        dup = int(len(keys) - len(np.unique(keys, axis=0)))
+    return [
+        {"id": "free_nodes", "label": "Free nodes (not used by any element)", "level": "fail", "count": free, "unit": "nodes"},
+        {"id": "duplicate_nodes", "label": "Coincident unmerged nodes", "level": "fail", "count": dup, "unit": "nodes"},
+    ]
+
+
+def gate_summary(status: np.ndarray, rows: list[dict[str, Any]]) -> dict[str, Any]:
+    failed = int(np.sum(status == 2))
+    warned = int(np.sum(status == 1))
+    any_fail = failed > 0 or any(r["count"] > 0 for r in rows if r["level"] == "fail")
+    verdict = "fail" if any_fail else "warn" if warned > 0 else "pass"
+    return {"verdict": verdict, "failed_elements": failed, "warned_elements": warned, "rules": rows}

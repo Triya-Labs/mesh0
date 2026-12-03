@@ -240,8 +240,15 @@ export interface QualityMetric {
   threshold: number
   below_threshold: number
   higher_is_better: boolean
+  std?: number
+  /** 99.9th percentile (0.1st when higher is better) */
+  tail?: number | null
   bands?: { label: string; lo: number; hi: number; count: number }[]
 }
+
+export interface GateRule { id: string; label: string; level: 'fail' | 'warn'; count: number; unit: 'elements' | 'nodes' }
+/** Quality gates (spec 4.3): FAIL blocks a run, WARN needs acknowledgement. */
+export interface MeshGates { verdict: 'pass' | 'warn' | 'fail'; failed_elements: number; warned_elements: number; rules: GateRule[] }
 
 export interface WorstElement { index: number; id?: number; type: string; sicn: number; aspect: number | null; skewness: number; centroid: number[] }
 
@@ -256,6 +263,9 @@ export interface MeshSummary {
   element_counts: Record<string, number>
   per_body: { tag: number; name: string; elements: number }[]
   quality: QualityMetric[]
+  gates?: MeshGates | null
+  /** structural degrees of freedom, 3 per node */
+  dof?: number
   worst_elements: WorstElement[]
   wall_seconds: number
   cpu_cores: number
