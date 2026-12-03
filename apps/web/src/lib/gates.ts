@@ -1,4 +1,4 @@
-import type { MeshGates, MeshSummary, QualityMetric } from './types'
+import type { MeshGates, MeshSummary, QualityMetric } from './types.ts'
 
 /** Pseudo metric for colouring by gate verdict: the q_gate buffer holds 1 pass, 0.5 warn, 0 fail. */
 export const GATE_METRIC: QualityMetric = {
@@ -11,6 +11,17 @@ export function metricFor(m: Pick<MeshSummary, 'quality' | 'gates'> | undefined,
   if (!m || !name) return undefined
   if (name === 'gate') return m.gates ? GATE_METRIC : undefined
   return m.quality.find((q) => q.name === name)
+}
+
+/** Histogram bin i as an isolation range. Values outside the histogram range are clipped into the edge bins, so those extend to infinity. */
+export function binRange(q: Pick<QualityMetric, 'range_min' | 'range_max' | 'counts'>, i: number): [number, number] {
+  const n = q.counts.length, w = (q.range_max - q.range_min) / n
+  return [i === 0 ? -Infinity : q.range_min + i * w, i === n - 1 ? Infinity : q.range_min + (i + 1) * w]
+}
+
+/** Whether an element value falls in an isolation range: half-open [lo, hi), except an infinite hi. */
+export function inRange(v: number, lo: number, hi: number): boolean {
+  return v >= lo && (v < hi || hi === Infinity)
 }
 
 export const VERDICT_TONE = { pass: 'success', warn: 'warning', fail: 'danger' } as const
