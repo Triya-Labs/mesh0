@@ -65,7 +65,8 @@ async function mesh(settings: MeshSettingsInput): Promise<Mesh> {
   return runMesh(gmsh, { filename: 'bracket.step', source, settings: s, mode: 'mesh', bodyNames: { 1: 'Main' }, meshName: 't' }, quiet) as Mesh
 }
 
-const jacobian = (q: { name: string; min: number; max: number; std: number }[]) => q.find((m) => m.name === 'jacobian')!
+type Stat = { name: string; min: number; max: number; std?: number }
+const jacobian = (q: Stat[]) => { const j = q.find((m) => m.name === 'jacobian')!; return { ...j, std: j.std ?? 0 } }
 
 test('bracket: default linear hex is C3D8 with a varying Jacobian, same as the Python worker', { skip: PYTHON_SKIP }, async () => {
   const global = { element_type: 'hexahedral' as const, element_order: 1 as const, fineness: 0.2, threads: 1 }
@@ -75,7 +76,7 @@ test('bracket: default linear hex is C3D8 with a varying Jacobian, same as the P
   const j = jacobian(r.summary.quality)
   assert.ok(j.std > 0.01 && j.min > 0 && j.min < 0.2327 && j.max > 0.2327, JSON.stringify(j))
   const py = runPythonWorker('mesh_worker', { source_path: join(SAMPLES, 'bracket.step'), filename: 'bracket.step', settings: { global_settings: global }, mode: 'mesh', body_names: { 1: 'Main' }, mesh_name: 't' })
-  const ps = (py.result as { summary: { element_counts: Record<string, number>; warnings: string[]; quality: { name: string; min: number; max: number; std: number }[] } }).summary
+  const ps = (py.result as { summary: { element_counts: Record<string, number>; warnings: string[]; quality: Stat[] } }).summary
   assert.deepEqual(Object.keys(ps.element_counts), ['C3D8'])
   assert.ok(ps.warnings.includes(LINEAR_HEX_DEFAULT_WARNING))
   const pj = jacobian(ps.quality)
