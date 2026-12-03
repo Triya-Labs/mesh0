@@ -3,39 +3,44 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { makeLUT } from '../../lib/colormap'
 import type { MeshBuffers } from '../../lib/m0b'
-import { useWorkspace } from '../../store/workspace'
+import { useWorkspace, type DisplayState } from '../../store/workspace'
 import { COLORS, useClipPlane } from './CadModel'
 import { SKIN_FRAG, SKIN_VERT } from './shaders'
-import { metricFor } from '../../lib/gates'
+import { inRange, metricFor } from '../../lib/gates'
 
 const INTERIOR_CUT_LIMIT = 1_500_000
 
 interface CutResult { positions: Float32Array; bary: Float32Array; quality: Float32Array; elem: Uint32Array; kept: number }
 
 /** Builds a flat-shaded triangle soup from the precomputed skin (fast path, no worker). */
-function skinSoup(mb: MeshBuffers, metric: string | null) {
+function skinSoup(mb: MeshBuffers, metric: string | null, isolate: DisplayState['isolate']) {
   const nodes = mb.buffers.nodes as Float32Array
   const tris = mb.buffers.skinTris as Uint32Array
   const flag = mb.buffers.skinFlag as Uint8Array
   const elem = mb.buffers.skinElem as Uint32Array
   const q = metric ? (mb.buffers[`q_${metric}`] as Float32Array | undefined) : undefined
-  const T = tris.length / 3
+  const iso = isolate ? (mb.buffers[`q_${isolate.metric}`] as Float32Array | undefined) : undefined
+  const keep = (e: number) => !iso || (e !== 0xffffffff && inRange(iso[e], isolate!.lo, isolate!.hi))
+  let T = 0
+  for (let t = 0; t < elem.length; t++) if (keep(elem[t])) T++
   const positions = new Float32Array(T * 9)
   const bary = new Float32Array(T * 9)
   const quality = new Float32Array(T * 3)
   const B = [1, 0, 0, 0, 1, 0, 0, 0, 1]
-  for (let t = 0; t < T; t++) {
-    const hide = flag[t] === 1 ? 1 : flag[t] === 2 ? 2 : -1
-    const e = elem[t]
+  for (let s = 0, t = 0; s < elem.length; s++) {
+    const e = elem[s]
+    if (!keep(e)) continue
+    const hide = flag[s] === 1 ? 1 : flag[s] === 2 ? 2 : -1
     const qv = q && e !== 0xffffffff ? q[e] : 0
     for (let k = 0; k < 3; k++) {
-      const n = tris[t * 3 + k]
+      const n = tris[s * 3 + k]
       positions[t * 9 + k * 3] = nodes[n * 3]
       positions[t * 9 + k * 3 + 1] = nodes[n * 3 + 1]
       positions[t * 9 + k * 3 + 2] = nodes[n * 3 + 2]
       for (let c = 0; c < 3; c++) bary[t * 9 + k * 3 + c] = hide === c ? 1 : B[k * 3 + c]
       quality[t * 3 + k] = qv
     }
+    t++
   }
   return { positions, bary, quality }
 }
@@ -44,6 +49,7 @@ export function MeshSkin({ mesh }: { mesh: MeshBuffers }) {
   const display = useWorkspace((s) => s.display)
   const clipPlane = useClipPlane()
   const metric = display.qualityMetric
+  const isolate = display.isolate
   const workerRef = useRef<Worker | null>(null)
   const [cut, setCut] = useState<CutResult | null>(null)
   const [workerReady, setWorkerReady] = useState(false)
@@ -71,13 +77,15 @@ export function MeshSkin({ mesh }: { mesh: MeshBuffers }) {
   // request a cut when the plane / metric changes (debounced)
   useEffect(() => {
     if (!workerReady || !workerRef.current) return
-    if (!clipPlane) { setCut(null); return }
+    if (!clipPlane && !isolate) { setCut(null); return }
     const id = ++reqId.current
-    const t = setTimeout(() => workerRef.current?.postMessage({ type: 'cut', id, plane: [clipPlane.x, clipPlane.y, clipPlane.z, clipPlane.w], metric }), 60)
+    const plane = clipPlane ? [clipPlane.x, clipPlane.y, clipPlane.z, clipPlane.w] : null
+    const t = setTimeout(() => workerRef.current?.postMessage({ type: 'cut', id, plane, metric, isolate }), 60)
     return () => clearTimeout(t)
-  }, [clipPlane, metric, workerReady])
+  }, [clipPlane, metric, isolate, workerReady])
 
-  const soup = useMemo(() => skinSoup(mesh, metric), [mesh, metric])
+  // isolation on the skin is the fallback for surface meshes and very large volume meshes (no cut worker)
+  const soup = useMemo(() => skinSoup(mesh, metric, isolate), [mesh, metric, isolate])
   const geometry = useMemo(() => {
     const src = cut ?? soup
     const g = new THREE.BufferGeometry()
