@@ -225,6 +225,12 @@ export function buildInterfaces(notes: ImportNotes, faces: FaceInfo[], bodies: B
     const ftags = [...tags].sort((x, y) => x - y)
     interfaces.push({ id: `contact-${a}-${b}`, kind: 'contact', body_a: a, body_b: b, face_tags: ftags, area: sumArea(ftags), volume: 0, overlap_bodies: [] })
   }
+  for (const t of notes.ties ?? []) {
+    // touching bodies of different share-topology groups: coincident faces, tied in the solver deck
+    if (seen.has(`contact-${t.a}-${t.b}`)) continue
+    interfaces.push({ id: `contact-${t.a}-${t.b}`, kind: 'contact', body_a: t.a, body_b: t.b, face_tags: [...t.faces_a, ...t.faces_b].sort((x, y) => x - y),
+      area: t.area, volume: 0, overlap_bodies: [], tied: true, faces_a: t.faces_a, faces_b: t.faces_b })
+  }
   interfaces.sort((x, y) => Number(x.kind !== 'overlap') - Number(y.kind !== 'overlap') || x.body_a - y.body_a || x.body_b - y.body_b)
   gaps.sort((x, y) => x.body_a - y.body_a || x.body_b - y.body_b)
   return { interfaces, gaps }

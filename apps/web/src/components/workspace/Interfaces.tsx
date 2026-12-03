@@ -22,11 +22,11 @@ export function InterfacesSection({ topology }: { topology: GeometryTopology }) 
       <div className="rounded-md border border-line-1 bg-bg-1 divide-y divide-line-1/60">
         {interfaces.map((i) => (
           <div key={i.id} className="flex items-center gap-1.5 px-2 py-1.5 text-[12px] group">
-            <Badge tone={i.kind === 'overlap' ? 'warning' : 'neutral'}>{i.kind === 'overlap' ? 'Overlap' : 'Contact'}</Badge>
+            <Badge tone={i.kind === 'overlap' ? 'warning' : i.tied ? 'violet' : 'neutral'}>{i.kind === 'overlap' ? 'Overlap' : i.tied ? <span title="Bodies in different share-topology groups: meshed separately and joined by *TIE in the deck">Tied</span> : 'Contact'}</Badge>
             <span className="truncate flex-1" title={interfaceLabel(topology, i)}>{interfaceLabel(topology, i)}</span>
             <span className="mono text-fg-3 shrink-0">{i.kind === 'overlap' ? `${fmtNum(i.volume, 3)} ${units}³` : i.area ? `${fmtNum(i.area, 3)} ${units}²` : 'touching'}</span>
             <button className="icon-btn" title="Locate" onClick={() => locate(topology, interfaceEntities(i))}><Crosshair size={11} /></button>
-            <button className="icon-btn" title="Create a named selection" onClick={() => makeNamedSelection(interfaceEntities(i), `${i.kind === 'overlap' ? 'Overlap' : 'Contact'} ${i.body_a}-${i.body_b}`)}><Tag size={11} /></button>
+            <button className="icon-btn" title="Create a named selection" onClick={() => makeNamedSelection(interfaceEntities(i), `${i.kind === 'overlap' ? 'Overlap' : i.tied ? 'Tie' : 'Contact'} ${i.body_a}-${i.body_b}`)}><Tag size={11} /></button>
           </div>
         ))}
         {gaps.map((g) => (

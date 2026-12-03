@@ -20,7 +20,7 @@ from . import ipc
 from .binary import pack
 from .elements import CCX_SUPPORTED, FAMILY, GMSH_TYPES, face_keys, hash_keys, solver_type, to_abaqus
 from .geometry_io import init_gmsh, load_geometry, model_bbox
-from .inp_writer import write_inp
+from .inp_writer import renamed, write_inp
 from .quality import compute_metrics, evaluate_gates, gate_summary, node_checks, simplex_mask, summarize, worst_elements
 from .sizing import apply_global, build_fields, find_proximity, layer_heights, proximity_limit
 
@@ -161,6 +161,71 @@ def _physical_groups(settings: MeshSettings, body_names: dict[int, str], replace
             gmsh.model.addPhysicalGroup(dim, tags, name=sel.name)
             groups["selections"].append({"name": sel.name, "dim": dim, "tags": tags})
     return groups
+
+
+def _tie_surfaces(ties: list[dict[str, Any]], face_elements: dict[int, np.ndarray], groups: dict[str, Any],
+                  surfaces: dict[str, list[tuple[int, int]]], dim: int, warnings: list[str]) -> list[dict[str, Any]]:
+    """A *SURFACE for each side of every tied interface (touching bodies of different share-topology groups) and the
+    *TIE that joins them. The slave is the side with the smaller area; for equal areas, the finer mesh."""
+    import gmsh
+
+    if not ties:
+        return []
+    if dim != 3:
+        warnings.append("Tied interfaces between body groups need a volume mesh; no *TIE was written.")
+        return []
+    name_of = {g["tag"]: g["name"] for g in groups["bodies"]}
+    out: list[dict[str, Any]] = []
+    for t in ties:
+        sides = []
+        for body, faces in ((t["a"], t["faces_a"]), (t["b"], t["faces_b"])):
+            fl = [face_elements[f] for f in faces if f in face_elements]
+            fe = np.concatenate(fl) if fl else np.zeros((0, 2), dtype=np.int64)
+            fe = fe[fe[:, 0] != 0xFFFFFFFF]
+            area = 0.0
+            for f in faces:
+                try:
+                    area += float(gmsh.model.occ.getMass(2, f))
+                except Exception:
+                    pass
+            sides.append({"body": body, "faces": [(int(e) + 1, int(l) + 1) for e, l in np.unique(fe, axis=0)], "area": area})
+        if not sides[0]["faces"] or not sides[1]["faces"]:
+            continue  # a body that is not meshed (Bodies to mesh)
+        a, b = sides
+        if abs(a["area"] - b["area"]) <= 1e-6 * max(a["area"], b["area"]):
+            slave, master = (a, b) if len(a["faces"]) >= len(b["faces"]) else (b, a)
+        else:
+            slave, master = (a, b) if a["area"] < b["area"] else (b, a)
+        k = len(out) + 1
+        surfaces[f"TIE{k}_SLAVE"] = slave["faces"]
+        surfaces[f"TIE{k}_MASTER"] = master["faces"]
+        ns, nm = name_of.get(slave["body"], f"Body {slave['body']}"), name_of.get(master["body"], f"Body {master['body']}")
+        out.append({"name": f"TIE{k}", "slave": f"TIE{k}_SLAVE", "master": f"TIE{k}_MASTER",
+                    "comment": f"Tie {k}: {ns} (slave) to {nm} (master), bodies in different share-topology groups"})
+    if out:
+        ipc.log(f"Tied interfaces: {len(out)} *TIE between body groups")
+    return out
+
+
+def solver_name_warnings(names: dict[str, dict[str, str]], groups: dict[str, Any]) -> list[str]:
+    """One warning listing the body and selection names the deck had to change (beyond case and spaces)."""
+    changed: list[str] = []
+    for g in groups["bodies"]:
+        key = f"BODY_{g['name']}"
+        w = names["elset"].get(key)
+        if w and renamed(key, w):
+            changed.append(f"body '{g['name']}' -> {w}")
+    for sel in dict.fromkeys(s["name"] for s in groups["selections"]):
+        for kind in ("nset", "elset", "surface"):
+            w = names[kind].get(sel)
+            if w:
+                if renamed(sel, w):
+                    changed.append(f"selection '{sel}' -> {w}")
+                break
+    if not changed:
+        return []
+    return ["Names changed for CalculiX, which takes only letters, digits, _ and - (up to 70 characters, not starting "
+            "with a digit): " + "; ".join(changed) + "."]
 
 
 def _collect_mesh(order: int):
@@ -535,6 +600,7 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
             sel_idx = [bi for bi, g in enumerate(groups["bodies"]) if g["tag"] in tags_set or any(v in tags_set for v in g["volumes"])]
             if sel_idx:
                 elsets[s["name"]] = np.nonzero(np.isin(elem_body, sel_idx))[0] + 1
+    ties = _tie_surfaces(notes.get("ties") or [], face_elements, groups, surfaces, dim, warnings)
     written = np.zeros(n_elem + 1, dtype=bool)
     for b, ib in zip(blocks, inp_blocks):
         if b["ccx"] in CCX_SUPPORTED:
@@ -549,8 +615,9 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     surfaces = {k: [(e, l) for e, l in v if written[e]] for k, v in surfaces.items()}
     info = write_inp(str(out_dir / EXPORTS["inp"]), heading=f"mesh0 - {inp.get('mesh_name', 'mesh')} - {inp['filename']}",
                      nodes=coords, blocks=inp_blocks, node_sets=node_sets, element_sets=elsets, surfaces=surfaces,
-                     units=settings.healing.target_unit)
+                     units=settings.healing.target_unit, ties=ties)
     exports.append("inp")
+    warnings += solver_name_warnings(info["names"], groups)
     if info["skipped_types"]:
         warnings.append(f"Element types not supported by CalculiX were left out of the .inp: {', '.join(info['skipped_types'])}")
     # --- gmsh master file (binary); vtk/unv/bdf are derived from it on demand by export_worker ---

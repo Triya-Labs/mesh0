@@ -1,9 +1,11 @@
-import { Download, Layers, Loader2, Ruler, Tag, Trash2, Crosshair, RefreshCw, Hexagon, AlertTriangle, Sparkles, Upload, Pencil, GitCompareArrows, Scissors, Eye } from 'lucide-react'
+import { Download, Layers, Loader2, Ruler, Tag, Trash2, Crosshair, RefreshCw, Hexagon, AlertTriangle, Sparkles, Upload, Pencil, GitCompareArrows, Scissors, Eye, Plus, Boxes } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, isLocal } from '../../lib/api'
 import { ENTITY_LABEL, ENTITY_PLURAL, fmtBytes, fmtCredits, fmtDuration, fmtInt, fmtNum, timeAgo } from '../../lib/format'
-import type { EntityRef, GlobalMeshSettings, HexFormulation, GeometryTopology, HealingSettings, InflationControl, LengthUnit, NamedSelection, RefinementRegion, SizingControl, SplitOperation } from '../../lib/types'
-import { DEFAULT_HEALING } from '../../lib/types'
+import type { BodyGroup, EntityRef, GlobalMeshSettings, HexFormulation, GeometryTopology, HealingSettings, InflationControl, LengthUnit, NamedSelection, RefinementRegion, SizingControl, SplitOperation } from '../../lib/types'
+import { DEFAULT_HEALING, uid } from '../../lib/types'
+import { fingerprintOf } from '../../engine/remap'
+import { renamed, safeName } from '../../engine/inpWriter'
 import { meshStaleness } from '../../lib/meshStatus'
 import { displayBodyName, isBusy, operationsPending, useWorkspace } from '../../store/workspace'
 import { sectionPlane, unit } from '../../lib/plane'
@@ -299,6 +301,7 @@ function BodyPanel({ tag }: { tag: number }) {
         <Stat label="Faces" value={b.face_tags.length} />
         <Stat label="Edges" value={b.edge_tags.length} />
       </div>
+      <SolverName name={`BODY_${name}`} label={name} kind="*ELSET" />
       <Row label="Size" value={`${fmtNum(dims[0])} × ${fmtNum(dims[1])} × ${fmtNum(dims[2])}`} />
       <Row label="Centroid" value={b.centroid.map((v) => fmtNum(v)).join(', ')} />
       <MassProperties volume={b.volume} inertia={b.inertia} units={topology.units} />
@@ -521,7 +524,10 @@ function HealingPanel() {
   useEffect(() => setDraft({ ...DEFAULT_HEALING, ...h }), [h])
   const set = (p: Partial<HealingSettings>) => setDraft((d) => ({ ...d, ...p }))
   const applied: HealingSettings = { ...DEFAULT_HEALING, ...(topology?.healing_applied ?? h) }
-  const changed = JSON.stringify(draft) !== JSON.stringify(applied)
+  // body groups are compared with the settings, not the applied copy: a re-import re-attaches their references
+  const strip = (x: HealingSettings) => JSON.stringify({ ...x, body_groups: undefined })
+  const groupsKey = (x: HealingSettings) => JSON.stringify((x.body_groups ?? []).map((g) => [g.id, g.name, g.bodies.map((b) => b.tag)]))
+  const changed = strip(draft) !== strip(applied) || groupsKey(draft) !== groupsKey({ ...DEFAULT_HEALING, ...h })
   const unitsChanged = draft.source_unit !== applied.source_unit || draft.target_unit !== applied.target_unit || draft.scale_factor !== applied.scale_factor
   const declared = topology?.source_units
   const isStep = !!topology && ['.step', '.stp'].includes(topology.format)
@@ -553,6 +559,7 @@ function HealingPanel() {
         <Toggle checked={draft.remove_duplicates} onChange={(v) => set({ remove_duplicates: v })} label="Remove duplicate entities" />
         <Toggle checked={draft.conformal_assembly} onChange={(v) => set({ conformal_assembly: v })} label="Conformal assembly (share faces)" hint="Touching bodies get a shared face so the mesh is continuous across the interface" />
       </div>
+      <BodyGroupsEditor value={draft.body_groups ?? []} onChange={(g) => set({ body_groups: g })} disabled={!draft.conformal_assembly} />
       <Field label="Small feature threshold" hint="Edges shorter / faces smaller than this fraction of the bounding-box diagonal are flagged" inline className="mt-2">
         <NumberField value={draft.small_feature_fraction * 100} onChange={(v) => set({ small_feature_fraction: v / 100 })} unit="%" step={0.1} min={0.01} max={10} width="w-28" />
       </Field>
@@ -564,6 +571,68 @@ function HealingPanel() {
         <RefreshCw size={13} /> Re-import geometry
       </button>
       <div className="text-[11px] text-fg-4 mt-2">Re-importing re-numbers faces and edges; local controls referring to removed entities are reported before meshing.</div>
+    </div>
+  )
+}
+
+/** The name a body or selection gets in the CalculiX deck, with a warning when characters had to change. */
+function SolverName({ name, label, kind }: { name: string; label: string; kind: string }) {
+  if (!label.trim()) return null
+  const written = safeName(name)
+  const changed = renamed(name, written)
+  return (
+    <div className={changed ? 'text-[11.5px] text-warning flex items-start gap-1.5' : 'text-[11.5px] text-fg-4'}>
+      {changed && <AlertTriangle size={12} className="mt-0.5 shrink-0" />}
+      <span>
+        {kind === 'set' ? 'Deck name' : `Deck ${kind}`} <span className="mono">{written}</span>
+        {changed && ': CalculiX takes only letters, digits, _ and - (up to 70 characters, not starting with a digit), so the name was changed.'}
+      </span>
+    </div>
+  )
+}
+
+/** Share topology per group: bodies of a group share faces (conformal); different groups are tied with *TIE. */
+function BodyGroupsEditor({ value, onChange, disabled }: { value: BodyGroup[]; onChange: (g: BodyGroup[]) => void; disabled: boolean }) {
+  const topology = useWorkspace((s) => s.topology)
+  const selected = useWorkspace((s) => s.selected)
+  const settings = useWorkspace((s) => s.settings)
+  if (!topology || topology.bodies.length < 2) return null
+  // bodies of the selection: selected bodies and the bodies of selected faces
+  const picked = [...new Set(selected.flatMap((e) => (e.dim === 3 ? [e.tag] : e.dim === 2 ? topology.faces.find((f) => f.tag === e.tag)?.body_tags ?? [] : [])))].sort((a, b) => a - b)
+  const refs = (tags: number[]): EntityRef[] => tags.map((t) => ({ dim: 3, tag: t, fingerprint: fingerprintOf(topology, 3, t) }))
+  const scale = topology.scale_applied ?? 1
+  const label = (t: number) => displayBodyName({ settings }, t, topology.bodies.find((b) => b.tag === t)?.name ?? `Body ${t}`)
+  const update = (id: string, p: Partial<BodyGroup>) => onChange(value.map((g) => (g.id === id ? { ...g, ...p } : g)))
+  const add = () => onChange([...value, { id: uid('grp'), name: `Group ${value.length + 1}`, bodies: refs(picked), scale, outdated: false, unresolved: [] }])
+  const grouped = new Set(value.flatMap((g) => g.bodies.map((b) => b.tag)))
+  const rest = topology.bodies.filter((b) => !grouped.has(b.tag)).length
+  return (
+    <div className={disabled ? 'mt-3 opacity-50 pointer-events-none' : 'mt-3'}>
+      <div className="section-title mb-1 flex items-center gap-1.5"><Boxes size={12} /> Share topology</div>
+      <div className="text-[11.5px] text-fg-4 mb-1.5">
+        {value.length
+          ? `Bodies in one group share faces. Touching bodies of different groups are meshed separately and tied with *TIE in the deck.${rest ? ` The ${rest} other bod${rest === 1 ? 'y shares' : 'ies share'} topology with each other.` : ''}`
+          : 'All bodies share topology. Make groups to mesh parts separately and tie them with *TIE instead.'}
+      </div>
+      <div className="flex flex-col gap-1.5">
+        {value.map((g) => (
+          <div key={g.id} className="rounded-md border border-line-1 bg-bg-1 p-2 flex flex-col gap-1">
+            <div className="flex items-center gap-1.5">
+              <TextField value={g.name} onChange={(v) => update(g.id, { name: v })} />
+              <button className="icon-btn hover:text-danger" title="Remove group" onClick={() => onChange(value.filter((x) => x.id !== g.id))}><Trash2 size={12} /></button>
+            </div>
+            <div className="text-[11.5px] text-fg-3 truncate" title={g.bodies.map((b) => label(b.tag)).join(', ')}>
+              {g.bodies.length ? g.bodies.map((b) => label(b.tag)).join(', ') : <span className="text-fg-4">no bodies</span>}
+            </div>
+            {!!g.unresolved?.length && <div className="text-[11.5px] text-warning">{g.unresolved.length} bod{g.unresolved.length === 1 ? 'y was' : 'ies were'} not found after the last re-import.</div>}
+            <button className="text-accent hover:underline text-[11px] self-start disabled:text-fg-4 disabled:no-underline" disabled={!picked.length}
+              onClick={() => update(g.id, { bodies: refs(picked), unresolved: [], outdated: false, scale })}>
+              {picked.length ? `Use the ${picked.length} selected bod${picked.length === 1 ? 'y' : 'ies'}` : 'Select bodies or faces to set the group'}
+            </button>
+          </div>
+        ))}
+        <button className="btn-ghost btn-sm w-full justify-center border border-line-1" onClick={add}><Plus size={12} /> {picked.length ? `New group from ${picked.length} selected bod${picked.length === 1 ? 'y' : 'ies'}` : 'New group'}</button>
+      </div>
     </div>
   )
 }
@@ -675,6 +744,7 @@ function SelectionPanel({ c }: { c: NamedSelection }) {
       <Header title={c.name} subtitle="Named selection · exported as node/element sets and surfaces" icon={<Tag size={15} />} actions={<button className="icon-btn hover:text-danger" onClick={() => remove('selection', c.id)}><Trash2 size={13} /></button>} />
       <div className="flex flex-col gap-3">
         <Field label="Name" hint="Becomes the *NSET / *ELSET / *SURFACE name in the CalculiX deck"><TextField value={c.name} onChange={(v) => update(c.id, { name: v })} /></Field>
+        <SolverName name={c.name} label={c.name} kind="set" />
         <OutdatedBanner kind="selection" id={c.id} unresolved={c.unresolved} />
         <EntityList entities={c.entities} onChange={(e) => update(c.id, { entities: e })} accept={[0, 1, 2, 3]} hint="Select faces (loads, supports, contact), edges, vertices or bodies." />
         <div className="text-[11.5px] text-fg-3 bg-bg-1 border border-line-1 rounded-md p-2 flex flex-col gap-0.5">

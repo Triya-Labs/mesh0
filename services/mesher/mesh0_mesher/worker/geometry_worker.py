@@ -277,6 +277,13 @@ def build_interfaces(notes: dict, faces: list[dict], bodies: list[dict], diag: f
             continue
         interfaces.append({"id": f"contact-{a}-{b}", "kind": "contact", "body_a": a, "body_b": b, "face_tags": sorted(ftags),
                            "area": sum(area_of.get(f, 0.0) for f in ftags), "volume": 0.0, "overlap_bodies": []})
+    for t in notes.get("ties") or []:
+        # touching bodies of different share-topology groups: coincident faces, tied in the solver deck
+        if f"contact-{t['a']}-{t['b']}" in seen:
+            continue
+        interfaces.append({"id": f"contact-{t['a']}-{t['b']}", "kind": "contact", "body_a": t["a"], "body_b": t["b"],
+                           "face_tags": sorted(t["faces_a"] + t["faces_b"]), "area": t["area"], "volume": 0.0, "overlap_bodies": [],
+                           "tied": True, "faces_a": t["faces_a"], "faces_b": t["faces_b"]})
     interfaces.sort(key=lambda i: (i["kind"] != "overlap", i["body_a"], i["body_b"]))
     gaps.sort(key=lambda g: (g["body_a"], g["body_b"]))
     return interfaces, gaps

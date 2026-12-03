@@ -14,6 +14,13 @@ gmsh log stream into the **Log** dock.
 * **Healing & units** lets you change ShapeFix options and the small-feature threshold and re-import. Its Units section sets how the file's numbers are read (STEP: the unit the file declares, converted to mm; BREP/STL/OBJ: mm unless you pick another unit), the model unit (mm, or m for an SI deck) and an extra scale factor. The geometry panel shows the result, e.g. `mm (file in m, converted)`.
 * Selecting a body shows **mass properties**: pick a material or type a density to get mass and the inertia tensor about the centroid, in the deck's consistent unit set (mm-t or m-kg).
   Multi-body files are fragmented so touching bodies share faces (conformal meshes) unless you turn it off.
+* **Share topology per group** (Healing & units → *Share topology*): select bodies (or faces of them) and click
+  *New group*. Bodies of one group share faces and mesh conformally; bodies in different groups keep their own
+  faces and are meshed separately, so each part can have its own sizes. Bodies in no group share topology with each
+  other. After *Re-import geometry* the interfaces list marks contacts between groups as **Tied**, and the `.inp`
+  gets a `*SURFACE` for each side (`TIE1_SLAVE`, `TIE1_MASTER`; the slave is the side with the smaller area, or
+  the finer mesh when the areas are equal) and a `*TIE` per interface. Groups follow their bodies through
+  re-imports and unit changes like any other control. With no groups, every body shares topology, as before.
 
 ## 3. Select things in the viewport
 Selection filter in the floating toolbar or keys `1` body · `2` face · `3` edge · `4` vertex. Click to select,
@@ -73,7 +80,9 @@ selected):
   stacks thicker than 8 % of the body automatically fall back to *Graded refinement*, with a warning).
 * **Regions of influence**: sphere or box with its own element size; *place at selection* positions it.
 * **Named selections**: faces/edges/vertices/bodies exported as `*NSET` / `*ELSET` / `*SURFACE` so loads and
-  supports can be applied by name in the solver.
+  supports can be applied by name in the solver. CalculiX takes only letters, digits, `_` and `-` (up to 70
+  characters, not starting with a digit): the inspector shows the deck name under a selection or body name, in
+  amber when other characters had to change, and the mesh warnings list every such name.
 * **Body** inspector: *Include in mesh* suppresses bodies.
 
 Each control shows its scope as chips; *Pick* switches the selection filter, *Add* adds the current viewport

@@ -196,6 +196,13 @@ def remap_settings(settings: dict[str, Any], old_topo: dict[str, Any] | None, ne
         else:
             bn["entity"], bn["outdated"] = _ref(dim, nt, new.get(dim, nt)), False
 
+    # share-topology groups: their bodies follow the geometry like any reference; `scale` records the geometry they
+    # now describe, so the next import can scale them (worker/groups.py)
+    for g in (s.get("healing") or {}).get("body_groups", []):
+        g["bodies"], g["unresolved"] = remap_refs("body_group", g, g.get("bodies", []), g.get("unresolved", []))
+        g["outdated"] = len(g["unresolved"]) > 0
+        g["scale"] = float(new_topo.get("scale_applied") or 1.0)
+
     # geometry operations find their body themselves when they are replayed (worker/operations.py); the new
     # topology says how that went
     status_of = {o.get("id"): o for o in new_topo.get("operations", [])}
@@ -230,6 +237,9 @@ def with_fingerprints(settings: dict[str, Any], topo: dict[str, Any]) -> dict[st
     for bn in settings.get("body_names", []):
         if not bn.get("outdated"):
             fill(bn["entity"])
+    for g in (settings.get("healing") or {}).get("body_groups", []):
+        for r in g.get("bodies", []):
+            fill(r)
     return settings
 
 
@@ -252,12 +262,25 @@ def _op_key(op: dict[str, Any]) -> str:
     return "|".join(parts)
 
 
+def _group_key(g: dict[str, Any]) -> str:
+    """A body group by the bodies it names (size and centroid, not tags, which a re-import may change)."""
+    bodies = []
+    for r in g.get("bodies", []):
+        fp = r.get("fingerprint") or {}
+        bodies.append(_num(fp.get("size", 0)) + "@" + ",".join(_num(v) for v in fp.get("centroid", [])) if fp else f"#{r.get('tag', '')}")
+    return str(g.get("id", "")) + "|" + ";".join(sorted(bodies))
+
+
 def geometry_hash(source: bytes, healing: dict[str, Any], operations: list[dict[str, Any]] | None = None) -> str:
     """sha256 of the source file, the healing settings and the geometry operations: equal hashes mean the same
     imported geometry."""
     h = hashlib.sha256(source)
     h.update(b"\0")
-    h.update(";".join(f"{k}={_num(healing[k])}" for k in sorted(healing)).encode())
+    h.update(";".join(f"{k}={_num(healing[k])}" for k in sorted(healing) if k != "body_groups").encode())
+    groups = [g for g in healing.get("body_groups") or [] if g.get("bodies")]
+    if groups:
+        h.update(b"\0groups\0")
+        h.update("\n".join(_group_key(g) for g in groups).encode())
     if operations:
         h.update(b"\0")
         h.update("\n".join(_op_key(o) for o in operations).encode())

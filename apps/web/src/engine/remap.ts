@@ -6,7 +6,7 @@
  * same tag and fingerprint -> kept; else exactly one entity of the same dimension and type with its centroid within 0.1 %
  * of the model diagonal and size within 1 % -> remapped; two or more -> ambiguous; none -> unmatched. Unmatched and
  * ambiguous references move to the control's `unresolved` list and the control is flagged `outdated`. */
-import type { EntityRef, Fingerprint, GeometryTopology, MappingItem, MappingStatus, MeshSettings, SplitOperation } from '../lib/types.ts'
+import type { BodyGroup, EntityRef, Fingerprint, GeometryTopology, MappingItem, MappingStatus, MeshSettings, SplitOperation } from '../lib/types.ts'
 
 export const CENTROID_TOL = 1e-3
 export const SIZE_TOL = 0.01
@@ -166,6 +166,16 @@ export function remapSettings(settings: MeshSettings, oldTopo: Partial<Topo> | n
     else { bn.entity = ref(dim, nt, next.get(dim, nt)); bn.outdated = false }
   }
 
+  // share-topology groups: their bodies follow the geometry like any reference; `scale` records the geometry they now
+  // describe, so the next import can scale them (groups.ts)
+  for (const g of s.healing?.body_groups ?? []) {
+    const [ents, lost] = remapRefs('body_group', g, g.bodies ?? [], g.unresolved ?? [])
+    g.bodies = ents
+    g.unresolved = lost
+    g.outdated = lost.length > 0
+    g.scale = newTopo.scale_applied || 1.0
+  }
+
   // geometry operations find their body themselves when they are replayed (operations.ts); the new topology says how
   const statusOf = new Map((newTopo.operations ?? []).map((o) => [o.id, o]))
   for (const op of s.operations ?? []) {
@@ -189,7 +199,9 @@ export function withFingerprints(settings: MeshSettings, topo: Partial<Topo> | n
   if (!topo) return settings
   const missing = (r: EntityRef) => !r.fingerprint
   const lists = [settings.sizing_controls, settings.inflation_controls, settings.named_selections]
-  const need = lists.some((l) => l.some((c) => c.entities.some(missing))) || (settings.body_names ?? []).some((b) => !b.outdated && missing(b.entity))
+  const groups = settings.healing?.body_groups ?? []
+  const need = lists.some((l) => l.some((c) => c.entities.some(missing))) || (settings.body_names ?? []).some((b) => !b.outdated && missing(b.entity)) ||
+    groups.some((g) => g.bodies.some(missing))
   if (!need) return settings
   const idx = new Index(topo)
   const fill = (r: EntityRef): EntityRef => (r.fingerprint ? r : { ...r, fingerprint: idx.get(r.dim, r.tag) })
@@ -199,6 +211,7 @@ export function withFingerprints(settings: MeshSettings, topo: Partial<Topo> | n
     inflation_controls: settings.inflation_controls.map((c) => ({ ...c, entities: c.entities.map(fill) })),
     named_selections: settings.named_selections.map((c) => ({ ...c, entities: c.entities.map(fill) })),
     body_names: (settings.body_names ?? []).map((b) => (b.outdated ? b : { ...b, entity: fill(b.entity) })),
+    healing: groups.length ? { ...settings.healing, body_groups: groups.map((g) => ({ ...g, bodies: g.bodies.map(fill) })) } : settings.healing,
   }
 }
 
@@ -225,11 +238,22 @@ function opKey(op: SplitOperation): string {
     String(op.body?.tag ?? ''), num(fp?.size ?? 0), (fp?.centroid ?? []).map(num).join(',')].join('|')
 }
 
+/** A body group by the bodies it names (size and centroid, not tags, which a re-import may change). */
+function groupKey(g: BodyGroup): string {
+  const bodies = (g.bodies ?? []).map((r) => {
+    const fp = r.fingerprint
+    return fp ? num(fp.size ?? 0) + '@' + (fp.centroid ?? []).map(num).join(',') : `#${r.tag ?? ''}`
+  })
+  return `${g.id ?? ''}|` + bodies.sort().join(';')
+}
+
 /** sha256 of the source file, the healing settings and the geometry operations: equal hashes mean the same imported
  * geometry. */
 export async function geometryHash(source: Uint8Array, healing: object, operations: SplitOperation[] = []): Promise<string> {
   const h = healing as Record<string, unknown>
-  let text = Object.keys(h).sort().map((k) => `${k}=${num(h[k])}`).join(';')
+  let text = Object.keys(h).filter((k) => k !== 'body_groups').sort().map((k) => `${k}=${num(h[k])}`).join(';')
+  const groups = ((h.body_groups ?? []) as BodyGroup[]).filter((g) => g.bodies?.length)
+  if (groups.length) text += '\0groups\0' + groups.map(groupKey).join('\n')
   if (operations.length) text += '\0' + operations.map(opKey).join('\n')
   const tail = new TextEncoder().encode(text)
   const buf = new Uint8Array(source.byteLength + 1 + tail.byteLength)

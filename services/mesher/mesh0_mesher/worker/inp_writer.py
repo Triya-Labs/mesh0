@@ -34,6 +34,17 @@ def safe_name(name: str, used: set[str] | None = None) -> str:
     return s
 
 
+def plain_name(name: str) -> str:
+    """The name as CalculiX would see it if only case and spaces changed."""
+    return re.sub(r"\s+", "_", name.strip()).upper()
+
+
+def renamed(name: str, written: str) -> bool:
+    """True when writing `name` as `written` changed more than case and spaces (characters CalculiX cannot take,
+    a leading digit, more than 70 characters, or a clash with another set)."""
+    return written != plain_name(name)
+
+
 def _rows(f, ids: Iterable[int], per_line: int = 16) -> None:
     arr = np.asarray(list(ids) if not isinstance(ids, np.ndarray) else ids, dtype=np.int64).ravel()
     if arr.size == 0:
@@ -49,17 +60,22 @@ def _rows(f, ids: Iterable[int], per_line: int = 16) -> None:
 
 def write_inp(path: str, *, heading: str, nodes: np.ndarray, blocks: list[dict[str, Any]],
               node_sets: dict[str, np.ndarray], element_sets: dict[str, np.ndarray],
-              surfaces: dict[str, list[tuple[int, int]]], units: str = "mm") -> dict[str, Any]:
+              surfaces: dict[str, list[tuple[int, int]]], units: str = "mm",
+              ties: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     """
     nodes: (N,3) float, node id = row index + 1
     blocks: [{ccx: 'C3D10', conn: (E,n) int 1-based node ids in Abaqus order, elset: str, first_id: int}]
     node_sets / element_sets: name -> 1-based ids
     surfaces: name -> [(element id, local face 1-based)]
+    ties: [{name, slave, master, comment}] with slave / master naming entries of `surfaces`
+
+    Returns the element types left out, the element count and `names`: {kind: {name given: name written}}.
     """
     used_el: set[str] = set()
     used_n: set[str] = set()
     used_s: set[str] = set()
     skipped: list[str] = []
+    names: dict[str, dict[str, str]] = {"elset": {}, "nset": {}, "surface": {}}
     with open(path, "w") as f:
         f.write(f"*HEADING\n{heading}\n")
         f.write(f"** Units: {units} (length). {UNIT_SYSTEMS.get(units, 'CalculiX is unit-agnostic: use a consistent system.')}\n")
@@ -94,17 +110,28 @@ def write_inp(path: str, *, heading: str, nodes: np.ndarray, blocks: list[dict[s
         for name, ids in element_sets.items():
             if len(ids) == 0:
                 continue
-            f.write(f"*ELSET, ELSET={safe_name(name, used_el)}\n")
+            names["elset"][name] = safe_name(name, used_el)
+            f.write(f"*ELSET, ELSET={names['elset'][name]}\n")
             _rows(f, ids)
         for name, ids in node_sets.items():
             if len(ids) == 0:
                 continue
-            f.write(f"*NSET, NSET={safe_name(name, used_n)}\n")
+            names["nset"][name] = safe_name(name, used_n)
+            f.write(f"*NSET, NSET={names['nset'][name]}\n")
             _rows(f, ids)
         for name, faces in surfaces.items():
             if not faces:
                 continue
-            f.write(f"*SURFACE, NAME={safe_name(name, used_s)}, TYPE=ELEMENT\n")
+            names["surface"][name] = safe_name(name, used_s)
+            f.write(f"*SURFACE, NAME={names['surface'][name]}, TYPE=ELEMENT\n")
             f.writelines(f"{int(eid)}, S{int(lf)}\n" for eid, lf in faces)
+        used_t: set[str] = set()
+        for t in ties or []:
+            slave, master = names["surface"].get(t["slave"]), names["surface"].get(t["master"])
+            if not slave or not master:
+                continue
+            if t.get("comment"):
+                f.write(f"** {t['comment']}\n")
+            f.write(f"*TIE, NAME={safe_name(t['name'], used_t)}\n{slave}, {master}\n")
         f.write("** End of mesh. Material, steps and boundary conditions are appended by the solver setup.\n")
-    return {"skipped_types": sorted(set(skipped)), "elements_written": total}
+    return {"skipped_types": sorted(set(skipped)), "elements_written": total, "names": names}
