@@ -137,7 +137,7 @@ export function OutlineTree() {
         {meshes.map((m) => (
           <Node key={m.id} depth={1} icon={<Hexagon size={12} className={m.id === activeMeshId ? 'text-accent' : ''} />} label={m.name}
             selected={is({ kind: 'mesh', id: m.id })} onClick={() => { inspect({ kind: 'mesh', id: m.id }); if (m.id !== activeMeshId) void openMesh(m.id) }}
-            right={<span className="text-fg-4 text-[10.5px] mono">{fmtInt(m.num_elements)} el</span>} />
+            right={<span className="inline-flex items-center gap-1.5 text-fg-4 text-[10.5px] mono">{m.gates && m.gates.verdict !== 'pass' && <span title={`Quality gates: ${m.gates.verdict}`} className={clsx('inline-block size-1.5 rounded-full', m.gates.verdict === 'fail' ? 'bg-danger' : 'bg-warning')} />}{fmtInt(m.num_elements)} el</span>} />
         ))}
       </Section>
     </div>

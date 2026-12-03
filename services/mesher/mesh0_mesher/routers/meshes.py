@@ -138,7 +138,7 @@ def create_mesh(pid: str, body: MeshRequest) -> Job:
             summary = MeshSummary(
                 id=mid, project_id=pid, name=name, created_at=utcnow(), settings=ms,
                 num_nodes=s["num_nodes"], num_elements=s["num_elements"], element_counts=s["element_counts"], per_body=s["per_body"],
-                quality=s["quality"], worst_elements=s["worst_elements"], wall_seconds=j.wall_seconds, cpu_cores=j.cpu_cores,
+                quality=s["quality"], gates=s.get("gates"), dof=s.get("dof", 0), worst_elements=s["worst_elements"], wall_seconds=j.wall_seconds, cpu_cores=j.cpu_cores,
                 cost_credits=credits, exports=s["exports"], warnings=s.get("warnings", []), bbox=s.get("bbox", []),
                 skin_triangles=s.get("skin_triangles", 0), mesh_seconds=s.get("mesh_seconds", 0.0), metered_credits=metered,
                 geometry_hash=ghash,

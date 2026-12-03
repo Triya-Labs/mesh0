@@ -21,7 +21,7 @@ from .binary import pack
 from .elements import CCX_SUPPORTED, FAMILY, GMSH_TYPES, face_keys, hash_keys, to_abaqus
 from .geometry_io import init_gmsh, load_geometry, model_bbox
 from .inp_writer import write_inp
-from .quality import compute_metrics, summarize, worst_elements
+from .quality import compute_metrics, evaluate_gates, gate_summary, node_checks, simplex_mask, summarize, worst_elements
 from .sizing import apply_global, build_fields, find_proximity, layer_heights, proximity_limit
 
 EXPORTS = {"inp": "mesh.inp", "msh": "mesh.msh", "vtk": "mesh.vtk", "unv": "mesh.unv", "bdf": "mesh.bdf"}
@@ -471,6 +471,9 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     type_names = np.concatenate([np.full(len(b["tags"]), b["ccx"]) for b in blocks])
     quality = summarize(arrays)
     worst = worst_elements(arrays, cent, type_names)
+    gate_status, gate_rows = evaluate_gates(arrays, simplex_mask(type_blocks))
+    gate_rows += node_checks(coords, [b["conn"] for b in blocks], diag)
+    gates = gate_summary(gate_status, gate_rows)
 
     ipc.progress(80, "skin", "Extracting surface skin")
     skin, face_elements = _skin(blocks, dim, coords, ntags_sorted)
@@ -534,6 +537,11 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     for b, ib in zip(blocks, inp_blocks):
         if b["ccx"] in CCX_SUPPORTED:
             written[ib["first_id"]: ib["first_id"] + len(ib["conn"])] = True
+    # elements that fail / warn the quality gates, ready to inspect in the solver pre-processor
+    for name, level in (("QUALITY_FAIL", 2), ("QUALITY_WARN", 1)):
+        ids = np.nonzero(gate_status == level)[0] + 1
+        if len(ids):
+            elsets[name] = ids
     elsets = {k: v[written[v]] for k, v in elsets.items()}
     node_sets = dict(node_sets)
     surfaces = {k: [(e, l) for e, l in v if written[e]] for k, v in surfaces.items()}
@@ -563,6 +571,8 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
                           "nodes_per_element": int(b["nodes"]), "offset": int(b["offset"]), "buffer": name, "dim": b["dim"]})
     for k, a in arrays.items():
         buffers[f"q_{k}"] = np.nan_to_num(a, nan=0.0, posinf=1e6, neginf=-1e6).astype(np.float32)
+    # gate status as a colour-by value: 1 pass, 0.5 warn, 0 fail (higher is better)
+    buffers["q_gate"] = np.choose(gate_status, [1.0, 0.5, 0.0]).astype(np.float32)
     buffers["elemBody"] = elem_body
     buffers["skinTris"] = skin["tris"]
     buffers["skinFace"] = skin["face"]
@@ -579,7 +589,7 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     (out_dir / "mesh.m0b").write_bytes(pack(buffers, meta))
     summary = {
         "num_nodes": int(len(coords)), "num_elements": int(n_elem), "element_counts": element_counts, "per_body": per_body,
-        "quality": quality, "worst_elements": worst, "wall_seconds": round(wall, 3), "mesh_seconds": round(mesh_seconds, 3),
+        "quality": quality, "gates": gates, "dof": 3 * int(len(coords)), "worst_elements": worst, "wall_seconds": round(wall, 3), "mesh_seconds": round(mesh_seconds, 3),
         "cpu_cores": gs.threads, "exports": exports, "warnings": warnings, "bbox": [float(v) for v in bbox],
         "dim": dim, "order": order, "sizes": sizes, "skin_triangles": int(len(skin["tris"])),
         "selections": [{"name": s["name"], "dim": s["dim"], "count": len(s["tags"])} for s in groups["selections"]],

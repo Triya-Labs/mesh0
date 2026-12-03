@@ -54,6 +54,24 @@ excellent→bad bands) and scaled Jacobian / Jacobian ratio, each with its accep
 Click a card to colour the mesh by that metric; the worst 25 elements can be marked and located. The
 **section cut** (`X`) slices through the volume elements along X/Y/Z so interior quality is visible.
 
+**Quality gates** (spec 4.3) sit at the top of the Quality dock's right column with a Pass, Warn or Fail
+verdict. A FAIL must be fixed before solving; a WARN needs review. The mesh node in the outline gets a dot
+(amber for warn, red for fail), and a failing mesh raises a toast. *Show in viewport* colours each element
+green, amber or red by its worst gate. Exported `.inp` decks carry `QUALITY_FAIL` and `QUALITY_WARN` element
+sets so the elements can be found in the solver pre-processor. Statistics also list degrees of freedom
+(3 per node), and each metric card shows its standard deviation and 99.9th percentile tail.
+
+| Gate | FAIL | WARN |
+| --- | --- | --- |
+| Jacobian (min/max det J or scaled) | ≤ 0 or < 0.025 | < 0.1 |
+| Inverted or zero-volume element (SICN ≤ 0) | any | |
+| Duplicate nodes (closer than 1e-9 of the model diagonal), free nodes | any | |
+| Aspect (edge ratio) | > 30 | > 10 |
+| Min angle (dihedral for tets, corner for hex/wedge/shells) | | < 5° tet, < 10° hex |
+| Max angle | | > 170° tet, > 160° hex |
+| Tet shape factor (Abaqus, 1 − equivolume skewness) | | < 1e-4 |
+| Skewness | | > 0.9 |
+
 ## 7. Export
 Mesh inspector → Export: CalculiX/Abaqus `.inp` (sets + surfaces, ready for `*BOUNDARY`, `*CLOAD`,
 `*DSLOAD`), gmsh `.msh`, VTK, UNV, Nastran BDF. Every mesh keeps a settings snapshot and its receipt
@@ -65,6 +83,6 @@ Mesh inspector → Export: CalculiX/Abaqus `.inp` (sets + surfaces, ready for `*
 | Element quality (Ansys) | C · V / √(ΣL²)³ (3D), C · A / ΣL² (2D), Ansys constants | ≥ 0.05 warning limit; > 0.3 typical |
 | SICN | gmsh signed inverse condition number | ≥ 0.1; ≤ 0 inverted |
 | Gamma | inscribed / circumscribed radius ratio (simplices) | ≥ 0.15 |
-| Edge ratio | longest / shortest edge of the element (gmsh maxEdge/minEdge; not the Ansys height-based aspect ratio) | ≤ 8 |
-| Skewness | equivolume (tets) / equiarea (tris); Ansys bands 0–0.25 excellent … 0.9–1 bad | ≤ 0.95 |
-| Jacobian (min/max det J) | min/max Jacobian determinant of quadratic simplices (inverse of Ansys' ≥ 1 ratio); scaled Jacobian for hex/prism; not shown for linear simplices where it is identically 1 | ≥ 0.2 |
+| Edge ratio | longest / shortest edge of the element (gmsh maxEdge/minEdge; not the Ansys height-based aspect ratio) | ≤ 10 |
+| Skewness | equivolume (tets) / equiarea (tris); Ansys bands 0–0.25 excellent … 0.9–1 bad | ≤ 0.9 |
+| Jacobian (min/max det J) | min/max Jacobian determinant of quadratic simplices (inverse of Ansys' ≥ 1 ratio); scaled Jacobian for hex/prism; not shown for linear simplices where it is identically 1 | ≥ 0.1 |
