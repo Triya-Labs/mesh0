@@ -19,6 +19,8 @@ export interface HealingSettings {
   target_unit: 'mm' | 'm'
   /** extra uniform scale applied on import */
   scale_factor: number
+  /** bodies closer than this (model units, not touching) are reported as gaps */
+  gap_tolerance: number
 }
 
 export type LengthUnit = 'mm' | 'cm' | 'm' | 'in' | 'ft'
@@ -42,6 +44,26 @@ export interface FaceInfo { tag: number; type: string; area: number; body_tags: 
 export interface EdgeInfo { tag: number; type: string; length: number; face_tags: number[]; vertex_tags: number[] }
 export interface VertexInfo { tag: number; xyz: number[]; edge_tags: number[] }
 
+/** Where two bodies meet. contact: shared faces (after conformal fragmenting) or touching; overlap: interfering volumes. */
+export interface Interface {
+  id: string
+  kind: 'contact' | 'overlap'
+  body_a: number
+  body_b: number
+  face_tags: number[]
+  area: number
+  /** overlap volume (0 for contacts) */
+  volume: number
+  /** bodies the overlap region became after fragmenting */
+  overlap_bodies: number[]
+}
+
+/** Two bodies that do not touch but are closer than HealingSettings.gap_tolerance. */
+export interface Gap { body_a: number; body_b: number; distance: number; point_a: number[]; point_b: number[] }
+
+/** Minimum distance (and angle, where both entities define a direction) between two entities. */
+export interface Measurement { a: EntityRef; b: EntityRef; distance: number; point_a: number[]; point_b: number[]; angle_deg: number | null }
+
 export interface GeometryTopology {
   source_filename: string
   format: string
@@ -58,6 +80,8 @@ export interface GeometryTopology {
   edges: EdgeInfo[]
   vertices: VertexInfo[]
   small_features: SmallFeature[]
+  interfaces: Interface[]
+  gaps: Gap[]
   healing_applied: HealingSettings
   stats: Record<string, number | string | boolean>
   suggested: { max_size: number; min_size: number; curvature_normal_angle: number; growth_rate: number; estimated_elements_default: number }
@@ -323,6 +347,7 @@ export const DEFAULT_HEALING: HealingSettings = {
   source_unit: 'auto',
   target_unit: 'mm',
   scale_factor: 1,
+  gap_tolerance: 0.1,
 }
 
 export const DEFAULT_SETTINGS: MeshSettings = {

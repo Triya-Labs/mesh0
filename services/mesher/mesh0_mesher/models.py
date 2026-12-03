@@ -51,6 +51,8 @@ class HealingSettings(BaseModel):
     source_unit: Literal["auto", "mm", "cm", "m", "in", "ft"] = "auto"
     target_unit: Literal["mm", "m"] = "mm"
     scale_factor: float = Field(default=1.0, gt=0)
+    # Bodies closer than this (model units, not touching) are reported as gaps in the topology report.
+    gap_tolerance: float = 0.1
 
 
 class SmallFeature(BaseModel):
@@ -98,6 +100,43 @@ class VertexInfo(BaseModel):
     edge_tags: list[int]
 
 
+class Interface(BaseModel):
+    """Where two bodies meet. contact: they share faces (after conformal fragmenting) or touch;
+    overlap: their volumes interfere (an interference fit or a modelling error)."""
+    id: str
+    kind: Literal["contact", "overlap"]
+    body_a: int
+    body_b: int
+    face_tags: list[int]
+    area: float
+    volume: float = 0.0              # overlap volume (0 for contacts)
+    overlap_bodies: list[int] = []   # bodies the overlap region became after fragmenting
+
+
+class Gap(BaseModel):
+    """Two bodies that do not touch but are closer than HealingSettings.gap_tolerance."""
+    body_a: int
+    body_b: int
+    distance: float
+    point_a: list[float]
+    point_b: list[float]
+
+
+class Measurement(BaseModel):
+    """Minimum distance (and angle, where both entities define a direction) between two entities."""
+    a: EntityRef
+    b: EntityRef
+    distance: float
+    point_a: list[float]
+    point_b: list[float]
+    angle_deg: float | None = None
+
+
+class MeasureRequest(BaseModel):
+    a: EntityRef
+    b: EntityRef
+
+
 class GeometryTopology(BaseModel):
     source_filename: str
     format: str
@@ -111,6 +150,8 @@ class GeometryTopology(BaseModel):
     edges: list[EdgeInfo]
     vertices: list[VertexInfo]
     small_features: list[SmallFeature]
+    interfaces: list[Interface] = []
+    gaps: list[Gap] = []
     healing_applied: HealingSettings
     stats: dict[str, Any]
     suggested: dict[str, Any]  # suggested default sizing (max/min size) etc.

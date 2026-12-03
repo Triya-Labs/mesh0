@@ -2,7 +2,7 @@
  * in-browser backend (src/local) that runs gmsh/OpenCASCADE as WebAssembly with the same API surface. */
 import { localApi } from '../local/localApi'
 import { ApiError } from './apiError'
-import type { Account, Estimate, GeometryTopology, HealingSettings, Job, MeshSettings, MeshSummary, PricingRates, Project, Sample } from './types'
+import type { Account, EntityRef, Estimate, GeometryTopology, HealingSettings, Job, Measurement, MeshSettings, MeshSummary, PricingRates, Project, Sample } from './types'
 
 export { ApiError }
 export type BackendMode = 'local' | 'server'
@@ -49,6 +49,9 @@ export const remoteApi = {
     if (!res.ok) throw new ApiError(res.status, await res.text())
     return res.arrayBuffer()
   },
+
+  /** Minimum distance (and angle) between two entities of the processed geometry. */
+  measure: (id: string, a: EntityRef, b: EntityRef) => request<Measurement>(`/api/projects/${id}/geometry/measure`, { method: 'POST', body: JSON.stringify({ a, b }) }),
 
   getSettings: (id: string) => request<MeshSettings>(`/api/projects/${id}/mesh-settings`),
   putSettings: (id: string, s: MeshSettings) => request<MeshSettings>(`/api/projects/${id}/mesh-settings`, { method: 'PUT', body: JSON.stringify(s) }),
