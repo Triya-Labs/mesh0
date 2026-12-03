@@ -24,13 +24,52 @@ gmsh log stream into the **Log** dock.
 
 ## 3. Select things in the viewport
 Selection filter in the floating toolbar or keys `1` body · `2` face · `3` edge · `4` vertex. Click to select,
-Shift/Ctrl-click to extend, `Esc` to clear, `F` to fit, click empty space to deselect. Hover shows the entity
+Shift/Ctrl-click to extend, `Esc` to clear, click empty space to deselect. Hover shows the entity
 id top-right. `E` toggles feature edges, `X` toggles the section cut, `Q` toggles quality colouring.
+
+**Expand, invert and select other.** Right-click the viewport (without dragging) or use the buttons in the
+Inspector's selection panel:
+- *Tangent chain* adds every face that meets the selected faces tangentially (normals within 1° along the shared
+  edge), repeatedly, e.g. a boss, its fillet and the face the fillet runs into.
+- *Same radius* adds cylinders, cones, spheres or tori of the same type whose radius matches a selected face's
+  (relative 1e-4; for a torus the tube radius, so all fillets of one radius). Radii are measured on the display
+  tessellation.
+- *Same area* (faces, within 0.5 %) or *Same length* (edges, within 0.5 %).
+- *Invert* selects every visible entity of the current selection mode that was not selected.
+- *Select other* (`N`, with the cursor over the model) swaps the picked entity for the next one behind it along
+  the view ray, wrapping round, so a face hidden behind another can be picked without hiding bodies.
+Entities on hidden bodies are never added.
+
+**Box select.** Shift+drag on the viewport, or turn on box mode (toolbar button or `B`) and drag. Dragging left
+to right draws a solid *window* that selects entities lying entirely inside it; dragging right to left draws a
+dashed *crossing* box that selects anything inside it or crossing its border. It works in the current selection
+mode on the tessellated faces, edges, vertices or whole bodies, and selects through the part (hide bodies or use
+the section cut to leave entities out). Shift adds to the selection; a plain drag in box mode replaces it.
+
+### Views and keys
+Press `?` (or the **?** button in the toolbar) for the full list of keyboard shortcuts.
+* **Fit**: `F` fits the selection (everything when nothing is selected), `A` fits everything. Double-click an
+  entity to frame it, double-click empty space to fit everything.
+* **Standard views** (Z up): numpad `1` front, `3` right, `7` top; `Ctrl` + numpad for back, left and bottom;
+  `Home` (or numpad `0`) for the isometric view; numpad `5` switches between perspective and orthographic.
+  Without a number pad, use the views menu (compass button above the view cube), which also has the projection
+  and render mode. Some browsers keep `Ctrl` + numpad for tab switching: the menu always works.
+* **Node mode** (`5`, or the crosshair in the selection filter, once a mesh is open): click the mesh to pick the
+  nearest node; the panel top-left shows its id (the same id as in the exported .inp deck) and coordinates.
+  Shift-click adds nodes; with two picked it shows the distance between them. `Esc` clears.
+* **Render modes**: shaded with edges, shaded, wireframe. `F6` or `W` cycles them; wireframe shows feature
+  edges on the CAD model and element edges on a mesh.
 
 ## 4. Set up the mesh
 **Global settings**: physics presets (Mechanical / Nonlinear / CFD-grade), element shape (Tet, Hex, Tri, Quad),
 order (linear / quadratic), automatic fineness or manual min/max sizes, growth rate, curvature capture with the
 normal angle, algorithms and optimisation under *Advanced*.
+
+**Hex formulation** (shown when the shape is Hex) picks the CalculiX element written to the `.inp`. Quadratic
+hexes default to `C3D20R` (reduced integration, no volumetric or shear locking) with `C3D20` (full integration)
+as the alternative. Linear hexes default to `C3D8I` (incompatible modes, accurate in bending) with `C3D8` (full
+integration, locks in bending) and `C3D8R` (reduced integration, needs fine meshes to avoid hourglassing).
+Tets (`C3D4` / `C3D10`) and prism-layer wedges (`C3D6` / `C3D15`) have a single formulation in CalculiX.
 
 **Local controls** (outline → Mesh → `+`, or the quick-action buttons in the inspector when something is
 selected):
@@ -55,6 +94,26 @@ elements, nodes, time, credits and dollars, with the formula behind them on hove
 (or `Shift+G`) runs the job; the top bar and the Log dock show live phase/progress and a running meter
 computed from the published rate; *Cancel* stops it. If the HXT kernel cannot mesh a geometry the job is
 retried once with the Delaunay kernel (noted in the warnings).
+
+**Out-of-date meshes and status marks.** A generated mesh is *out of date* when the geometry changed since it
+was made (replaced, re-healed or split: the geometry hash differs) or when the mesh settings changed
+(global settings, enabled sizing / inflation controls, regions of influence, named selections, virtual
+topology, meshed bodies or body names). Display-only edits do not count: control names, selection colours,
+thread count and disabled controls. An out-of-date mesh gets a warning triangle in **Generated meshes**
+(hover it for the reasons), the mesh inspector lists the reasons with a **Regenerate** button, and the
+Generate card says so when the mesh in the viewport is out of date. The outline uses the same marks
+elsewhere: a triangle on controls whose entities were lost after a geometry change and on the geometry file
+when healing reported warnings, and a red cross when geometry processing or the last mesh job failed
+(click it to open the log).
+
+**When meshing fails.** mesh0 reads gmsh's log and puts a diagnostics card above the raw log in the Log
+dock: what went wrong in plain words (for example "The surface mesh intersects itself"), the entities gmsh
+named (surface, curve or volume tags, the facet of an HXT/Delaunay intersection, or the curve or surface being
+meshed when 1D/2D meshing stopped) and a hint. **Locate** selects those entities and frames them (and the
+intersection point, when gmsh gives one). **Retry** offers, most likely fix first: another 3D algorithm
+(Delaunay, HXT, Frontal), a coarser local size on the failing faces (adds a face sizing control at the global
+maximum size), a higher defeature threshold, or geometry healing (turns every healing step on, or raises the
+healing tolerance tenfold when it is already on). The last two rebuild the geometry and then mesh again on their own.
 
 ## 6. Check quality
 After meshing the viewport switches to the mesh (toggle CAD/Mesh in the toolbar). The **Quality** dock shows

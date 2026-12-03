@@ -20,6 +20,7 @@ export const COLORS = {
   select: new THREE.Color('#2dd4bf'),
   tint: new THREE.Color('#818cf8'),
   edge: new THREE.Color('#1b2430'),
+  wire: new THREE.Color('#9fb0c3'),
   edgeHover: new THREE.Color('#fbbf24'),
   edgeSelect: new THREE.Color('#5eead4'),
   edgeTint: new THREE.Color('#a5b4fc'),
@@ -50,6 +51,8 @@ export function CadModel({ tessellation, topology }: { tessellation: Tessellatio
   const display = useWorkspace((s) => s.display)
   const hover = useWorkspace((s) => s.hover)
   const select = useWorkspace((s) => s.select)
+  const setPickStack = useWorkspace((s) => s.setPickStack)
+  const focusEntities = useWorkspace((s) => s.focusEntities)
   const clipPlane = useClipPlane()
 
   const { geometry, edgeGeometry, pointGeometry, faceState, edgeState, vertState, maxFace } = useMemo(() => {
@@ -136,7 +139,10 @@ export function CadModel({ tessellation, topology }: { tessellation: Tessellatio
     faceMaterial.uniforms.clipEnabled.value = clipPlane ? 1 : 0
     edgeMaterial.uniforms.clipEnabled.value = clipPlane ? 1 : 0
     if (clipPlane) { faceMaterial.uniforms.clipPlane.value.copy(clipPlane); edgeMaterial.uniforms.clipPlane.value.copy(clipPlane) }
-    faceMaterial.depthWrite = !display.transparent
+    // wireframe: faces stay pickable but draw nothing (no colour, no depth), so every edge shows
+    faceMaterial.colorWrite = !display.wireframe
+    edgeMaterial.uniforms.baseColor.value = display.wireframe ? COLORS.wire : COLORS.edge
+    faceMaterial.depthWrite = !display.transparent && !display.wireframe
   })
 
   // --- picking ----------------------------------------------------------------------------
@@ -149,36 +155,65 @@ export function CadModel({ tessellation, topology }: { tessellation: Tessellatio
     for (const f of facesOfBodies(topology, display.hiddenBodies)) if (!visible.has(f)) s.add(f)
     return s
   }, [display.hiddenBodies, topology])
-  const pick = (e: ThreeEvent<PointerEvent>): EntityRef | null => {
-    // walk the hits so that hidden faces and clipped-away fragments do not intercept the pick
-    for (const hit of e.intersections) {
+  const faceEvents = selectionMode === 'face' || selectionMode === 'body'
+  /** Every pickable entity under the cursor, front to back (hidden faces and clipped-away fragments skipped). */
+  const pickAll = (e: ThreeEvent<PointerEvent>): EntityRef[] => {
+    const out: EntityRef[] = []
+    const seen = new Set<string>()
+    const push = (r: EntityRef) => { const k = `${r.dim}:${r.tag}`; if (!seen.has(k)) { seen.add(k); out.push(r) } }
+    // R3F keeps only the nearest hit per object, so cast against the faces again for the whole stack
+    const hits = faceEvents && meshRef.current ? raycaster.intersectObject(meshRef.current, false) : e.intersections
+    for (const hit of hits) {
+      if (clipPlane && hit.point.x * clipPlane.x + hit.point.y * clipPlane.y + hit.point.z * clipPlane.z + clipPlane.w > 0) continue
+      if (selectionMode === 'edge' || selectionMode === 'vertex') {
+        const obj = selectionMode === 'edge' ? lineRef.current : pointRef.current
+        const attr = selectionMode === 'edge' ? lineAttr : vertAttr
+        if (hit.object === obj && hit.index != null) push({ dim: selectionMode === 'edge' ? 1 : 0, tag: attr.getX(hit.index) })
+        continue
+      }
       if (hit.object !== meshRef.current || hit.faceIndex == null) continue
       const tag = faceAttr.getX(index.getX(hit.faceIndex * 3))
       if (hiddenFaceSet.has(tag)) continue
-      if (clipPlane && hit.point.x * clipPlane.x + hit.point.y * clipPlane.y + hit.point.z * clipPlane.z + clipPlane.w > 0) continue
       if (selectionMode === 'body') {
         const f = topology.faces.find((x) => x.tag === tag)
-        const body = f?.body_tags.find((b) => !display.hiddenBodies.includes(b)) ?? f?.body_tags[0]
-        return body != null ? { dim: 3, tag: body } : null
-      }
-      return { dim: 2, tag }
+        for (const b of f?.body_tags ?? []) if (!display.hiddenBodies.includes(b)) push({ dim: 3, tag: b })
+      } else push({ dim: 2, tag })
     }
-    return null
+    return out
   }
-  const faceEvents = selectionMode === 'face' || selectionMode === 'body'
-  const onMove = (e: ThreeEvent<PointerEvent>) => { if (!faceEvents) return; e.stopPropagation(); hover(pick(e)) }
+  const track = (e: ThreeEvent<PointerEvent>): EntityRef | null => {
+    const stack = pickAll(e)
+    setPickStack(stack)
+    return stack[0] ?? null
+  }
+  const additive = (e: ThreeEvent<MouseEvent>) => e.nativeEvent.shiftKey || e.nativeEvent.ctrlKey || e.nativeEvent.metaKey
+  const onMove = (e: ThreeEvent<PointerEvent>) => { if (!faceEvents) return; e.stopPropagation(); hover(track(e)) }
   const onClick = (e: ThreeEvent<MouseEvent>) => {
     if (!faceEvents) return
     if (e.delta > 4) return // dragged camera
     e.stopPropagation()
-    select(pick(e as unknown as ThreeEvent<PointerEvent>), e.nativeEvent.shiftKey || e.nativeEvent.ctrlKey || e.nativeEvent.metaKey)
+    select(track(e as unknown as ThreeEvent<PointerEvent>), additive(e))
   }
+  const lineRef = useRef<THREE.LineSegments>(null)
+  const pointRef = useRef<THREE.Points>(null)
   const lineAttr = edgeGeometry.getAttribute('edgeId') as THREE.BufferAttribute
-  const onLineMove = (e: ThreeEvent<PointerEvent>) => { if (selectionMode !== 'edge' || e.index == null) return; e.stopPropagation(); hover({ dim: 1, tag: lineAttr.getX(e.index) }) }
-  const onLineClick = (e: ThreeEvent<MouseEvent>) => { if (selectionMode !== 'edge' || e.index == null || e.delta > 4) return; e.stopPropagation(); select({ dim: 1, tag: lineAttr.getX(e.index) }, e.nativeEvent.shiftKey || e.nativeEvent.ctrlKey) }
   const vertAttr = pointGeometry.getAttribute('edgeId') as THREE.BufferAttribute
-  const onPointMove = (e: ThreeEvent<PointerEvent>) => { if (selectionMode !== 'vertex' || e.index == null) return; e.stopPropagation(); hover({ dim: 0, tag: vertAttr.getX(e.index) }) }
-  const onPointClick = (e: ThreeEvent<MouseEvent>) => { if (selectionMode !== 'vertex' || e.index == null || e.delta > 4) return; e.stopPropagation(); select({ dim: 0, tag: vertAttr.getX(e.index) }, e.nativeEvent.shiftKey || e.nativeEvent.ctrlKey) }
+  const onLineMove = (e: ThreeEvent<PointerEvent>) => { if (selectionMode !== 'edge' || e.index == null) return; e.stopPropagation(); hover(track(e)) }
+  const onLineClick = (e: ThreeEvent<MouseEvent>) => { if (selectionMode !== 'edge' || e.index == null || e.delta > 4) return; e.stopPropagation(); select(track(e as unknown as ThreeEvent<PointerEvent>), additive(e)) }
+  const onPointMove = (e: ThreeEvent<PointerEvent>) => { if (selectionMode !== 'vertex' || e.index == null) return; e.stopPropagation(); hover(track(e)) }
+  const onPointClick = (e: ThreeEvent<MouseEvent>) => { if (selectionMode !== 'vertex' || e.index == null || e.delta > 4) return; e.stopPropagation(); select(track(e as unknown as ThreeEvent<PointerEvent>), additive(e)) }
+  const onOut = () => { hover(null); setPickStack([]) }
+  /** double-click frames the entity under the cursor (the two clicks before it have toggled it, so keep it selected) */
+  const onDouble = (e: ThreeEvent<MouseEvent>) => {
+    const ok = e.eventObject === meshRef.current ? faceEvents : e.eventObject === lineRef.current ? selectionMode === 'edge' : selectionMode === 'vertex'
+    if (!ok) return
+    e.stopPropagation()
+    const ent = track(e as unknown as ThreeEvent<PointerEvent>)
+    if (!ent) return
+    const cur = useWorkspace.getState().selected
+    if (!cur.some((x) => x.dim === ent.dim && x.tag === ent.tag)) useWorkspace.getState().setSelected([...cur, ent])
+    focusEntities([ent])
+  }
 
   // raycast thresholds scale with the model
   const raycaster = useThree((s) => s.raycaster)
@@ -193,16 +228,16 @@ export function CadModel({ tessellation, topology }: { tessellation: Tessellatio
   return (
     <group visible={visible}>
       <mesh ref={meshRef} geometry={geometry} material={faceMaterial} frustumCulled={false}
-        onPointerMove={onMove} onPointerOut={() => faceEvents && hover(null)} onClick={onClick}
+        onPointerMove={onMove} onPointerOut={() => faceEvents && onOut()} onClick={onClick} onDoubleClick={onDouble}
         raycast={faceEvents && visible ? meshRaycast : noRaycast} renderOrder={display.transparent ? 2 : 0} />
-      {display.showEdges && (
-        <lineSegments geometry={edgeGeometry} material={edgeMaterial} frustumCulled={false} renderOrder={1}
-          onPointerMove={onLineMove} onPointerOut={() => selectionMode === 'edge' && hover(null)} onClick={onLineClick}
+      {(display.showEdges || display.wireframe) && (
+        <lineSegments ref={lineRef} geometry={edgeGeometry} material={edgeMaterial} frustumCulled={false} renderOrder={1}
+          onPointerMove={onLineMove} onPointerOut={() => selectionMode === 'edge' && onOut()} onClick={onLineClick} onDoubleClick={onDouble}
           raycast={selectionMode === 'edge' && visible ? lineRaycast : noRaycast} />
       )}
       {selectionMode === 'vertex' && (
-        <points geometry={pointGeometry} material={pointMaterial} frustumCulled={false} renderOrder={3}
-          onPointerMove={onPointMove} onPointerOut={() => hover(null)} onClick={onPointClick} raycast={visible ? pointsRaycast : noRaycast} />
+        <points ref={pointRef} geometry={pointGeometry} material={pointMaterial} frustumCulled={false} renderOrder={3}
+          onPointerMove={onPointMove} onPointerOut={onOut} onClick={onPointClick} onDoubleClick={onDouble} raycast={visible ? pointsRaycast : noRaycast} />
       )}
       {maxFace < 0 && null}
     </group>

@@ -1,8 +1,9 @@
 import { clsx } from 'clsx'
-import { AlertTriangle, Box, ChevronRight, Circle, Eye, EyeOff, Hexagon, Layers, Minus, Plus, Ruler, Settings2, Square, Tag, Wrench, Boxes, Crosshair, Scissors } from 'lucide-react'
-import { useRef, useState, type ReactNode } from 'react'
+import { AlertTriangle, Box, XCircle, ChevronRight, Circle, Eye, EyeOff, Hexagon, Layers, Minus, Plus, Ruler, Settings2, Square, Tag, Wrench, Boxes, Crosshair, Scissors } from 'lucide-react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { fmtCompact, fmtInt } from '../../lib/format'
 import type { EntityRef } from '../../lib/types'
+import { lastFailedMeshJob, meshStaleness } from '../../lib/meshStatus'
 import { displayBodyName, entityKey, sameEntity, useWorkspace, type InspectorTarget } from '../../store/workspace'
 import { Badge, Spinner } from '../ui'
 
@@ -44,17 +45,23 @@ export function OutlineTree() {
   const is = (t: InspectorTarget) => JSON.stringify(inspector) === JSON.stringify(t)
   const isSel = (e: EntityRef) => selected.some((x) => sameEntity(x, e))
 
+  const currentHash = project?.geometry?.hash
+  const jobs = useWorkspace((s) => s.jobs)
+  const failedMesh = useMemo(() => lastFailedMeshJob(jobs), [jobs])
+  const stale = useMemo(() => Object.fromEntries(meshes.map((m) => [m.id, meshStaleness(m, currentHash, settings)])), [meshes, currentHash, settings])
+  const healWarnings = topology?.warnings ?? []
   const small = topology?.small_features ?? []
   return (
     <div className="flex flex-col h-full overflow-y-auto overflow-x-hidden text-[12.5px]">
       <Section id="geometry" title="Geometry" icon={<Box size={12} />} open={open} toggle={toggle} right={small.length > 0 ? <button className="chip text-warning border-warning/30" onClick={() => setDock(true, 'issues')} title="Small features detected"><AlertTriangle size={10} />{small.length}</button> : null}>
         {!project?.geometry && <div className="px-4 py-2 text-fg-4 text-[12px]">No geometry yet. Upload a STEP file.</div>}
         {project?.geometry?.status === 'processing' && <div className="px-4 py-2 flex items-center gap-2 text-fg-3"><Spinner /> Processing {project.geometry.filename}…</div>}
-        {project?.geometry?.status === 'failed' && <div className="px-4 py-2 text-danger text-[12px]">{project.geometry.error}</div>}
+        {project?.geometry?.status === 'failed' && <Node depth={1} label={<StatusLabel name={`${project.geometry.filename}: processing failed`} tone="danger" why={project.geometry.error ?? 'Geometry processing failed'} />} onClick={() => setDock(true, 'log')} />}
+        {project?.geometry?.status === 'failed' && project.geometry.error && <div className="px-4 pb-2 text-danger text-[12px]">{project.geometry.error}</div>}
         {geometryLoading && <div className="px-4 py-2 flex items-center gap-2 text-fg-3"><Spinner /> Loading…</div>}
         {topology && (
           <>
-            <Node depth={1} icon={<Settings2 size={12} />} label={`${topology.source_filename}`} right={<span className="text-fg-4 text-[11px]">{topology.units}</span>} selected={is({ kind: 'geometry' })} onClick={() => inspect({ kind: 'geometry' })} />
+            <Node depth={1} icon={<Settings2 size={12} />} label={healWarnings.length ? <StatusLabel name={topology.source_filename} tone="warning" why={`Geometry healing reported ${healWarnings.length} warning${healWarnings.length > 1 ? 's' : ''}:\n${healWarnings.join('\n')}`} /> : topology.source_filename} right={<span className="text-fg-4 text-[11px]">{topology.units}</span>} selected={is({ kind: 'geometry' })} onClick={() => inspect({ kind: 'geometry' })} />
             {(settings.operations ?? []).length > 0 && (
               <Group label="Geometry operations" icon={<Scissors size={12} />} count={(settings.operations ?? []).length} onAdd={() => { const t = topology.bodies[0]?.tag; if (t !== undefined) addSplit(t) }}>
                 {(settings.operations ?? []).map((o) => (
@@ -134,8 +141,13 @@ export function OutlineTree() {
 
       <Section id="meshes" title="Generated meshes" icon={<Hexagon size={12} />} open={open} toggle={toggle} right={meshes.length ? <Badge>{meshes.length}</Badge> : null}>
         {meshes.length === 0 && <div className="px-4 py-2 text-fg-4 text-[12px]">No meshes yet.</div>}
+        {failedMesh && (
+          <Node depth={1} icon={<Hexagon size={12} />} label={<StatusLabel name="Last mesh job failed" tone="danger" why={`${failedMesh.error ?? 'Meshing failed'}\nOpen the log for details.`} />}
+            onClick={() => setDock(true, 'log')} />
+        )}
         {meshes.map((m) => (
-          <Node key={m.id} depth={1} icon={<Hexagon size={12} className={m.id === activeMeshId ? 'text-accent' : ''} />} label={m.name}
+          <Node key={m.id} depth={1} icon={<Hexagon size={12} className={m.id === activeMeshId ? 'text-accent' : ''} />}
+            label={stale[m.id]?.outOfDate ? <StatusLabel name={m.name} tone="warning" why={`Out of date:\n${stale[m.id].reasons.join('\n')}`} /> : m.name}
             selected={is({ kind: 'mesh', id: m.id })} onClick={() => { inspect({ kind: 'mesh', id: m.id }); if (m.id !== activeMeshId) void openMesh(m.id) }}
             right={<span className="inline-flex items-center gap-1.5 text-fg-4 text-[10.5px] mono">{m.gates && m.gates.verdict !== 'pass' && <span title={`Quality gates: ${m.gates.verdict}`} className={clsx('inline-block size-1.5 rounded-full', m.gates.verdict === 'fail' ? 'bg-danger' : 'bg-warning')} />}{fmtInt(m.num_elements)} el</span>} />
         ))}
@@ -144,10 +156,21 @@ export function OutlineTree() {
   )
 }
 
+/** A tree label with a status mark in front (warning triangle or failure cross); the tooltip says why. */
+export function StatusLabel({ name, tone, why }: { name: ReactNode; tone: 'warning' | 'danger'; why: string }) {
+  const Icon = tone === 'danger' ? XCircle : AlertTriangle
+  return (
+    <span className="inline-flex items-center gap-1 min-w-0" title={why} data-status={tone}>
+      <Icon size={11} className={clsx('shrink-0', tone === 'danger' ? 'text-danger' : 'text-warning')} aria-label={tone === 'danger' ? 'failed' : 'warning'} />
+      <span className="truncate">{name}</span>
+    </span>
+  )
+}
+
 /** A control's name, with a warning when a geometry change left some of its references unmatched. */
 function ControlLabel({ name, outdated }: { name: string; outdated?: boolean }) {
   if (!outdated) return <>{name}</>
-  return <span className="inline-flex items-center gap-1" title="Outdated: some entities could not be found after the geometry changed"><AlertTriangle size={11} className="text-warning shrink-0" />{name}</span>
+  return <StatusLabel name={name} tone="warning" why="Outdated: some entities could not be found after the geometry changed" />
 }
 
 function RenameInput({ initial, onDone }: { initial: string; onDone: (v: string | null) => void }) {

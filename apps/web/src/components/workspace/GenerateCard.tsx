@@ -1,5 +1,7 @@
-import { Calculator, Hexagon, Loader2, Square } from 'lucide-react'
-import { useEffect } from 'react'
+import { AlertTriangle, Calculator, Hexagon, Loader2, Square } from 'lucide-react'
+import { useEffect, useMemo } from 'react'
+import { meshStaleness } from '../../lib/meshStatus'
+import { solverType } from '../../engine/elements'
 import { isLocal } from '../../lib/api'
 import { fmtCredits, fmtDuration, fmtInt, fmtUsd } from '../../lib/format'
 import { activeJob, useWorkspace } from '../../store/workspace'
@@ -21,6 +23,10 @@ export function GenerateCard() {
   const running = !!job && job.kind === 'mesh' && (job.status === 'running' || job.status === 'queued')
   const ready = !!topology
   const overBalance = !!estimate && balance != null && estimate.credits > balance
+  const activeMesh = useWorkspace((s) => s.meshes.find((m) => m.id === s.activeMeshId))
+  const currentHash = useWorkspace((s) => s.project?.geometry?.hash)
+  const settings = useWorkspace((s) => s.settings)
+  const stale = useMemo(() => (activeMesh ? meshStaleness(activeMesh, currentHash, settings) : null), [activeMesh, currentHash, settings])
   const canGenerate = ready && !estimate?.too_large && !overBalance
 
   // auto-estimate once the geometry is ready or settings changed (debounced)
@@ -44,6 +50,11 @@ export function GenerateCard() {
           ? <Cell label="Cost" value={estimate ? 'Free' : '–'} sub={estimate ? `~${estimate.breakdown.memory_gb} GB RAM` : ''} accent />
           : <Cell label="Cost" value={estimate ? fmtCredits(estimate.credits) : '–'} sub={estimate ? fmtUsd(estimate.usd) : ''} accent />}
       </div>
+      {stale?.outOfDate && !running && (
+        <div className="flex items-start gap-1.5 text-[11.5px] text-warning" data-testid="active-mesh-stale" title={stale.reasons.join('\n')}>
+          <AlertTriangle size={12} className="shrink-0 mt-0.5" /><span>The mesh shown ({activeMesh?.name}) is out of date: {stale.reasons.map((r) => r.charAt(0).toLowerCase() + r.slice(1)).join('; ')}. Generate again to update it.</span>
+        </div>
+      )}
       {estimate?.warnings.map((w, i) => <div key={i} className="text-[11px] text-warning">{w}</div>)}
       {overBalance && <div className="text-[11px] text-danger">Estimated cost exceeds your balance of {fmtCredits(balance)}.</div>}
       {estimate && isLocal && <div className="text-[10.5px] text-fg-4">gmsh and OpenCASCADE run in this browser (WebAssembly): free, private, works offline.</div>}
@@ -62,7 +73,7 @@ export function GenerateCard() {
       ) : (
         <button className="btn-primary w-full h-9 text-[13px]" disabled={!canGenerate} onClick={() => generateMesh()}>
           <Hexagon size={14} /> Generate mesh
-          <span className="ml-1 text-[11px] opacity-80 font-normal">{gs.element_type === 'tetrahedral' ? (gs.element_order === 2 ? 'C3D10' : 'C3D4') : gs.element_type === 'hexahedral' ? (gs.element_order === 2 ? 'C3D20' : 'C3D8') : 'shell'}</span>
+          <span className="ml-1 text-[11px] opacity-80 font-normal">{gs.element_type === 'tetrahedral' ? (gs.element_order === 2 ? 'C3D10' : 'C3D4') : gs.element_type === 'hexahedral' ? solverType(gs.element_order === 2 ? 'C3D20' : 'C3D8', gs.hex_formulation ?? 'default') : 'shell'}</span>
         </button>
       )}
     </div>

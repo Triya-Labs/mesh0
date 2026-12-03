@@ -1,13 +1,15 @@
 import { Download, Layers, Loader2, Ruler, Tag, Trash2, Crosshair, RefreshCw, Hexagon, AlertTriangle, Sparkles, Upload, Pencil, GitCompareArrows, Scissors, Eye, Plus, Boxes } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, isLocal } from '../../lib/api'
 import { ENTITY_LABEL, ENTITY_PLURAL, fmtBytes, fmtCredits, fmtDuration, fmtInt, fmtNum, timeAgo } from '../../lib/format'
-import type { BodyGroup, EntityRef, GlobalMeshSettings, GeometryTopology, HealingSettings, InflationControl, LengthUnit, NamedSelection, RefinementRegion, SizingControl, SplitOperation } from '../../lib/types'
+import type { BodyGroup, EntityRef, GlobalMeshSettings, HexFormulation, GeometryTopology, HealingSettings, InflationControl, LengthUnit, NamedSelection, RefinementRegion, SizingControl, SplitOperation } from '../../lib/types'
 import { DEFAULT_HEALING, uid } from '../../lib/types'
 import { fingerprintOf } from '../../engine/remap'
 import { renamed, safeName } from '../../engine/inpWriter'
-import { displayBodyName, operationsPending, useWorkspace } from '../../store/workspace'
+import { meshStaleness } from '../../lib/meshStatus'
+import { displayBodyName, isBusy, operationsPending, useWorkspace } from '../../store/workspace'
 import { sectionPlane, unit } from '../../lib/plane'
+import { solverType } from '../../engine/elements'
 import { Badge, Collapsible, Field, NumberField, Row, Segmented, Select, Slider, Stat, TextField, Toggle } from '../ui'
 import { EntityList } from './EntityList'
 import { InterfacesSection, MeasurePanel } from './Interfaces'
@@ -401,18 +403,48 @@ function EntityPanel() {
         </>
       )}
       {selected.length === 2 && <MeasurePanel a={selected[0]} b={selected[1]} units={topology.units} />}
+      <SelectionTools hasFace={byDim[2] > 0} hasEdge={byDim[1] > 0} />
       <div className="mt-3 text-[11.5px] text-fg-4">Shift-click to extend the selection{selected.length === 1 ? ' (select two entities to measure between them)' : ''}. Create a control from it:</div>
       <QuickActions dims={[...new Set(selected.map((e) => e.dim))]} />
     </div>
   )
 }
 
+/** Expand / invert actions for the current selection (lib/selectionTools.ts). */
+function SelectionTools({ hasFace, hasEdge }: { hasFace: boolean; hasEdge: boolean }) {
+  const { expandSelection, invertSelection } = useWorkspace.getState()
+  return (
+    <div className="mt-3">
+      <div className="text-[11.5px] text-fg-4 mb-1">Expand selection</div>
+      <div className="flex flex-wrap gap-1.5">
+        <button className="btn-secondary btn-sm" disabled={!hasFace} title="Add faces that meet the selected faces tangentially (within 1°), repeatedly" onClick={() => expandSelection('tangent')}>Tangent chain</button>
+        <button className="btn-secondary btn-sm" disabled={!hasFace} title="Add cylinders, cones, spheres or tori with the same radius" onClick={() => expandSelection('radius')}>Same radius</button>
+        <button className="btn-secondary btn-sm" disabled={!hasFace && !hasEdge} title="Add faces with the same area or edges with the same length (within 0.5%)" onClick={() => expandSelection('size')}>{hasFace ? 'Same area' : 'Same length'}</button>
+        <button className="btn-secondary btn-sm" title="Select every visible entity of the current mode that is not selected" onClick={() => invertSelection()}>Invert</button>
+      </div>
+    </div>
+  )
+}
+
 const ELEMENT_TYPES: { value: GlobalMeshSettings['element_type']; label: string; title: string }[] = [
   { value: 'tetrahedral', label: 'Tet', title: 'Tetrahedral (C3D4 / C3D10)' },
-  { value: 'hexahedral', label: 'Hex', title: 'Hexahedral by subdivision (C3D8 / C3D20)' },
+  { value: 'hexahedral', label: 'Hex', title: 'Hexahedral by subdivision (C3D8I / C3D20R by default)' },
   { value: 'surface_tri', label: 'Tri', title: 'Surface triangles (S3 / S6)' },
   { value: 'surface_quad', label: 'Quad', title: 'Surface quads (S4 / S8)' },
 ]
+
+// CalculiX hex formulations per element order (see engine/elements.ts HEX_FORMULATIONS)
+const HEX_FORMULATION_OPTIONS: Record<1 | 2, { value: HexFormulation; label: string }[]> = {
+  2: [
+    { value: 'default', label: 'Reduced integration, C3D20R (recommended)' },
+    { value: 'full', label: 'Full integration, C3D20' },
+  ],
+  1: [
+    { value: 'default', label: 'Incompatible modes, C3D8I (recommended)' },
+    { value: 'full', label: 'Full integration, C3D8 (locks in bending)' },
+    { value: 'reduced', label: 'Reduced integration, C3D8R (hourglassing)' },
+  ],
+}
 
 function GlobalPanel() {
   const gs = useWorkspace((s) => s.settings.global_settings)
@@ -440,6 +472,11 @@ function GlobalPanel() {
           <Segmented value={gs.element_order} onChange={(v) => updateGlobal({ element_order: v })} options={[{ value: 1, label: 'Linear' }, { value: 2, label: 'Quadratic' }]} className="w-full" />
         </Field>
         {gs.element_order === 2 && gs.element_type === 'hexahedral' && <Toggle checked={gs.serendipity} onChange={(v) => updateGlobal({ serendipity: v })} label="Serendipity (20-node hex)" hint="Off: 27-node Lagrange elements" />}
+        {gs.element_type === 'hexahedral' && (
+          <Field label="Hex formulation" hint={`Written to the .inp as ${solverType(gs.element_order === 2 ? 'C3D20' : 'C3D8', gs.hex_formulation ?? 'default')}. Wedges (C3D6 / C3D15) and tets have one formulation in CalculiX.`}>
+            <Select value={HEX_FORMULATION_OPTIONS[gs.element_order].some((o) => o.value === gs.hex_formulation) ? gs.hex_formulation! : 'default'} onChange={(v) => updateGlobal({ hex_formulation: v })} options={HEX_FORMULATION_OPTIONS[gs.element_order]} />
+          </Field>
+        )}
         {gs.element_type === 'hexahedral' && <div className="text-[11.5px] text-fg-4 bg-bg-1 border border-line-1 rounded-md p-2">Hexahedra are created by subdividing a tetrahedral mesh (4 hexes per tet). Robust on any CAD, but element quality is lower than a swept/mapped hex mesh.</div>}
       </Collapsible>
       <Collapsible title="Sizing">
@@ -740,11 +777,14 @@ function MeshPanel({ id }: { id: string }) {
   const m = useWorkspace((s) => s.meshes.find((x) => x.id === id))
   const projectId = useWorkspace((s) => s.projectId)
   const activeMeshId = useWorkspace((s) => s.activeMeshId)
-  const { openMesh, deleteMesh, renameMesh, setDock, setDisplay } = useWorkspace.getState()
+  const { openMesh, deleteMesh, renameMesh, setDock, setDisplay, generateMesh } = useWorkspace.getState()
   const display = useWorkspace((s) => s.display)
   const currentHash = useWorkspace((s) => s.project?.geometry?.hash)
+  const settings = useWorkspace((s) => s.settings)
+  const busy = useWorkspace(isBusy)
   const [name, setName] = useState(m?.name ?? '')
   useEffect(() => setName(m?.name ?? ''), [m?.name])
+  const stale = useMemo(() => (m ? meshStaleness(m, currentHash, settings) : null), [m, currentHash, settings])
   if (!m || !projectId) return <GlobalPanel />
   const gs = m.settings.global_settings
   const sicn = m.quality.find((q) => q.name === 'element_quality') ?? m.quality.find((q) => q.name === 'sicn')
@@ -754,8 +794,12 @@ function MeshPanel({ id }: { id: string }) {
         actions={<button className="icon-btn hover:text-danger" title="Delete mesh" onClick={() => { if (confirm(`Delete mesh "${m.name}"?`)) void deleteMesh(m.id) }}><Trash2 size={13} /></button>} />
       <div className="flex flex-col gap-3">
         {activeMeshId !== m.id && <button className="btn-primary w-full" onClick={() => openMesh(m.id)}>Show in viewport</button>}
-        {m.geometry_hash && currentHash && m.geometry_hash !== currentHash && (
-          <div className="flex items-center gap-2 p-2 rounded-md bg-warning-soft border border-warning/30 text-[12px]"><AlertTriangle size={13} className="text-warning shrink-0" />Made from an earlier version of the geometry (it was replaced or re-healed since).</div>
+        {stale?.outOfDate && (
+          <div className="flex flex-col gap-1.5 p-2 rounded-md bg-warning-soft border border-warning/30 text-[12px]" data-testid="mesh-out-of-date">
+            <div className="flex items-center gap-2 font-medium"><AlertTriangle size={13} className="text-warning shrink-0" />Out of date</div>
+            <ul className="flex flex-col gap-0.5 pl-5 list-disc text-fg-2">{stale.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
+            <button className="btn-secondary btn-sm self-start" disabled={busy} title="Generate a new mesh with the current geometry and settings" onClick={() => void generateMesh()}><RefreshCw size={12} /> Regenerate</button>
+          </div>
         )}
         <Field label="Name"><TextField value={name} onChange={setName} onEnter={() => name.trim() && renameMesh(m.id, name.trim())} onBlur={() => name.trim() && name.trim() !== m.name && renameMesh(m.id, name.trim())} /></Field>
         <div className="grid grid-cols-2 gap-3">
