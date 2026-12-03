@@ -128,6 +128,7 @@ print(json.dumps(geometry_hash((SAMPLES / "housing.step").read_bytes(), d)))`, s
   const pdeck = readFileSync(join(pm.out, 'mesh.inp'), 'utf8')
   const { gmsh } = await newGmsh()
   const r = runMesh(gmsh, { filename: 'housing.step', source: sample('housing.step'), settings: { ...settings, global_settings: { ...settings.global_settings, threads: 1 } }, mode: 'mesh', bodyNames: {}, meshName: 't' }, quiet) as Mesh
-  const keywords = (d: string) => d.split('\n').filter((l) => l.startsWith('*') && !l.startsWith('*ELEMENT') && !l.startsWith('*HEADING') || l.startsWith('TIE'))
+  // (QUALITY_* sets depend on element quality, which differs between the native and the WASM mesher)
+  const keywords = (d: string) => d.split('\n').filter((l) => l.startsWith('*') && !l.startsWith('*ELEMENT') && !l.startsWith('*HEADING') && !l.startsWith('*ELSET, ELSET=QUALITY_') || l.startsWith('TIE'))
   assert.deepEqual(keywords(r.inp.join('')), keywords(pdeck))
 })
