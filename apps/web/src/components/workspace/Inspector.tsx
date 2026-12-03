@@ -1,10 +1,11 @@
 import { Download, Layers, Loader2, Ruler, Tag, Trash2, Crosshair, RefreshCw, Hexagon, AlertTriangle, Sparkles, Upload, Pencil, GitCompareArrows, Scissors, Eye } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, isLocal } from '../../lib/api'
 import { ENTITY_LABEL, ENTITY_PLURAL, fmtBytes, fmtCredits, fmtDuration, fmtInt, fmtNum, timeAgo } from '../../lib/format'
 import type { EntityRef, GlobalMeshSettings, HexFormulation, GeometryTopology, HealingSettings, InflationControl, LengthUnit, NamedSelection, RefinementRegion, SizingControl, SplitOperation } from '../../lib/types'
 import { DEFAULT_HEALING } from '../../lib/types'
-import { displayBodyName, operationsPending, useWorkspace } from '../../store/workspace'
+import { meshStaleness } from '../../lib/meshStatus'
+import { displayBodyName, isBusy, operationsPending, useWorkspace } from '../../store/workspace'
 import { sectionPlane, unit } from '../../lib/plane'
 import { solverType } from '../../engine/elements'
 import { Badge, Collapsible, Field, NumberField, Row, Segmented, Select, Slider, Stat, TextField, Toggle } from '../ui'
@@ -717,11 +718,14 @@ function MeshPanel({ id }: { id: string }) {
   const m = useWorkspace((s) => s.meshes.find((x) => x.id === id))
   const projectId = useWorkspace((s) => s.projectId)
   const activeMeshId = useWorkspace((s) => s.activeMeshId)
-  const { openMesh, deleteMesh, renameMesh, setDock, setDisplay } = useWorkspace.getState()
+  const { openMesh, deleteMesh, renameMesh, setDock, setDisplay, generateMesh } = useWorkspace.getState()
   const display = useWorkspace((s) => s.display)
   const currentHash = useWorkspace((s) => s.project?.geometry?.hash)
+  const settings = useWorkspace((s) => s.settings)
+  const busy = useWorkspace(isBusy)
   const [name, setName] = useState(m?.name ?? '')
   useEffect(() => setName(m?.name ?? ''), [m?.name])
+  const stale = useMemo(() => (m ? meshStaleness(m, currentHash, settings) : null), [m, currentHash, settings])
   if (!m || !projectId) return <GlobalPanel />
   const gs = m.settings.global_settings
   const sicn = m.quality.find((q) => q.name === 'element_quality') ?? m.quality.find((q) => q.name === 'sicn')
@@ -731,8 +735,12 @@ function MeshPanel({ id }: { id: string }) {
         actions={<button className="icon-btn hover:text-danger" title="Delete mesh" onClick={() => { if (confirm(`Delete mesh "${m.name}"?`)) void deleteMesh(m.id) }}><Trash2 size={13} /></button>} />
       <div className="flex flex-col gap-3">
         {activeMeshId !== m.id && <button className="btn-primary w-full" onClick={() => openMesh(m.id)}>Show in viewport</button>}
-        {m.geometry_hash && currentHash && m.geometry_hash !== currentHash && (
-          <div className="flex items-center gap-2 p-2 rounded-md bg-warning-soft border border-warning/30 text-[12px]"><AlertTriangle size={13} className="text-warning shrink-0" />Made from an earlier version of the geometry (it was replaced or re-healed since).</div>
+        {stale?.outOfDate && (
+          <div className="flex flex-col gap-1.5 p-2 rounded-md bg-warning-soft border border-warning/30 text-[12px]" data-testid="mesh-out-of-date">
+            <div className="flex items-center gap-2 font-medium"><AlertTriangle size={13} className="text-warning shrink-0" />Out of date</div>
+            <ul className="flex flex-col gap-0.5 pl-5 list-disc text-fg-2">{stale.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
+            <button className="btn-secondary btn-sm self-start" disabled={busy} title="Generate a new mesh with the current geometry and settings" onClick={() => void generateMesh()}><RefreshCw size={12} /> Regenerate</button>
+          </div>
         )}
         <Field label="Name"><TextField value={name} onChange={setName} onEnter={() => name.trim() && renameMesh(m.id, name.trim())} onBlur={() => name.trim() && name.trim() !== m.name && renameMesh(m.id, name.trim())} /></Field>
         <div className="grid grid-cols-2 gap-3">
