@@ -37,6 +37,14 @@ Change this file only from the coordinating thread (integration branch `claude/p
   originating system) so bytes are stable.
 * `manifest.json` follows the schema in EXECUTION_PLAN §2.1 and `manifest.schema.json` (owned by 1A).
 
+### Manifest truth conventions (the geometry oracle assumes these)
+
+* `area` is the sum of body areas (a face shared by two bodies is counted twice).
+* `centroid` is volume-weighted over all bodies; `inertia_unit_density` is the 3×3 tensor about that combined centroid
+  at density 1 (mm⁵); masses use 7850 (steel) and 2700 (aluminium) kg/m³.
+* `interfaces`: list of `{kind: contact|overlap, tied: bool, area, volume, bodies: [locator, locator]}`.
+* `remap`: `{counts: {kept, remapped, unmatched, ambiguous}, items: [{owner_name, dim?, status | [allowed statuses]}]}`.
+
 ### Locator format (used by manifest, settings files and every suite)
 
 ```jsonc
