@@ -35,6 +35,17 @@ def scrub_paths(text: str) -> str:
     return re.sub(r"(?<![\w])/(?:[\w.\-]+/)+([\w.\-]+)", r"\1", text)
 
 
+
+def exit_message(kind: str, rc: int) -> str:
+    """What to tell the user when a worker died without reporting an error. A negative code is the signal that killed
+    the process: the geometry kernel (OpenCASCADE / gmsh) crashed rather than rejecting the input (F-6)."""
+    if rc < 0:
+        if kind == "geometry":
+            return (f"The geometry kernel crashed while reading the file (signal {-rc}). The file may be corrupt or use "
+                    "a variant mesh0 cannot read; try exporting it again, preferably as STEP.")
+        return f"The meshing engine crashed (signal {-rc}). Try other mesh settings, or simplify the geometry."
+    return f"Worker exited with code {rc}"
+
 class JobManager:
     def __init__(self) -> None:
         self.jobs: dict[str, Job] = {}
@@ -248,7 +259,7 @@ class JobManager:
                 job.message = "Timed out"
             elif rc != 0 or job.error:
                 job.status = "failed"
-                job.error = job.error or f"Worker exited with code {rc}"
+                job.error = job.error or exit_message(job.kind, rc)
                 job.message = "Failed"
                 self._log(job, job.error, "error")
                 if job.kind == "mesh":

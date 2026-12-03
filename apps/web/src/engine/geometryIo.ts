@@ -26,10 +26,12 @@ export function initGmsh(gmsh: Gmsh, threads = 1, verbosity = 4): void {
 }
 
 export function applyHealingOptions(gmsh: Gmsh, h: HealingSettings): void {
-  const on = h.enabled ? 1 : 0
-  gmsh.option.setNumber('Geometry.OCCFixDegenerated', on && Number(h.fix_degenerated))
-  gmsh.option.setNumber('Geometry.OCCFixSmallEdges', on && Number(h.fix_small_edges))
-  gmsh.option.setNumber('Geometry.OCCFixSmallFaces', on && Number(h.fix_small_faces))
+  // No import-time ShapeFix: with OCCFix* on, gmsh runs ShapeFix inside importShapes even when the transfer is empty
+  // (an IGES with an invalid units flag), dereferences a null shape and kills the engine (F-6). The explicit
+  // healShapes pass in loadGeometry applies the same fixes after a successful import.
+  gmsh.option.setNumber('Geometry.OCCFixDegenerated', 0)
+  gmsh.option.setNumber('Geometry.OCCFixSmallEdges', 0)
+  gmsh.option.setNumber('Geometry.OCCFixSmallFaces', 0)
   // Sewing at import time merges the faces of touching bodies into one shell and silently drops the solids of
   // multi-body files, so sewing / solid creation is only applied as a fallback for surface-only input.
   gmsh.option.setNumber('Geometry.OCCSewFaces', 0)
@@ -92,6 +94,59 @@ function fmtG(x: number): string {
   return String(Number(x.toPrecision(6)))
 }
 
+export const NO_GEOMETRY = 'No geometry could be read from this file: OpenCASCADE transferred no shapes. The file may be corrupt, '
+  + 'truncated or written in a variant mesh0 cannot read.'
+
+/** Sewing tolerances to try, in order, for surface-only input: the healing tolerance, then 1e-7, 1e-6 and 1e-5 of the
+ * model diagonal. Trimmed-surface IGES (F-7) leaves gaps far wider than the 1e-8 default. Twin of geometry_io.sew_ladder. */
+export function sewLadder(base: number, diag: number): number[] {
+  const out: number[] = []
+  for (const r of [base, 1e-7 * diag, 1e-6 * diag, 1e-5 * diag]) {
+    const t = Math.max(r, base)
+    if (!out.length || t > out[out.length - 1] * (1 + 1e-9)) out.push(t)
+  }
+  return out
+}
+
+/** importShapes, from a rewritten copy when the IGES units had to be fixed (see igesUnits); throws when nothing was
+ * transferred. Twin of geometry_io._import_cad. */
+function importCad(gmsh: Gmsh, path: string, ext: string, fixed: Uint8Array | null): void {
+  const importPath = fixed ? `${path}.units-mm${ext}` : path
+  if (fixed) gmsh.FS.writeFile(importPath, fixed)
+  try {
+    gmsh.model.occ.importShapes(importPath, false)
+  } finally {
+    if (importPath !== path) gmsh.FS.unlink(importPath)
+  }
+  gmsh.model.occ.synchronize()
+  if (![0, 1, 2, 3].some((d) => entities(gmsh, d).length)) throw new Error(NO_GEOMETRY)
+}
+
+function heal(gmsh: Gmsh, h: HealingSettings, tolerance: number, surfaceOnly: boolean): void {
+  gmsh.model.occ.healShapes([], tolerance, h.fix_degenerated, h.fix_small_edges, h.fix_small_faces, h.sew_faces && surfaceOnly, h.make_solids && surfaceOnly)
+  gmsh.model.occ.synchronize()
+}
+
+/** Surface-only input that the healing tolerance did not close: sew and make solids with the larger tolerances of
+ * sewLadder until a solid forms; records the tolerance in notes.sew_tolerance and a warning. When no tolerance closes
+ * it (an open box), restore() re-imports the file so its faces stay exactly as the healing tolerance left them.
+ * Twin of geometry_io._sew_surfaces. */
+function sewSurfaces(gmsh: Gmsh, base: number, units: string, notes: ImportNotes, restore: () => void, emit: Emitter): void {
+  const ladder = sewLadder(base, modelBbox(gmsh).diag)
+  for (const t of ladder.slice(1)) {
+    gmsh.model.occ.healShapes([], t, false, false, false, true, true)
+    gmsh.model.occ.synchronize()
+    if (entities(gmsh, 3).length) {
+      notes.sew_tolerance = t
+      emit.log(`Sewed surfaces into solids at tolerance ${fmtG(t)} ${units}`)
+      notes.warnings.push(`Surfaces were sewn into solid bodies during healing (sewing tolerance ${fmtG(t)} ${units}).`)
+      return
+    }
+  }
+  if (ladder.length > 1) restore()
+  notes.warnings.push(`Surfaces could not be sewn into a closed solid (tried sewing tolerances up to ${fmtG(ladder[ladder.length - 1])} ${units}).`)
+}
+
 /** [volume, cx, cy, cz] of a solid: finds a body again after merging / fragmenting renumbered it. */
 export type Fingerprint = number[]
 export type InterferencePair =
@@ -100,7 +155,7 @@ export type InterferencePair =
   | { kind: 'gap'; a: number; b: number; distance: number; point_a: number[]; point_b: number[] }
 export interface Interference { pairs: InterferencePair[]; bodies: Record<number, { full: Fingerprint; pieces: Fingerprint[] }> }
 
-export interface ImportNotes { format: string; warnings: string[]; source_kind: 'cad' | 'mesh'; fragmented?: boolean; classified_faces?: number; interference?: Interference; operations: OperationStatus[]; groups?: GroupPart[]; ties?: Tie[] }
+export interface ImportNotes { format: string; warnings: string[]; source_kind: 'cad' | 'mesh'; fragmented?: boolean; classified_faces?: number; sew_tolerance?: number; interference?: Interference; operations: OperationStatus[]; groups?: GroupPart[]; ties?: Tie[] }
 
 /** Import CAD or mesh geometry (already written to `path` in gmsh's MEMFS) into the current model and replay the
  * geometry operations; notes.operations holds one status per operation (see operations.ts).
@@ -123,18 +178,27 @@ export function loadGeometry(gmsh: Gmsh, path: string, healing: HealingSettings,
     // scale at import (a similarity transform: planes, cylinders, ... stay analytic, unlike occ.dilate);
     // healing and the small-feature checks then work in model units
     gmsh.option.setNumber('Geometry.OCCScaling', scale)
-    gmsh.model.occ.importShapes(path, false)
-    gmsh.model.occ.synchronize()
+    const fixed = ext === '.iges' || ext === '.igs' ? igesUnits(gmsh.FS.readFile(path) as Uint8Array) : null
+    if (fixed) notes.warnings.push(...fixed.warnings)
+    importCad(gmsh, path, ext, fixed?.fixed ?? null)
     if (scaled) emit.log(`Scaled geometry by ${scale} (${source} -> ${units})`)
     const nvol = entities(gmsh, 3).length
     if (healing.enabled) {
       // ShapeFix pass. Sewing + solid creation only when the file carries no solids (IGES, surface-only STEP):
       // on solid models it would merge touching bodies.
       const surfaceOnly = nvol === 0 && entities(gmsh, 2).length > 0
-      gmsh.model.occ.healShapes([], healing.tolerance > 0 ? healing.tolerance : 1e-8, healing.fix_degenerated, healing.fix_small_edges,
-        healing.fix_small_faces, healing.sew_faces && surfaceOnly, healing.make_solids && surfaceOnly)
-      gmsh.model.occ.synchronize()
-      if (surfaceOnly && entities(gmsh, 3).length) notes.warnings.push('Surfaces were sewn into solid bodies during healing.')
+      const base = healing.tolerance > 0 ? healing.tolerance : 1e-8
+      heal(gmsh, healing, base, surfaceOnly)
+      if (surfaceOnly && healing.sew_faces && healing.make_solids && !entities(gmsh, 3).length) {
+        sewSurfaces(gmsh, base, units, notes, () => {
+          gmsh.clear()
+          importCad(gmsh, path, ext, fixed?.fixed ?? null)
+          heal(gmsh, healing, base, surfaceOnly)
+        }, emit)
+      } else if (surfaceOnly && entities(gmsh, 3).length) {
+        notes.warnings.push(`Surfaces were sewn into solid bodies during healing (sewing tolerance ${fmtG(base)} ${units}).`)
+        notes.sew_tolerance = base
+      }
     }
     if (detectInterfaces && entities(gmsh, 3).length > 1) {
       // before removeAllDuplicates / fragment: both merge interfering bodies, which hides the overlap
@@ -395,10 +459,112 @@ export function entityName(gmsh: Gmsh, dim: number, tag: number, fallback: strin
   let name = ''
   try { name = gmsh.model.getEntityName(dim, tag).name || '' } catch { /* unnamed */ }
   name = (name.split('/').pop() ?? '').trim()
-  if (!name || name.toLowerCase().startsWith('open cascade step translator')) return fallback
+  if (!name || name.toLowerCase().startsWith('open cascade step translator') || OCC_SHAPE_TYPES.has(name)) return fallback
   return name
 }
 
+/** Labels OpenCASCADE gives unnamed shapes (the shape type). Not a name: an unnamed IGES compound's label even lands on
+ * the solid that sewing creates later (F05). Twin of geometry_io.OCC_SHAPE_TYPES. */
+const OCC_SHAPE_TYPES = new Set(['COMPOUND', 'COMPSOLID', 'SOLID', 'SHELL', 'FACE', 'WIRE', 'EDGE', 'VERTEX'])
+
 export function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
+}
+
+// IGES global section, parameters 14 (units flag) and 15 (units name). Flag 3 means "the name says".
+const IGES_UNIT_FLAGS: Record<number, string> = { 1: 'in', 2: 'mm', 4: 'ft', 5: 'mi', 6: 'm', 7: 'km', 8: 'mil', 9: 'um', 10: 'cm', 11: 'uin' }
+const IGES_UNIT_NAMES: Record<string, string> = {
+  IN: 'in', INCH: 'in', MM: 'mm', FT: 'ft', MI: 'mi', M: 'm', KM: 'km', MIL: 'mil', UM: 'um', MICRON: 'um', CM: 'cm', UIN: 'uin',
+}
+
+/** [value, start, end] of each global-section parameter; Hollerith strings (nH...) are unwrapped. The parameter and
+ * record delimiters are parameters 1 and 2 themselves (',' and ';' when empty). Twin of geometry_io._iges_params. */
+export function igesParams(g: string): [string, number, number][] | null {
+  let pd = ','
+  let rd = ';'
+  const m = /^\s*1H(.)/.exec(g)
+  if (m) pd = m[1]
+  const out: [string, number, number][] = []
+  const n = g.length
+  let i = 0
+  while (i <= n) {
+    const start = i
+    const h = /^\s*(\d+)H/.exec(g.slice(i))
+    let value: string
+    if (h) {
+      const j = i + h[0].length
+      const k = Number(h[1])
+      if (j + k > n) return null
+      value = g.slice(j, j + k)
+      i = j + k
+      while (i < n && g[i] === ' ') i++
+    } else {
+      const j = i
+      while (i < n && g[i] !== pd && g[i] !== rd) i++
+      value = g.slice(j, i).trim()
+    }
+    out.push([value, start, i])
+    if (out.length === 2 && value) rd = value
+    if (i >= n || g[i] === rd) break
+    if (g[i] !== pd) return null // not where a delimiter should be: not a global section we understand
+    i++
+  }
+  return out
+}
+
+/**
+ * Check the IGES global-section units flag. OpenCASCADE transfers nothing from a file whose units flag is invalid, and
+ * (with import-time ShapeFix) used to crash on that empty transfer (F-6). An invalid flag is taken as millimetres with
+ * a warning: the file is rewritten with flag 2 / "MM" so that the geometry still imports. Twin of geometry_io.iges_units.
+ */
+export function igesUnits(bytes: Uint8Array): { fixed: Uint8Array | null; unit: string | null; warnings: string[] } {
+  const none = { fixed: null, unit: null, warnings: [] }
+  const text = new TextDecoder('latin1').decode(bytes)
+  const lines = text.match(/[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$/g) ?? []
+  const gidx = lines.map((ln, k) => (ln.replace(/[\r\n]+$/, '').length >= 73 && ln[72] === 'G' ? k : -1)).filter((k) => k >= 0)
+  if (!gidx.length) return none
+  const g = gidx.map((k) => lines[k].slice(0, 72)).join('')
+  const params = igesParams(g)
+  if (!params || params.length < 14) return none
+  const flagText = params[13][0].trim()
+  const name = params.length > 14 ? params[14][0].trim().toUpperCase() : ''
+  let flag: number | null = flagText ? Math.trunc(Number(flagText)) : 1 // empty: the IGES default, inches
+  if (Number.isNaN(flag)) flag = null
+  const unit = flag === 3 ? IGES_UNIT_NAMES[name] ?? null : flag !== null ? IGES_UNIT_FLAGS[flag] ?? null : null
+  if (unit !== null) return { fixed: null, unit, warnings: [] }
+  const shown = flagText + (name ? ` ('${params[14][0].trim()}')` : '')
+  const warning = `The IGES file declares an invalid length unit (units flag ${shown}); its coordinates were read `
+    + 'as millimetres. Check the model size, or set the source unit.'
+  // replace parameters 14 and 15 and re-wrap the global section into 72-column records
+  const end15 = params.length > 14 ? params[14][2] : params[13][2]
+  const sep = params.length > 14 ? g[params[13][2]] : ''
+  const g2 = (g.slice(0, params[13][1]) + '2' + sep + '2HMM' + g.slice(end15)).replace(/ +$/, '')
+  const recs: string[] = []
+  for (let k = 0; k < g2.length; k += 72) recs.push(g2.slice(k, k + 72))
+  if (!recs.length) recs.push('')
+  const nl = lines[gidx[0]].endsWith('\r\n') ? '\r\n' : '\n'
+  const newG = recs.map((r, k) => `${r.padEnd(72)}G${String(k + 1).padStart(7, '0')}${nl}`)
+  const rest = [...lines.slice(0, gidx[0]), ...newG, ...lines.slice(gidx[gidx.length - 1] + 1)]
+  for (let k = rest.length - 1; k >= 0; k--) {
+    if (rest[k].length >= 73 && rest[k][72] === 'T') {
+      rest[k] = rest[k].replace(/G\s*\d{7}/, `G${String(newG.length).padStart(7, '0')}`)
+      break
+    }
+  }
+  const out = rest.join('')
+  const fixed = new Uint8Array(out.length)
+  for (let k = 0; k < out.length; k++) fixed[k] = out.charCodeAt(k) & 0xff
+  return { fixed, unit: null, warnings: [warning] }
+}
+
+/** A WebAssembly trap ("null function", "unreachable", "memory access out of bounds") means the kernel crashed rather
+ * than rejecting the input; say that instead of the trap text (F-6). Twin of jobs.exit_message for negative exit codes. */
+export function crashMessage(kind: string, e: unknown): string | null {
+  const trap = (typeof WebAssembly !== 'undefined' && e instanceof WebAssembly.RuntimeError) || (e as Error | null)?.name === 'RuntimeError'
+  if (!trap) return null
+  if (kind === 'geometry') {
+    return 'The geometry kernel crashed while reading the file. The file may be corrupt or use a variant mesh0 cannot read; '
+      + 'try exporting it again, preferably as STEP.'
+  }
+  return 'The meshing engine crashed. Try other mesh settings, or simplify the geometry.'
 }
