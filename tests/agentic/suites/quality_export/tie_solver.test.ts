@@ -167,13 +167,13 @@ async function e02(mode: Mode, test: string): Promise<Rows> {
 }
 
 // `graded`: 'ccx' = tip deflection within tolerance, 'locks' = solver accepted + reaction balance only (explicit full
-// integration, recorded for comparison). C3D8I is asked for explicitly and stays an honest F-3 tracker until PR-23.
-const CANTILEVER: { key: string; type: string; global: Partial<MeshSettings['global_settings']>; graded: 'ccx' | 'locks' }[] = [
+// integration, recorded for comparison). `tol` overrides the manifest's per-type tolerance. C3D8I is asked for explicitly and stays an honest F-3 tracker until PR-23.
+const CANTILEVER: { key: string; type: string; global: Partial<MeshSettings['global_settings']>; graded: 'ccx' | 'locks'; tol?: number }[] = [
   { key: 'C3D10', type: 'C3D10', global: { element_type: 'tetrahedral', element_order: 2 }, graded: 'ccx' },
   { key: 'C3D20R', type: 'C3D20R', global: { element_type: 'hexahedral', element_order: 2, hex_formulation: 'default' }, graded: 'ccx' },
   { key: 'C3D8I', type: 'C3D8I', global: { element_type: 'hexahedral', element_order: 1, hex_formulation: 'incompatible' }, graded: 'ccx' },
   { key: 'C3D8', type: 'C3D8', global: { element_type: 'hexahedral', element_order: 1, hex_formulation: 'full' }, graded: 'locks' },
-  { key: 'hex_o1_default', type: 'C3D8', global: { element_type: 'hexahedral', element_order: 1, hex_formulation: 'default' }, graded: 'ccx' },
+  { key: 'hex_o1_default', type: 'C3D8', global: { element_type: 'hexahedral', element_order: 1, hex_formulation: 'default' }, graded: 'ccx', tol: 0.05 },
 ]
 
 async function a06(mode: Mode, test: string, c: (typeof CANTILEVER)[number]): Promise<Rows> {
@@ -187,7 +187,7 @@ async function a06(mode: Mode, test: string, c: (typeof CANTILEVER)[number]): Pr
   if (!mesh) return { [`${c.key}/solver.ccx`]: { feature: 'solver.ccx', o: { status: 'fail', expected: `${c.key} mesh`, actual: { status: job.status, error: job.error }, notes: 'blocked_by: mesh' } } }
   const v = await validateMesh(d, im.pid, mesh, `${test}`, { volume: e.truth.volume })
   const types = Object.keys(mesh.element_counts)
-  const tol = sol.tolerance_rel[c.type] ?? 0.05
+  const tol = c.tol ?? sol.tolerance_rel[c.type] ?? 0.05 // the default linear hex is graded at 5 %, not C3D8's 'locks' allowance
   const cc = await runOracle('ccx_check', {
     inp: v.files.inp, workdir: scratch(`${test}-ccx`),
     fixed: { locator: L.fixed_end }, load: { on: { locator: L.tip }, force: sol.load },
