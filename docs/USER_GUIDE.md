@@ -71,7 +71,8 @@ Click a card to colour the mesh by that metric; the worst 25 elements can be mar
 verdict. A FAIL must be fixed before solving; a WARN needs review. The mesh node in the outline gets a dot
 (amber for warn, red for fail), and a failing mesh raises a toast. *Show in viewport* colours each element
 green, amber or red by its worst gate. Exported `.inp` decks carry `QUALITY_FAIL` and `QUALITY_WARN` element
-sets so the elements can be found in the solver pre-processor. Statistics also list degrees of freedom
+sets so the elements can be found in the solver pre-processor. *Isolate flagged* shows only the elements that fail or warn a gate.
+Click any histogram bar to show only the elements in that bin (click it again, or *Show all*, to return). Statistics also list degrees of freedom
 (3 per node), and each metric card shows its standard deviation and 99.9th percentile tail.
 
 | Gate | FAIL | WARN |
