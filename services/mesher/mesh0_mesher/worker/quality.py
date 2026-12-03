@@ -32,6 +32,14 @@ ASPECT_HARD = 30.0
 ANGLE_LIMITS = {True: (5.0, 170.0), False: (10.0, 160.0)}  # simplex? -> (min, max)
 SHAPE_FACTOR_WARN = 1e-4
 SKEWNESS_WARN = 0.9
+# PR-10 (plan section 5): a near-degenerate element FAILs, not only an inverted one (C-6). No default tet mesh of the
+# corpus is below 0.0137; the D04 sliver triangle (3.3e-7) and the C02 subdivision hex (8.9e-4) are.
+SICN_FAIL = 0.01
+# wedges come only from inflation layers, which are thin by design (C-7): they warn above this edge ratio, no hard level
+LAYER_ASPECT_WARN = 100.0
+# the verdict is WARN only when more than this fraction of the elements warns (F-37: one borderline element flipped it);
+# under 2,000 elements that is any warned element. FAIL rules stay absolute.
+WARN_FRACTION = 0.0005
 NODE_TOL = 1e-9  # coincident-node tolerance as a fraction of the bounding-box diagonal
 # the worst-element list reports 1-based ids matching the .inp numbering
 BINS = 20
@@ -252,9 +260,34 @@ def simplex_mask(type_blocks: list[dict[str, Any]]) -> np.ndarray:
     return np.concatenate(parts) if parts else np.zeros(0, dtype=bool)
 
 
-def evaluate_gates(arrays: dict[str, np.ndarray], simplex: np.ndarray) -> tuple[np.ndarray, list[dict[str, Any]]]:
-    """Per-element gate status (0 pass, 1 warn, 2 fail) and one row per rule with its element count (spec 4.3)."""
+def _block_mask(type_blocks: list[dict[str, Any]], pred) -> np.ndarray:
+    parts = [np.full(len(b["tags"]), bool(pred(b))) for b in type_blocks]
+    return np.concatenate(parts) if parts else np.zeros(0, dtype=bool)
+
+
+def gate_masks(type_blocks: list[dict[str, Any]], order: int) -> dict[str, np.ndarray]:
+    """Element classes the gate rules need, per element in global order:
+    simplex (angle limits), layer (inflation-layer wedges: the only wedges mesh0 writes), volume (3D elements) and
+    jacobian (elements whose Jacobian metric is defined: everything but straight-sided simplices)."""
+    simplex = simplex_mask(type_blocks)
+    return {
+        "simplex": simplex,
+        "layer": _block_mask(type_blocks, lambda b: _FAMILY.get(b["gmsh_type"]) == "wedge"),
+        "volume": _block_mask(type_blocks, lambda b: _FAMILY.get(b["gmsh_type"]) in ("tet", "hex", "wedge", "pyr")),
+        "jacobian": (~simplex) | (order == 2),
+    }
+
+
+def evaluate_gates(arrays: dict[str, np.ndarray], simplex: np.ndarray, layer: np.ndarray | None = None,
+                   volume: np.ndarray | None = None, jacobian: np.ndarray | None = None) -> tuple[np.ndarray, list[dict[str, Any]]]:
+    """Per-element gate status (0 pass, 1 warn, 2 fail) and one row per rule with its element count (spec 4.3).
+    layer / volume / jacobian are the masks of `gate_masks` (default: no layer elements, nothing checked for
+    non-finite metrics)."""
     n = len(simplex)
+    none = np.zeros(n, dtype=bool)
+    layer = none if layer is None else np.asarray(layer, dtype=bool)
+    volume = none if volume is None else np.asarray(volume, dtype=bool)
+    jac_defined = none if jacobian is None else np.asarray(jacobian, dtype=bool)
 
     def arr(k: str) -> np.ndarray:
         a = arrays.get(k)
@@ -265,12 +298,16 @@ def evaluate_gates(arrays: dict[str, np.ndarray], simplex: np.ndarray) -> tuple[
         amin, amax, shape = arr("min_angle"), arr("max_angle"), arr("shape_factor")
         lo = np.where(simplex, ANGLE_LIMITS[True][0], ANGLE_LIMITS[False][0])
         hi = np.where(simplex, ANGLE_LIMITS[True][1], ANGLE_LIMITS[False][1])
+        aspect_warn = np.where(layer, LAYER_ASPECT_WARN, ASPECT_WARN)
         rules = [
             ("inverted", "Inverted or degenerate (SICN <= 0)", "fail", sicn <= 0),
+            ("sicn_fail", f"Near-degenerate (0 < SICN <= {SICN_FAIL:g})", "fail", (sicn > 0) & (sicn <= SICN_FAIL)),
+            ("non_finite", "Volume element with undefined SICN or Jacobian (NaN)", "fail",
+             volume & (~np.isfinite(sicn) | (jac_defined & ~np.isfinite(jac)))),
             ("jacobian_fail", f"Jacobian < {JACOBIAN_FAIL}", "fail", jac < JACOBIAN_FAIL),
             ("jacobian_warn", f"Jacobian < {JACOBIAN_WARN}", "warn", (jac >= JACOBIAN_FAIL) & (jac < JACOBIAN_WARN)),
-            ("aspect_warn", f"Edge ratio > {ASPECT_WARN:g}", "warn", aspect > ASPECT_WARN),
-            ("aspect_hard", f"Edge ratio > {ASPECT_HARD:g} (hard warning)", "warn", aspect > ASPECT_HARD),
+            ("aspect_warn", f"Edge ratio > {ASPECT_WARN:g} (> {LAYER_ASPECT_WARN:g} for inflation-layer wedges)", "warn", aspect > aspect_warn),
+            ("aspect_hard", f"Edge ratio > {ASPECT_HARD:g} (hard warning; not for inflation-layer wedges)", "warn", ~layer & (aspect > ASPECT_HARD)),
             ("min_angle_warn", "Min angle < 5 deg (tet, tri) / 10 deg (hex, wedge, quad)", "warn", amin < lo),
             ("max_angle_warn", "Max angle > 170 deg (tet, tri) / 160 deg (hex, wedge, quad)", "warn", amax > hi),
             ("shape_factor_warn", f"Tet shape factor < {SHAPE_FACTOR_WARN:g}", "warn", shape < SHAPE_FACTOR_WARN),
@@ -285,26 +322,101 @@ def evaluate_gates(arrays: dict[str, np.ndarray], simplex: np.ndarray) -> tuple[
     return status, rows
 
 
-def node_checks(coords: np.ndarray, conns: list[np.ndarray], diag: float) -> list[dict[str, Any]]:
-    """Mesh-level gate rows: nodes no element uses, and coincident nodes that were not merged."""
+# neighbour cells of a spatial hash (the cell size equals the tolerance, so a partner is at most one cell away)
+_NEIGHBOURS = np.array([(i, j, k) for i in (-1, 0, 1) for j in (-1, 0, 1) for k in (-1, 0, 1)], dtype=np.int64)
+
+
+def coincident_groups(coords: np.ndarray, tol: float) -> np.ndarray:
+    """Group id per node: nodes closer than `tol` (max-norm, chained) share a group, the smallest node index of the
+    group. A spatial hash with cell size `tol`, so nodes on either side of a cell boundary are still found."""
+    n = len(coords)
+    parent = np.arange(n, dtype=np.int64)
+    if n < 2:
+        return parent
+    cells = np.floor((coords - coords.min(axis=0)) / tol).astype(np.int64)
+
+    def key(c: np.ndarray) -> np.ndarray:
+        # wrapping hash of the cell: a collision only adds candidate pairs, which the distance test below rejects
+        with np.errstate(over="ignore"):
+            return (c[:, 0] * np.int64(73856093)) ^ (c[:, 1] * np.int64(19349663)) ^ (c[:, 2] * np.int64(83492791))
+    keys = key(cells)
+    order = np.argsort(keys, kind="stable")
+    sk = keys[order]
+    pairs_a, pairs_b = [], []
+    for off in _NEIGHBOURS:
+        if tuple(off) < (0, 0, 0):
+            continue  # each unordered cell pair once
+        nk = key(cells + off)
+        lo = np.searchsorted(sk, nk, side="left")
+        hi = np.searchsorted(sk, nk, side="right")
+        cnt = hi - lo
+        has = np.nonzero(cnt > 0)[0]
+        if not len(has):
+            continue
+        a = np.repeat(has, cnt[has])
+        starts = np.repeat(lo[has], cnt[has])
+        within = np.arange(len(a)) - np.repeat(np.cumsum(cnt[has]) - cnt[has], cnt[has])
+        b = order[starts + within]
+        keep = (a < b) if not off.any() else np.ones(len(a), dtype=bool)
+        a, b = a[keep], b[keep]
+        close = np.all(np.abs(coords[a] - coords[b]) <= tol, axis=1)
+        pairs_a.append(a[close])
+        pairs_b.append(b[close])
+    if not pairs_a:
+        return parent
+    a, b = np.concatenate(pairs_a), np.concatenate(pairs_b)
+    # union-find, iterated to a fixed point (pairs are few: only coincident nodes)
+    while len(a):
+        ra, rb = parent[a], parent[b]
+        lo_r, hi_r = np.minimum(ra, rb), np.maximum(ra, rb)
+        changed = lo_r != hi_r
+        if not changed.any():
+            break
+        np.minimum.at(parent, hi_r[changed], lo_r[changed])
+        while True:  # path compression
+            pp = parent[parent]
+            if np.array_equal(pp, parent):
+                break
+            parent = pp
+    return parent
+
+
+def node_checks(coords: np.ndarray, conns: list[np.ndarray], diag: float, tie_nodes: np.ndarray | None = None) -> list[dict[str, Any]]:
+    """Mesh-level gate rows: nodes no element uses, coincident nodes that were not merged, and (info) the coincident
+    nodes of tied interfaces, which are separate on purpose (*TIE joins them). A coincident group counts as tie nodes
+    when every node in it lies on a tie surface. tie_nodes: 0-based node indices on tie surfaces."""
     used = np.zeros(len(coords), dtype=bool)
     for c in conns:
         used[np.asarray(c, dtype=np.int64).ravel()] = True
     free = int(len(coords) - used.sum())
-    dup = 0
+    dup = tie = 0
     if len(coords):
-        tol = max(diag, 1e-300) * NODE_TOL
-        keys = np.floor(coords / tol + 0.5).astype(np.int64)
-        dup = int(len(keys) - len(np.unique(keys, axis=0)))
+        group = coincident_groups(coords, max(diag, 1e-300) * NODE_TOL)
+        size = np.bincount(group, minlength=len(coords))
+        if (size > 1).any():
+            on_tie = np.zeros(len(coords), dtype=bool)
+            if tie_nodes is not None and len(tie_nodes):
+                on_tie[np.asarray(tie_nodes, dtype=np.int64)] = True
+            all_tie = np.ones(len(coords), dtype=bool)
+            np.logical_and.at(all_tie, group, on_tie)
+            roots = np.nonzero(size > 1)[0]
+            dup = int(np.sum(size[roots][~all_tie[roots]] - 1))
+            tie = int(np.sum(size[roots][all_tie[roots]] - 1))
     return [
         {"id": "free_nodes", "label": "Free nodes (not used by any element)", "level": "fail", "count": free, "unit": "nodes"},
         {"id": "duplicate_nodes", "label": "Coincident unmerged nodes", "level": "fail", "count": dup, "unit": "nodes"},
+        {"id": "tie_nodes", "label": "Coincident nodes on tied surfaces (joined by *TIE)", "level": "info", "count": tie, "unit": "nodes"},
     ]
 
 
 def gate_summary(status: np.ndarray, rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Verdict: FAIL on any failing element or fail-level row; WARN when more than WARN_FRACTION of the elements warn;
+    otherwise PASS (warnings below the threshold are still counted and reported)."""
     failed = int(np.sum(status == 2))
     warned = int(np.sum(status == 1))
+    n = int(len(status))
     any_fail = failed > 0 or any(r["count"] > 0 for r in rows if r["level"] == "fail")
-    verdict = "fail" if any_fail else "warn" if warned > 0 else "pass"
-    return {"verdict": verdict, "failed_elements": failed, "warned_elements": warned, "rules": rows}
+    over = warned > WARN_FRACTION * n
+    verdict = "fail" if any_fail else "warn" if over else "pass"
+    return {"verdict": verdict, "failed_elements": failed, "warned_elements": warned, "rules": rows,
+            "warn_fraction": WARN_FRACTION, "warnings_below_threshold": bool(warned > 0 and not over)}

@@ -21,7 +21,7 @@ from .binary import pack
 from .elements import CCX_SUPPORTED, FAMILY, GMSH_TYPES, PYRAMID_TYPES, WEDGE_QUADS, bilinear_centre_equation, diagonal_rotation, face_centre_equation, face_keys, hash_keys, hex_formulation_warning, solver_type, split_pyramids_centre, split_pyramids_quadratic, to_abaqus, unsupported_types
 from .geometry_io import init_gmsh, load_geometry, model_bbox
 from .inp_writer import renamed, write_inp
-from .quality import compute_metrics, evaluate_gates, gate_summary, node_checks, simplex_mask, summarize, worst_elements
+from .quality import compute_metrics, evaluate_gates, gate_masks, gate_summary, node_checks, summarize, worst_elements
 from .sizing import apply_global, build_fields, find_proximity, layer_heights, proximity_limit
 
 EXPORTS = {"inp": "mesh.inp", "msh": "mesh.msh", "vtk": "mesh.vtk", "unv": "mesh.unv", "bdf": "mesh.bdf"}
@@ -205,6 +205,22 @@ def _tie_surfaces(ties: list[dict[str, Any]], face_elements: dict[int, np.ndarra
     if out:
         ipc.log(f"Tied interfaces: {len(out)} *TIE between body groups")
     return out
+
+
+def _tie_nodes(ties: list[dict[str, Any]], lut: np.ndarray) -> np.ndarray:
+    """Compact ids (0-based) of the mesh nodes on both sides of every tied interface (faces with their boundary)."""
+    import gmsh
+
+    parts = []
+    for t in ties:
+        for f in list(t["faces_a"]) + list(t["faces_b"]):
+            try:
+                nt, _, _ = gmsh.model.mesh.getNodes(2, int(f), includeBoundary=True)
+            except Exception:
+                continue
+            ids = _ids(lut, nt)
+            parts.append(ids[ids >= 0])
+    return np.unique(np.concatenate(parts)) if parts else np.zeros(0, dtype=np.int64)
 
 
 def solver_name_warnings(names: dict[str, dict[str, str]], groups: dict[str, Any]) -> list[str]:
@@ -832,9 +848,7 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     type_names = np.concatenate([np.full(len(b["tags"]), b["ccx"]) for b in blocks])
     quality = summarize(arrays)
     worst = worst_elements(arrays, cent, type_names)
-    gate_status, gate_rows = evaluate_gates(arrays, simplex_mask(type_blocks))
-    gate_rows += node_checks(coords, [b["conn"] for b in blocks], diag)
-    gates = gate_summary(gate_status, gate_rows)
+    gate_status, gate_rows = evaluate_gates(arrays, **gate_masks(type_blocks, order))
 
     ipc.progress(80, "skin", "Extracting surface skin")
     skin, face_elements = _skin(blocks, dim, coords, lut)
@@ -901,6 +915,9 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         n_skip = sum(len(b["tags"]) for b in blocks if b["ccx"] in skipped)
         raise RuntimeError(f"The CalculiX deck would leave out {n_skip:,} element(s) of type {', '.join(skipped)}, which CalculiX cannot read.")
     ties = _tie_surfaces(notes.get("ties") or [], face_elements, groups, surfaces, dim, warnings)
+    # node gates after the ties are known: coincident nodes of tied surfaces are separate on purpose (F-1)
+    gate_rows += node_checks(coords, [b["conn"] for b in blocks], diag, _tie_nodes(notes.get("ties") or [], lut) if ties else None)
+    gates = gate_summary(gate_status, gate_rows)
     written = np.zeros(n_elem + 1, dtype=bool)
     for b, ib in zip(blocks, inp_blocks):
         if b["ccx"] in CCX_SUPPORTED:

@@ -908,7 +908,7 @@ function MeshPanel({ id }: { id: string }) {
           <Stat label="Elements" value={fmtInt(m.num_elements)} sub={Object.entries(m.element_counts).map(([k, v]) => `${k} ${fmtInt(v)}`).join(' · ')} />
           <Stat label="Nodes" value={fmtInt(m.num_nodes)} sub={gs.element_order === 2 ? 'quadratic' : 'linear'} />
           <Stat label="Min element quality" value={sicn ? fmtNum(sicn.min, 3) : '–'} sub={sicn ? `${fmtInt(sicn.below_threshold)} below ${sicn.threshold}` : ''} />
-          {m.gates && <Stat label="Quality gates" value={<Badge tone={VERDICT_TONE[m.gates.verdict]}>{VERDICT_LABEL[m.gates.verdict]}</Badge>} sub={m.gates.verdict === 'pass' ? 'spec 4.3 checks' : `${fmtInt(m.gates.failed_elements)} fail · ${fmtInt(m.gates.warned_elements)} warn`} />}
+          {m.gates && <Stat label="Quality gates" value={<Badge tone={VERDICT_TONE[m.gates.verdict]}>{VERDICT_LABEL[m.gates.verdict]}</Badge>} sub={m.gates.verdict === 'pass' ? (m.gates.warned_elements ? `${fmtInt(m.gates.warned_elements)} warn, below threshold` : 'spec 4.3 checks') : `${fmtInt(m.gates.failed_elements)} fail · ${fmtInt(m.gates.warned_elements)} warn`} />}
           {!!m.dof && <Stat label="Degrees of freedom" value={fmtInt(m.dof)} sub="3 per node" />}
           {isLocal ? <Stat label="Runtime" value={fmtDuration(m.wall_seconds)} sub={`meshing ${fmtDuration(m.mesh_seconds ?? 0)} · free`} /> : <Stat label="Cost" value={fmtCredits(m.cost_credits)} sub={m.metered_credits != null && m.cost_credits > m.metered_credits ? `min. applied · metered ${fmtCredits(m.metered_credits)}` : `${m.wall_seconds.toFixed(1)} s × ${m.cpu_cores} cores`} />}
         </div>

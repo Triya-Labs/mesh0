@@ -87,7 +87,7 @@ print(json.dumps({"status": status.tolist(), "summary": gate_summary(status, rul
   assert.deepEqual(summary, py.summary)
   assert.deepEqual(Array.from(g.status), [0, 2, 2, 1, 1, 1, 1, 1, 1, 1])
   assert.equal(summary.verdict, 'fail')
-  assert.deepEqual(nodes.map((r) => r.count), [1, 1]) // node 3 unused; nodes 1 and 2 coincide
+  assert.deepEqual(nodes.map((r) => r.count), [1, 1, 0]) // node 3 unused; nodes 1 and 2 coincide; no tie nodes
   assert.ok(Math.abs(percentile(sample, 99.9) - py.p[0]) < 1e-12 && Math.abs(percentile(sample, 0.1) - py.p[1]) < 1e-12)
   assert.deepEqual(Array.from(simplexMask([{ gmshType: 11, tags: [1, 2] }, { gmshType: 17, tags: [3] }])), [1, 1, 0])
 })
@@ -100,7 +100,7 @@ test('meshes carry gates, a gate buffer, DOF and QUALITY_ element sets', async (
   const { summary } = r
   assert.ok(summary.gates)
   assert.equal(summary.dof, 3 * summary.num_nodes)
-  assert.deepEqual(summary.gates.rules.map((x) => x.id), ['inverted', 'jacobian_fail', 'jacobian_warn', 'aspect_warn', 'aspect_hard', 'min_angle_warn', 'max_angle_warn', 'shape_factor_warn', 'skewness_warn', 'free_nodes', 'duplicate_nodes'])
+  assert.deepEqual(summary.gates.rules.map((x) => x.id), ['inverted', 'sicn_fail', 'non_finite', 'jacobian_fail', 'jacobian_warn', 'aspect_warn', 'aspect_hard', 'min_angle_warn', 'max_angle_warn', 'shape_factor_warn', 'skewness_warn', 'free_nodes', 'duplicate_nodes', 'tie_nodes'])
   assert.equal(summary.gates.rules.find((x) => x.id === 'free_nodes')!.count, 0)
   assert.equal(summary.gates.rules.find((x) => x.id === 'duplicate_nodes')!.count, 0)
   for (const q of summary.quality) assert.ok(Number.isFinite(q.std) && q.tail != null, q.name)

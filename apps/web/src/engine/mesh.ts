@@ -8,7 +8,7 @@ import { errorText, initGmsh, loadGeometry, modelBbox } from './geometryIo.ts'
 import { writeSource } from './geometry.ts'
 import { renamed, writeInp, type InpBlock } from './inpWriter.ts'
 import type { Tie } from './groups.ts'
-import { computeMetrics, evaluateGates, gateSummary, nodeChecks, simplexMask, summarize, worstElements, type MetricArrays } from './quality.ts'
+import { computeMetrics, evaluateGates, gateMasks, gateSummary, nodeChecks, summarize, worstElements, type MetricArrays } from './quality.ts'
 import { applyGlobal, buildFields, findProximity, layerHeights, proximityLimit, type ProximityPair, type Sizes } from './sizing.ts'
 
 export const EXPORTS = { inp: 'mesh.inp', msh: 'mesh.msh', vtk: 'mesh.vtk', unv: 'mesh.unv', bdf: 'mesh.bdf' } as const
@@ -473,6 +473,22 @@ function tieSurfaces(gmsh: Gmsh, ties: Tie[], faceElements: Map<number, [number,
   return out
 }
 
+/** Compact ids (0-based) of the mesh nodes on both sides of every tied interface (faces with their boundary). */
+function tieNodes(gmsh: Gmsh, ties: Tie[], lut: Int32Array): number[] {
+  const ids = new Set<number>()
+  for (const t of ties) {
+    for (const f of [...t.faces_a, ...t.faces_b]) {
+      let tags: ArrayLike<number>
+      try { tags = gmsh.model.mesh.getNodes(2, f, true, false).nodeTags } catch { continue }
+      for (const n of Array.from(tags)) {
+        const id = nodeId(lut, n)
+        if (id >= 0) ids.add(id)
+      }
+    }
+  }
+  return [...ids].sort((a, b) => a - b)
+}
+
 /** One warning listing the body and selection names the deck had to change (beyond case and spaces). */
 export function solverNameWarnings(names: Record<'elset' | 'nset' | 'surface', Map<string, string>>, groups: Pick<Groups, 'bodies' | 'selections'>): string[] {
   const changed: string[] = []
@@ -816,8 +832,7 @@ function run(gmsh: Gmsh, input: MeshInput, settingsIn: MeshSettings, warnings: s
   }
   const quality = summarize(arrays)
   const worst = worstElements(arrays, cent, typeNames)
-  const gate = evaluateGates(arrays, simplexMask(blocks.map((b) => ({ gmshType: b.gmshType, tags: b.tags }))))
-  const gates = gateSummary(gate.status, [...gate.rules, ...nodeChecks(coords, blocks.map((b) => b.conn), diag)])
+  const gate = evaluateGates(arrays, gateMasks(blocks.map((b) => ({ gmshType: b.gmshType, tags: b.tags })), order))
 
   emit.progress(80, 'skin', 'Extracting surface skin')
   const { skin: sk, faceElements } = skin(gmsh, blocks, dim, lut)
@@ -894,6 +909,8 @@ function run(gmsh: Gmsh, input: MeshInput, settingsIn: MeshSettings, warnings: s
     throw new Error(`The CalculiX deck would leave out ${nSkip.toLocaleString('en-US')} element(s) of type ${skipped.join(', ')}, which CalculiX cannot read.`)
   }
   const ties = tieSurfaces(gmsh, notes.ties ?? [], faceElements, groups, surfaces, dim, warnings, emit)
+  // node gates after the ties are known: coincident nodes of tied surfaces are separate on purpose (F-1)
+  const gates = gateSummary(gate.status, [...gate.rules, ...nodeChecks(coords, blocks.map((b) => b.conn), diag, ties.length ? tieNodes(gmsh, notes.ties ?? [], lut) : undefined)])
   const written = new Uint8Array(nElem + 1)
   for (const ib of inpBlocks) if (CCX_SUPPORTED.has(ib.ccx)) written.fill(1, ib.firstId, ib.firstId + ib.conn.length / ib.width)
   // elements that fail / warn the quality gates, ready to inspect in the solver pre-processor
