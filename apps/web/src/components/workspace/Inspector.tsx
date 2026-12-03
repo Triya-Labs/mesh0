@@ -398,8 +398,25 @@ function EntityPanel() {
         </>
       )}
       {selected.length === 2 && <MeasurePanel a={selected[0]} b={selected[1]} units={topology.units} />}
+      <SelectionTools hasFace={byDim[2] > 0} hasEdge={byDim[1] > 0} />
       <div className="mt-3 text-[11.5px] text-fg-4">Shift-click to extend the selection{selected.length === 1 ? ' (select two entities to measure between them)' : ''}. Create a control from it:</div>
       <QuickActions dims={[...new Set(selected.map((e) => e.dim))]} />
+    </div>
+  )
+}
+
+/** Expand / invert actions for the current selection (lib/selectionTools.ts). */
+function SelectionTools({ hasFace, hasEdge }: { hasFace: boolean; hasEdge: boolean }) {
+  const { expandSelection, invertSelection } = useWorkspace.getState()
+  return (
+    <div className="mt-3">
+      <div className="text-[11.5px] text-fg-4 mb-1">Expand selection</div>
+      <div className="flex flex-wrap gap-1.5">
+        <button className="btn-secondary btn-sm" disabled={!hasFace} title="Add faces that meet the selected faces tangentially (within 1°), repeatedly" onClick={() => expandSelection('tangent')}>Tangent chain</button>
+        <button className="btn-secondary btn-sm" disabled={!hasFace} title="Add cylinders, cones, spheres or tori with the same radius" onClick={() => expandSelection('radius')}>Same radius</button>
+        <button className="btn-secondary btn-sm" disabled={!hasFace && !hasEdge} title="Add faces with the same area or edges with the same length (within 0.5%)" onClick={() => expandSelection('size')}>{hasFace ? 'Same area' : 'Same length'}</button>
+        <button className="btn-secondary btn-sm" title="Select every visible entity of the current mode that is not selected" onClick={() => invertSelection()}>Invert</button>
+      </div>
     </div>
   )
 }

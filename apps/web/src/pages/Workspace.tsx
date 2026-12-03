@@ -132,6 +132,7 @@ function runShortcut(action: ShortcutAction): boolean {
     case 'mode-face': s.setSelectionMode('face'); return true
     case 'mode-edge': s.setSelectionMode('edge'); return true
     case 'mode-vertex': s.setSelectionMode('vertex'); return true
+    case 'select-other': s.selectOther(); return true
   }
 }
 

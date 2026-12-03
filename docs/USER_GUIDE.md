@@ -20,6 +20,19 @@ Selection filter in the floating toolbar or keys `1` body · `2` face · `3` edg
 Shift/Ctrl-click to extend, `Esc` to clear, click empty space to deselect. Hover shows the entity
 id top-right. `E` toggles feature edges, `X` toggles the section cut, `Q` toggles quality colouring.
 
+**Expand, invert and select other.** Right-click the viewport (without dragging) or use the buttons in the
+Inspector's selection panel:
+- *Tangent chain* adds every face that meets the selected faces tangentially (normals within 1° along the shared
+  edge), repeatedly, e.g. a boss, its fillet and the face the fillet runs into.
+- *Same radius* adds cylinders, cones, spheres or tori of the same type whose radius matches a selected face's
+  (relative 1e-4; for a torus the tube radius, so all fillets of one radius). Radii are measured on the display
+  tessellation.
+- *Same area* (faces, within 0.5 %) or *Same length* (edges, within 0.5 %).
+- *Invert* selects every visible entity of the current selection mode that was not selected.
+- *Select other* (`N`, with the cursor over the model) swaps the picked entity for the next one behind it along
+  the view ray, wrapping round, so a face hidden behind another can be picked without hiding bodies.
+Entities on hidden bodies are never added.
+
 ### Views and keys
 Press `?` (or the **?** button in the toolbar) for the full list of keyboard shortcuts.
 * **Fit**: `F` fits the selection (everything when nothing is selected), `A` fits everything. Double-click an
