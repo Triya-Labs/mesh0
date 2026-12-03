@@ -1,0 +1,39 @@
+{
+  "id": "mesh_controls/proximity/B01/on/server",
+  "expected": {
+    "cells_across": {
+      "thickness": ">= 2.25 (gap 1 / median wall edge)",
+      "slot": ">= 2.25 (gap 0.6 / median wall edge)"
+    },
+    "proximity_cells_across": 3
+  },
+  "actual": {
+    "gaps": [
+      {
+        "gap": "thickness",
+        "width": 1,
+        "wall_median_edge": [
+          0.5349,
+          0.5349
+        ],
+        "cells_across": 1.869
+      },
+      {
+        "gap": "slot",
+        "width": 0.6,
+        "wall_median_edge": [
+          0.5618,
+          0.5612
+        ],
+        "cells_across": 1.068
+      }
+    ],
+    "rays_crossed": [
+      {
+        "ray": "thickness",
+        "cells_crossed": 6
+      }
+    ]
+  },
+  "notes": "size floor on (default): min size = max(hmin, 0.5367 floor) caps proximity refinement"
+}

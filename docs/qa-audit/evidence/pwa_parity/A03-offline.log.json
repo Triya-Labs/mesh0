@@ -1,0 +1,33 @@
+{
+  "name": "A03-offline",
+  "at": "2026-12-03T15:09:11.659Z",
+  "url": "http://127.0.0.1:37079/",
+  "events": [],
+  "console": [],
+  "online": {
+    "import": {
+      "status": "failed",
+      "error": "gmshModelMeshGenerate: Impossible to mesh periodic surface 1",
+      "seconds": 1.7946770749999996
+    },
+    "mesh": {
+      "status": "not_run",
+      "error": null,
+      "seconds": 0
+    },
+    "export": {
+      "status": "not_run",
+      "error": null,
+      "seconds": 0,
+      "bytes": 0
+    },
+    "source_units": null,
+    "scale_applied": null,
+    "interfaces": null,
+    "gaps": null,
+    "small_features": null,
+    "warnings": null,
+    "gates": null,
+    "page_errors": []
+  }
+}

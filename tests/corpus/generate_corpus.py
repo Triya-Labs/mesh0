@@ -1,0 +1,1773 @@
+"""Deterministic synthetic CAD corpus for the mesh0 QA audit (docs/qa-audit/EXECUTION_PLAN.md section 2).
+
+    python3 tests/corpus/generate_corpus.py            # (re)write tests/corpus/{A..F}/, manifest.json
+    python3 tests/corpus/generate_corpus.py --check    # regenerate into a temp dir, compare sha256 with manifest.json
+    python3 tests/corpus/generate_corpus.py --only A01,C04 --out /tmp/x   # a subset into another directory
+
+Every geometry is built with gmsh's OpenCASCADE kernel from fixed parameters (no randomness), single-threaded, and
+written with normalised STEP / IGES headers so the bytes do not depend on the clock, the user or the file name.
+
+Ground truth in manifest.json is computed in closed form (massprops.py and the area formulas below), never read back
+from gmsh. Generation then re-imports every written file with OpenCASCADE and fails if gmsh's getMass /
+getCenterOfMass / getMatrixOfInertia, the topology counts, locators, measurements, gaps, small features or the remap
+design disagree with that truth beyond tolerance: a disagreement is reported, not absorbed into the truth.
+Units: millimetres; inertia for unit density (mm^5) about the centroid; mass in kg for steel 7850 and aluminium
+2700 kg/m^3.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import re
+import shutil
+import struct
+import sys
+import tempfile
+import zlib
+from pathlib import Path
+from typing import Any, Callable
+
+import gmsh
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+import massprops as mp  # noqa: E402
+from locate_exact import resolve as resolve_locator  # noqa: E402
+
+PI = math.pi
+DENSITY_KG_MM3 = {"steel": 7850e-9, "aluminium": 2700e-9}
+FIXED_STAMP = "2000-01-01T00:00:00"
+MAX_FILE_BYTES = 3 * 1024 * 1024
+MAX_TOTAL_BYTES = 15 * 1024 * 1024
+SMALL_FEATURE_FRACTION = 0.004  # HealingSettings.small_feature_fraction default
+GAP_TOLERANCE = 0.1             # HealingSettings.gap_tolerance default
+REMAP_CENTROID_TOL = 1e-3       # remap.py CENTROID_TOL (fraction of the model diagonal)
+REMAP_SIZE_TOL = 0.01           # remap.py SIZE_TOL
+IGES_SEW_TOL = 1e-4             # sewing tolerance that turns the corpus IGES back into its solid (cross-check only)
+
+DEFAULT_TOL = {"volume_rel": 1e-4, "area_rel": 1e-3, "centroid_abs_frac_diag": 1e-5, "inertia_rel": 1e-3,
+               "distance_abs": 1e-4, "angle_deg": 0.05, "mesh_volume_rel": {"order1": 0.03, "order2": 0.005}}
+DEFAULT_BUDGET = {"server": 30, "browser": 60}
+# generator cross-check tolerances (analytic vs OpenCASCADE on the written file): tighter than the audit tolerances
+XCHECK = {"volume_rel": 1e-7, "area_rel": 1e-6, "centroid_abs": 1e-7, "inertia_rel": 1e-6}
+
+
+# ================================================================================================
+# writers
+# ================================================================================================
+class Writer:
+    def __init__(self, out: Path):
+        self.out = out
+
+    def path(self, rel: str) -> Path:
+        p = self.out / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        return p
+
+    def step(self, rel: str, unit: str = "mm") -> str:
+        p = self.path(rel)
+        gmsh.write(str(p))
+        p.write_text(normalize_step(p.read_text(encoding="latin-1"), unit), encoding="latin-1", newline="\n")
+        return rel
+
+    def iges(self, rel: str) -> str:
+        p = self.path(rel)
+        gmsh.write(str(p))
+        p.write_text(normalize_iges(p.read_text(encoding="latin-1")), encoding="latin-1", newline="\n")
+        return rel
+
+    def brep(self, rel: str) -> str:
+        p = self.path(rel)
+        gmsh.write(str(p))
+        return rel
+
+    def stl(self, rel: str, size: float, curvature: int = 0) -> str:
+        """Binary STL of a 2D gmsh mesh (frontal-Delaunay, one thread, so the triangles are reproducible)."""
+        gmsh.option.setNumber("Mesh.MeshSizeMax", size)
+        gmsh.option.setNumber("Mesh.MeshSizeMin", 0)
+        gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", curvature)
+        gmsh.option.setNumber("Mesh.Algorithm", 6)
+        gmsh.option.setNumber("Mesh.Binary", 1)
+        gmsh.option.setNumber("Mesh.StlOneSolidPerSurface", 0)
+        gmsh.model.mesh.generate(2)
+        p = self.path(rel)
+        gmsh.write(str(p))
+        gmsh.model.mesh.clear()
+        p.write_bytes(normalize_stl(p.read_bytes()))
+        return rel
+
+    def raw(self, rel: str, data: bytes) -> str:
+        self.path(rel).write_bytes(data)
+        return rel
+
+
+def normalize_step(text: str, unit: str = "mm") -> str:
+    """Fixed FILE_NAME time stamp; optionally re-declare the length unit (the geometry must already be in that unit).
+
+    Inch files use the form CAD exporters write: a CONVERSION_BASED_UNIT('INCH') defined as 25.4 mm."""
+    text = re.sub(r"(FILE_NAME\('[^']*',')[^']*'", r"\g<1>" + FIXED_STAMP + "'", text, count=1)
+    if unit == "mm":
+        return text
+    pat = re.compile(r"#(\d+) = \( LENGTH_UNIT\(\) NAMED_UNIT\(\*\) SI_UNIT\(\.MILLI\.,\.METRE\.\) \);")
+    if not pat.search(text):
+        raise RuntimeError("STEP length unit entity not found")
+    # a multi-body file has one representation context (and length unit) per body: re-declare all of them
+    if unit == "m":
+        return pat.sub(lambda m: f"#{m.group(1)} = ( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT($,.METRE.) );", text)
+    if unit != "in":
+        raise ValueError(unit)
+    k = max(int(x) for x in re.findall(r"^#(\d+) =", text, re.M)) + 1
+    text = pat.sub(lambda m: f"#{m.group(1)} = ( CONVERSION_BASED_UNIT('INCH',#{k}) LENGTH_UNIT() NAMED_UNIT(#{k + 2}) );", text)
+    extra = (f"#{k} = LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#{k + 1});\n"
+             f"#{k + 1} = ( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.) );\n"
+             f"#{k + 2} = DIMENSIONAL_EXPONENTS(1.,0.,0.,0.,0.,0.,0.);\n")
+    return text.replace("ENDSEC;\nEND-ISO-10303-21;", extra + "ENDSEC;\nEND-ISO-10303-21;")
+
+
+def _holl(s: str) -> str:
+    return f"{len(s)}H{s}"
+
+
+def _iges_global_fields(g: str) -> list[str]:
+    fields, i, cur = [], 0, ""
+    while i < len(g):
+        m = re.match(r"(\d+)H", g[i:])
+        if m and cur == "":
+            n = int(m.group(1))
+            start = i + len(m.group(0))
+            cur = g[i:start + n]
+            i = start + n
+            continue
+        c = g[i]
+        if c in ",;":
+            fields.append(cur)
+            cur = ""
+            if c == ";":
+                break
+        else:
+            cur += c
+        i += 1
+    return fields
+
+
+def normalize_iges(text: str, units: tuple[int, str] | None = None) -> str:
+    """Rewrite the IGES global section with fixed file name, dates, author and organisation (and optionally a units
+    flag / name), re-wrapped to 72 columns, and fix the terminate record."""
+    lines = text.splitlines()
+    sec = {k: [ln for ln in lines if len(ln) >= 73 and ln[72] == k] for k in "SGDPT"}
+    f = _iges_global_fields("".join(ln[:72] for ln in sec["G"]))
+    f[3] = _holl("corpus.igs")
+    f[17] = _holl("20000101.000000")
+    f[20] = _holl("mesh0-qa")
+    f[21] = _holl("mesh0")
+    if len(f) > 24:
+        f[24] = _holl("20000101.000000")
+    if units:
+        f[13], f[14] = str(units[0]), _holl(units[1])
+    g = ",".join(f) + ";"
+    glines = [g[i:i + 72].ljust(72) + f"G{n + 1:7d}".replace(" ", "0") for n, i in enumerate(range(0, len(g), 72))]
+    t = f"S{len(sec['S']):07d}G{len(glines):07d}D{len(sec['D']):07d}P{len(sec['P']):07d}".ljust(72) + "T0000001"
+    return "\n".join(sec["S"] + glines + sec["D"] + sec["P"] + [t]) + "\n"
+
+
+def normalize_stl(data: bytes) -> bytes:
+    return b"mesh0 QA corpus".ljust(80, b" ") + data[80:]
+
+
+def stl_triangles(data: bytes) -> np.ndarray:
+    n = struct.unpack("<I", data[80:84])[0]
+    rec = np.frombuffer(data[84:84 + 50 * n], dtype=np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")]))
+    return rec["v"].astype(np.float64)
+
+
+def stl_volume_area(data: bytes) -> tuple[float, float]:
+    """Exact volume (divergence theorem) and area of the triangle soup as written (float32 vertices)."""
+    v = stl_triangles(data)
+    a, b, c = v[:, 0], v[:, 1], v[:, 2]
+    vol = float(np.sum(np.einsum("ij,ij->i", a, np.cross(b, c))) / 6.0)
+    area = float(np.sum(np.linalg.norm(np.cross(b - a, c - a), axis=1)) / 2.0)
+    return vol, area
+
+
+def stl_drop_triangle(data: bytes, index: int) -> bytes:
+    n = struct.unpack("<I", data[80:84])[0]
+    body = data[84:84 + 50 * n]
+    body = body[:50 * index] + body[50 * (index + 1):]
+    return data[:80] + struct.pack("<I", n - 1) + body
+
+
+def tiny_png() -> bytes:
+    """A valid 8x8 grey PNG (deterministic bytes)."""
+    def chunk(kind: bytes, payload: bytes) -> bytes:
+        return struct.pack(">I", len(payload)) + kind + payload + struct.pack(">I", zlib.crc32(kind + payload) & 0xFFFFFFFF)
+    raw = b"".join(b"\x00" + bytes(range(0, 256, 32)) for _ in range(8))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 8, 8, 8, 0, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+
+
+# ================================================================================================
+# helpers for entries
+# ================================================================================================
+def F(dim: int, point, normal=None) -> dict:
+    loc = {"dim": dim, "point": [float(v) for v in point]}
+    if normal is not None:
+        loc["normal"] = [float(v) for v in normal]
+    return loc
+
+
+def body_truth(m: mp.MP, locator: dict, area: float | None = None, name: str = "") -> dict:
+    d = {"name": name, "locator": locator, "volume": m.volume, "centroid": m.centroid, "inertia_unit_density": m.inertia}
+    if area is not None:
+        d["area"] = area
+    return d
+
+
+def mass_kg(volume_mm3: float) -> dict:
+    return {k: volume_mm3 * rho for k, rho in DENSITY_KG_MM3.items()}
+
+
+def entry(gid: str, slug: str, files: dict[str, str], *, bodies: list[dict], area: float | None, topology: dict | None,
+          topology_source: str = "analytic", features: list[str], locators: dict | None = None,
+          n_bodies: int | None = None, **extra: Any) -> dict:  # n_bodies -1: no body count (corrupt inputs)
+    """A manifest geometry, in the conventions of tests/agentic/README.md "Manifest truth conventions".
+
+    `bodies` holds the per-body truth of the processed model (default healing: conformal, duplicates removed); the
+    whole-model volume / centroid / inertia are their exact sum. Scalars without a meaningful value are left out (not
+    null), so the geometry oracle only grades what is known. `topology` counts of the processed model are also flattened
+    into truth.faces / edges / vertices, which the oracle grades."""
+    locators = locators or {}
+    tot = mp.total([b.pop("_mp") for b in bodies])
+    truth: dict[str, Any] = {} if n_bodies == -1 else {"bodies": len(bodies) if n_bodies is None else n_bodies}
+    if bodies:
+        truth.update(volume=tot.volume, centroid=tot.centroid, inertia_unit_density=tot.inertia, mass_kg=mass_kg(tot.volume))
+    if area is not None:
+        truth["area"] = area
+    bbox = extra.pop("bbox", None)
+    if bbox is not None:
+        truth["bbox"] = bbox
+    if topology:
+        truth.update({k: topology[k] for k in ("faces", "edges", "vertices")})
+    interfaces = []
+    for i in extra.pop("interfaces", []):
+        interfaces.append({"kind": i["kind"], "tied": bool(i.get("tied", False)), **{k: v for k, v in i.items() if k not in ("kind", "tied")},
+                           "bodies": [locators[i["a"]], locators[i["b"]]]})
+    gaps = extra.pop("gaps", [])
+    sf = extra.pop("small_features", {"items": [], "counts": {}})
+    sf = {**sf, "min": dict(sf["counts"]), "max": dict(sf["counts"])} if sf["counts"] else sf
+    truth.update({
+        "body_list": bodies,
+        "topology": topology,
+        "interfaces": interfaces,
+        "gaps": [{**g, "bodies": [locators[g["a"]], locators[g["b"]]]} for g in gaps if g["reported"]],
+        "gaps_not_reported": [g for g in gaps if not g["reported"]],
+        "small_features": sf,
+        "measurements": extra.pop("measurements", []),
+        "units": extra.pop("units", {"source_unit": None, "model_unit": "mm"}),
+        "remap": extra.pop("remap", None),
+        "truth_source": {"mass_properties": "analytic" if bodies else None, "area": "analytic" if area is not None else None,
+                         "topology": topology_source, **extra.pop("truth_source", {})},
+    })
+    for k in list(extra):
+        if k in ("selection_sets", "scenarios", "solver", "formats", "stl", "expect_import", "notes", "line_contacts"):
+            truth[k] = extra.pop(k)
+    e = {
+        "id": gid, "slug": slug, "tier": gid[0], "files": files, "source_unit": truth["units"]["source_unit"] or "mm",
+        "truth": truth, "locators": locators,
+        "tolerances": {**DEFAULT_TOL, **extra.pop("tolerances", {})},
+        "mesh_expect": {"should_mesh": True, "hex_sweepable": False, "proximity_rays": [], **extra.pop("mesh_expect", {})},
+        "budget_s": extra.pop("budget_s", DEFAULT_BUDGET),
+        "features": features,
+    }
+    if extra:
+        raise TypeError(f"{gid}: unknown fields {sorted(extra)}")
+    return e
+
+
+def B(m: mp.MP, locator: dict, area: float | None = None, name: str = "") -> dict:
+    d = body_truth(m, locator, area, name)
+    d["_mp"] = m
+    return d
+
+
+def topo(bodies: int, faces: int, edges: int, vertices: int) -> dict:
+    return {"bodies": bodies, "faces": faces, "edges": edges, "vertices": vertices}
+
+
+def model(name: str) -> Any:
+    gmsh.model.add(name)
+    return gmsh.model.occ
+
+
+def sync() -> None:
+    gmsh.model.occ.synchronize()
+
+
+def done() -> None:
+    gmsh.model.remove()
+
+
+# ================================================================================================
+# Tier A: analytical primitives
+# ================================================================================================
+def A01(w: Writer) -> dict:
+    occ = model("A01")
+    occ.addBox(0, 0, 0, 100, 100, 100)
+    sync()
+    files = {"step": w.step("A/A01_cube_100.step"), "brep": w.brep("A/A01_cube_100.brep")}
+    done()
+    m = mp.box(0, 0, 0, 100, 100, 100)
+    loc = {
+        "body": F(3, [50, 50, 50]),
+        "top": F(2, [50, 50, 100], [0, 0, 1]), "bottom": F(2, [50, 50, 0], [0, 0, -1]),
+        "xmax": F(2, [100, 50, 50], [1, 0, 0]), "xmin": F(2, [0, 50, 50], [-1, 0, 0]),
+        "ymin": F(2, [50, 0, 50], [0, -1, 0]), "ymax": F(2, [50, 100, 50], [0, 1, 0]),
+        "edge_x_y0_z0": F(1, [50, 0, 0]), "edge_z_x100_y100": F(1, [100, 100, 50]),
+        "vertex_origin": F(0, [0, 0, 0]), "vertex_far": F(0, [100, 100, 100]),
+    }
+    return entry("A01", "cube_100", files, bodies=[B(m, loc["body"], 6e4, "cube")], area=6e4, topology=topo(1, 6, 12, 8),
+                 bbox=[0, 0, 0, 100, 100, 100], locators=loc,
+                 measurements=[
+                     {"name": "top_to_bottom", "a": "top", "b": "bottom", "distance": 100.0, "angle_deg": 0.0},
+                     {"name": "top_to_xmax", "a": "top", "b": "xmax", "distance": 0.0, "angle_deg": 90.0},
+                     {"name": "edge_to_far_vertex", "a": "edge_x_y0_z0", "b": "vertex_far", "distance": math.sqrt(2) * 100, "angle_deg": None},
+                 ],
+                 scenarios={
+                     "split_mid": {"op": {"kind": "split", "body": "body", "point": [50, 50, 50], "normal": [0, 0, 1], "keep": "both"},
+                                   "expect": {"bodies": 2, "volumes": [5e5, 5e5], "shared_faces": 1}},
+                     "split_keep_positive": {"op": {"kind": "split", "body": "body", "point": [50, 50, 30], "normal": [0, 0, 1], "keep": "positive"},
+                                             "expect": {"bodies": 1, "volumes": [7e5]}},
+                     "sphere_of_influence": {"region": {"shape": "sphere", "center": [50, 50, 50], "radius": 20, "element_size": 2.0},
+                                             "expect": {"local_h_max_inside": 2.0 * 1.5}},
+                 },
+                 mesh_expect={"hex_sweepable": True},
+                 features=["import.step", "import.brep", "topology", "mass", "inertia", "measure.distance", "measure.angle",
+                           "split.plane", "mesh.tet", "mesh.hex", "mesh.shell", "mesh.region", "quality.verdict", "quality.dof",
+                           "quality.stats", "ui.histogram", "ui.stale", "ui.views", "ui.render_modes", "ui.node_mode", "export.inp"])
+
+
+def A02(w: Writer) -> dict:
+    r, h = 25.0, 100.0
+    occ = model("A02")
+    occ.addCylinder(0, 0, 0, 0, 0, h, r)
+    sync()
+    files = {"step": w.step("A/A02_cylinder_r25_h100.step")}
+    done()
+    m = mp.cylinder("z", 0, 0, r, 0, h)
+    area = 2 * PI * r * (r + h)
+    loc = {"body": F(3, [0, 0, 50]), "top": F(2, [0, 0, h], [0, 0, 1]), "bottom": F(2, [0, 0, 0], [0, 0, -1]),
+           "lateral": F(2, [0, -r, 50], [0, -1, 0])}
+    return entry("A02", "cylinder_r25_h100", files, bodies=[B(m, loc["body"], area, "cylinder")], area=area,
+                 topology=topo(1, 3, 3, 2), bbox=[-r, -r, 0, r, r, h], locators=loc,
+                 measurements=[{"name": "caps", "a": "top", "b": "bottom", "distance": h, "angle_deg": 0.0}],
+                 features=["import.step", "topology", "mass", "inertia", "mesh.tet", "mesh.curvature", "export.inp"])
+
+
+def A03(w: Writer) -> dict:
+    r = 50.0
+    occ = model("A03")
+    occ.addSphere(0, 0, 0, r)
+    sync()
+    files = {"step": w.step("A/A03_sphere_r50.step")}
+    done()
+    m = mp.sphere([0, 0, 0], r)
+    area = 4 * PI * r * r
+    loc = {"body": F(3, [0, 0, 0]), "surface": F(2, [r, 0, 0])}
+    return entry("A03", "sphere_r50", files, bodies=[B(m, loc["body"], area, "sphere")], area=area,
+                 topology=None, topology_source="occ", bbox=[-r, -r, -r, r, r, r], locators=loc,
+                 features=["import.step", "topology", "mass", "inertia", "mesh.tet", "mesh.curvature", "export.inp", "pwa.offline"])
+
+
+def A04(w: Writer) -> dict:
+    ri, ro, L = 20.0, 25.0, 200.0
+    occ = model("A04")
+    outer = occ.addCylinder(0, 0, 0, 0, 0, L, ro)
+    inner = occ.addCylinder(0, 0, -1, 0, 0, L + 2, ri)
+    occ.cut([(3, outer)], [(3, inner)])
+    sync()
+    files = {"step": w.step("A/A04_tube_ri20_ro25_l200.step")}
+    done()
+    m = mp.prism(mp.disc(0, 0, ro) - mp.disc(0, 0, ri), "z", 0, L)
+    area = 2 * PI * (ro + ri) * L + 2 * PI * (ro * ro - ri * ri)
+    loc = {"body": F(3, [0, -22.5, 100]), "outer": F(2, [0, -ro, 100], [0, -1, 0]), "inner": F(2, [0, -ri, 100], [0, 1, 0]),
+           "end_bottom": F(2, [0, -22.5, 0], [0, 0, -1]), "end_top": F(2, [0, -22.5, L], [0, 0, 1])}
+    return entry("A04", "tube_ri20_ro25_l200", files, bodies=[B(m, loc["body"], area, "tube")], area=area,
+                 topology=topo(1, 4, 6, 4), bbox=[-ro, -ro, 0, ro, ro, L], locators=loc,
+                 measurements=[{"name": "wall_thickness", "a": "outer", "b": "inner", "distance": ro - ri, "angle_deg": 0.0}],
+                 mesh_expect={"proximity_rays": [{"name": "wall", "origin": [0, -ro, 100], "direction": [0, 1, 0], "length": ro - ri}]},
+                 features=["import.step", "topology", "mass", "inertia", "mesh.tet", "mesh.proximity", "mesh.inflation", "export.inp"])
+
+
+def A05(w: Writer) -> dict:
+    R, r = 60.0, 10.0
+    occ = model("A05")
+    occ.addTorus(0, 0, 0, R, r)
+    sync()
+    files = {"step": w.step("A/A05_torus_R60_r10.step")}
+    done()
+    m = mp.torus_z([0, 0, 0], R, r)
+    area = 4 * PI * PI * R * r
+    loc = {"body": F(3, [R, 0, 0]), "surface": F(2, [R + r, 0, 0])}
+    return entry("A05", "torus_R60_r10", files, bodies=[B(m, loc["body"], area, "torus")], area=area,
+                 topology=None, topology_source="occ", bbox=[-R - r, -R - r, -r, R + r, R + r, r], locators=loc,
+                 features=["import.step", "topology", "mass", "inertia", "mesh.tet", "mesh.curvature", "export.inp"])
+
+
+def A06(w: Writer) -> dict:
+    L, b, h = 200.0, 20.0, 20.0
+    occ = model("A06")
+    occ.addBox(0, 0, 0, L, b, h)
+    sync()
+    files = {"step": w.step("A/A06_cantilever_200x20x20.step")}
+    done()
+    m = mp.box(0, 0, 0, L, b, h)
+    area = 2 * (L * b + L * h + b * h)
+    E, nu, P = 210000.0, 0.3, 1000.0
+    I = b * h ** 3 / 12
+    G = E / (2 * (1 + nu))
+    kappa = 10 * (1 + nu) / (12 + 11 * nu)  # Cowper's shear coefficient, rectangle
+    d_bend = P * L ** 3 / (3 * E * I)
+    d_shear = P * L / (kappa * G * b * h)
+    loc = {"body": F(3, [100, 10, 10]), "fixed_end": F(2, [0, 10, 10], [-1, 0, 0]), "tip": F(2, [L, 10, 10], [1, 0, 0]),
+           "top": F(2, [100, 10, h], [0, 0, 1]), "edge_top_front": F(1, [100, 0, h])}
+    return entry("A06", "cantilever_200x20x20", files, bodies=[B(m, loc["body"], area, "bar")], area=area,
+                 topology=topo(1, 6, 12, 8), bbox=[0, 0, 0, L, b, h], locators=loc,
+                 solver={"material": {"name": "steel", "E": E, "nu": nu, "density": 7.85e-9},
+                         "fixed": "fixed_end", "load_face": "tip", "load": [0, 0, -P],
+                         "tip_deflection": {"bending": d_bend, "shear": d_shear, "timoshenko": d_bend + d_shear,
+                                            "shear_coefficient": kappa},
+                         "tolerance_rel": {"C3D20R": 0.02, "C3D10": 0.03, "C3D8I": 0.03, "C3D8": 0.5},
+                         "notes": "C3D8 (full integration, linear) locks in bending: recorded, not graded strictly."},
+                 mesh_expect={"hex_sweepable": True},
+                 features=["import.step", "topology", "mass", "inertia", "mesh.tet", "mesh.hex", "mesh.sizing.body",
+                           "mesh.sizing.face", "mesh.sizing.edge", "mesh.inflation", "ui.presets", "export.inp",
+                           "export.hex_default", "solver.ccx", "pwa.offline"])
+
+
+# ================================================================================================
+# Tier B: thin walls and defeaturing
+# ================================================================================================
+def B01(w: Writer) -> dict:
+    occ = model("B01")
+    plate = occ.addBox(0, 0, 0, 120, 60, 1)
+    slot = occ.addBox(80, 15, -1, 0.6, 30, 3)
+    hole = occ.addCylinder(30, 30, -1, 0, 0, 3, 4)
+    occ.cut([(3, plate)], [(3, slot), (3, hole)])
+    sync()
+    files = {"step": w.step("B/B01_thin_plate_1mm_slot.step")}
+    done()
+    m = mp.box(0, 0, 0, 120, 60, 1) - mp.box(80, 15, 0, 0.6, 30, 1) - mp.cylinder("z", 30, 30, 4, 0, 1)
+    top = 7200 - 18 - 16 * PI
+    area = 2 * top + 1 * (360 + 61.2 + 8 * PI)
+    loc = {"body": F(3, [10, 10, 0.5]), "top": F(2, [10, 10, 1], [0, 0, 1]), "bottom": F(2, [10, 10, 0], [0, 0, -1]),
+           "slot_left": F(2, [80, 30, 0.5], [1, 0, 0]), "slot_right": F(2, [80.6, 30, 0.5], [-1, 0, 0]),
+           "hole": F(2, [26, 30, 0.5], [1, 0, 0])}
+    return entry("B01", "thin_plate_1mm_slot", files, bodies=[B(m, loc["body"], area, "plate")], area=area,
+                 topology=None, topology_source="occ", bbox=[0, 0, 0, 120, 60, 1], locators=loc,
+                 measurements=[{"name": "thickness", "a": "top", "b": "bottom", "distance": 1.0, "angle_deg": 0.0},
+                               {"name": "slot_width", "a": "slot_left", "b": "slot_right", "distance": 0.6, "angle_deg": 0.0}],
+                 mesh_expect={"proximity_rays": [
+                     {"name": "thickness", "origin": [10, 10, 0], "direction": [0, 0, 1], "length": 1.0},
+                     {"name": "slot_land_x", "origin": [80.6, 30, 0.5], "direction": [1, 0, 0], "length": 39.4},
+                 ], "proximity_cells": {"on_min": 3, "off_max": 2, "note": "cells across the 1 mm thickness with capture_proximity on (3 across) vs off"}},
+                 features=["import.step", "mass", "mesh.tet", "mesh.proximity", "mesh.shell", "measure.distance", "pwa.offline"])
+
+
+def B02(w: Writer) -> dict:
+    t = 1.5
+    occ = model("B02")
+    outer = occ.addBox(0, 0, 0, 80, 60, 40)
+    inner = occ.addBox(t, t, t, 80 - 2 * t, 60 - 2 * t, 40)
+    occ.cut([(3, outer)], [(3, inner)])
+    sync()
+    files = {"step": w.step("B/B02_shelled_box_1p5.step")}
+    done()
+    ix, iy, iz = 80 - 2 * t, 60 - 2 * t, 40 - t
+    m = mp.box(0, 0, 0, 80, 60, 40) - mp.box(t, t, t, ix, iy, iz)
+    area = 4800 + 2 * 80 * 40 + 2 * 60 * 40 + (4800 - ix * iy) + ix * iy + 2 * (ix + iy) * iz
+    loc = {"body": F(3, [40, 0.75, 20]), "outer_ymin": F(2, [40, 0, 20], [0, -1, 0]), "inner_ymin": F(2, [40, t, 20], [0, 1, 0]),
+           "outer_bottom": F(2, [40, 30, 0], [0, 0, -1]), "inner_bottom": F(2, [40, 30, t], [0, 0, 1]), "rim": F(2, [40, 0.75, 40], [0, 0, 1])}
+    return entry("B02", "shelled_box_1p5", files, bodies=[B(m, loc["body"], area, "shell")], area=area,
+                 topology=topo(1, 11, 24, 16), bbox=[0, 0, 0, 80, 60, 40], locators=loc,
+                 measurements=[{"name": "wall", "a": "outer_ymin", "b": "inner_ymin", "distance": t, "angle_deg": 0.0}],
+                 mesh_expect={"proximity_rays": [{"name": "wall", "origin": [40, 0, 20], "direction": [0, 1, 0], "length": t}]},
+                 features=["import.step", "mass", "mesh.tet", "mesh.proximity", "mesh.shell", "export.inp"])
+
+
+def _rule_small_features(diag: float, edges: list[tuple[str, float, dict]], faces: list[tuple[str, float, float, dict]]) -> dict:
+    """Small features as the documented rule (geometry_worker) classifies them: short edge if length < f*diag; small
+    face if area < (f*diag)^2, otherwise sliver if area / perimeter^2 < 0.006. Input values are analytic."""
+    thr = SMALL_FEATURE_FRACTION * diag
+    items = []
+    for name, length, loc in edges:
+        if 0 < length < thr:
+            items.append({"kind": "short_edge", "name": name, "at": loc, "value": length})
+    for name, area, perim, loc in faces:
+        if area < thr * thr:
+            items.append({"kind": "small_face", "name": name, "at": loc, "value": area})
+        elif area / (perim * perim) < 0.006:
+            items.append({"kind": "sliver_face", "name": name, "at": loc, "value": area / (perim * perim)})
+    counts: dict[str, int] = {}
+    for it in items:
+        counts[it["kind"]] = counts.get(it["kind"], 0) + 1
+    return {"fraction": SMALL_FEATURE_FRACTION, "threshold": thr, "items": items, "counts": counts,
+            "match": "items are smaller than the locator tolerance, so `at` is a point on the feature (not a locator): match a reported feature by kind and by the closest entity to `at` (exact distance below 1e-6 mm)"}
+
+
+def B03(w: Writer) -> dict:
+    a, r, c, s = 50.0, 0.2, 0.1, 0.05
+    occ = model("B03")
+    blk = occ.addBox(0, 0, 0, a, a, a)
+    step = occ.addBox(-1, -1, a - s, 11, a + 2, 1)
+    out, _ = occ.cut([(3, blk)], [(3, step)])
+    sync()
+    def edge_at(x, z):
+        for _, t in gmsh.model.getEntities(1):
+            b = gmsh.model.getBoundingBox(1, t)
+            if abs(b[0] - x) < 1e-6 and abs(b[3] - x) < 1e-6 and abs(b[2] - z) < 1e-6 and abs(b[5] - z) < 1e-6 and b[4] - b[1] > a - 1e-6:
+                return t
+        raise RuntimeError("edge not found")
+    e_fil, e_ch = edge_at(a, 0), edge_at(0, 0)
+    out = occ.fillet([out[0][1]], [e_fil], [r], removeVolume=True)
+    sync()
+    # chamfer: gmsh needs a reference face per edge; the bottom face (z = 0)
+    e_ch = edge_at(0, 0)
+    bottom = [t for _, t in gmsh.model.getEntities(2) if abs(gmsh.model.getBoundingBox(2, t)[5]) < 1e-6][0]
+    occ.chamfer([out[0][1]], [e_ch], [bottom], [c], removeVolume=True)
+    sync()
+    files = {"step": w.step("B/B03_block_tiny_fillet_chamfer.step")}
+    done()
+    m = (mp.box(0, 0, 0, a, a, a) - mp.box(0, 0, a - s, 10, a, s)
+         - mp.prism(mp.spandrel(a, 0, r, -1, 1), "y", 0, a)
+         - mp.prism(mp.right_triangle(0, 0, c, c, 1, 1), "y", 0, a))
+    area = (6 * a * a
+            + (-2 * r * a + PI / 2 * r * a - 2 * (1 - PI / 4) * r * r)
+            + (-2 * c * a + math.sqrt(2) * c * a - c * c)
+            + (-2 * 10 * s))
+    diag = math.sqrt(3) * a
+    arc = PI / 2 * r
+    sf = _rule_small_features(diag, [
+        ("riser_edge_y0", s, F(1, [10, 0, a - s / 2])), ("riser_edge_y50", s, F(1, [10, a, a - s / 2])),
+        ("fillet_arc_y0", arc, F(1, [a - r + r * math.cos(PI / 4), 0, r - r * math.sin(PI / 4)])),
+        ("fillet_arc_y50", arc, F(1, [a - r + r * math.cos(PI / 4), a, r - r * math.sin(PI / 4)])),
+        ("chamfer_edge_y0", c * math.sqrt(2), F(1, [c / 2, 0, c / 2])), ("chamfer_edge_y50", c * math.sqrt(2), F(1, [c / 2, a, c / 2])),
+    ], [
+        ("riser", a * s, 2 * (a + s), F(2, [10, 25, a - s / 2], [1, 0, 0])),
+        ("chamfer", math.sqrt(2) * c * a, 2 * (a + math.sqrt(2) * c), F(2, [c / 2, 25, c / 2])),
+        ("fillet", arc * a, 2 * (a + arc), F(2, [a - r + r * math.cos(PI / 4), 25, r - r * math.sin(PI / 4)])),
+    ])
+    loc = {"body": F(3, [25, 25, 25]), "top_high": F(2, [30, 25, a], [0, 0, 1]), "top_low": F(2, [5, 25, a - s], [0, 0, 1]),
+           }
+    return entry("B03", "block_tiny_fillet_chamfer", files, bodies=[B(m, loc["body"], area, "block")], area=area,
+                 topology=topo(1, 10, 24, 16), bbox=[0, 0, 0, a, a, a], locators=loc, small_features=sf,
+                 measurements=[{"name": "step_height", "a": "top_high", "b": "top_low", "distance": s, "angle_deg": 0.0}],
+                 mesh_expect={"size_floor": {"floor": SMALL_FEATURE_FRACTION * diag,
+                                             "note": "size_floor_from_defeature on: min element size >= floor away from explicit controls; off: elements resolve the 0.05 mm step"}},
+                 features=["import.step", "small_features", "healing", "mesh.tet", "mesh.size_floor", "quality.verdict",
+                           "export.quality_sets", "mesh.failure_retry"])
+
+
+def B04(w: Writer) -> dict:
+    occ = model("B04")
+    plate = occ.addBox(0, 0, 0, 80, 40, 5)
+    pin = occ.addCylinder(60, 20, -1, 0, 0, 7, 0.15)
+    notch = occ.addBox(20, 39.98, -1, 30, 1, 7)
+    step = occ.addBox(-1, -1, 4.98, 11, 42, 1)
+    occ.cut([(3, plate)], [(3, pin), (3, notch), (3, step)])
+    sync()
+    files = {"step": w.step("B/B04_plate_pinhole_sliver.step")}
+    done()
+    rp, nd, sd = 0.15, 0.02, 0.02
+    m = (mp.box(0, 0, 0, 80, 40, 5) - mp.cylinder("z", 60, 20, rp, 0, 5) - mp.box(20, 40 - nd, 0, 30, nd, 5)
+         - mp.box(0, 0, 5 - sd, 10, 40, sd))
+    area = (2 * (3200 - PI * rp * rp - 30 * nd) + (240 + 2 * nd) * 5 + 2 * PI * rp * 5
+            + (40 * sd - 40 * sd - 2 * 10 * sd))
+    diag = math.sqrt(80 ** 2 + 40 ** 2 + 5 ** 2)
+    sf = _rule_small_features(diag, [
+        ("notch_edge_x20_z0", nd, F(1, [20, 40 - nd / 2, 0])), ("notch_edge_x20_z5", nd, F(1, [20, 40 - nd / 2, 5])),
+        ("notch_edge_x50_z0", nd, F(1, [50, 40 - nd / 2, 0])), ("notch_edge_x50_z5", nd, F(1, [50, 40 - nd / 2, 5])),
+        ("riser_edge_y0", sd, F(1, [10, 0, 5 - sd / 2])), ("riser_edge_y40", sd, F(1, [10, 40, 5 - sd / 2])),
+        ("pin_circle_top", 2 * PI * rp, F(1, [60 + rp, 20, 5])),
+    ], [
+        ("notch_wall_x20", nd * 5, 2 * (nd + 5), F(2, [20, 40 - nd / 2, 2.5], [1, 0, 0])),
+        ("notch_wall_x50", nd * 5, 2 * (nd + 5), F(2, [50, 40 - nd / 2, 2.5], [1, 0, 0])),
+        ("riser", 40 * sd, 2 * (40 + sd), F(2, [10, 20, 5 - sd / 2], [1, 0, 0])),
+        ("pin_hole", 2 * PI * rp * 5, 2 * (2 * PI * rp) + 5, F(2, [60 + rp, 20, 2.5])),
+    ])
+    loc = {"body": F(3, [40, 20, 2.5]), "top": F(2, [40, 20, 5], [0, 0, 1]), "pin_hole": F(2, [60 + rp, 20, 2.5]),
+           }
+    return entry("B04", "plate_pinhole_sliver", files, bodies=[B(m, loc["body"], area, "plate")], area=area,
+                 topology=None, topology_source="occ", bbox=[0, 0, 0, 80, 40, 5], locators=loc, small_features=sf,
+                 mesh_expect={"size_floor": {"floor": SMALL_FEATURE_FRACTION * diag}},
+                 features=["import.step", "small_features", "healing", "mesh.tet", "mesh.size_floor", "mesh.failure_retry"])
+
+
+def B05(w: Writer) -> dict:
+    X, Y, Z, rf = 120.0, 80.0, 20.0, 10.0
+    holes10 = [(20, 20), (100, 20), (20, 60), (100, 60)]
+    holes6 = [(60, 20), (60, 60)]
+    pads = [(30, 32.5), (52.5, 32.5), (75, 32.5)]
+    occ = model("B05")
+    blk = occ.addBox(0, 0, 0, X, Y, Z)
+    sync()
+    vert = [t for _, t in gmsh.model.getEntities(1) if abs(gmsh.model.getBoundingBox(1, t)[5] - gmsh.model.getBoundingBox(1, t)[2] - Z) < 1e-6]
+    out = occ.fillet([blk], vert, [rf], removeVolume=True)
+    tools = [(3, occ.addCylinder(x, y, -1, 0, 0, Z + 2, 5)) for x, y in holes10] + [(3, occ.addCylinder(x, y, -1, 0, 0, Z + 2, 3)) for x, y in holes6]
+    out, _ = occ.cut(out, tools)
+    out, _ = occ.fuse(out, [(3, occ.addBox(x, y, Z, 15, 15, 5)) for x, y in pads])
+    sync()
+    files = {"step": w.step("B/B05_selection_fixture.step")}
+    done()
+    sec = mp.rect(0, 0, X, Y)
+    for cu, cv, su, sv in [(0, 0, 1, 1), (X, 0, -1, 1), (0, Y, 1, -1), (X, Y, -1, -1)]:
+        sec = sec - mp.spandrel(cu, cv, rf, su, sv)
+    for x, y in holes10:
+        sec = sec - mp.disc(x, y, 5)
+    for x, y in holes6:
+        sec = sec - mp.disc(x, y, 3)
+    m = mp.prism(sec, "z", 0, Z) + mp.total([mp.box(x, y, Z, 15, 15, 5) for x, y in pads])
+    plan = X * Y - 4 * (1 - PI / 4) * rf * rf - 4 * PI * 25 - 2 * PI * 9
+    area = 2 * plan + (2 * (X - 2 * rf) + 2 * (Y - 2 * rf) + 2 * PI * rf) * Z + 3 * 4 * 15 * 5 + (4 * 2 * PI * 5 + 2 * 2 * PI * 3) * Z
+    c45 = rf * (1 - math.cos(PI / 4))
+    loc = {
+        "body": F(3, [10, 40, 10]),
+        "side_ymin": F(2, [60, 0, 10], [0, -1, 0]), "side_xmax": F(2, [X, 40, 10], [1, 0, 0]),
+        "side_ymax": F(2, [60, Y, 10], [0, 1, 0]), "side_xmin": F(2, [0, 40, 10], [-1, 0, 0]),
+        "fillet_00": F(2, [c45, c45, 10]), "fillet_x0": F(2, [X - c45, c45, 10]), "fillet_0y": F(2, [c45, Y - c45, 10]),
+        "fillet_xy": F(2, [X - c45, Y - c45, 10]),
+        **{f"hole10_{i}": F(2, [x + 5, y, 10]) for i, (x, y) in enumerate(holes10)},
+        **{f"hole6_{i}": F(2, [x + 3, y, 10]) for i, (x, y) in enumerate(holes6)},
+        **{f"pad_top_{i}": F(2, [x + 7.5, y + 7.5, Z + 5], [0, 0, 1]) for i, (x, y) in enumerate(pads)},
+        "top": F(2, [10, 40, Z], [0, 0, 1]), "bottom": F(2, [10, 40, 0], [0, 0, -1]),
+    }
+    chain = ["side_ymin", "fillet_x0", "side_xmax", "fillet_xy", "side_ymax", "fillet_0y", "side_xmin", "fillet_00"]
+    return entry("B05", "selection_fixture", files, bodies=[B(m, loc["body"], area, "fixture")], area=area,
+                 topology=None, topology_source="occ", bbox=[0, 0, 0, X, Y, Z + 5], locators=loc,
+                 selection_sets={
+                     "tangent_chain_from_side_ymin": {"seed": "side_ymin", "expand": "tangent", "expect": chain},
+                     "same_radius_from_hole10_0": {"seed": "hole10_0", "expand": "same_radius", "expect": [f"hole10_{i}" for i in range(4)]},
+                     "same_radius_from_hole6_0": {"seed": "hole6_0", "expand": "same_radius", "expect": ["hole6_0", "hole6_1"]},
+                     "same_radius_from_fillet_00": {"seed": "fillet_00", "expand": "same_radius", "expect": ["fillet_00", "fillet_x0", "fillet_0y", "fillet_xy"]},
+                     "same_size_from_pad_top_0": {"seed": "pad_top_0", "expand": "same_size", "expect": ["pad_top_0", "pad_top_1", "pad_top_2"]},
+                     "invert_of_holes10": {"seed": [f"hole10_{i}" for i in range(4)], "expand": "invert", "expect_count_from": "topology.faces", "expect_count_minus": 4},
+                 },
+                 features=["import.step", "mass", "ui.select.tangent", "ui.select.same_radius", "ui.select.same_size",
+                           "ui.select.invert", "ui.select.behind", "ui.select.box", "ui.saved_selection", "mesh.sizing.face",
+                           "mesh.named_selection", "mesh.virtual_topology"])
+
+
+# ================================================================================================
+# Tier C: multi-body and contacts
+# ================================================================================================
+def C01(w: Writer) -> dict:
+    occ = model("C01")
+    occ.addBox(0, 0, 0, 50, 50, 50)
+    occ.addBox(0, 0, 50, 50, 50, 50)
+    sync()
+    files = {"step": w.step("C/C01_stack_touching.step")}
+    done()
+    lo, hi = mp.box(0, 0, 0, 50, 50, 50), mp.box(0, 0, 50, 50, 50, 50)
+    loc = {"lower": F(3, [25, 25, 25]), "upper": F(3, [25, 25, 75]), "contact": F(2, [25, 25, 50], [0, 0, 1]),
+           "lower_bottom": F(2, [25, 25, 0], [0, 0, -1]), "upper_top": F(2, [25, 25, 100], [0, 0, 1])}
+    return entry("C01", "stack_touching", files,
+                 bodies=[B(lo, loc["lower"], 15000, "lower"), B(hi, loc["upper"], 15000, "upper")], area=30000,
+                 topology=topo(2, 11, 20, 12), topology_source="analytic (after conformal fragment)",
+                 bbox=[0, 0, 0, 50, 50, 100], locators=loc,
+                 interfaces=[{"kind": "contact", "a": "lower", "b": "upper", "area": 2500.0, "shared_faces": ["contact"]}],
+                 measurements=[{"name": "ends", "a": "lower_bottom", "b": "upper_top", "distance": 100.0, "angle_deg": 0.0}],
+                 mesh_expect={"conformal_faces": ["contact"]},
+                 features=["import.step", "conformal", "interfaces.contact", "mesh.tet", "export.inp", "pwa.offline"])
+
+
+def C02(w: Writer) -> dict:
+    occ = model("C02")
+    occ.addBox(0, 0, 0, 50, 50, 50)
+    occ.addBox(0, 0, 48, 50, 50, 50)
+    sync()
+    files = {"step": w.step("C/C02_overlap_2mm.step")}
+    done()
+    a, ov, b = mp.box(0, 0, 0, 50, 50, 48), mp.box(0, 0, 48, 50, 50, 2), mp.box(0, 0, 50, 50, 50, 48)
+    loc = {"lower": F(3, [25, 25, 20]), "overlap": F(3, [25, 25, 49]), "upper": F(3, [25, 25, 80])}
+    return entry("C02", "overlap_2mm", files,
+                 bodies=[B(a, loc["lower"], 2 * 2500 + 4 * 50 * 48, "lower minus overlap"),
+                         B(ov, loc["overlap"], 2 * 2500 + 4 * 50 * 2, "overlap region"),
+                         B(b, loc["upper"], 2 * 2500 + 4 * 50 * 48, "upper minus overlap")],
+                 area=2 * (2 * 2500 + 4 * 50 * 48) + 2 * 2500 + 4 * 50 * 2,
+                 topology=topo(3, 16, 28, 16), topology_source="analytic (after conformal fragment)",
+                 bbox=[0, 0, 0, 50, 50, 98], locators=loc,
+                 interfaces=[{"kind": "overlap", "a": "lower", "b": "upper", "volume": 5000.0, "overlap_bodies": ["overlap"]}],
+                 notes="The file holds 2 solids of 125000 mm^3 each (source volume sum 250000); the processed model has 3 bodies, union volume 245000.",
+                 features=["import.step", "interfaces.overlap", "conformal", "mesh.tet"])
+
+
+def C03(w: Writer) -> dict:
+    occ = model("C03")
+    occ.addBox(0, 0, 0, 30, 30, 30)
+    occ.addBox(30.05, 0, 0, 30, 30, 30)
+    occ.addBox(60.55, 0, 0, 30, 30, 30)
+    sync()
+    files = {"step": w.step("C/C03_gaps_0p05_and_0p5.step")}
+    done()
+    bs = [mp.box(x, 0, 0, 30, 30, 30) for x in (0, 30.05, 60.55)]
+    loc = {"a": F(3, [15, 15, 15]), "b": F(3, [45.05, 15, 15]), "c": F(3, [75.55, 15, 15]),
+           "b_xmax": F(2, [60.05, 15, 15], [1, 0, 0]), "c_xmin": F(2, [60.55, 15, 15], [-1, 0, 0])}
+    return entry("C03", "gaps_0p05_and_0p5", files, bodies=[B(m, loc[k], 5400, k) for m, k in zip(bs, "abc")], area=3 * 5400,
+                 topology=topo(3, 18, 36, 24), bbox=[0, 0, 0, 90.55, 30, 30], locators=loc,
+                 gaps=[{"a": "a", "b": "b", "distance": 0.05, "reported": True},
+                       {"a": "b", "b": "c", "distance": 0.5, "reported": False, "why": "above gap_tolerance 0.1"}],
+                 measurements=[{"name": "gap_ab", "a": "a", "b": "b", "distance": 0.05, "angle_deg": None,
+                                "note": "bodies: the two faces are 0.05 mm apart, closer than the locator tolerance"},
+                               {"name": "gap_bc", "a": "b_xmax", "b": "c_xmin", "distance": 0.5, "angle_deg": 0.0}],
+                 features=["import.step", "interfaces.gap", "measure.distance", "mesh.tet"])
+
+
+def C04(w: Writer) -> dict:
+    occ = model("C04")
+    occ.addBox(0, 0, 0, 100, 60, 10)
+    occ.addBox(10, 20, 10, 20, 20, 20)
+    occ.addBox(70, 20, 10, 20, 20, 20)
+    sync()
+    files = {"step": w.step("C/C04_groups_tie_3body.step")}
+    done()
+    base, b1, b2 = mp.box(0, 0, 0, 100, 60, 10), mp.box(10, 20, 10, 20, 20, 20), mp.box(70, 20, 10, 20, 20, 20)
+    loc = {"base": F(3, [50, 5, 5]), "block1": F(3, [20, 30, 20]), "block2": F(3, [80, 30, 20]),
+           "base_bottom": F(2, [50, 30, 0], [0, 0, -1]), "block1_top": F(2, [20, 30, 30], [0, 0, 1]),
+           "block2_top": F(2, [80, 30, 30], [0, 0, 1])}
+    return entry("C04", "groups_tie_3body", files,
+                 bodies=[B(base, loc["base"], 2 * 6000 + 2 * 1000 + 2 * 600, "base"), B(b1, loc["block1"], 2400, "block1"),
+                         B(b2, loc["block2"], 2400, "block2")], area=15200 + 4800,
+                 topology=None, topology_source="occ", bbox=[0, 0, 0, 100, 60, 30], locators=loc,
+                 interfaces=[{"kind": "contact", "a": "base", "b": "block1", "area": 400.0},
+                             {"kind": "contact", "a": "base", "b": "block2", "area": 400.0}],
+                 scenarios={
+                     "no_groups": {"body_groups": [], "expect": {"tied_interfaces": 0, "shared_contact_faces": 2, "ties_in_deck": 0}},
+                     "groups_base_vs_blocks": {
+                         "body_groups": [{"id": "grp_base", "name": "Base", "bodies": ["base"]},
+                                         {"id": "grp_blocks", "name": "Blocks", "bodies": ["block1", "block2"]}],
+                         "expect": {"tied_interfaces": 2, "shared_contact_faces": 0, "ties_in_deck": 2, "tie_area_each": 400.0,
+                                    "blocks_share_topology": False, "why_blocks": "the blocks do not touch each other"}},
+                     "suppress_block2": {"bodies_to_mesh": ["base", "block1"], "expect": {"bodies_in_mesh": 2, "block2_in_deck": False}},
+                 },
+                 solver={"material": {"name": "steel", "E": 210000.0, "nu": 0.3},
+                         "scenario": "groups_base_vs_blocks", "fixed": "base_bottom",
+                         "loads": [{"face": "block1_top", "force": [0, 0, 1000.0]}, {"face": "block2_top", "force": [0, 0, 1000.0]}],
+                         "expect": {"reaction_z": -2000.0, "tolerance_rel": 0.01,
+                                    "note": "load reaches the fixed base only through the two *TIE pairs"}},
+                 features=["import.step", "groups.share_topology", "groups.tie", "interfaces.contact", "mesh.tet",
+                           "mesh.suppress", "mesh.named_selection", "export.inp", "export.tie", "solver.ccx",
+                           "ui.hide_isolate", "ui.body_color", "ui.select.invert", "pwa.offline"])
+
+
+def C05(w: Writer) -> dict:
+    rh, rp, ang = 10.08, 10.0, 30.0
+    occ = model("C05")
+    plate = occ.addBox(0, 0, 0, 60, 60, 20)
+    hole = occ.addCylinder(30, 30, -1, 0, 0, 22, rh)
+    occ.cut([(3, plate)], [(3, hole)])
+    occ.addCylinder(30, 30, -10, 0, 0, 40, rp)
+    blk = occ.addBox(0, 0, 0, 20, 20, 20)
+    occ.rotate([(3, blk)], 0, 0, 0, 0, 0, 1, math.radians(ang))
+    t = [75 - (-20 * math.sin(math.radians(ang))), 30 - 20 * math.cos(math.radians(ang)), 0]
+    occ.translate([(3, blk)], *t)
+    sync()
+    files = {"step": w.step("C/C05_pin_in_hole_clearance.step")}
+    done()
+    pm = mp.box(0, 0, 0, 60, 60, 20) - mp.cylinder("z", 30, 30, rh, 0, 20)
+    pin = mp.cylinder("z", 30, 30, rp, -10, 30)
+    R = mp.rot_z(ang)
+    bm = mp.box(0, 0, 0, 20, 20, 20).transformed(R, t)
+    corner = np.array(t) + R @ np.array([0, 20.0, 0])          # (75, 30, 0): the block corner nearest the plate
+    other = np.array(t)                                         # the next corner, along the face that sees the plate at 30 deg
+    mid = (corner + other) / 2 + np.array([0, 0, 10])
+    bc = np.array(bm.centroid)
+    nrm = np.array([-(other - corner)[1], (other - corner)[0], 0])
+    nrm = nrm / np.linalg.norm(nrm)
+    if np.dot(nrm, mid - bc) < 0:
+        nrm = -nrm
+    loc = {"plate": F(3, [5, 5, 10]), "pin": F(3, [30, 30, 10]), "block": F(3, bc),
+           "plate_xmax": F(2, [60, 30, 10], [1, 0, 0]), "block_face_30deg": F(2, mid, nrm),
+           "pin_end_bottom": F(2, [30, 30, -10], [0, 0, -1])}
+    plate_area = 2 * (3600 - PI * rh * rh) + 4 * 60 * 20 + 2 * PI * rh * 20
+    return entry("C05", "pin_in_hole_clearance", files,
+                 bodies=[B(pm, loc["plate"], plate_area, "plate"), B(pin, loc["pin"], 2 * PI * rp * (rp + 40), "pin"),
+                         B(bm, loc["block"], 2400, "rotated block")],
+                 area=plate_area + 2 * PI * rp * (rp + 40) + 2400,
+                 topology=None, topology_source="occ",
+                 bbox=None, locators=loc,
+                 gaps=[{"a": "plate", "b": "pin", "distance": rh - rp, "reported": True, "curved": True}],
+                 measurements=[{"name": "plate_to_block", "a": "plate_xmax", "b": "block_face_30deg", "distance": 15.0, "angle_deg": ang},
+                               {"name": "radial_clearance", "a": "plate", "b": "pin", "distance": rh - rp, "angle_deg": None,
+                                "note": "bodies: hole wall and pin wall are 0.08 mm apart, closer than the locator tolerance"}],
+                 features=["import.step", "interfaces.gap", "measure.distance", "measure.angle", "mesh.tet"])
+
+
+# ================================================================================================
+# Tier D: dirty CAD and format parity
+# ================================================================================================
+def D01(w: Writer) -> dict:
+    occ = model("D01")
+    bar = occ.addBox(0, 0, 0, 200, 20, 20)
+    hole = occ.addCylinder(100, -1, 10, 0, 22, 0, 5)
+    occ.cut([(3, bar)], [(3, hole)])
+    sync()
+    files = {"step": w.step("D/D01_bar_format_parity.step"), "iges": w.iges("D/D01_bar_format_parity.iges"),
+             "brep": w.brep("D/D01_bar_format_parity.brep")}
+    files["stl"] = w.stl("D/D01_bar_format_parity.stl", size=2.0, curvature=90)
+    done()
+    m = mp.box(0, 0, 0, 200, 20, 20) - mp.cylinder("y", 100, 10, 5, 0, 20)  # (u, v) = (x, z) for axis y
+    area = 16800 - 2 * PI * 25 + 2 * PI * 5 * 20
+    vol_stl, area_stl = stl_volume_area((w.out / files["stl"]).read_bytes())
+    loc = {"body": F(3, [20, 10, 10]), "hole": F(2, [100, 10, 15]), "xmin": F(2, [0, 10, 10], [-1, 0, 0]),
+           "xmax": F(2, [200, 10, 10], [1, 0, 0])}
+    return entry("D01", "bar_format_parity", files, bodies=[B(m, loc["body"], area, "bar")], area=area,
+                 topology=topo(1, 7, 15, 10), bbox=[0, 0, 0, 200, 20, 20], locators=loc,
+                 formats={"step": {"same_as": None}, "iges": {"same_as": "step", "imports_as": "7 trimmed faces, no solid",
+                                   "sewing": "OpenCASCADE sews it into the solid at tolerance 1e-4 mm; at 1e-6 mm or tighter (the mesher's default healing tolerance is 1e-8) no solid forms",
+                                   "note": "parity with STEP is expected after healing; a faces-only result is a finding, not a corpus error"},
+                          "brep": {"same_as": "step"}, "stl": {"volume_rel_vs_truth": 0.005}},
+                 stl={"triangle_volume": vol_stl, "triangle_area": area_stl,
+                      "note": "exact volume / area of the written triangles; locators for STL apply to the body only"},
+                 measurements=[{"name": "length", "a": "xmin", "b": "xmax", "distance": 200.0, "angle_deg": 0.0}],
+                 mesh_expect={"hex_sweepable": False},
+                 features=["import.step", "import.iges", "import.brep", "import.stl", "parity.format", "mass", "mesh.tet",
+                           "export.inp", "pwa.offline"])
+
+
+def D02(w: Writer) -> dict:
+    a_in = 4.0
+    occ = model("D02")
+    occ.addBox(0, 0, 0, a_in, a_in, a_in)
+    sync()
+    files = {"step": w.step("D/D02_cube_in_inches.step", unit="in")}
+    done()
+    a = a_in * 25.4
+    m = mp.box(0, 0, 0, a, a, a)
+    loc = {"body": F(3, [a / 2] * 3), "top": F(2, [a / 2, a / 2, a], [0, 0, 1]), "bottom": F(2, [a / 2, a / 2, 0], [0, 0, -1])}
+    return entry("D02", "cube_in_inches", files, bodies=[B(m, loc["body"], 6 * a * a, "cube")], area=6 * a * a,
+                 topology=topo(1, 6, 12, 8), bbox=[0, 0, 0, a, a, a], locators=loc,
+                 units={"source_unit": "in", "model_unit": "mm", "declared": "INCH (CONVERSION_BASED_UNIT = 25.4 mm)",
+                        "scale_applied": 1.0,
+                        "note": "OpenCASCADE converts declared STEP units to mm on import, so the mesher applies no further scale (geometry_io.resolve_scale)",
+                        "overrides": [{"healing": {"source_unit": "mm"}, "expect": {"edge": a_in, "volume": a_in ** 3, "scale_applied": 1 / 25.4}},
+                                      {"healing": {"scale_factor": 2.0}, "expect": {"edge": 2 * a, "volume": 8 * a ** 3, "scale_applied": 2.0}}]},
+                 measurements=[{"name": "edge", "a": "top", "b": "bottom", "distance": a, "angle_deg": 0.0}],
+                 features=["import.step", "units.source", "units.scale", "mass", "split.replay_unit"])
+
+
+def D03(w: Writer) -> dict:
+    a_m = 0.1
+    occ = model("D03")
+    occ.addBox(0, 0, 0, a_m, a_m, a_m)
+    sync()
+    files = {"step": w.step("D/D03_cube_in_metres.step", unit="m")}
+    done()
+    a = 100.0
+    m = mp.box(0, 0, 0, a, a, a)
+    loc = {"body": F(3, [50, 50, 50]), "top": F(2, [50, 50, a], [0, 0, 1]), "bottom": F(2, [50, 50, 0], [0, 0, -1])}
+    return entry("D03", "cube_in_metres", files, bodies=[B(m, loc["body"], 6e4, "cube")], area=6e4,
+                 topology=topo(1, 6, 12, 8), bbox=[0, 0, 0, a, a, a], locators=loc,
+                 units={"source_unit": "m", "model_unit": "mm", "declared": "SI_UNIT($,.METRE.)", "scale_applied": 1.0,
+                        "overrides": [{"healing": {"target_unit": "m"}, "expect": {"edge": 0.1, "volume": 1e-3, "scale_applied": 1e-3}},
+                                      {"healing": {"scale_factor": 0.5}, "expect": {"edge": 50.0, "volume": 1.25e5, "scale_applied": 0.5}}]},
+                 measurements=[{"name": "edge", "a": "top", "b": "bottom", "distance": a, "angle_deg": 0.0}],
+                 features=["import.step", "units.source", "units.scale", "mass"])
+
+
+def D04(w: Writer) -> dict:
+    a, jit = 100.0, 1e-6
+    occ = model("D04")
+    quads = [  # the five faces of a 100 mm box without its top; each face has its own (unshared) vertices
+        [(0, 0, 0), (a, 0, 0), (a, a, 0), (0, a, 0)],
+        [(0, 0, 0), (a, 0, 0), (a, 0, a), (0, 0, a)],
+        [(a, 0, 0), (a, a, 0), (a, a, a + jit), (a, 0, a)],     # one corner lifted 1e-6 mm (stays planar)
+        [(a, a, 0), (0, a, 0), (0, a, a), (a, a, a)],
+        [(0, a, 0), (0, 0, 0), (0, 0, a), (0, a, a)],
+    ]
+    area = 0.0
+    for q in quads:
+        pts = [occ.addPoint(*p) for p in q]
+        loop = occ.addCurveLoop([occ.addLine(pts[i], pts[(i + 1) % 4]) for i in range(4)])
+        occ.addPlaneSurface([loop])
+        P = np.array(q, dtype=float)
+        area += 0.5 * np.linalg.norm(np.cross(P[2] - P[0], P[3] - P[1]))
+    sync()
+    files = {"step": w.step("D/D04_open_shell_box.step")}
+    done()
+    loc = {"floor": F(2, [50, 50, 0]), "wall_xmax": F(2, [a, 50, 50]), "wall_ymin": F(2, [50, 0, 50])}
+    return entry("D04", "open_shell_box", files, bodies=[], area=None, topology=None,
+                 topology_source="see expect_import", locators=loc,
+                 expect_import={"solid_formed": False, "warning_contains": "No solid bodies", "surface_area": area,
+                                "as_written": {"faces": 5, "edges": 20, "vertices": 20, "note": "five faces with unshared edges and vertices"},
+                                "sewn_exactly": {"faces": 5, "edges": 12, "vertices": 8, "free_edges": 4,
+                                                 "note": "fully sewn open box; needs a sewing tolerance >= the 1e-6 mm corner offset (checked at 1e-5)"},
+                                "jitter_mm": jit,
+                                "default_tolerance_note": "the mesher heals at 1e-8 mm, below the 1e-6 mm offset: the lifted corner may stay unsewn (an extra edge and vertex)",
+                                "reheal_off": {"healing": {"enabled": False}, "expect": {"faces": 5, "edges": 20, "vertices": 20}}},
+                 mesh_expect={"should_mesh": False, "shell_meshable": True, "why": "open shell: no volume to mesh; surface mesh possible"},
+                 truth_source={"mass_properties": None},
+                 features=["import.step", "healing", "healing.visible", "mesh.shell", "mesh.failure_retry"])
+
+
+def D05(w: Writer) -> dict:
+    r = 40.0
+    occ = model("D05")
+    occ.addSphere(0, 0, 0, r)
+    sync()
+    closed = w.stl("D/D05_stl_sphere_and_leaky.closed.stl", size=1.6)
+    done()
+    data = (w.out / closed).read_bytes()
+    n = struct.unpack("<I", data[80:84])[0]
+    leaky = w.raw("D/D05_stl_sphere_and_leaky.leaky.stl", stl_drop_triangle(data, n // 2))
+    vol_stl, area_stl = stl_volume_area(data)
+    m = mp.sphere([0, 0, 0], r)
+    loc = {"body": F(3, [0, 0, 0])}
+    return entry("D05", "stl_sphere_and_leaky", {"stl_closed": closed, "stl_leaky": leaky},
+                 bodies=[B(m, loc["body"], 4 * PI * r * r, "sphere")], area=4 * PI * r * r,
+                 topology=None, topology_source="n/a (discrete)", bbox=[-r, -r, -r, r, r, r], locators=loc,
+                 stl={"closed": {"triangles": n, "triangle_volume": vol_stl, "triangle_area": area_stl, "volume_rel_vs_truth": 0.01},
+                      "leaky": {"triangles": n - 1, "missing_triangle_index": n // 2,
+                                "expect": "clean warning or error (not closed), never a hang or a 500"}},
+                 tolerances={"volume_rel": 0.01, "area_rel": 0.01},
+                 features=["import.stl", "healing", "mass", "mesh.tet", "mesh.failure_retry"])
+
+
+# ================================================================================================
+# Tier E: replace / remap pairs
+# ================================================================================================
+def _plate_with_holes(occ, X, Y, T, holes, r):
+    plate = occ.addBox(0, 0, 0, X, Y, T)
+    occ.cut([(3, plate)], [(3, occ.addCylinder(x, y, -1, 0, 0, T + 2, r)) for x, y in holes])
+
+
+def _ref(name: str, loc: dict) -> dict:
+    return {"name": name, "locator": loc}
+
+
+def E01(w: Writer) -> dict:
+    holes_v1 = [(15, 15), (105, 15), (15, 55), (105, 55)]
+    holes_v2 = [(15, 15), (105, 15), (15, 55), (100, 55)]
+    files = {}
+    for tag, holes in (("v1", holes_v1), ("v2", holes_v2)):
+        occ = model(f"E01{tag}")
+        _plate_with_holes(occ, 120, 70, 10, holes, 5.5)
+        occ.addBox(140, 0, 0, 20, 20, 10)  # spacer, 20 mm away from the plate
+        sync()
+        files[f"step_{tag}"] = w.step(f"E/E01_bracket_hole_moved.{tag}.step")
+        done()
+    L = {
+        "plate": F(3, [30, 35, 5]), "plate_left": F(3, [30, 35, 5]), "plate_right": F(3, [90, 35, 5]), "spacer": F(3, [150, 10, 5]),
+        "top_left": F(2, [30, 35, 10], [0, 0, 1]), "hole_moved": F(2, [110.5, 55, 5], [-1, 0, 0]), "hole_fixed": F(2, [20.5, 15, 5], [-1, 0, 0]),
+        "hole_inflation": F(2, [20.5, 55, 5], [-1, 0, 0]), "edge_front_left": F(1, [30, 0, 0]), "vertex_origin": F(0, [0, 0, 0]),
+        "bottom_right": F(2, [90, 35, 0], [0, 0, -1]), "face_xmin": F(2, [0, 35, 5], [-1, 0, 0]), "face_front_left": F(2, [30, 0, 5], [0, -1, 0]),
+    }
+    settings = {
+        "global_settings": {"element_type": "tetrahedral", "element_order": 2},
+        "healing": {"body_groups": [{"id": "grp_spacer", "name": "Spacer", "bodies": [_ref("spacer", L["spacer"])]}]},
+        "sizing_controls": [
+            {"id": "siz_body", "name": "Plate left body", "kind": "body", "entities": [_ref("plate_left", L["plate_left"])], "element_size": 6.0},
+            {"id": "siz_top", "name": "Top left face", "kind": "face", "entities": [_ref("top_left", L["top_left"])], "element_size": 3.0},
+            {"id": "siz_hole_moved", "name": "Moved hole", "kind": "face", "entities": [_ref("hole_moved", L["hole_moved"])], "element_size": 1.0},
+            {"id": "siz_hole_fixed", "name": "Fixed hole", "kind": "face", "entities": [_ref("hole_fixed", L["hole_fixed"])], "element_size": 1.0},
+            {"id": "siz_edge", "name": "Front edge", "kind": "edge", "entities": [_ref("edge_front_left", L["edge_front_left"])], "element_size": 2.0},
+            {"id": "siz_vertex", "name": "Origin vertex", "kind": "vertex", "entities": [_ref("vertex_origin", L["vertex_origin"])], "element_size": 0.8},
+        ],
+        "inflation_controls": [{"id": "inf_hole", "name": "Hole layers", "scope": "faces", "entities": [_ref("hole_inflation", L["hole_inflation"])],
+                                "first_layer_thickness": 0.2, "num_layers": 3}],
+        "named_selections": [{"id": "sel_bottom_right", "name": "BOTTOM_RIGHT", "entities": [_ref("bottom_right", L["bottom_right"])]}],
+        "virtual_topology": [{"id": "vt_corner", "name": "Corner faces", "dim": 2, "entities": [_ref("face_xmin", L["face_xmin"]), _ref("face_front_left", L["face_front_left"])]}],
+        "bodies": [_ref("plate_left", L["plate_left"]), _ref("plate_right", L["plate_right"])],
+        "operations": [{"id": "op_split", "name": "Split at x=60", "kind": "split", "body": _ref("plate", L["plate"]),
+                        "point": [60, 35, 5], "normal": [1, 0, 0], "keep": "both"}],
+    }
+    expect = [
+        ("sizing", "siz_body", "plate_left", "found"), ("sizing", "siz_top", "top_left", "found"),
+        ("sizing", "siz_hole_moved", "hole_moved", "unmatched"), ("sizing", "siz_hole_fixed", "hole_fixed", "found"),
+        ("sizing", "siz_edge", "edge_front_left", "found"), ("sizing", "siz_vertex", "vertex_origin", "found"),
+        ("inflation", "inf_hole", "hole_inflation", "found"), ("selection", "sel_bottom_right", "bottom_right", "found"),
+        ("virtual", "vt_corner", "face_xmin", "found"), ("virtual", "vt_corner", "face_front_left", "found"),
+        ("bodies", "bodies", "plate_left", "found"), ("bodies", "bodies", "plate_right", "found"),
+        ("operation", "op_split", "plate", "found"), ("body_group", "grp_spacer", "spacer", "found"),
+    ]
+    why = {"hole_moved": "the hole moved 5 mm >> 0.1 % of the 174.9 mm diagonal",
+           "bottom_right": "area unchanged, centroid moves 0.118 mm < 0.175 mm (inside the limit)",
+           "plate_right": "volume unchanged, centroid moves 0.118 mm < 0.175 mm (inside the limit)"}
+    return _e_entry("E01", "bracket_hole_moved", files, L, settings, expect, why, w,
+                    m_v1=_plate_mp(120, 70, 10, holes_v1, 5.5) + mp.box(140, 0, 0, 20, 20, 10),
+                    body_locs=[("plate", L["plate"], _plate_mp(120, 70, 10, holes_v1, 5.5)), ("spacer", L["spacer"], mp.box(140, 0, 0, 20, 20, 10))],
+                    note="v2 moves the hole at (105, 55) to (100, 55). The split at x = 60 is replayed on both.")
+
+
+def _plate_mp(X, Y, T, holes, r):
+    return mp.box(0, 0, 0, X, Y, T) - mp.total([mp.cylinder("z", x, y, r, 0, T) for x, y in holes])
+
+
+def E02(w: Writer) -> dict:
+    files = {}
+    shapes = {"A": lambda occ: occ.addBox(0, 0, 0, 30, 30, 30),
+              "B": lambda occ: occ.addCylinder(60, 15, 0, 0, 0, 30, 10),
+              "C": lambda occ: occ.addBox(90, 0, 0, 20, 30, 10)}
+    for tag, order in (("v1", "ABC"), ("v2", "CAB")):
+        occ = model(f"E02{tag}")
+        for k in order:
+            shapes[k](occ)
+        sync()
+        files[f"step_{tag}"] = w.step(f"E/E02_assembly_reordered.{tag}.step")
+        done()
+    L = {"A": F(3, [15, 15, 15]), "B": F(3, [60, 15, 15]), "C": F(3, [100, 15, 5]), "C_left": F(3, [95, 15, 5]), "C_right": F(3, [105, 15, 5]),
+         "B_top": F(2, [60, 15, 30], [0, 0, 1]), "B_wall": F(2, [70, 15, 15]), "A_top": F(2, [15, 15, 30], [0, 0, 1]),
+         "A_xmax": F(2, [30, 15, 15], [1, 0, 0]), "A_ymin": F(2, [15, 0, 15], [0, -1, 0]),
+         "C_edge": F(1, [95, 0, 10]), "A_vertex": F(0, [0, 0, 0]), "C_top_right": F(2, [105, 15, 10], [0, 0, 1])}
+    settings = {
+        "global_settings": {"element_type": "tetrahedral", "element_order": 2},
+        "healing": {"body_groups": [{"id": "grp_ab", "name": "A and B", "bodies": [_ref("A", L["A"]), _ref("B", L["B"])]}]},
+        "sizing_controls": [
+            {"id": "siz_body_a", "name": "Body A", "kind": "body", "entities": [_ref("A", L["A"])], "element_size": 4.0},
+            {"id": "siz_b_top", "name": "B top", "kind": "face", "entities": [_ref("B_top", L["B_top"])], "element_size": 1.5},
+            {"id": "siz_c_edge", "name": "C edge", "kind": "edge", "entities": [_ref("C_edge", L["C_edge"])], "element_size": 1.0},
+            {"id": "siz_a_vertex", "name": "A vertex", "kind": "vertex", "entities": [_ref("A_vertex", L["A_vertex"])], "element_size": 0.5},
+        ],
+        "inflation_controls": [{"id": "inf_b", "name": "B wall layers", "scope": "faces", "entities": [_ref("B_wall", L["B_wall"])],
+                                "first_layer_thickness": 0.2, "num_layers": 3}],
+        "named_selections": [{"id": "sel_c_top", "name": "C_TOP_RIGHT", "entities": [_ref("C_top_right", L["C_top_right"])]}],
+        "virtual_topology": [{"id": "vt_a", "name": "A corner", "dim": 2, "entities": [_ref("A_xmax", L["A_xmax"]), _ref("A_ymin", L["A_ymin"])]}],
+        "bodies": [_ref("A", L["A"]), _ref("C_left", L["C_left"]), _ref("C_right", L["C_right"])],
+        "operations": [{"id": "op_split_c", "name": "Split C at x=100", "kind": "split", "body": _ref("C", L["C"]),
+                        "point": [100, 15, 5], "normal": [1, 0, 0], "keep": "both"}],
+    }
+    expect = [("sizing", "siz_body_a", "A", "found"), ("sizing", "siz_b_top", "B_top", "found"), ("sizing", "siz_c_edge", "C_edge", "found"),
+              ("sizing", "siz_a_vertex", "A_vertex", "found"), ("inflation", "inf_b", "B_wall", "found"),
+              ("selection", "sel_c_top", "C_top_right", "found"), ("virtual", "vt_a", "A_xmax", "found"), ("virtual", "vt_a", "A_ymin", "found"),
+              ("bodies", "bodies", "A", "found"), ("bodies", "bodies", "C_left", "found"), ("bodies", "bodies", "C_right", "found"),
+              ("operation", "op_split_c", "C", "found"), ("body_group", "grp_ab", "A", "found"), ("body_group", "grp_ab", "B", "found")]
+    mA, mB, mC = mp.box(0, 0, 0, 30, 30, 30), mp.cylinder("z", 60, 15, 10, 0, 30), mp.box(90, 0, 0, 20, 30, 10)
+    return _e_entry("E02", "assembly_reordered", files, L, settings, expect,
+                    {"*": "same bodies written in another order: gmsh tags shuffle, every reference must be found (remapped where the tag changed), none lost"},
+                    w, m_v1=mA + mB + mC, body_locs=[("A", L["A"], mA), ("B", L["B"], mB), ("C", L["C"], mC)],
+                    note="v1 writes A, B, C; v2 writes C, A, B (identical shapes).")
+
+
+def E03(w: Writer) -> dict:
+    holes = [(25, 30), (75, 30)]
+    files = {}
+    for tag, k, unit in (("v1", 1.0, "mm"), ("v2", 1 / 25.4, "in")):
+        occ = model(f"E03{tag}")
+        plate = occ.addBox(0, 0, 0, 100 * k, 60 * k, 10 * k)
+        occ.cut([(3, plate)], [(3, occ.addCylinder(x * k, y * k, -1 * k, 0, 0, 12 * k, 5 * k)) for x, y in holes])
+        occ.addBox(120 * k, 0, 0, 20 * k, 20 * k, 10 * k)
+        sync()
+        files[f"step_{tag}"] = w.step(f"E/E03_bracket_mm_vs_in.{tag}.step", unit=unit)
+        done()
+    L = {"plate": F(3, [10, 10, 5]), "plate_left": F(3, [10, 10, 5]), "plate_right": F(3, [90, 10, 5]), "spacer": F(3, [130, 10, 5]),
+         "top_left": F(2, [10, 10, 10], [0, 0, 1]), "hole_left": F(2, [30, 30, 5], [-1, 0, 0]), "edge_front": F(1, [10, 0, 0]),
+         "vertex_origin": F(0, [0, 0, 0]), "hole_right": F(2, [80, 30, 5], [-1, 0, 0]), "bottom_right": F(2, [90, 10, 0], [0, 0, -1]),
+         "face_xmin": F(2, [0, 30, 5], [-1, 0, 0]), "face_front_left": F(2, [10, 0, 5], [0, -1, 0])}
+    settings = {
+        "global_settings": {"element_type": "tetrahedral", "element_order": 2},
+        "healing": {"body_groups": [{"id": "grp_spacer", "name": "Spacer", "bodies": [_ref("spacer", L["spacer"])]}]},
+        "sizing_controls": [
+            {"id": "siz_body", "name": "Plate left", "kind": "body", "entities": [_ref("plate_left", L["plate_left"])], "element_size": 5.0},
+            {"id": "siz_top", "name": "Top left", "kind": "face", "entities": [_ref("top_left", L["top_left"])], "element_size": 3.0},
+            {"id": "siz_hole", "name": "Left hole", "kind": "face", "entities": [_ref("hole_left", L["hole_left"])], "element_size": 1.0},
+            {"id": "siz_edge", "name": "Front edge", "kind": "edge", "entities": [_ref("edge_front", L["edge_front"])], "element_size": 2.0},
+            {"id": "siz_vertex", "name": "Origin", "kind": "vertex", "entities": [_ref("vertex_origin", L["vertex_origin"])], "element_size": 0.8},
+        ],
+        "inflation_controls": [{"id": "inf_hole", "name": "Right hole layers", "scope": "faces", "entities": [_ref("hole_right", L["hole_right"])],
+                                "first_layer_thickness": 0.2, "num_layers": 3}],
+        "named_selections": [{"id": "sel_bottom", "name": "BOTTOM_RIGHT", "entities": [_ref("bottom_right", L["bottom_right"])]}],
+        "virtual_topology": [{"id": "vt_corner", "name": "Corner faces", "dim": 2, "entities": [_ref("face_xmin", L["face_xmin"]), _ref("face_front_left", L["face_front_left"])]}],
+        "bodies": [_ref("plate_left", L["plate_left"]), _ref("plate_right", L["plate_right"])],
+        "operations": [{"id": "op_split", "name": "Split at x=50", "kind": "split", "body": _ref("plate", L["plate"]),
+                        "point": [50, 30, 5], "normal": [1, 0, 0], "keep": "both"}],
+    }
+    expect = [("sizing", c["id"], c["entities"][0]["name"], "found") for c in settings["sizing_controls"]] + [
+        ("inflation", "inf_hole", "hole_right", "found"), ("selection", "sel_bottom", "bottom_right", "found"),
+        ("virtual", "vt_corner", "face_xmin", "found"), ("virtual", "vt_corner", "face_front_left", "found"),
+        ("bodies", "bodies", "plate_left", "found"), ("bodies", "bodies", "plate_right", "found"),
+        ("operation", "op_split", "plate", "found"), ("body_group", "grp_spacer", "spacer", "found")]
+    pm = _plate_mp(100, 60, 10, holes, 5)
+    return _e_entry("E03", "bracket_mm_vs_in", files, L, settings, expect,
+                    {"*": "v2 is v1 written in inches: after import both are the same millimetre geometry"}, w,
+                    m_v1=pm + mp.box(120, 0, 0, 20, 20, 10), body_locs=[("plate", L["plate"], pm), ("spacer", L["spacer"], mp.box(120, 0, 0, 20, 20, 10))],
+                    note="v1 in mm, v2 the same geometry declared in INCH. Units of v2: see D02 for how scale_applied is defined.",
+                    units_v2={"source_unit": "in"})
+
+
+def E04(w: Writer) -> dict:
+    a, rf = 50.0, 5.0
+    files = {}
+    for tag in ("v1", "v2"):
+        occ = model(f"E04{tag}")
+        blk = occ.addBox(0, 0, 0, a, a, a)
+        occ.addBox(70, 0, 0, 10, 10, 10)
+        sync()
+        if tag == "v2":
+            edge = [t for _, t in gmsh.model.getEntities(1)
+                    if np.allclose(np.array(gmsh.model.getBoundingBox(1, t))[[0, 1, 3, 4]], [a, a, a, a], atol=1e-6)
+                    and gmsh.model.getBoundingBox(1, t)[5] - gmsh.model.getBoundingBox(1, t)[2] > a - 1e-6]
+            occ.fillet([blk], edge, [rf], removeVolume=True)
+            sync()
+        files[f"step_{tag}"] = w.step(f"E/E04_block_fillet_added.{tag}.step")
+        done()
+    L = {"block": F(3, [25, 25, 25]), "block_left": F(3, [10, 25, 25]), "block_right": F(3, [35, 25, 25]), "cube": F(3, [75, 5, 5]),
+         "edge_filleted": F(1, [a, a, 25]), "vertex_corner": F(0, [a, a, a]), "face_xmax": F(2, [a, 25, 25], [1, 0, 0]),
+         "face_ymax_right": F(2, [35, a, 25], [0, 1, 0]), "face_top_right": F(2, [35, 25, a], [0, 0, 1]),
+         "face_xmin": F(2, [0, 25, 25], [-1, 0, 0]), "face_ymin_right": F(2, [35, 0, 25], [0, -1, 0]),
+         "bottom_left": F(2, [10, 25, 0], [0, 0, -1]), "face_front_left": F(2, [10, 0, 25], [0, -1, 0])}
+    settings = {
+        "global_settings": {"element_type": "tetrahedral", "element_order": 2},
+        "healing": {"body_groups": [{"id": "grp_cube", "name": "Cube", "bodies": [_ref("cube", L["cube"])]}]},
+        "sizing_controls": [
+            {"id": "siz_body_right", "name": "Block right", "kind": "body", "entities": [_ref("block_right", L["block_right"])], "element_size": 5.0},
+            {"id": "siz_xmax", "name": "+x face", "kind": "face", "entities": [_ref("face_xmax", L["face_xmax"])], "element_size": 2.0},
+            {"id": "siz_ymax", "name": "+y face right", "kind": "face", "entities": [_ref("face_ymax_right", L["face_ymax_right"])], "element_size": 2.0},
+            {"id": "siz_top", "name": "Top right", "kind": "face", "entities": [_ref("face_top_right", L["face_top_right"])], "element_size": 2.5},
+            {"id": "siz_xmin", "name": "-x face", "kind": "face", "entities": [_ref("face_xmin", L["face_xmin"])], "element_size": 3.0},
+            {"id": "siz_edge", "name": "Filleted edge", "kind": "edge", "entities": [_ref("edge_filleted", L["edge_filleted"])], "element_size": 1.0},
+            {"id": "siz_vertex", "name": "Corner vertex", "kind": "vertex", "entities": [_ref("vertex_corner", L["vertex_corner"])], "element_size": 0.5},
+        ],
+        "inflation_controls": [{"id": "inf_front", "name": "Front layers", "scope": "faces", "entities": [_ref("face_ymin_right", L["face_ymin_right"])],
+                                "first_layer_thickness": 0.3, "num_layers": 3}],
+        "named_selections": [{"id": "sel_bottom", "name": "BOTTOM_LEFT", "entities": [_ref("bottom_left", L["bottom_left"])]}],
+        "virtual_topology": [{"id": "vt_left", "name": "Left corner", "dim": 2, "entities": [_ref("face_xmin", L["face_xmin"]), _ref("face_front_left", L["face_front_left"])]}],
+        "bodies": [_ref("block_left", L["block_left"]), _ref("block_right", L["block_right"])],
+        "operations": [{"id": "op_split", "name": "Split at x=20", "kind": "split", "body": _ref("block", L["block"]),
+                        "point": [20, 25, 25], "normal": [1, 0, 0], "keep": "both"}],
+    }
+    expect = [("sizing", "siz_body_right", "block_right", "found"), ("sizing", "siz_xmax", "face_xmax", "unmatched"),
+              ("sizing", "siz_ymax", "face_ymax_right", "unmatched"), ("sizing", "siz_top", "face_top_right", "found"),
+              ("sizing", "siz_xmin", "face_xmin", "found"), ("sizing", "siz_edge", "edge_filleted", "unmatched"),
+              ("sizing", "siz_vertex", "vertex_corner", "unmatched"), ("inflation", "inf_front", "face_ymin_right", "found"),
+              ("selection", "sel_bottom", "bottom_left", "found"), ("virtual", "vt_left", "face_xmin", "found"),
+              ("virtual", "vt_left", "face_front_left", "found"), ("bodies", "bodies", "block_left", "found"),
+              ("bodies", "bodies", "block_right", "found"), ("operation", "op_split", "block", "found"),
+              ("body_group", "grp_cube", "cube", "found")]
+    why = {"face_xmax": "the fillet trims a 5 mm strip: area -10 % (> 1 %)", "face_ymax_right": "area -8.3 % (> 1 %)",
+           "edge_filleted": "the edge is replaced by the fillet face", "vertex_corner": "the corner vertex is gone",
+           "face_top_right": "area -0.36 % (< 1 %) and centroid moves 0.098 mm < 0.107 mm: inside both limits, near the centroid limit",
+           "block_right": "volume -0.36 %, centroid moves 0.098 mm < 0.107 mm"}
+    mb = mp.box(0, 0, 0, a, a, a)
+    return _e_entry("E04", "block_fillet_added", files, L, settings, expect, why, w,
+                    m_v1=mb + mp.box(70, 0, 0, 10, 10, 10), body_locs=[("block", L["block"], mb), ("cube", L["cube"], mp.box(70, 0, 0, 10, 10, 10))],
+                    note="v2 adds an r5 fillet on the vertical edge at x = y = 50. No reference is designed to be ambiguous.")
+
+
+def _e_entry(gid, slug, files, L, settings, expect, why, w, *, m_v1, body_locs, note, units_v2=None):
+    settings_doc = {
+        "id": gid, "version": 1, "v1": files["step_v1"], "v2": files["step_v2"],
+        "resolve": ("Every {name, locator} becomes an EntityRef (tag + fingerprint) on the v1 topology. operations[].body resolves on v1 "
+                    "imported without operations; every other reference resolves on v1 with these healing settings and operations applied. "
+                    "virtual_topology[].entities become VirtualTopology.tags; bodies (bodies to mesh) become tags; anything left out is suppressed."),
+        "settings": settings,
+        "expect": [{"owner_kind": k, "owner_id": oid, "ref": ref, "expect": st, "why": why.get(ref) or why.get("*", "")}
+                   for k, oid, ref, st in expect],
+        "expect_legend": {"found": "kept or remapped (tags may or may not change)", "unmatched": "reported unmatched, kept in unresolved, control outdated",
+                          "ambiguous": "reported ambiguous"},
+    }
+    rel = f"E/{gid}.settings.json"
+    w.path(rel).write_text(json.dumps(settings_doc, indent=2) + "\n")
+    files = {**files, "settings": rel}
+    bodies = [B(m, loc, None, name) for name, loc, m in body_locs]
+    return entry(gid, slug, files, bodies=bodies, area=None, topology=None, topology_source="occ", locators=L,
+                 remap={"settings": rel, "expect": settings_doc["expect"], "design_counts": _counts(expect),
+                        # oracle form (README "Manifest truth conventions"); MappingReport.items lists only references that
+                        # did not keep their tag, so `found` references are covered by the zero counts, not by items
+                        "counts": {"unmatched": _counts(expect)["unmatched"], "ambiguous": _counts(expect)["ambiguous"]},
+                        "items": _oracle_items(settings, expect, L)},
+                 units={"source_unit": "mm", "model_unit": "mm", **({"v2": units_v2} if units_v2 else {})},
+                 notes=note,
+                 features=["replace.geometry", "remap.report", "remap.persistence", "split.replay_replace", "groups.share_topology",
+                           "mesh.sizing.body", "mesh.sizing.face", "mesh.sizing.edge", "mesh.sizing.vertex", "mesh.inflation",
+                           "mesh.named_selection", "mesh.virtual_topology", "mesh.suppress", "ui.stale"])
+
+
+def _owner_names(settings: dict) -> dict[str, str]:
+    """owner id -> the owner_name the mesher's MappingReport uses (remap.py note())."""
+    names = {"bodies": "Bodies to mesh"}
+    for key in ("sizing_controls", "inflation_controls", "named_selections", "virtual_topology", "operations"):
+        for c in settings.get(key, []):
+            names[c["id"]] = c["name"]
+    for g in settings.get("healing", {}).get("body_groups", []):
+        names[g["id"]] = g["name"]
+    return names
+
+
+def _oracle_items(settings: dict, expect, L: dict) -> list[dict]:
+    names = _owner_names(settings)
+    items = []
+    for kind, oid, ref, st in expect:
+        if st != "found":
+            items.append({"owner_name": names[oid], "dim": L[ref]["dim"], "status": st, "ref": ref})
+    return items
+
+
+def _counts(expect) -> dict:
+    out = {"found": 0, "unmatched": 0, "ambiguous": 0}
+    for *_, st in expect:
+        out[st] += 1
+    return out
+
+
+# ================================================================================================
+# Tier F: failure and stress
+# ================================================================================================
+def F01(w: Writer) -> dict:
+    occ = model("F01")
+    corners = [(0, 0, 0), (10, 0, 0), (10, 10, 0), (0, 10, 0), (0, 0, 5), (10, 0, 5), (10, 10, -3), (0, 10, 5)]
+    p = [occ.addPoint(*c) for c in corners]
+
+    def face(idx):
+        loop = occ.addCurveLoop([occ.addLine(p[idx[i]], p[idx[(i + 1) % len(idx)]]) for i in range(len(idx))])
+        return occ.addSurfaceFilling(loop) if len(idx) > 3 else occ.addPlaneSurface([loop])
+
+    faces = [face(f) for f in ([0, 1, 2, 3], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7], [4, 5, 6], [4, 6, 7])]
+    occ.addVolume([occ.addSurfaceLoop(faces, sewing=True)])
+    sync()
+    files = {"step": w.step("F/F01_self_intersecting.step")}
+    done()
+    loc = {"bottom": F(2, [2, 2, 0], [0, 0, -1])}
+    return entry("F01", "self_intersecting", files, bodies=[], area=None, n_bodies=1, topology=None, topology_source="occ (7 faces as built; OCC re-import splits some)",
+                 locators=loc, truth_source={"mass_properties": None},
+                 mesh_expect={"should_mesh": False, "failure": {"diagnostics_faces": ["bottom"], "retry_options": True,
+                                                                 "why": "corner (10, 10, -3) pulls two side faces through the bottom face"}},
+                 notes="Same construction as services/mesher/samples/self_intersecting.step (the product's diagnostics test); mass properties are not meaningful.",
+                 features=["import.step", "mesh.failure_diagnosis", "mesh.failure_retry", "ui.diagnostics", "pwa.offline"])
+
+
+def F02(w: Writer) -> dict:
+    occ = model("F02")
+    occ.addBox(0, 0, 0, 50, 50, 50)
+    occ.addBox(50, 50, 0, 50, 50, 50)
+    sync()
+    files = {"step": w.step("F/F02_edge_contact_nonmanifold.step")}
+    done()
+    a, b = mp.box(0, 0, 0, 50, 50, 50), mp.box(50, 50, 0, 50, 50, 50)
+    loc = {"a": F(3, [25, 25, 25]), "b": F(3, [75, 75, 25]), "shared_edge": F(1, [50, 50, 25])}
+    return entry("F02", "edge_contact_nonmanifold", files, bodies=[B(a, loc["a"], 15000, "a"), B(b, loc["b"], 15000, "b")], area=30000,
+                 topology=None, topology_source="occ", bbox=[0, 0, 0, 100, 100, 50], locators=loc,
+                 line_contacts=[{"a": "a", "b": "b", "length": 50.0, "edge": "shared_edge",
+                                 "note": "touch along one edge only: no shared face, so no contact interface (area 0); the conformal mesh may share the edge's nodes"}],
+                 mesh_expect={"should_mesh": True, "note": "no crash; record how interfaces and the deck describe the edge contact"},
+                 features=["import.step", "interfaces.contact", "conformal", "mesh.tet", "export.inp"])
+
+
+def F03(w: Writer) -> dict:
+    X, Y, Z, r, n, pitch = 150.0, 150.0, 20.0, 2.0, 10, 15.0
+    centres = [(7.5 + pitch * i, 7.5 + pitch * j) for i in range(n) for j in range(n)]
+    occ = model("F03")
+    blk = occ.addBox(0, 0, 0, X, Y, Z)
+    occ.cut([(3, blk)], [(3, occ.addCylinder(x, y, -1, 0, 0, Z + 2, r)) for x, y in centres])
+    sync()
+    files = {"step": w.step("F/F03_perforated_block_100.step")}
+    done()
+    sec = mp.rect(0, 0, X, Y)
+    for x, y in centres:
+        sec = sec - mp.disc(x, y, r)
+    m = mp.prism(sec, "z", 0, Z)
+    area = 2 * (X * Y - n * n * PI * r * r) + 2 * (X + Y) * Z + n * n * 2 * PI * r * Z
+    loc = {"body": F(3, [1, 1, 10]), "top": F(2, [1, 1, Z], [0, 0, 1]), "hole_00": F(2, [7.5 + r, 7.5, 10])}
+    return entry("F03", "perforated_block_100", files, bodies=[B(m, loc["body"], area, "perforated")], area=area,
+                 topology=topo(1, 106, 312, 208), bbox=[0, 0, 0, X, Y, Z], locators=loc,
+                 budget_s={"server": 120, "browser": 240},
+                 mesh_expect={"stress": True, "record": ["seconds", "elements", "peak_heap_mb"]},
+                 features=["import.step", "mesh.tet", "perf.scaling", "perf.budget"])
+
+
+def F04(w: Writer) -> dict:
+    occ = model("F04")
+    occ.addBox(0, 0, 0, 1000, 1, 1)
+    sync()
+    files = {"step": w.step("F/F04_needle_1000_to_1.step")}
+    done()
+    m = mp.box(0, 0, 0, 1000, 1, 1)
+    loc = {"body": F(3, [500, 0.5, 0.5]), "end_a": F(2, [0, 0.5, 0.5], [-1, 0, 0]), "end_b": F(2, [1000, 0.5, 0.5], [1, 0, 0])}
+    return entry("F04", "needle_1000_to_1", files, bodies=[B(m, loc["body"], 4002, "needle")], area=4002, topology=topo(1, 6, 12, 8),
+                 bbox=[0, 0, 0, 1000, 1, 1], locators=loc, budget_s={"server": 60, "browser": 120},
+                 measurements=[{"name": "length", "a": "end_a", "b": "end_b", "distance": 1000.0, "angle_deg": 0.0}],
+                 mesh_expect={"max_elements_default": 200000, "aspect_ratio_warn_expected": True,
+                              "note": "default fineness on a 1000:1 bar: no runaway element count; quality gates flag aspect ratio"},
+                 features=["import.step", "mesh.tet", "quality.verdict", "export.quality_sets", "perf.budget"])
+
+
+def F05(w: Writer) -> dict:
+    occ = model("F05")
+    occ.addBox(0, 0, 0, 10, 10, 10)
+    sync()
+    full = w.out / "F" / "_tmp_cube.step"
+    full.parent.mkdir(parents=True, exist_ok=True)
+    gmsh.write(str(full))
+    step_text = normalize_step(full.read_text(encoding="latin-1"))
+    full.unlink()
+    igs = w.out / "F" / "_tmp_cube.igs"
+    gmsh.write(str(igs))
+    iges_text = normalize_iges(igs.read_text(encoding="latin-1"), units=(99, "BOGUS"))
+    igs.unlink()
+    done()
+    cut = step_text[: step_text.rfind("\n", 0, int(len(step_text) * 0.45)) + 1]
+    files = {
+        "zero_byte": w.raw("F/F05_corrupt_inputs.zero.step", b""),
+        "truncated": w.raw("F/F05_corrupt_inputs.truncated.step", cut.encode("latin-1")),
+        "png_as_step": w.raw("F/F05_corrupt_inputs.png.step", tiny_png()),
+        "iges_bad_units": w.raw("F/F05_corrupt_inputs.badunits.iges", iges_text.encode("latin-1")),
+    }
+    return entry("F05", "corrupt_inputs", files, bodies=[], area=None, n_bodies=-1, topology=None, topology_source="n/a",
+                 truth_source={"mass_properties": None},
+                 expect_import={k: {"outcome": "clean 4xx or failed job with a message", "never": ["hang", "HTTP 500", "worker crash without message"]}
+                                for k in files},
+                 mesh_expect={"should_mesh": False},
+                 notes="iges_bad_units: a valid 10 mm cube whose global section declares units flag 99 / 'BOGUS'; accepting it with a units warning is also acceptable.",
+                 features=["import.step", "import.iges", "import.errors", "perf.budget"])
+
+
+GEOMETRIES: dict[str, Callable[[Writer], dict]] = {f.__name__: f for f in (
+    A01, A02, A03, A04, A05, A06, B01, B02, B03, B04, B05, C01, C02, C03, C04, C05,
+    D01, D02, D03, D04, D05, E01, E02, E03, E04, F01, F02, F03, F04, F05)}
+
+
+# ================================================================================================
+# cross-checks against OpenCASCADE on the written files
+# ================================================================================================
+class CheckError(AssertionError):
+    pass
+
+
+def _import(path: Path, fragment: bool = True, operations: list[dict] | None = None) -> None:
+    gmsh.model.add("check")
+    gmsh.option.setNumber("Geometry.OCCScaling", 1.0)
+    gmsh.model.occ.importShapes(str(path), highestDimOnly=False)
+    gmsh.model.occ.synchronize()
+    if path.suffix.lower() in (".iges", ".igs") and not gmsh.model.getEntities(3):
+        # IGES carries faces only; OCC sews this corpus's IGES back into the solid at 1e-4 mm, not at 1e-6 or tighter
+        gmsh.model.occ.healShapes(tolerance=IGES_SEW_TOL, sewFaces=True, makeSolids=True)
+        gmsh.model.occ.synchronize()
+    for op in operations or []:
+        _split(op)
+    vols = gmsh.model.getEntities(3)
+    if fragment and len(vols) > 1:
+        gmsh.model.occ.removeAllDuplicates()
+        gmsh.model.occ.synchronize()
+        vols = gmsh.model.getEntities(3)
+        gmsh.model.occ.fragment(vols[:1], vols[1:])
+        gmsh.model.occ.synchronize()
+    # drop free points/curves left over (as the mesher does)
+    for dim in (2, 1, 0):
+        if gmsh.model.getEntities(dim + 1):
+            stray = [(d, t) for d, t in gmsh.model.getEntities(dim) if len(gmsh.model.getAdjacencies(d, t)[0]) == 0]
+            if stray:
+                gmsh.model.removeEntities(stray)
+
+
+def _split(op: dict) -> None:
+    """Plane split of the body containing op['body_point'] (a plain OCC fragment; both halves kept)."""
+    occ = gmsh.model.occ
+    vols = [t for _, t in gmsh.model.getEntities(3) if gmsh.model.isInside(3, t, op["body_point"])]
+    if len(vols) != 1:
+        raise CheckError(f"split body not unique: {vols}")
+    n = np.asarray(op["normal"], float)
+    n = n / np.linalg.norm(n)
+    face = occ.addRectangle(-1e3, -1e3, 0, 2e3, 2e3)
+    ax = np.cross([0, 0, 1], n)
+    if np.linalg.norm(ax) > 1e-12:
+        occ.rotate([(2, face)], 0, 0, 0, *ax, math.atan2(np.linalg.norm(ax), n[2]))
+    occ.translate([(2, face)], *op["point"])
+    out, _ = occ.fragment([(3, vols[0])], [(2, face)])
+    occ.synchronize()
+    free = [(d, t) for d, t in gmsh.model.getEntities(2) if not gmsh.model.getAdjacencies(d, t)[0].size]
+    if free:
+        occ.remove(free, recursive=True)
+        occ.synchronize()
+
+
+def _close(a: float, b: float, rel: float, abs_: float = 0.0) -> bool:
+    return abs(a - b) <= max(rel * max(abs(a), abs(b)), abs_)
+
+
+def _occ_massprops(tags: list[int]) -> tuple[float, np.ndarray, np.ndarray]:
+    occ = gmsh.model.occ
+    V = 0.0
+    q = np.zeros(3)
+    S = np.zeros((3, 3))
+    for t in tags:
+        v = occ.getMass(3, t)
+        c = np.array(occ.getCenterOfMass(3, t))
+        I = np.array(occ.getMatrixOfInertia(3, t)).reshape(3, 3)
+        Sc = 0.5 * np.trace(I) * np.eye(3) - I  # invert I = tr(Sc) Id - Sc
+        V += v
+        q += v * c
+        S += Sc + v * np.outer(c, c)
+    c = q / V
+    Sc = S - V * np.outer(c, c)
+    return V, c, np.trace(Sc) * np.eye(3) - Sc
+
+
+def _cmp_mass(label: str, V: float, c: np.ndarray, I: np.ndarray, truth_v: float, truth_c, truth_I, scale: float, errs: list[str]) -> None:
+    if not _close(V, truth_v, XCHECK["volume_rel"]):
+        errs.append(f"{label}: volume occ {V!r} vs analytic {truth_v!r}")
+    if np.linalg.norm(c - np.asarray(truth_c)) > XCHECK["centroid_abs"] * max(1.0, scale):
+        errs.append(f"{label}: centroid occ {c.tolist()} vs analytic {truth_c}")
+    TI = np.asarray(truth_I)
+    if np.max(np.abs(I - TI)) > XCHECK["inertia_rel"] * np.max(np.abs(TI)):
+        errs.append(f"{label}: inertia occ {I.tolist()} vs analytic {TI.tolist()}")
+
+
+def check_geometry(e: dict, root: Path) -> list[str]:
+    """Re-import every CAD file of the entry and compare with its analytic truth. Returns the discrepancies."""
+    errs: list[str] = []
+    t = e["truth"]
+    cad = [k for k in e["files"] if k in ("step", "iges", "brep")]
+    for fmt in cad:
+        path = root / _fp(e, fmt)
+        _import(path)
+        try:
+            vols = [v for _, v in gmsh.model.getEntities(3)]
+            label = f"{e['id']}[{fmt}]"
+            _, diag = _bbox_diag()
+            if t.get("volume") is not None:
+                V, c, I = _occ_massprops(vols)
+                _cmp_mass(label, V, c, I, t["volume"], t["centroid"], t["inertia_unit_density"], diag, errs)
+                if len(vols) != t["bodies"]:
+                    errs.append(f"{label}: {len(vols)} bodies, truth {t['bodies']}")
+                for b in t["body_list"]:
+                    hit = resolve_locator(b["locator"], diag)
+                    if len(hit) != 1:
+                        errs.append(f"{label}: body locator {b['name']} -> {hit}")
+                        continue
+                    Vb, cb, Ib = _occ_massprops(hit)
+                    _cmp_mass(f"{label}:{b['name']}", Vb, cb, Ib, b["volume"], b["centroid"], b["inertia_unit_density"], diag, errs)
+                    if "area" in b and b["area"] is not None:
+                        fa = _body_area(hit[0])
+                        if not _close(fa, b["area"], XCHECK["area_rel"]):
+                            errs.append(f"{label}:{b['name']}: area occ {fa} vs analytic {b['area']}")
+            if t.get("area") is not None:
+                A = sum(_body_area(v) for v in vols) if vols else sum(gmsh.model.occ.getMass(2, f) for _, f in gmsh.model.getEntities(2))
+                if not _close(A, t["area"], XCHECK["area_rel"]):
+                    errs.append(f"{label}: area occ {A} vs analytic {t['area']}")
+            if t["topology"] and fmt != "iges":
+                got = {"bodies": len(vols), "faces": len(gmsh.model.getEntities(2)), "edges": len(gmsh.model.getEntities(1)),
+                       "vertices": len(gmsh.model.getEntities(0))}
+                if got != t["topology"]:
+                    errs.append(f"{label}: topology occ {got} vs truth {t['topology']}")
+            if t.get("bbox") and vols:
+                # OCC boxes of curved (B-spline / torus) faces are loose: require that OCC's box contains the exact one
+                bb = gmsh.model.getBoundingBox(-1, -1)
+                slack = 1e-5 * diag + 2e-7
+                if any(bb[k] > t["bbox"][k] + slack for k in range(3)) or any(bb[k] < t["bbox"][k] - slack for k in range(3, 6)):
+                    errs.append(f"{label}: bbox occ {bb} vs truth {t['bbox']}")
+            if "expect_import" in t and "sewn_exactly" in t["expect_import"]:
+                errs += _check_open_shell(e, t["expect_import"])
+            if fmt == cad[0]:
+                errs += _check_locators_measurements(e, diag)
+                errs += _check_small_features(e, diag)
+                errs += _check_gaps(e, diag)
+        finally:
+            gmsh.model.remove()
+    for key in ("stl", "stl_closed"):
+        if key in e["files"] and t.get("volume"):
+            vol, _ = stl_volume_area((root / _fp(e, key)).read_bytes())
+            tol = e["truth"]["formats"]["stl"]["volume_rel_vs_truth"] if key == "stl" else e["truth"]["stl"]["closed"]["volume_rel_vs_truth"]
+            if not _close(vol, t["volume"], tol):
+                errs.append(f"{e['id']}[{key}]: STL triangle volume {vol} vs analytic {t['volume']} (> {tol})")
+    return errs
+
+
+def _fp(e: dict, key: str) -> str:
+    f = e["files"][key]
+    return f["path"] if isinstance(f, dict) else f
+
+
+def _check_open_shell(e: dict, x: dict) -> list[str]:
+    """D04: area of the five faces as written, and the counts once sewn at a tolerance above the corner offset."""
+    errs = []
+    occ = gmsh.model.occ
+    got = {"faces": len(gmsh.model.getEntities(2)), "edges": len(gmsh.model.getEntities(1)), "vertices": len(gmsh.model.getEntities(0))}
+    want = {k: x["as_written"][k] for k in got}
+    if got != want:
+        errs.append(f"{e['id']}: as written {got} vs {want}")
+    A = sum(occ.getMass(2, f) for _, f in gmsh.model.getEntities(2))
+    if not _close(A, x["surface_area"], XCHECK["area_rel"]):
+        errs.append(f"{e['id']}: face area occ {A} vs analytic {x['surface_area']}")
+    occ.healShapes(tolerance=1e-5, sewFaces=True, makeSolids=True)
+    occ.synchronize()
+    got = {"faces": len(gmsh.model.getEntities(2)), "edges": len(gmsh.model.getEntities(1)), "vertices": len(gmsh.model.getEntities(0))}
+    want = {k: x["sewn_exactly"][k] for k in got}
+    if got != want or gmsh.model.getEntities(3):
+        errs.append(f"{e['id']}: sewn at 1e-5 {got} (+{len(gmsh.model.getEntities(3))} solids) vs {want}")
+    return errs
+
+
+def _bbox_diag() -> tuple[list[float], float]:
+    bb = list(gmsh.model.getBoundingBox(-1, -1))
+    return bb, math.dist(bb[:3], bb[3:]) or 1.0
+
+
+def _body_area(v: int) -> float:
+    faces = {abs(f) for _, f in gmsh.model.getBoundary([(3, v)], combined=False, oriented=False)}
+    return sum(gmsh.model.occ.getMass(2, f) for f in faces)
+
+
+def _check_locators_measurements(e: dict, diag: float) -> list[str]:
+    errs = []
+    tags = {}
+    for name, loc in e["locators"].items():
+        hit = resolve_locator(loc, diag)
+        if len(hit) != 1:
+            errs.append(f"{e['id']}: locator {name} resolves to {hit}")
+        else:
+            tags[name] = (loc["dim"], hit[0])
+    occ = gmsh.model.occ
+    for m in e["truth"]["measurements"]:
+        if m["a"] not in tags or m["b"] not in tags:
+            continue
+        (da, ta), (db, tb) = tags[m["a"]], tags[m["b"]]
+        d = occ.getDistance(da, ta, db, tb)[0]
+        if abs(d - m["distance"]) > 1e-6 * max(1.0, m["distance"]) + 1e-9:
+            errs.append(f"{e['id']}: measurement {m['name']} occ {d} vs analytic {m['distance']}")
+    return errs
+
+
+def _check_small_features(e: dict, diag: float) -> list[str]:
+    sf = e["truth"]["small_features"]
+    if not sf.get("items"):
+        return []
+    thr = SMALL_FEATURE_FRACTION * diag
+    occ = gmsh.model.occ
+    counts: dict[str, int] = {}
+    length = {t: occ.getMass(1, t) for _, t in gmsh.model.getEntities(1)}
+    for t, L in length.items():
+        if 0 < L < thr:
+            counts["short_edge"] = counts.get("short_edge", 0) + 1
+    for _, f in gmsh.model.getEntities(2):
+        a = occ.getMass(2, f)
+        per = sum(length[abs(x[1])] for x in {(1, abs(b[1])) for b in gmsh.model.getBoundary([(2, f)], combined=False, oriented=False)})
+        if a < thr * thr:
+            counts["small_face"] = counts.get("small_face", 0) + 1
+        elif per > 0 and a / (per * per) < 0.006:
+            counts["sliver_face"] = counts.get("sliver_face", 0) + 1
+    errs = []
+    if counts != sf["counts"]:
+        errs.append(f"{e['id']}: small features by the rule on OCC {counts} vs analytic {sf['counts']}")
+    for it in sf["items"]:
+        if len(resolve_locator(it["at"], 1e-3)) != 1:  # tol 1e-6 mm: the point lies on exactly one entity
+            errs.append(f"{e['id']}: small feature point {it['name']} is not on exactly one entity")
+    return errs
+
+
+def _check_gaps(e: dict, diag: float) -> list[str]:
+    errs = []
+    loc = e["locators"]
+    for g in e["truth"]["gaps"]:
+        a, b = resolve_locator(loc[g["a"]], diag), resolve_locator(loc[g["b"]], diag)
+        if len(a) == 1 and len(b) == 1:
+            d = gmsh.model.occ.getDistance(3, a[0], 3, b[0])[0]
+            if abs(d - g["distance"]) > 1e-6:
+                errs.append(f"{e['id']}: gap {g['a']}-{g['b']} occ {d} vs analytic {g['distance']}")
+    return errs
+
+
+def _fingerprint(dim: int, tag: int) -> dict:
+    occ = gmsh.model.occ
+    if dim == 0:
+        bb = gmsh.model.getBoundingBox(0, tag)
+        return {"type": "Point", "centroid": list(bb[:3]), "size": 0.0}
+    return {"type": "Volume" if dim == 3 else gmsh.model.getType(dim, tag), "centroid": list(occ.getCenterOfMass(dim, tag)),
+            "size": occ.getMass(dim, tag)}
+
+
+def _same(a: dict, b: dict, diag: float) -> bool:
+    if a["type"] != b["type"] or math.dist(a["centroid"], b["centroid"]) > REMAP_CENTROID_TOL * diag:
+        return False
+    return abs(a["size"] - b["size"]) <= REMAP_SIZE_TOL * max(abs(a["size"]), abs(b["size"]))
+
+
+def check_remap_design(e: dict, root: Path) -> list[str]:
+    """Apply the documented remap rule (remap.py docstring) to OCC fingerprints of v1 and v2 (with the split replayed)
+    and confirm every designed expectation. This checks the corpus design, not the product."""
+    doc = json.loads((root / _fp(e, "settings")).read_text())
+    s = doc["settings"]
+    ops = [{"body_point": o["body"]["locator"]["point"], "point": o["point"], "normal": o["normal"]} for o in s.get("operations", [])]
+    refs: dict[str, dict] = {}
+
+    def collect(x):
+        if isinstance(x, dict):
+            if "locator" in x and "name" in x:
+                refs[x["name"]] = x["locator"]
+            for v in x.values():
+                collect(v)
+        elif isinstance(x, list):
+            for v in x:
+                collect(v)
+    collect(s)
+    op_bodies = {o["body"]["name"] for o in s.get("operations", [])}
+    fps: dict[str, dict] = {}
+    errs: list[str] = []
+    for ver in ("v1", "v2"):
+        for with_ops in (False, True):
+            _import(root / doc[ver], fragment=False, operations=ops if with_ops else [])
+            try:
+                _, diag = _bbox_diag()
+                ents = {d: [t for _, t in gmsh.model.getEntities(d)] for d in range(4)}
+                for name, loc in refs.items():
+                    if (name in op_bodies) == with_ops:
+                        continue
+                    if ver == "v1":
+                        hit = resolve_locator(loc, diag)
+                        if len(hit) != 1:
+                            errs.append(f"{e['id']}: v1 locator {name} -> {hit}")
+                            continue
+                        fps[name] = _fingerprint(loc["dim"], hit[0])
+                    else:
+                        if name not in fps:
+                            continue
+                        cands = [t for t in ents[loc["dim"]] if _same(fps[name], _fingerprint(loc["dim"], t), diag)]
+                        st = "found" if len(cands) == 1 else "ambiguous" if cands else "unmatched"
+                        fps[name]["_status"] = st
+            finally:
+                gmsh.model.remove()
+    for x in doc["expect"]:
+        got = fps.get(x["ref"], {}).get("_status")
+        if got != x["expect"]:
+            errs.append(f"{e['id']}: remap design {x['owner_id']}/{x['ref']} rule gives {got}, designed {x['expect']}")
+    return errs
+
+
+# ================================================================================================
+# driver
+# ================================================================================================
+class _quiet_stdout:
+    """OpenCASCADE's STEP / IGES writers print to file descriptor 1 whatever General.Terminal says."""
+    def __enter__(self):
+        import os
+        sys.stdout.flush()
+        self.saved = os.dup(1)
+        self.null = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(self.null, 1)
+
+    def __exit__(self, *exc):
+        import os
+        os.dup2(self.saved, 1)
+        os.close(self.null)
+        os.close(self.saved)
+
+
+def sha256(p: Path) -> str:
+    return hashlib.sha256(p.read_bytes()).hexdigest()
+
+
+def generate(out: Path, only: list[str] | None = None, verify: bool = True) -> dict:
+    gmsh.initialize()
+    gmsh.option.setNumber("General.Terminal", 0)
+    gmsh.option.setNumber("General.Verbosity", 1)
+    gmsh.option.setNumber("General.NumThreads", 1)
+    gmsh.option.setNumber("Geometry.OCCParallel", 0)
+    entries = []
+    errors: list[str] = []
+    try:
+        for gid, fn in GEOMETRIES.items():
+            if only and gid not in only:
+                continue
+            with _quiet_stdout():
+                e = fn(Writer(out))
+            for k, rel in e["files"].items():
+                p = out / rel
+                e["files"][k] = {"path": rel, "sha256": sha256(p), "bytes": p.stat().st_size}
+            entries.append(e)
+        if verify:
+            with _quiet_stdout():
+                for e in entries:
+                    errors += check_geometry(e, out)
+                    if e["truth"]["remap"]:
+                        errors += check_remap_design(e, out)
+    finally:
+        gmsh.finalize()
+    manifest = {
+        "version": 1,
+        "generator": "tests/corpus/generate_corpus.py",
+        "gmsh": gmsh.__version__,
+        "unit": "mm",
+        "densities_kg_m3": {"steel": 7850, "aluminium": 2700},
+        "conventions": {
+            "inertia_unit_density": "3x3 tensor about the centroid for density 1 (mm^5): diagonal = moments of inertia, off-diagonal = minus the products of inertia (OpenCASCADE GProp convention)",
+            "area": "sum over processed bodies of each body's closed boundary area (a face shared by two bodies counts for both), as the topology report sums body areas",
+            "volume": "sum of processed body volumes (= union volume; the overlap of C02 counts once)",
+            "processed": "default HealingSettings: duplicates removed, touching bodies fragmented (conformal), no body groups",
+            "locators": "tests/agentic/README.md: points in mm after import scaling; faces closest to point (normal optional), edges, vertices, bodies containing the point",
+            "truth_source": "analytic = closed form (massprops.py / formulas in generate_corpus.py), cross-checked against OpenCASCADE at generation; occ = observed on the written file because no closed form is practical",
+        },
+        "geometries": entries,
+    }
+    total = sum(f["bytes"] for e in entries for f in e["files"].values())
+    big = [f["path"] for e in entries for f in e["files"].values() if f["bytes"] > MAX_FILE_BYTES]
+    if big:
+        errors.append(f"files over {MAX_FILE_BYTES} bytes: {big}")
+    if total > MAX_TOTAL_BYTES:
+        errors.append(f"corpus is {total} bytes, over {MAX_TOTAL_BYTES}")
+    manifest["total_bytes"] = total
+    if errors:
+        raise CheckError("corpus truth does not match OpenCASCADE:\n  " + "\n  ".join(errors))
+    return manifest
+
+
+def _round(x):
+    """Stable JSON numbers: 12 significant digits (well inside every tolerance, and immune to last-bit noise)."""
+    if isinstance(x, float):
+        return float(f"{x:.12g}")
+    if isinstance(x, dict):
+        return {k: _round(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [_round(v) for v in x]
+    return x
+
+
+def dump_manifest(m: dict) -> str:
+    return json.dumps(_round(m), indent=1) + "\n"
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--check", action="store_true", help="regenerate into a temp dir and compare with manifest.json")
+    ap.add_argument("--only", help="comma-separated geometry ids")
+    ap.add_argument("--out", type=Path, default=HERE, help="output directory (default: tests/corpus)")
+    ap.add_argument("--no-verify", action="store_true", help="skip the OpenCASCADE cross-checks")
+    args = ap.parse_args()
+    only = args.only.split(",") if args.only else None
+    if args.check:
+        committed = json.loads((HERE / "manifest.json").read_text())
+        with tempfile.TemporaryDirectory(prefix="mesh0-corpus-") as tmp:
+            m = generate(Path(tmp), only, verify=not args.no_verify)
+            fresh = json.loads(dump_manifest(m))
+            bad = []
+            want = {e["id"]: e for e in committed["geometries"]}
+            for e in fresh["geometries"]:
+                c = want.get(e["id"])
+                if c is None:
+                    bad.append(f"{e['id']}: not in manifest.json")
+                    continue
+                for k, f in e["files"].items():
+                    cf = c["files"].get(k)
+                    if not cf or cf["sha256"] != f["sha256"]:
+                        bad.append(f"{e['id']}.{k}: sha256 {f['sha256'][:12]} != committed {(cf or {}).get('sha256', '-')[:12]}")
+                    elif (HERE / cf["path"]).exists() and sha256(HERE / cf["path"]) != cf["sha256"]:
+                        bad.append(f"{e['id']}.{k}: committed file {cf['path']} does not match its manifest hash")
+                if not only and json.dumps(e, sort_keys=True) != json.dumps(c, sort_keys=True):
+                    bad.append(f"{e['id']}: manifest entry differs from a fresh generation")
+        if bad:
+            print("corpus check FAILED:\n  " + "\n  ".join(bad))
+            return 1
+        print(f"corpus check OK: {len(fresh['geometries'])} geometries, {sum(len(e['files']) for e in fresh['geometries'])} files reproduce byte for byte")
+        return 0
+    out = args.out.resolve()
+    if out == HERE and not only:
+        for tier in "ABCDEF":
+            shutil.rmtree(out / tier, ignore_errors=True)
+    m = generate(out, only, verify=not args.no_verify)
+    if not only:
+        (out / "manifest.json").write_text(dump_manifest(m))
+    n = sum(len(e["files"]) for e in m["geometries"])
+    print(f"wrote {len(m['geometries'])} geometries, {n} files, {m['total_bytes'] / 1e6:.2f} MB into {out}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

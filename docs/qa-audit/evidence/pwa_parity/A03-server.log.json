@@ -1,0 +1,30 @@
+{
+  "name": "A03-server",
+  "target_logs": "",
+  "scenario": {
+    "import": {
+      "status": "failed",
+      "error": "Exception: Impossible to mesh periodic surface 1",
+      "seconds": 1.5247644440000003
+    },
+    "mesh": {
+      "status": "not_run",
+      "error": null,
+      "seconds": 0
+    },
+    "export": {
+      "status": "not_run",
+      "error": null,
+      "seconds": 0,
+      "bytes": 0
+    },
+    "source_units": null,
+    "scale_applied": null,
+    "interfaces": null,
+    "gaps": null,
+    "small_features": null,
+    "warnings": null,
+    "gates": null,
+    "page_errors": []
+  }
+}

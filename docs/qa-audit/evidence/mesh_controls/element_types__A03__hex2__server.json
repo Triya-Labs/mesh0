@@ -1,0 +1,14 @@
+{
+  "id": "mesh_controls/element_types/A03/hex2/server",
+  "expected": {
+    "deck_types": [
+      "C3D20R"
+    ],
+    "volume": 523598.775598,
+    "volume_rel": 0.005
+  },
+  "actual": {
+    "blocked_by": "import failed: Exception: Impossible to mesh periodic surface 1"
+  },
+  "notes": "blocked_by: A03 geometry import failed (import failed: Exception: Impossible to mesh periodic surface 1)"
+}

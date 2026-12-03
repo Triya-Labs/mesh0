@@ -1,0 +1,29 @@
+{
+  "id": "mesh_controls/regions/A01/sphere_r20_h2/pwa",
+  "expected": {
+    "inside_median": [
+      1.2,
+      2.8
+    ],
+    "inside_p90_max": 4,
+    "outside_median_min": 3,
+    "manifest_local_h_max_inside": 3
+  },
+  "actual": {
+    "inside": {
+      "n": 20076,
+      "min": 2,
+      "median": 2.833,
+      "p90": 3.642,
+      "max": 4.58
+    },
+    "outside_corner": {
+      "n": 144,
+      "min": 4.771,
+      "median": 7.06,
+      "p90": 9.268,
+      "max": 11
+    }
+  },
+  "notes": "inside p90 3.642 is above the manifest's local_h_max_inside 3 (not graded, see expected)"
+}

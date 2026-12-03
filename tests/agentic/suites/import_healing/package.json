@@ -1,0 +1,5 @@
+{
+  "//": "ES modules for node --test (same as harness/package.json)",
+  "private": true,
+  "type": "module"
+}

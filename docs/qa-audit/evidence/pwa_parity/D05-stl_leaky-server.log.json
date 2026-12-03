@@ -1,0 +1,30 @@
+{
+  "name": "D05-stl_leaky-server",
+  "target_logs": "",
+  "scenario": {
+    "import": {
+      "status": "timeout",
+      "error": "budget of 30000 ms exceeded; cancelled (backend status cancelled)",
+      "seconds": 30.034700596999958
+    },
+    "mesh": {
+      "status": "not_run",
+      "error": null,
+      "seconds": 0
+    },
+    "export": {
+      "status": "not_run",
+      "error": null,
+      "seconds": 0,
+      "bytes": 0
+    },
+    "source_units": null,
+    "scale_applied": null,
+    "interfaces": null,
+    "gaps": null,
+    "small_features": null,
+    "warnings": null,
+    "gates": null,
+    "page_errors": []
+  }
+}

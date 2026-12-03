@@ -1,0 +1,5 @@
+{
+  "//": "Type-check only: apps/web/node_modules/.bin/tsc -p tests/agentic/suites/quality_export",
+  "extends": "../../harness/tsconfig.json",
+  "include": ["*.ts"]
+}

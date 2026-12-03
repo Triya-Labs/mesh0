@@ -1,0 +1,14 @@
+{
+  "id": "mesh_controls/element_types/A03/tet1/pwa",
+  "expected": {
+    "deck_types": [
+      "C3D4"
+    ],
+    "volume": 523598.775598,
+    "volume_rel": 0.03
+  },
+  "actual": {
+    "blocked_by": "import failed: gmshModelMeshGenerate: Impossible to mesh periodic surface 1"
+  },
+  "notes": "blocked_by: A03 geometry import failed (import failed: gmshModelMeshGenerate: Impossible to mesh periodic surface 1)"
+}

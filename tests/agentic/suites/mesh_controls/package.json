@@ -1,0 +1,6 @@
+{
+  "//": "ESM for node and tsc; no dependencies: Playwright and Vite come from apps/web/node_modules (paths.ts)",
+  "name": "mesh0-qa-suite-mesh-controls",
+  "private": true,
+  "type": "module"
+}

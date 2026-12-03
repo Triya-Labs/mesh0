@@ -1,0 +1,42 @@
+# Synthetic CAD corpus (QA audit lane 1A)
+
+30 deterministic geometries in six tiers (plan: `docs/qa-audit/EXECUTION_PLAN.md` §2), 46 files, 4.6 MB, with
+analytic ground truth in `manifest.json` (schema `manifest.schema.json`, conventions in `tests/agentic/README.md`).
+
+```bash
+python3 tests/corpus/generate_corpus.py           # rewrite A/ … F/ and manifest.json
+python3 tests/corpus/generate_corpus.py --check   # regenerate in a temp dir: every file must match its sha256
+python3 -m pytest -q tests/corpus                 # integrity tests (about 90 s), or tests/agentic/run.sh corpus
+```
+
+| Tier | Geometries |
+| --- | --- |
+| A analytic primitives | A01 cube (STEP, BREP), A02 cylinder, A03 sphere, A04 tube, A05 torus, A06 cantilever (ccx tip deflection) |
+| B thin walls / defeaturing | B01 1 mm plate + 0.6 mm slot, B02 1.5 mm shelled box, B03 tiny fillet / chamfer / 0.05 mm step, B04 pin hole + 0.02 mm notch and step, B05 selection fixture |
+| C multi-body / contacts | C01 touching stack, C02 2 mm overlap, C03 0.05 and 0.5 mm gaps, C04 base + 2 blocks (groups, `*TIE`, ccx), C05 pin in hole (0.08 mm) + block at 30° |
+| D dirty CAD / formats | D01 bar in STEP / IGES / BREP / STL, D02 inch STEP, D03 metre STEP, D04 open shell, D05 closed and leaky STL |
+| E replace / remap pairs | E01 hole moved, E02 bodies reordered, E03 mm vs inch, E04 fillet added; each with `E0x.settings.json` |
+| F failure / stress | F01 self-intersecting, F02 edge-only contact, F03 100 holes, F04 1000:1 needle, F05 corrupt inputs |
+
+**How the truth is made.** Every solid is built from primitives with closed-form mass properties (`massprops.py`:
+prisms of rectangles, discs, quarter discs, fillet spandrels and triangles; spheres; tori; rigid motions), so volume,
+centroid and the unit-density inertia tensor are exact. Areas, distances, angles, gaps and small features are
+closed-form too. Generation then re-imports each written file with OpenCASCADE and stops if `getMass`,
+`getCenterOfMass`, `getMatrixOfInertia`, topology counts, locators, measurements, gaps or the small-feature rule
+disagree (tolerances 1e-7 volume, 1e-6 area and inertia). Fields with `truth_source: occ` (topology of curved or
+filleted parts) are observed on the file because no closed form is practical.
+
+**Locators** follow the pinned rule in `tests/agentic/README.md`: points lie on their entity, face points stay more than
+2 × tol from edges, face normals are outward. Features smaller than the locator tolerance (B03 / B04 small features,
+0.05 mm and 0.08 mm gaps) are not locators: small features carry an `at` point, and gaps are measured between bodies.
+`test_corpus.py` checks every locator against the mesher's own geometry worker with both an exact OpenCASCADE resolver
+(`locate_exact.py`) and the harness resolver (`tests/agentic/harness/locate.ts`); both must give the same tag.
+
+**E-tier settings** (`E/E0x.settings.json`) hold mesh settings whose entity references are `{name, locator}`:
+`operations[].body` resolves on v1 without operations, everything else on v1 with the operations replayed. `expect`
+gives each reference's designed status (`found` = kept or remapped, `unmatched`, `ambiguous`), checked at generation
+by applying the remap rule of `services/mesher/mesh0_mesher/remap.py` to OpenCASCADE fingerprints of v1 and v2.
+
+**Units.** STEP files declaring INCH or METRE are converted to mm by OpenCASCADE on import, so the mesher's
+`scale_applied` is 1.0 for them (see `geometry_io.resolve_scale`); `truth.units` records the declared unit and the
+override scenarios (source unit, scale factor, target unit).

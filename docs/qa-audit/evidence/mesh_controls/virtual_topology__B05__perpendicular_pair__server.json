@@ -1,0 +1,17 @@
+{
+  "id": "mesh_controls/virtual_topology/B05/perpendicular_pair/server",
+  "expected": {
+    "job": "succeeded, or failed with a diagnostic message",
+    "worker_crash": false
+  },
+  "actual": {
+    "job": "failed",
+    "error": "Worker exited with code -11",
+    "log_tail": [
+      "[  0%] Meshing surface 12 (Cylinder, Frontal-Delaunay)",
+      "[  0%] Meshing surface 100006 (Discrete surface, Frontal-Delaunay)",
+      "Worker exited with code -11"
+    ]
+  },
+  "notes": "worker crashed: Worker exited with code -11"
+}

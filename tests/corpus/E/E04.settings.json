@@ -1,0 +1,446 @@
+{
+  "id": "E04",
+  "version": 1,
+  "v1": "E/E04_block_fillet_added.v1.step",
+  "v2": "E/E04_block_fillet_added.v2.step",
+  "resolve": "Every {name, locator} becomes an EntityRef (tag + fingerprint) on the v1 topology. operations[].body resolves on v1 imported without operations; every other reference resolves on v1 with these healing settings and operations applied. virtual_topology[].entities become VirtualTopology.tags; bodies (bodies to mesh) become tags; anything left out is suppressed.",
+  "settings": {
+    "global_settings": {
+      "element_type": "tetrahedral",
+      "element_order": 2
+    },
+    "healing": {
+      "body_groups": [
+        {
+          "id": "grp_cube",
+          "name": "Cube",
+          "bodies": [
+            {
+              "name": "cube",
+              "locator": {
+                "dim": 3,
+                "point": [
+                  75.0,
+                  5.0,
+                  5.0
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "sizing_controls": [
+      {
+        "id": "siz_body_right",
+        "name": "Block right",
+        "kind": "body",
+        "entities": [
+          {
+            "name": "block_right",
+            "locator": {
+              "dim": 3,
+              "point": [
+                35.0,
+                25.0,
+                25.0
+              ]
+            }
+          }
+        ],
+        "element_size": 5.0
+      },
+      {
+        "id": "siz_xmax",
+        "name": "+x face",
+        "kind": "face",
+        "entities": [
+          {
+            "name": "face_xmax",
+            "locator": {
+              "dim": 2,
+              "point": [
+                50.0,
+                25.0,
+                25.0
+              ],
+              "normal": [
+                1.0,
+                0.0,
+                0.0
+              ]
+            }
+          }
+        ],
+        "element_size": 2.0
+      },
+      {
+        "id": "siz_ymax",
+        "name": "+y face right",
+        "kind": "face",
+        "entities": [
+          {
+            "name": "face_ymax_right",
+            "locator": {
+              "dim": 2,
+              "point": [
+                35.0,
+                50.0,
+                25.0
+              ],
+              "normal": [
+                0.0,
+                1.0,
+                0.0
+              ]
+            }
+          }
+        ],
+        "element_size": 2.0
+      },
+      {
+        "id": "siz_top",
+        "name": "Top right",
+        "kind": "face",
+        "entities": [
+          {
+            "name": "face_top_right",
+            "locator": {
+              "dim": 2,
+              "point": [
+                35.0,
+                25.0,
+                50.0
+              ],
+              "normal": [
+                0.0,
+                0.0,
+                1.0
+              ]
+            }
+          }
+        ],
+        "element_size": 2.5
+      },
+      {
+        "id": "siz_xmin",
+        "name": "-x face",
+        "kind": "face",
+        "entities": [
+          {
+            "name": "face_xmin",
+            "locator": {
+              "dim": 2,
+              "point": [
+                0.0,
+                25.0,
+                25.0
+              ],
+              "normal": [
+                -1.0,
+                0.0,
+                0.0
+              ]
+            }
+          }
+        ],
+        "element_size": 3.0
+      },
+      {
+        "id": "siz_edge",
+        "name": "Filleted edge",
+        "kind": "edge",
+        "entities": [
+          {
+            "name": "edge_filleted",
+            "locator": {
+              "dim": 1,
+              "point": [
+                50.0,
+                50.0,
+                25.0
+              ]
+            }
+          }
+        ],
+        "element_size": 1.0
+      },
+      {
+        "id": "siz_vertex",
+        "name": "Corner vertex",
+        "kind": "vertex",
+        "entities": [
+          {
+            "name": "vertex_corner",
+            "locator": {
+              "dim": 0,
+              "point": [
+                50.0,
+                50.0,
+                50.0
+              ]
+            }
+          }
+        ],
+        "element_size": 0.5
+      }
+    ],
+    "inflation_controls": [
+      {
+        "id": "inf_front",
+        "name": "Front layers",
+        "scope": "faces",
+        "entities": [
+          {
+            "name": "face_ymin_right",
+            "locator": {
+              "dim": 2,
+              "point": [
+                35.0,
+                0.0,
+                25.0
+              ],
+              "normal": [
+                0.0,
+                -1.0,
+                0.0
+              ]
+            }
+          }
+        ],
+        "first_layer_thickness": 0.3,
+        "num_layers": 3
+      }
+    ],
+    "named_selections": [
+      {
+        "id": "sel_bottom",
+        "name": "BOTTOM_LEFT",
+        "entities": [
+          {
+            "name": "bottom_left",
+            "locator": {
+              "dim": 2,
+              "point": [
+                10.0,
+                25.0,
+                0.0
+              ],
+              "normal": [
+                0.0,
+                0.0,
+                -1.0
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "virtual_topology": [
+      {
+        "id": "vt_left",
+        "name": "Left corner",
+        "dim": 2,
+        "entities": [
+          {
+            "name": "face_xmin",
+            "locator": {
+              "dim": 2,
+              "point": [
+                0.0,
+                25.0,
+                25.0
+              ],
+              "normal": [
+                -1.0,
+                0.0,
+                0.0
+              ]
+            }
+          },
+          {
+            "name": "face_front_left",
+            "locator": {
+              "dim": 2,
+              "point": [
+                10.0,
+                0.0,
+                25.0
+              ],
+              "normal": [
+                0.0,
+                -1.0,
+                0.0
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "bodies": [
+      {
+        "name": "block_left",
+        "locator": {
+          "dim": 3,
+          "point": [
+            10.0,
+            25.0,
+            25.0
+          ]
+        }
+      },
+      {
+        "name": "block_right",
+        "locator": {
+          "dim": 3,
+          "point": [
+            35.0,
+            25.0,
+            25.0
+          ]
+        }
+      }
+    ],
+    "operations": [
+      {
+        "id": "op_split",
+        "name": "Split at x=20",
+        "kind": "split",
+        "body": {
+          "name": "block",
+          "locator": {
+            "dim": 3,
+            "point": [
+              25.0,
+              25.0,
+              25.0
+            ]
+          }
+        },
+        "point": [
+          20,
+          25,
+          25
+        ],
+        "normal": [
+          1,
+          0,
+          0
+        ],
+        "keep": "both"
+      }
+    ]
+  },
+  "expect": [
+    {
+      "owner_kind": "sizing",
+      "owner_id": "siz_body_right",
+      "ref": "block_right",
+      "expect": "found",
+      "why": "volume -0.36 %, centroid moves 0.098 mm < 0.107 mm"
+    },
+    {
+      "owner_kind": "sizing",
+      "owner_id": "siz_xmax",
+      "ref": "face_xmax",
+      "expect": "unmatched",
+      "why": "the fillet trims a 5 mm strip: area -10 % (> 1 %)"
+    },
+    {
+      "owner_kind": "sizing",
+      "owner_id": "siz_ymax",
+      "ref": "face_ymax_right",
+      "expect": "unmatched",
+      "why": "area -8.3 % (> 1 %)"
+    },
+    {
+      "owner_kind": "sizing",
+      "owner_id": "siz_top",
+      "ref": "face_top_right",
+      "expect": "found",
+      "why": "area -0.36 % (< 1 %) and centroid moves 0.098 mm < 0.107 mm: inside both limits, near the centroid limit"
+    },
+    {
+      "owner_kind": "sizing",
+      "owner_id": "siz_xmin",
+      "ref": "face_xmin",
+      "expect": "found",
+      "why": ""
+    },
+    {
+      "owner_kind": "sizing",
+      "owner_id": "siz_edge",
+      "ref": "edge_filleted",
+      "expect": "unmatched",
+      "why": "the edge is replaced by the fillet face"
+    },
+    {
+      "owner_kind": "sizing",
+      "owner_id": "siz_vertex",
+      "ref": "vertex_corner",
+      "expect": "unmatched",
+      "why": "the corner vertex is gone"
+    },
+    {
+      "owner_kind": "inflation",
+      "owner_id": "inf_front",
+      "ref": "face_ymin_right",
+      "expect": "found",
+      "why": ""
+    },
+    {
+      "owner_kind": "selection",
+      "owner_id": "sel_bottom",
+      "ref": "bottom_left",
+      "expect": "found",
+      "why": ""
+    },
+    {
+      "owner_kind": "virtual",
+      "owner_id": "vt_left",
+      "ref": "face_xmin",
+      "expect": "found",
+      "why": ""
+    },
+    {
+      "owner_kind": "virtual",
+      "owner_id": "vt_left",
+      "ref": "face_front_left",
+      "expect": "found",
+      "why": ""
+    },
+    {
+      "owner_kind": "bodies",
+      "owner_id": "bodies",
+      "ref": "block_left",
+      "expect": "found",
+      "why": ""
+    },
+    {
+      "owner_kind": "bodies",
+      "owner_id": "bodies",
+      "ref": "block_right",
+      "expect": "found",
+      "why": "volume -0.36 %, centroid moves 0.098 mm < 0.107 mm"
+    },
+    {
+      "owner_kind": "operation",
+      "owner_id": "op_split",
+      "ref": "block",
+      "expect": "found",
+      "why": ""
+    },
+    {
+      "owner_kind": "body_group",
+      "owner_id": "grp_cube",
+      "ref": "cube",
+      "expect": "found",
+      "why": ""
+    }
+  ],
+  "expect_legend": {
+    "found": "kept or remapped (tags may or may not change)",
+    "unmatched": "reported unmatched, kept in unresolved, control outdated",
+    "ambiguous": "reported ambiguous"
+  }
+}

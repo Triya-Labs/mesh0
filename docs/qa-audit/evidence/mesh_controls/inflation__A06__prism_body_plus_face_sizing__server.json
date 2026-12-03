@@ -1,0 +1,14 @@
+{
+  "id": "mesh_controls/inflation/A06/prism_body_plus_face_sizing/server",
+  "expected": {
+    "tip_face_median_edge": [
+      0.6,
+      1.4
+    ],
+    "layers_on_tip_ray": 3
+  },
+  "actual": {
+    "error": "mesh failed: Volume meshing failed: PLC Error:  A segment and a facet intersect at point"
+  },
+  "notes": ""
+}
