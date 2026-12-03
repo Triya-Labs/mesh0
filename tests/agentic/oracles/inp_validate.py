@@ -1,0 +1,396 @@
+"""CalculiX / Abaqus deck validator.
+
+Input (stdin JSON):
+    {
+      "inp": "path/to/mesh.inp",
+      "summary": {...} | "path/to/summary.json",       # optional MeshSummary: gate counts are compared when given
+      "expect": {                                      # all optional
+        "order": 1 | 2, "hex_formulation": "default" | "full" | "reduced" | "incompatible",
+        "ties": 2,                                     # number of *TIE
+        "volume": 1e6, "body_volumes": {"BODY_MAIN": 1e6}, "volume_rel": 0.03,
+        "mesh_only": true                              # no *STEP / *MATERIAL in a mesh0 export (default true)
+      },
+      "thresholds": {...},                             # override gate thresholds (elements.THRESHOLDS)
+      "quality": true,                                 # recompute metrics and grade QUALITY_FAIL / QUALITY_WARN
+      "tie_tol": 0.01                                  # absolute slave-to-master distance tolerance (default: see below)
+    }
+Output: the common report; `stats` adds counts and the computed volumes.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+import numpy as np
+
+from . import elements as E
+from .common import CCX_TYPES, ELEMENTS, MIDSIDE, Report, cli, load_json_arg, point_triangle_distance
+from .inp_parse import Deck, parse
+
+# hex element name for (order, hex_formulation): CalculiX has no 20-node incompatible-mode brick, so it maps to C3D20R
+HEX_TYPES = {
+    (1, "default"): "C3D8I", (1, "incompatible"): "C3D8I", (1, "full"): "C3D8", (1, "reduced"): "C3D8R",
+    (2, "default"): "C3D20R", (2, "incompatible"): "C3D20R", (2, "full"): "C3D20", (2, "reduced"): "C3D20R",
+}
+LIST_MAX = 20
+
+
+def _first(a: Any) -> list:
+    return [int(x) for x in list(a)[:LIST_MAX]]
+
+
+def check_syntax(r: Report, d: Deck) -> None:
+    count_err = [e for e in d.errors if "needs" in e["message"] and "nodes" in e["message"]]
+    other = [e for e in d.errors if e not in count_err]
+    r.check("syntax", not other, [], other[:LIST_MAX], f"{len(other)} syntax problem(s)")
+    r.check("node_count_per_type", not count_err, [], count_err[:LIST_MAX], "every element line has its type's node count")
+    r.check("line_length", not d.long_lines, "<= 132 characters", d.long_lines[:LIST_MAX], "CalculiX truncates longer lines")
+    over16 = []
+    # entries per physical line are checked from the raw text: CalculiX reads at most 16 entries on an element line
+    raw = open(d.path, errors="replace").read().splitlines()
+    in_el = False
+    for i, line in enumerate(raw, start=1):
+        s = line.strip()
+        if s.startswith("*") and not s.startswith("**"):
+            in_el = s[1:].split(",")[0].strip().upper() == "ELEMENT"
+            continue
+        if in_el and s and not s.startswith("**"):
+            n = len([t for t in s.split(",") if t.strip()])
+            if n > 16:
+                over16.append(i)
+    r.check("entries_per_element_line", not over16, "<= 16", over16[:LIST_MAX], "CalculiX reads 16 entries per element line")
+    types = sorted({b.type for b in d.blocks})
+    bad = [t for t in types if t not in CCX_TYPES]
+    r.check("ccx_element_types", not bad, "types CalculiX accepts", types, f"unsupported: {bad}" if bad else "")
+
+
+def check_order(r: Report, d: Deck, mesh_only: bool) -> None:
+    names = [k.name for k in d.keywords]
+    problems = []
+    if names and names[0] != "HEADING":
+        problems.append("first keyword is not *HEADING")
+    if "NODE" in names and "ELEMENT" in names and names.index("ELEMENT") < names.index("NODE"):
+        problems.append("*ELEMENT before *NODE")
+    first_el = names.index("ELEMENT") if "ELEMENT" in names else len(names)
+    for i, k in enumerate(d.keywords):
+        if k.name in ("ELSET", "SURFACE", "TIE") and i < first_el:
+            problems.append(f"*{k.name} at line {k.line} before any *ELEMENT")
+    seen_surf: set[str] = set()
+    for k in d.keywords:
+        if k.name == "SURFACE":
+            seen_surf.add(k.params.get("NAME", "").upper())
+        if k.name == "TIE" and k.data and len(k.data[0][1]) == 2:
+            for s in k.data[0][1]:
+                if s.upper() not in seen_surf:
+                    problems.append(f"*TIE at line {k.line} uses surface {s} before it is defined")
+    if mesh_only:
+        extra = sorted({n for n in names if n in ("STEP", "MATERIAL", "BOUNDARY", "STATIC", "CLOAD")})
+        if extra:
+            problems.append(f"mesh export contains analysis keywords {extra}")
+    r.check("keyword_order", not problems, [], problems[:LIST_MAX])
+
+
+def check_ids(r: Report, d: Deck, t: E.ElementTable) -> None:
+    u, c = np.unique(d.node_ids, return_counts=True)
+    r.check("node_ids_unique", bool(np.all(c == 1)), 0, int(np.sum(c > 1)), f"duplicates: {_first(u[c > 1])}")
+    eu, ec = np.unique(t.ids, return_counts=True)
+    r.check("element_ids_unique", bool(np.all(ec == 1)), 0, int(np.sum(ec > 1)), f"duplicates: {_first(eu[ec > 1])}")
+    r.check("node_ids_positive", bool(np.all(d.node_ids > 0)) and bool(np.all(t.ids > 0)), True, None)
+    known = set(d.node_ids.tolist())
+    missing = sorted({int(v) for b in d.blocks for v in np.unique(b.conn) if int(v) not in known})
+    r.check("connectivity_refs", not missing, 0, len(missing), f"element nodes not defined in *NODE: {missing[:LIST_MAX]}")
+    # every set member exists
+    bad = {n: int(np.sum(~np.isin(v, t.ids))) for n, v in d.elsets.items()}
+    bad = {n: k for n, k in bad.items() if k}
+    r.check("elset_members_exist", not bad, {}, bad)
+    badn = {n: int(np.sum(~np.isin(v, d.node_ids))) for n, v in d.nsets.items()}
+    badn = {n: k for n, k in badn.items() if k}
+    r.check("nset_members_exist", not badn, {}, badn)
+
+
+def check_winding(r: Report, d: Deck, t: E.ElementTable) -> None:
+    m = t.metrics
+    solid = np.isin(t.family, ["tet", "hex", "wedge"])
+    if not solid.any():
+        r.skip("winding_positive_jacobian", "no solid elements")
+    else:
+        bad = solid & ~(m["corner_jac_min"] > 0)
+        r.check("winding_positive_jacobian", not bad.any(), 0, int(bad.sum()),
+                f"elements with a non-positive corner Jacobian (inverted node order or collapsed): {_first(t.ids[bad])}")
+    # mid-side nodes must sit near the middle of their edge: catches wrong node permutations of quadratic types
+    far = []
+    worst = 0.0
+    for bi, b in enumerate(d.blocks):
+        f, n, _, _ = ELEMENTS[b.type]
+        table = MIDSIDE.get((f, n))
+        if not table or len(b.ids) == 0:
+            continue
+        idx = t.full[bi]
+        for mid, (a, c) in table.items():
+            pa, pc, pm = d.coords[idx[:, a]], d.coords[idx[:, c]], d.coords[idx[:, mid]]
+            L = np.linalg.norm(pc - pa, axis=1)
+            off = np.linalg.norm(pm - 0.5 * (pa + pc), axis=1)
+            with np.errstate(divide="ignore", invalid="ignore"):
+                rel = np.where(L > 0, off / L, np.inf)
+            worst = max(worst, float(np.nanmax(rel)) if rel.size else 0.0)
+            far.extend(b.ids[rel > 0.5].tolist())
+    if any(ELEMENTS[b.type][1] > ELEMENTS[b.type][2] for b in d.blocks):
+        r.check("midside_nodes_on_edges", not far, "offset <= 0.5 x edge length", len(set(far)),
+                f"worst offset/edge {worst:.3g}; elements: {_first(sorted(set(far)))}")
+    else:
+        r.skip("midside_nodes_on_edges", "linear elements only")
+
+
+def check_hex(r: Report, d: Deck, t: E.ElementTable, expect: dict[str, Any]) -> None:
+    hexes = sorted({b.type for b in d.blocks if ELEMENTS[b.type][0] == "hex"})
+    if not hexes:
+        r.skip("hex_element_type", "no hexahedra in the deck")
+        return
+    form = expect.get("hex_formulation", "default")
+    order = expect.get("order") or E.order_of(t)
+    want = HEX_TYPES[(int(order), form)]
+    r.check("hex_element_type", hexes == [want], want, hexes, f"order {order}, hex_formulation={form}")
+
+
+def check_quality(r: Report, d: Deck, t: E.ElementTable, summary: dict | None, thresholds: dict | None) -> None:
+    if not t.gmsh_ok:
+        for name in ("quality_fail_set", "quality_warn_set"):
+            r.skip(name, f"gmsh metrics unavailable: {t.gmsh_error}")
+        return
+    g = E.gate_status(t, thresholds)
+    st, border = g["status"], g["borderline"]
+    for name, level in (("QUALITY_FAIL", 2), ("QUALITY_WARN", 1)):
+        have = d.elsets.get(name, np.zeros(0, dtype=np.int64))
+        want = t.ids[st == level]
+        extra = np.setdiff1d(have, want)
+        missing = np.setdiff1d(want, have)
+        bmap = dict(zip(t.ids.tolist(), border.tolist()))
+        hard_extra = [int(e) for e in extra if not bmap.get(int(e), False)]
+        hard_missing = [int(e) for e in missing if not bmap.get(int(e), False)]
+        r.check(f"{name.lower()}_set", not hard_extra and not hard_missing, len(want), len(have),
+                f"recomputed {len(want)}, deck {len(have)}; extra {hard_extra[:LIST_MAX]}, missing {hard_missing[:LIST_MAX]}"
+                f" ({len(extra) - len(hard_extra) + len(missing) - len(hard_missing)} borderline differences ignored)")
+        if summary and "gates" in summary:
+            key = "failed_elements" if level == 2 else "warned_elements"
+            r.check(f"{name.lower()}_size_vs_summary", int(summary["gates"][key]) == len(have), summary["gates"][key], len(have),
+                    f"gates.{key} vs |{name}|")
+    r.extra.setdefault("stats", {})["rule_counts"] = g["rule_counts"]
+
+
+def _tie_node_set(d: Deck, t: E.ElementTable) -> np.ndarray:
+    lookup = d.element_lookup()
+    parts = []
+    for tie in d.ties:
+        for nm in (tie["slave"], tie["master"]):
+            s = d.surfaces.get(nm)
+            if s and s["type"] == "ELEMENT":
+                parts.append(_surface_nodes(d, t, s["faces"], lookup)[0])
+    return np.unique(np.concatenate(parts)) if parts else np.zeros(0, dtype=np.int64)
+
+
+def check_nodes(r: Report, d: Deck, t: E.ElementTable, summary: dict | None) -> None:
+    used = np.zeros(len(d.node_ids), dtype=bool)
+    for idx in t.full:
+        used[idx.ravel()] = True
+    free = int((~used).sum())
+    span = d.coords.max(axis=0) - d.coords.min(axis=0) if len(d.coords) else np.zeros(3)
+    tol = max(float(np.linalg.norm(span)), 1e-300) * 1e-9
+    dup = dup_outside = 0
+    if len(d.coords):
+        keys = np.floor(d.coords / tol + 0.5).astype(np.int64)
+        _, inv, cnt = np.unique(keys, axis=0, return_inverse=True, return_counts=True)
+        inv = inv.ravel()
+        dup = int(len(keys) - len(cnt))
+        on_tie = np.zeros(len(keys), dtype=bool)
+        on_tie[_tie_node_set(d, t)] = True
+        # a coincident group is expected when every node in it lies on a tie surface (tied interfaces are not merged)
+        group_all_tie = np.ones(len(cnt), dtype=bool)
+        np.logical_and.at(group_all_tie, inv, on_tie)
+        multi = cnt > 1
+        dup_outside = int(np.sum((cnt - 1)[multi & ~group_all_tie]))
+        r.extra.setdefault("stats", {})["coincident_nodes_on_ties"] = int(np.sum((cnt - 1)[multi & group_all_tie]))
+    r.check("free_nodes", free == 0, 0, free, "nodes no element uses")
+    r.check("coincident_nodes", dup_outside == 0, 0, dup_outside,
+            f"distinct node ids at the same position (1e-9 x diagonal), not counting tie surfaces; {dup} including them")
+    if summary and "gates" in summary:
+        rules = {x["id"]: x["count"] for x in summary["gates"].get("rules", [])}
+        if "free_nodes" in rules:
+            r.check("free_nodes_vs_summary", rules["free_nodes"] == free, free, rules["free_nodes"])
+        if "duplicate_nodes" in rules:
+            r.check("coincident_nodes_vs_summary", rules["duplicate_nodes"] == dup_outside, dup_outside, rules["duplicate_nodes"],
+                    "the service's duplicate_nodes gate should not count the intentionally separate nodes of tied surfaces"
+                    if rules["duplicate_nodes"] == dup and dup != dup_outside else "")
+
+
+def _surface_nodes(d: Deck, t: E.ElementTable, faces: list[tuple[int, int]], lookup: dict) -> tuple[np.ndarray, np.ndarray]:
+    """(node indices of the faces incl. mid-side nodes, (T,3,3) triangles from corners)."""
+    from .common import FACE_MIDS, FACES
+    nodes, tris = [], []
+    for eid, k in faces:
+        if eid not in lookup:
+            continue
+        bi, row = lookup[eid]
+        b = d.blocks[bi]
+        f, n, _, _ = ELEMENTS[b.type]
+        if f not in FACES or not (1 <= k <= len(FACES[f])):
+            continue
+        face = FACES[f][k - 1]
+        idx = t.full[bi][row]
+        cn = [idx[i] for i in face]
+        nodes.extend(cn)
+        if (f, n) in FACE_MIDS:
+            nodes.extend(idx[i] for i in FACE_MIDS[(f, n)][k - 1])
+        p = d.coords[cn]
+        tris.append(p[[0, 1, 2]])
+        if len(cn) == 4:
+            tris.append(p[[0, 2, 3]])
+    return np.unique(np.asarray(nodes, dtype=np.int64)), (np.asarray(tris).reshape(-1, 3, 3))
+
+
+def distance_to_triangles(pts: np.ndarray, tris: np.ndarray, k: int = 8, chunk: int = 512) -> np.ndarray:
+    if len(tris) == 0:
+        return np.full(len(pts), np.inf)
+    cen = tris.mean(axis=1)
+    k = min(k, len(tris))
+    out = np.empty(len(pts))
+    for s in range(0, len(pts), chunk):
+        p = pts[s:s + chunk]
+        d2 = ((p[:, None, :] - cen[None, :, :]) ** 2).sum(axis=2)
+        near = np.argpartition(d2, k - 1, axis=1)[:, :k]
+        best = np.full(len(p), np.inf)
+        for j in range(k):
+            tri = tris[near[:, j]]
+            best = np.minimum(best, point_triangle_distance(p, tri[:, 0], tri[:, 1], tri[:, 2]))
+        out[s:s + chunk] = best
+    return out
+
+
+def check_surfaces_and_ties(r: Report, d: Deck, t: E.ElementTable, expect: dict[str, Any], tie_tol: float | None) -> None:
+    from .common import FACES
+    keys, fe, fk = E.face_keys(d, t)
+    lookup = d.element_lookup()
+    if len(keys):
+        uniq, inv, cnt = np.unique(keys, axis=0, return_inverse=True, return_counts=True)
+        face_count = {(int(e), int(k)): int(cnt[i]) for e, k, i in zip(fe, fk, inv.ravel())}
+    else:
+        face_count = {}
+    bad_label, interior, unknown = {}, {}, {}
+    for name, s in d.surfaces.items():
+        if s["type"] != "ELEMENT":
+            continue
+        for eid, k in s["faces"]:
+            if eid not in lookup:
+                unknown.setdefault(name, []).append(eid)
+                continue
+            f = ELEMENTS[d.blocks[lookup[eid][0]].type][0]
+            if f not in FACES or not (1 <= k <= len(FACES[f])):
+                bad_label.setdefault(name, []).append([eid, k])
+            elif face_count.get((eid, k), 0) != 1:
+                interior.setdefault(name, []).append([eid, k])
+    if any(s["type"] == "ELEMENT" for s in d.surfaces.values()):
+        r.check("surface_elements_exist", not unknown, {}, {n: v[:LIST_MAX] for n, v in unknown.items()})
+        r.check("surface_face_labels", not bad_label, {}, {n: v[:LIST_MAX] for n, v in bad_label.items()})
+        r.check("surface_faces_on_boundary", not interior, {}, {n: [len(v), v[:LIST_MAX]] for n, v in interior.items()},
+                "every S-face of an element-based surface is a free face of the solid mesh")
+    else:
+        r.skip("surface_faces_on_boundary", "no element-based *SURFACE in the deck")
+    # ties
+    exp_ties = expect.get("ties")
+    if exp_ties is not None:
+        r.check("tie_count", len(d.ties) == int(exp_ties), int(exp_ties), len(d.ties))
+    if not d.ties:
+        if exp_ties is None:
+            r.skip("ties", "no *TIE in the deck")
+        return
+    tie_rows = []
+    for tie in d.ties:
+        name = tie["name"] or f"line {tie['line']}"
+        s, m = d.surfaces.get(tie["slave"]), d.surfaces.get(tie["master"])
+        ok = r.check(f"tie[{name}].surfaces_exist", s is not None and m is not None, [tie["slave"], tie["master"]],
+                     [tie["slave"] if s else None, tie["master"] if m else None])
+        if not ok:
+            continue
+        r.check(f"tie[{name}].distinct", tie["slave"] != tie["master"], "two different surfaces", [tie["slave"], tie["master"]])
+        ns, nm = len(s["faces"]), len(m["faces"])
+        if not r.check(f"tie[{name}].non_empty", ns > 0 and nm > 0, "> 0 faces each", {"slave": ns, "master": nm}):
+            continue
+        snodes, stris = _surface_nodes(d, t, s["faces"], lookup)
+        mnodes, mtris = _surface_nodes(d, t, m["faces"], lookup)
+        shared = np.intersect1d(snodes, mnodes)
+        r.check(f"tie[{name}].no_shared_nodes", len(shared) == 0, 0, int(len(shared)),
+                "slave and master of a tie must be separate node sets (shared topology needs no tie)")
+        edge = float(np.mean(np.linalg.norm(mtris[:, 0] - mtris[:, 1], axis=1))) if len(mtris) else 0.0
+        span = float(np.linalg.norm(d.coords.max(axis=0) - d.coords.min(axis=0)))
+        tol = tie_tol if tie_tol is not None else max(1e-6 * span, 0.05 * edge)
+        dist = distance_to_triangles(d.coords[snodes], mtris)
+        within = float(np.mean(dist <= tol)) if len(dist) else 0.0
+        r.check(f"tie[{name}].coincident", within >= 0.99, f">= 99% of slave nodes within {tol:.3g}",
+                round(within, 4), f"max slave-to-master distance {float(dist.max()):.3g}, mean {float(dist.mean()):.3g}")
+        area = lambda tr: float(0.5 * np.linalg.norm(np.cross(tr[:, 1] - tr[:, 0], tr[:, 2] - tr[:, 0]), axis=1).sum())  # noqa: E731
+        tie_rows.append({"name": name, "slave": tie["slave"], "master": tie["master"], "slave_faces": ns, "master_faces": nm,
+                         "slave_area": area(stris), "master_area": area(mtris), "max_distance": float(dist.max()), "tol": tol})
+    r.extra.setdefault("stats", {})["ties"] = tie_rows
+
+
+def check_bodies(r: Report, d: Deck, t: E.ElementTable, expect: dict[str, Any]) -> None:
+    m = t.metrics
+    vol = m["volume_iso"] if t.gmsh_ok else m["volume_linear"]
+    vol = np.where(np.isfinite(vol), np.abs(vol), 0.0)
+    solid = np.isin(t.family, ["tet", "hex", "wedge"])
+    order = expect.get("order") or E.order_of(t)
+    rel = float(expect.get("volume_rel", 0.03 if order == 1 else 0.005))
+    total = float(vol[solid].sum())
+    stats = r.extra.setdefault("stats", {})
+    stats.update({"nodes": int(len(d.node_ids)), "elements": int(len(t.ids)), "order": int(order),
+                  "types": {b.type: int(len(b.ids)) for b in d.blocks}, "volume": total,
+                  "volume_method": "isoparametric Gauss quadrature (gmsh Jacobians)" if t.gmsh_ok else "straight-sided corners"})
+    if "volume" in expect:
+        r.close(rel, float(expect["volume"]), total, "mesh_volume_vs_truth")
+    bodies = {n: v for n, v in d.elsets.items() if n.startswith("BODY_")}
+    if not bodies:
+        r.skip("body_elsets", "no BODY_* element sets")
+        return
+    pos = {int(e): i for i, e in enumerate(t.ids)}
+    per = {}
+    allm = np.concatenate(list(bodies.values()))
+    r.check("body_elsets_disjoint", len(np.unique(allm)) == len(allm), len(allm), int(len(np.unique(allm))),
+            "an element belongs to one body")
+    covered = np.isin(t.ids[solid], allm)
+    r.check("body_elsets_cover_solids", bool(covered.all()), int(solid.sum()), int(covered.sum()), "every solid element is in a BODY_ set")
+    for n, ids in bodies.items():
+        per[n] = float(sum(vol[pos[int(e)]] for e in ids if int(e) in pos))
+    stats["body_volumes"] = per
+    r.close(1e-9, total, float(sum(per.values())), "body_volumes_sum_to_total")
+    for n, v in (expect.get("body_volumes") or {}).items():
+        key = n.upper() if n.upper() in per else ("BODY_" + n.upper())
+        r.close(rel, float(v), per.get(key), f"body_volume[{key}]")
+
+
+def validate(args: dict[str, Any]) -> Report:
+    r = Report("inp_validate")
+    d = parse(args["inp"])
+    expect = args.get("expect") or {}
+    summary = load_json_arg(args.get("summary"))
+    t = E.build(d)
+    E.compute_metrics(d, t, use_gmsh=args.get("quality", True) is not False or bool(expect.get("volume")))
+    check_syntax(r, d)
+    check_order(r, d, expect.get("mesh_only", True))
+    check_ids(r, d, t)
+    check_winding(r, d, t)
+    check_hex(r, d, t, expect)
+    if "order" in expect:
+        r.check("element_order", E.order_of(t) == int(expect["order"]), int(expect["order"]), E.order_of(t))
+    if args.get("quality", True):
+        check_quality(r, d, t, summary, args.get("thresholds"))
+    check_nodes(r, d, t, summary)
+    check_surfaces_and_ties(r, d, t, expect, args.get("tie_tol"))
+    check_bodies(r, d, t, expect)
+    if summary:
+        r.check("element_count_vs_summary", int(summary.get("num_elements", -1)) == len(t.ids), summary.get("num_elements"), len(t.ids))
+        r.check("node_count_vs_summary", int(summary.get("num_nodes", -1)) == len(d.node_ids), summary.get("num_nodes"), len(d.node_ids))
+    if t.gmsh_error:
+        r.extra.setdefault("stats", {})["gmsh_error"] = t.gmsh_error
+    return r
+
+
+if __name__ == "__main__":
+    cli("inp_validate", validate)
