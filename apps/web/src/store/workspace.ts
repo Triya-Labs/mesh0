@@ -37,6 +37,8 @@ export interface DisplayState {
   transparent: boolean
   showGrid: boolean
   qualityMetric: string | null
+  /** Show only the elements whose value of `metric` lies in [lo, hi] (a histogram bin, or the gate-flagged set). */
+  isolate: { metric: string; lo: number; hi: number; label: string } | null
   showWorst: boolean
   clip: { enabled: boolean; axis: ClipAxis; offset: number; flip: boolean; point?: number[] | null; normal?: number[] | null }
   hiddenBodies: number[]
@@ -154,7 +156,7 @@ let saveTimer: ReturnType<typeof setTimeout> | null = null
 const estimateRevisions: Record<string, number> = {}
 
 const defaultDisplay: DisplayState = {
-  mode: 'geometry', shaded: true, showEdges: true, showMeshEdges: true, transparent: false, showGrid: true, qualityMetric: null, showWorst: false,
+  mode: 'geometry', shaded: true, showEdges: true, showMeshEdges: true, transparent: false, showGrid: true, qualityMetric: null, isolate: null, showWorst: false,
   clip: { enabled: false, axis: 'z', offset: 0.5, flip: false }, hiddenBodies: [],
 }
 
@@ -535,7 +537,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const pid = get().projectId
     if (!pid) return
     if (!id) { set({ activeMeshId: null, meshBuffers: null, display: { ...get().display, mode: 'geometry' } }); return }
-    set({ activeMeshId: id, meshLoading: { loaded: 0, total: 0 }, inspector: { kind: 'mesh', id } })
+    set({ activeMeshId: id, meshLoading: { loaded: 0, total: 0 }, inspector: { kind: 'mesh', id }, display: { ...get().display, isolate: null } })
     try {
       const buf = await api.meshBuffer(pid, id, (loaded, total) => { if (get().activeMeshId === id) set({ meshLoading: { loaded, total } }) })
       if (get().activeMeshId !== id || get().projectId !== pid) return // a different mesh was opened meanwhile
