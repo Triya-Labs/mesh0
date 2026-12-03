@@ -42,8 +42,10 @@ export interface ImportNotes {
   declared_units: string | null; source_unit: string; units: string; scale: number
 }
 
-/** Millimetres per unit. */
-export const UNIT_MM: Record<string, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 }
+/** Millimetres per unit (source_unit takes mm/cm/m/in/ft; the others can only be declared by a STEP file). */
+export const UNIT_MM: Record<string, number> = {
+  mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8, um: 1e-3, dm: 100, km: 1e6, mil: 0.0254, yd: 914.4, mi: 1609344,
+}
 
 /**
  * Uniform scale to apply on import, and the unit the file's numbers were read in. OpenCASCADE converts STEP/IGES
@@ -55,6 +57,39 @@ export function resolveScale(ext: string, declared: string | null, h: HealingSet
   const source = (h.source_unit ?? 'auto') === 'auto' ? native : h.source_unit
   const scale = UNIT_MM[source] / UNIT_MM[native] / UNIT_MM[h.target_unit ?? 'mm'] * (h.scale_factor ?? 1)
   return { scale, source }
+}
+
+/**
+ * Warnings about how a STEP file's declared unit and a source_unit override combine. OpenCASCADE already converts a
+ * STEP file's coordinates from the declared unit to millimetres, so an override that differs from the declared unit
+ * rescales a model that is already the right size (F-12). Twin of geometry_io.unit_warnings.
+ */
+export function unitWarnings(ext: string, declared: string | null, h: HealingSettings): string[] {
+  if ((ext !== '.step' && ext !== '.stp') || declared === null) return []
+  if (!(declared in UNIT_MM)) {
+    return ['The file declares a length unit mesh0 does not recognise; OpenCASCADE converted it to millimetres on import. Check the model size.']
+  }
+  const source = h.source_unit ?? 'auto'
+  if (source === 'auto' || source === declared) return []
+  const ratio = UNIT_MM[source] / UNIT_MM[declared]
+  const occ = UNIT_MM[declared] // OpenCASCADE's own conversion factor (declared unit -> mm)
+  const undo = Math.abs(ratio * occ - 1) < 1e-9 || Math.abs(ratio - occ) < 1e-9 * occ
+  return [`The file declares ${declared} and OpenCASCADE already converted it to millimetres on import; `
+    + `reading its numbers as ${source} rescales the model by ${fmtG(ratio)}`
+    + (undo && occ !== 1 ? `, which ${ratio < 1 ? 'undoes' : 'repeats'} that ${declared} conversion` : '')
+    + '. Use source unit auto unless the file\'s declared unit is wrong.']
+}
+
+/** Python's '%g' (6 significant digits, trailing zeros dropped), so both engines word warnings identically. */
+function fmtG(x: number): string {
+  if (x === 0) return '0'
+  const e = Math.floor(Math.log10(Math.abs(x)))
+  if (e < -4 || e >= 6) {
+    const [m, ex] = x.toExponential(5).split('e')
+    const n = Number(ex)
+    return `${m.replace(/\.?0+$/, '')}e${n < 0 ? '-' : '+'}${String(Math.abs(n)).padStart(2, '0')}`
+  }
+  return String(Number(x.toPrecision(6)))
 }
 
 /** [volume, cx, cy, cz] of a solid: finds a body again after merging / fragmenting renumbered it. */
@@ -81,6 +116,7 @@ export function loadGeometry(gmsh: Gmsh, path: string, healing: HealingSettings,
     format: ext, warnings: [], source_kind: CAD_FORMATS.includes(ext) ? 'cad' : 'mesh',
     declared_units: declared, source_unit: source, units, scale, operations: [],
   }
+  notes.warnings.push(...unitWarnings(ext, declared, healing))
   const scaled = Math.abs(scale - 1) > 1e-12
 
   if (CAD_FORMATS.includes(ext)) {
@@ -252,19 +288,96 @@ function removeStrayEntities(gmsh: Gmsh): void {
   }
 }
 
-const UNIT_PATTERNS: [RegExp, string][] = [
-  [/SI_UNIT\s*\(\s*\.MILLI\.\s*,\s*\.METRE\.\s*\)/i, 'mm'],
-  [/SI_UNIT\s*\(\s*\.CENTI\.\s*,\s*\.METRE\.\s*\)/i, 'cm'],
-  [/SI_UNIT\s*\(\s*\$\s*,\s*\.METRE\.\s*\)/i, 'm'],
-  [/CONVERSION_BASED_UNIT\s*\(\s*'INCH'/i, 'in'],
-  [/CONVERSION_BASED_UNIT\s*\(\s*'FOOT'/i, 'ft'],
-]
+// STEP length units: SI prefixes on METRE and the names of the common conversion-based units, in mm per unit.
+const SI_PREFIX_MM: Record<string, number> = { '': 1000, KILO: 1e6, DECI: 100, CENTI: 10, MILLI: 1, MICRO: 1e-3, NANO: 1e-6 }
+const CONVERSION_MM: Record<string, number> = {
+  INCH: 25.4, FOOT: 304.8, FEET: 304.8, YARD: 914.4, MILE: 1609344, MIL: 0.0254, THOU: 0.0254, MILLIMETRE: 1, MILLIMETER: 1,
+  CENTIMETRE: 10, CENTIMETER: 10, METRE: 1000, METER: 1000, MICRON: 1e-3,
+}
+const GUAC = /GLOBAL_UNIT_ASSIGNED_CONTEXT\s*\(\s*\(([^)]*)\)/gi
+const SI_LEN = /SI_UNIT\s*\(\s*(?:\.(\w+)\.|\$)\s*,\s*\.METRE\.\s*\)/i
+const CONV = /CONVERSION_BASED_UNIT\s*\(\s*'([^']*)'\s*,\s*#(\d+)/i
+const MEASURE = /\(\s*([-+0-9.EeDd]+)\s*\)\s*,\s*#(\d+)/
+const LENGTH_UNIT = /\bLENGTH_UNIT\s*\(/i
 
-/** Length unit declared in a STEP file header (gmsh exposes no API for it). */
-export function detectStepUnits(bytes: Uint8Array): string | null {
-  const head = new TextDecoder('latin1').decode(bytes.subarray(0, 2_000_000))
-  for (const [pat, unit] of UNIT_PATTERNS) if (pat.test(head)) return unit
+/** Looks up STEP entity instances (#n = ...;) by number without parsing the whole file. */
+class StepEntities {
+  private cache = new Map<number, string | null>()
+  readonly text: string
+  constructor(text: string) { this.text = text }
+  get(ref: number): string | null {
+    if (!this.cache.has(ref)) {
+      // an instance ends at the first ';' outside a string
+      const m = new RegExp(`(?<![\\w#])#${ref}\\s*=\\s*((?:'(?:[^']|'')*'|[^;'])*);`).exec(this.text)
+      this.cache.set(ref, m ? m[1] : null)
+    }
+    return this.cache.get(ref) ?? null
+  }
+}
+
+/** Name in UNIT_MM of a length unit given in mm per unit (null when it is not one of them). */
+export function unitName(mm: number): string | null {
+  for (const [name, v] of Object.entries(UNIT_MM)) if (Math.abs(v - mm) <= 1e-6 * v) return name
   return null
+}
+
+function lengthUnitMm(ent: StepEntities, ref: number, depth = 0): number | null {
+  const text = ent.get(ref)
+  if (text === null || depth > 4) return null
+  // Conversion-based first: an INCH unit is defined through a SI_UNIT(.MILLI.,.METRE.) instance, which a complex
+  // instance may also carry inline.
+  const c = CONV.exec(text)
+  if (c) {
+    const named = CONVERSION_MM[c[1].trim().toUpperCase()]
+    if (named !== undefined) return named
+    const m = MEASURE.exec(ent.get(Number(c[2])) ?? '') // LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#352)
+    if (m) {
+      const base = lengthUnitMm(ent, Number(m[2]), depth + 1)
+      const v = Number(m[1].replace(/[Dd]/, 'E'))
+      if (base !== null && Number.isFinite(v)) return v * base
+    }
+    return null
+  }
+  const s = SI_LEN.exec(text)
+  if (s) return SI_PREFIX_MM[(s[1] ?? '').toUpperCase()] ?? null
+  return null
+}
+
+/**
+ * mm per unit of the length unit a STEP file's geometry is declared in (null when none is declared). Follows
+ * GLOBAL_UNIT_ASSIGNED_CONTEXT to its LENGTH_UNIT instance. Matching unit patterns anywhere in the file is wrong: the
+ * INCH conversion-based unit is defined through a SI_UNIT(.MILLI.,.METRE.) instance (F-5). Twin of
+ * geometry_io.parse_step_length_unit.
+ */
+export function parseStepLengthUnit(text: string): number | null {
+  const ent = new StepEntities(text)
+  for (const g of text.matchAll(GUAC)) {
+    for (const r of g[1].matchAll(/#(\d+)/g)) {
+      if (LENGTH_UNIT.test(ent.get(Number(r[1])) ?? '')) {
+        const v = lengthUnitMm(ent, Number(r[1]))
+        if (v !== null) return v
+      }
+    }
+  }
+  // No context to follow (truncated or unusual file): any length unit instance, conversion-based ones first.
+  for (const pat of [CONV, SI_LEN]) {
+    for (const m of text.matchAll(new RegExp(pat.source, 'gi'))) {
+      const heads = [...text.slice(Math.max(0, m.index - 4000), m.index).matchAll(/#(\d+)\s*=/g)]
+      const num = heads.length ? Number(heads[heads.length - 1][1]) : null
+      if (num !== null && LENGTH_UNIT.test(ent.get(num) ?? '')) {
+        const v = lengthUnitMm(ent, num)
+        if (v !== null) return v
+      }
+    }
+  }
+  return null
+}
+
+/** Length unit declared in a STEP file (gmsh exposes no API for it): a UNIT_MM name, 'other' for a declared unit
+ * outside that table, null when the file declares none. Twin of geometry_io.detect_step_units. */
+export function detectStepUnits(bytes: Uint8Array): string | null {
+  const mm = parseStepLengthUnit(new TextDecoder('latin1').decode(bytes))
+  return mm === null ? null : unitName(mm) ?? 'other'
 }
 
 export function modelBbox(gmsh: Gmsh): { bbox: number[]; diag: number } {

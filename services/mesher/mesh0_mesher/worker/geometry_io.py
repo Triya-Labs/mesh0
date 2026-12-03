@@ -47,8 +47,9 @@ def apply_healing_options(h: HealingSettings) -> None:
         gmsh.option.setNumber("Geometry.Tolerance", h.tolerance)
 
 
-# millimetres per unit
-UNIT_MM = {"mm": 1.0, "cm": 10.0, "m": 1000.0, "in": 25.4, "ft": 304.8}
+# millimetres per unit (source_unit takes mm/cm/m/in/ft; the others can only be declared by a STEP file)
+UNIT_MM = {"mm": 1.0, "cm": 10.0, "m": 1000.0, "in": 25.4, "ft": 304.8,
+           "um": 1e-3, "dm": 100.0, "km": 1e6, "mil": 0.0254, "yd": 914.4, "mi": 1609344.0}
 
 
 def resolve_scale(ext: str, declared: str | None, healing: HealingSettings) -> tuple[float, str]:
@@ -62,6 +63,28 @@ def resolve_scale(ext: str, declared: str | None, healing: HealingSettings) -> t
     source = native if healing.source_unit == "auto" else healing.source_unit
     scale = UNIT_MM[source] / UNIT_MM[native] / UNIT_MM[healing.target_unit] * float(healing.scale_factor)
     return scale, source
+
+
+def unit_warnings(ext: str, declared: str | None, healing: HealingSettings) -> list[str]:
+    """Warnings about how a STEP file's declared unit and a source_unit override combine.
+
+    OpenCASCADE already converts a STEP file's coordinates from the declared unit to millimetres, so an override
+    that differs from the declared unit rescales a model that is already the right size (F-12)."""
+    if ext not in (".step", ".stp") or declared is None:
+        return []
+    if declared not in UNIT_MM:
+        return ["The file declares a length unit mesh0 does not recognise; OpenCASCADE converted it to millimetres "
+                "on import. Check the model size."]
+    source = healing.source_unit
+    if source == "auto" or source == declared:
+        return []
+    ratio = UNIT_MM[source] / UNIT_MM[declared]
+    occ = UNIT_MM[declared]  # OpenCASCADE's own conversion factor (declared unit -> mm)
+    undo = abs(ratio * occ - 1.0) < 1e-9 or abs(ratio - occ) < 1e-9 * occ
+    return [f"The file declares {declared} and OpenCASCADE already converted it to millimetres on import; "
+            f"reading its numbers as {source} rescales the model by {ratio:g}"
+            + (f", which {'undoes' if ratio < 1 else 'repeats'} that {declared} conversion" if undo and occ != 1.0 else "")
+            + ". Use source unit auto unless the file's declared unit is wrong."]
 
 
 def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_interfaces: bool = False,
@@ -78,6 +101,7 @@ def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_inter
     declared = detect_step_units(path) if ext in (".step", ".stp") else None
     scale, source_unit = resolve_scale(ext, declared, healing)
     notes.update(declared_units=declared, source_unit=source_unit, units=healing.target_unit, scale=scale)
+    notes["warnings"].extend(unit_warnings(ext, declared, healing))
 
     if ext in CAD_FORMATS:
         # Scale at import (a similarity transform, so planes, cylinders, ... stay analytic; occ.dilate would
@@ -265,26 +289,107 @@ def _remove_stray_entities() -> None:
                 pass
 
 
-_UNIT_PATTERNS = [
-    (re.compile(r"SI_UNIT\s*\(\s*\.MILLI\.\s*,\s*\.METRE\.\s*\)", re.I), "mm"),
-    (re.compile(r"SI_UNIT\s*\(\s*\.CENTI\.\s*,\s*\.METRE\.\s*\)", re.I), "cm"),
-    (re.compile(r"SI_UNIT\s*\(\s*\$\s*,\s*\.METRE\.\s*\)", re.I), "m"),
-    (re.compile(r"CONVERSION_BASED_UNIT\s*\(\s*'INCH'", re.I), "in"),
-    (re.compile(r"CONVERSION_BASED_UNIT\s*\(\s*'FOOT'", re.I), "ft"),
-]
+# STEP length units: SI prefixes on METRE and the names of the common conversion-based units. Values are mm per unit.
+_SI_PREFIX_MM = {"": 1000.0, "KILO": 1e6, "DECI": 100.0, "CENTI": 10.0, "MILLI": 1.0, "MICRO": 1e-3, "NANO": 1e-6}
+_CONVERSION_MM = {"INCH": 25.4, "FOOT": 304.8, "FEET": 304.8, "YARD": 914.4, "MILE": 1609344.0, "MIL": 0.0254,
+                  "THOU": 0.0254, "MILLIMETRE": 1.0, "MILLIMETER": 1.0, "CENTIMETRE": 10.0, "CENTIMETER": 10.0,
+                  "METRE": 1000.0, "METER": 1000.0, "MICRON": 1e-3}
+
+_GUAC = re.compile(r"GLOBAL_UNIT_ASSIGNED_CONTEXT\s*\(\s*\(([^)]*)\)", re.I)
+_SI_LEN = re.compile(r"SI_UNIT\s*\(\s*(?:\.(\w+)\.|\$)\s*,\s*\.METRE\.\s*\)", re.I)
+_CONV = re.compile(r"CONVERSION_BASED_UNIT\s*\(\s*'([^']*)'\s*,\s*#(\d+)", re.I)
+_MEASURE = re.compile(r"\(\s*([-+0-9.EeDd]+)\s*\)\s*,\s*#(\d+)")
+_LENGTH_UNIT = re.compile(r"\bLENGTH_UNIT\s*\(", re.I)
+
+
+class _StepEntities:
+    """Looks up STEP entity instances (#n = ...;) by number without parsing the whole file."""
+
+    def __init__(self, text: str):
+        self.text = text
+        self.cache: dict[int, str | None] = {}
+
+    def get(self, ref: int) -> str | None:
+        if ref not in self.cache:
+            # an instance ends at the first ';' outside a string
+            m = re.search(rf"(?<![\w#])#{ref}\s*=\s*((?:'(?:[^']|'')*'|[^;'])*);", self.text)
+            self.cache[ref] = m.group(1) if m else None
+        return self.cache[ref]
+
+
+def unit_name(mm: float) -> str | None:
+    """Name in UNIT_MM of a length unit given in mm per unit (None when it is not one of them)."""
+    for name, v in UNIT_MM.items():
+        if abs(v - mm) <= 1e-6 * v:
+            return name
+    return None
+
+
+def _length_unit_mm(ent: _StepEntities, ref: int, depth: int = 0) -> float | None:
+    """mm per unit of the length unit instance #ref (an SI or a conversion-based unit), None when it is not one."""
+    text = ent.get(ref)
+    if text is None or depth > 4:
+        return None
+    # Conversion-based first: an INCH unit is defined through a SI_UNIT(.MILLI.,.METRE.) instance, which a
+    # complex instance may also carry inline.
+    m = _CONV.search(text)
+    if m:
+        named = _CONVERSION_MM.get(m.group(1).strip().upper())
+        if named is not None:
+            return named
+        mwu = ent.get(int(m.group(2))) or ""  # LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#352)
+        mm = _MEASURE.search(mwu)
+        if mm:
+            base = _length_unit_mm(ent, int(mm.group(2)), depth + 1)
+            if base is not None:
+                try:
+                    return float(mm.group(1).replace("D", "E").replace("d", "e")) * base
+                except ValueError:
+                    return None
+        return None
+    m = _SI_LEN.search(text)
+    if m:
+        return _SI_PREFIX_MM.get((m.group(1) or "").upper())
+    return None
+
+
+def parse_step_length_unit(text: str) -> float | None:
+    """mm per unit of the length unit a STEP file's geometry is declared in (None when none is declared).
+
+    Follows GLOBAL_UNIT_ASSIGNED_CONTEXT to its LENGTH_UNIT instance. Matching unit patterns anywhere in the file is
+    wrong: the INCH conversion-based unit is defined through a SI_UNIT(.MILLI.,.METRE.) instance (F-5)."""
+    ent = _StepEntities(text)
+    for g in _GUAC.finditer(text):
+        for r in re.findall(r"#(\d+)", g.group(1)):
+            u = ent.get(int(r)) or ""
+            if _LENGTH_UNIT.search(u):
+                v = _length_unit_mm(ent, int(r))
+                if v is not None:
+                    return v
+    # No context to follow (truncated or unusual file): any length unit instance, conversion-based ones first.
+    for pat in (_CONV, _SI_LEN):
+        for m in pat.finditer(text):
+            heads = re.findall(r"#(\d+)\s*=", text[max(0, m.start() - 4000):m.start()])
+            num = heads[-1] if heads else None
+            if num and _LENGTH_UNIT.search(ent.get(int(num)) or ""):
+                v = _length_unit_mm(ent, int(num))
+                if v is not None:
+                    return v
+    return None
 
 
 def detect_step_units(path: str) -> str | None:
-    """Read the length unit declared in a STEP file header (gmsh exposes no API for it)."""
+    """Read the length unit declared in a STEP file (gmsh exposes no API for it): a UNIT_MM name, "other" for a
+    declared unit outside that table, None when the file declares none."""
     try:
         with open(path, "rb") as f:
-            head = f.read(2_000_000).decode("latin-1")
+            text = f.read().decode("latin-1")
     except OSError:
         return None
-    for pat, unit in _UNIT_PATTERNS:
-        if pat.search(head):
-            return unit
-    return None
+    mm = parse_step_length_unit(text)
+    if mm is None:
+        return None
+    return unit_name(mm) or "other"
 
 
 def model_bbox() -> tuple[list[float], float]:
