@@ -1,16 +1,21 @@
 import { clsx } from 'clsx'
-import { Box, Circle, Eye, EyeOff, Grid3X3, Maximize, Minus, MousePointer2, Palette, Scissors, Square, Triangle, Layers2, FlipHorizontal2 } from 'lucide-react'
+import { Box, Circle, Compass, HelpCircle, Home, Eye, EyeOff, Grid3X3, Maximize, Minus, MousePointer2, Palette, Scissors, Square, Triangle, Layers2, FlipHorizontal2, SquareDashedMousePointer } from 'lucide-react'
 import { fmtInt } from '../../lib/format'
 import { useWorkspace, type SelectionMode } from '../../store/workspace'
 import { Kbd, Segmented, Slider, Tooltip } from '../ui'
 import { cssGradient } from '../../lib/colormap'
+import { shortcutLabel, type ShortcutAction } from '../../lib/shortcuts'
+import { RENDER_MODE_LABELS, RENDER_MODES, VIEW_LABELS, renderModeOf, renderModePatch, type StandardView } from '../../lib/views'
+import { useEffect, useRef, useState } from 'react'
 import { metricFor } from '../../lib/gates'
 
 export function ViewportToolbar() {
   const mode = useWorkspace((s) => s.selectionMode)
   const setSelectionMode = useWorkspace((s) => s.setSelectionMode)
+  const boxMode = useWorkspace((s) => s.boxMode)
+  const setBoxMode = useWorkspace((s) => s.setBoxMode)
   const display = useWorkspace((s) => s.display)
-  const { setDisplay, setClip, focus } = useWorkspace.getState()
+  const { setDisplay, setClip, focusEntities, setShortcutsOpen } = useWorkspace.getState()
   const topology = useWorkspace((s) => s.topology)
   const meshBuffers = useWorkspace((s) => s.meshBuffers)
   const meshLoading = useWorkspace((s) => s.meshLoading)
@@ -29,6 +34,9 @@ export function ViewportToolbar() {
         <div className="glass rounded-lg border border-line-2 p-1 flex items-center gap-1 pointer-events-auto shadow-lg">
           <MousePointer2 size={13} className="text-fg-4 ml-1" />
           <Segmented size="sm" value={mode} onChange={setSelectionMode} options={modes} />
+          <Tooltip label={<span>Box select <Kbd>B</Kbd> · or Shift+drag. Left to right: entirely inside; right to left: touching</span>}>
+            <button aria-label="Box select" aria-pressed={boxMode} className={clsx('icon-btn', boxMode && 'active')} onClick={() => setBoxMode(!boxMode)}><SquareDashedMousePointer size={13} /></button>
+          </Tooltip>
           <div className="w-px h-5 bg-line-2 mx-0.5" />
           {meshBuffers && (
             <Segmented size="sm" value={display.mode} onChange={(v) => setDisplay({ mode: v })} options={[{ value: 'geometry', label: 'CAD' }, { value: 'mesh', label: 'Mesh' }]} />
@@ -40,7 +48,8 @@ export function ViewportToolbar() {
           <Tooltip label={<span>Section cut <Kbd>X</Kbd></span>}><button aria-label="Section cut" className={clsx('icon-btn', display.clip.enabled && 'active')} onClick={() => setClip({ enabled: !display.clip.enabled })}><Scissors size={13} /></button></Tooltip>
           <Tooltip label="Color by quality"><button aria-label="Color by quality" className={clsx('icon-btn', display.qualityMetric && 'active')} disabled={!meshBuffers} onClick={() => setDisplay({ qualityMetric: display.qualityMetric ? null : 'element_quality' })}><Palette size={13} /></button></Tooltip>
           <div className="w-px h-5 bg-line-2 mx-0.5" />
-          <Tooltip label={<span>Fit view <Kbd>F</Kbd></span>}><button aria-label="Fit view" className="icon-btn" onClick={() => focus(topology?.bbox ?? null)}><Maximize size={13} /></button></Tooltip>
+          <Tooltip label={<span>Fit all <Kbd>A</Kbd> · selection <Kbd>F</Kbd></span>}><button aria-label="Fit view" className="icon-btn" disabled={!topology} onClick={() => focusEntities([])}><Maximize size={13} /></button></Tooltip>
+          <Tooltip label={<span>Keyboard shortcuts <Kbd>?</Kbd></span>}><button aria-label="Keyboard shortcuts" className="icon-btn" onClick={() => setShortcutsOpen(true)}><HelpCircle size={13} /></button></Tooltip>
         </div>
       </div>
 
@@ -71,6 +80,7 @@ export function ViewportToolbar() {
         </div>
       )}
 
+      <ViewsMenu />
       {display.isolate && display.mode === 'mesh' && (
         <div className="absolute left-1/2 -translate-x-1/2 top-14 glass rounded-lg border border-accent/40 px-3 py-1.5 flex items-center gap-2 text-[11.5px] shadow-lg">
           <span className="text-fg-3">Isolated</span><span className="text-fg-1">{display.isolate.label}</span>
@@ -85,5 +95,58 @@ export function ViewportToolbar() {
         {meshBuffers && display.mode === 'mesh' && <div className="glass rounded-md border border-line-2 px-2.5 py-1 text-[11px] text-fg-3 mono">{fmtInt(meshBuffers.meta.num_elements)} elements · {fmtInt(meshBuffers.meta.num_nodes)} nodes</div>}
       </div>
     </>
+  )
+}
+
+const VIEW_ACTIONS: [StandardView, ShortcutAction][] = [
+  ['home', 'view-home'], ['front', 'view-front'], ['back', 'view-back'], ['right', 'view-right'], ['left', 'view-left'], ['top', 'view-top'], ['bottom', 'view-bottom'],
+]
+
+/** Standard views, projection and render mode, next to the view cube. */
+function ViewsMenu() {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  const display = useWorkspace((s) => s.display)
+  const { setView, setDisplay } = useWorkspace.getState()
+  const renderMode = renderModeOf(display)
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }
+    window.addEventListener('mousedown', onDown)
+    return () => window.removeEventListener('mousedown', onDown)
+  }, [open])
+  const ortho = display.projection === 'orthographic'
+  return (
+    <div ref={ref} className="absolute right-3 bottom-[132px] flex flex-col items-end gap-1">
+      {open && (
+        <div role="menu" aria-label="Views" className="glass rounded-lg border border-line-2 p-1 shadow-lg w-60 text-[12px] mb-1">
+          {VIEW_ACTIONS.map(([v, a]) => (
+            <button key={v} role="menuitem" data-view={v} className="w-full flex items-center justify-between px-2 py-1 rounded hover:bg-bg-3 text-fg-2"
+              onClick={() => { setView(v); setOpen(false) }}>
+              <span>{VIEW_LABELS[v]}</span><span className="mono text-[10.5px] text-fg-4">{shortcutLabel(a)}</span>
+            </button>
+          ))}
+          <div className="h-px bg-line-2 my-1" />
+          <button role="menuitemcheckbox" aria-checked={ortho} className="w-full flex items-center justify-between px-2 py-1 rounded hover:bg-bg-3 text-fg-2"
+            onClick={() => setDisplay({ projection: ortho ? 'perspective' : 'orthographic' })}>
+            <span>{ortho ? 'Orthographic' : 'Perspective'}</span><span className="mono text-[10.5px] text-fg-4">{shortcutLabel('toggle-projection')}</span>
+          </button>
+          <div className="h-px bg-line-2 my-1" />
+          {RENDER_MODES.map((m) => (
+            <button key={m} role="menuitemradio" aria-checked={renderMode === m} data-render-mode={m}
+              className={clsx('w-full flex items-center justify-between px-2 py-1 rounded hover:bg-bg-3', renderMode === m ? 'text-accent' : 'text-fg-2')}
+              onClick={() => setDisplay(renderModePatch(m))}>
+              <span>{RENDER_MODE_LABELS[m]}</span>{m === 'shaded_edges' && <span className="mono text-[10.5px] text-fg-4 shrink-0">F6 / W</span>}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="glass rounded-lg border border-line-2 p-1 flex items-center gap-1 shadow-lg">
+        <Tooltip label={<span>Home view <Kbd>Home</Kbd></span>} side="left"><button aria-label="Home view" className="icon-btn" onClick={() => setView('home')}><Home size={13} /></button></Tooltip>
+        <Tooltip label="Views, projection and render mode" side="left">
+          <button aria-label="Views" aria-expanded={open} className={clsx('icon-btn', open && 'active')} onClick={() => setOpen(!open)}><Compass size={13} /></button>
+        </Tooltip>
+      </div>
+    </div>
   )
 }

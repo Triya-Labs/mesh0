@@ -101,7 +101,7 @@ export function MeshSkin({ mesh }: { mesh: MeshBuffers }) {
   const material = useMemo(() => new THREE.ShaderMaterial({
     vertexShader: SKIN_VERT, fragmentShader: SKIN_FRAG, side: THREE.DoubleSide, transparent: true,
     uniforms: {
-      baseColor: { value: COLORS.meshSkin }, edgeColor: { value: COLORS.meshEdge }, showEdges: { value: 1 }, useQuality: { value: 0 }, lut: { value: lut },
+      baseColor: { value: COLORS.meshSkin }, edgeColor: { value: COLORS.meshEdge }, showEdges: { value: 1 }, wireOnly: { value: 0 }, useQuality: { value: 0 }, lut: { value: lut },
       qMin: { value: 0 }, qMax: { value: 1 }, qFlip: { value: 0 }, opacity: { value: 1 }, clipPlane: { value: new THREE.Vector4() }, clipEnabled: { value: 0 },
     },
   }), [lut])
@@ -110,9 +110,10 @@ export function MeshSkin({ mesh }: { mesh: MeshBuffers }) {
   const activeMesh = useWorkspace((s) => s.meshes.find((m) => m.id === s.activeMeshId))
   useFrame(() => {
     const u = material.uniforms
-    u.showEdges.value = display.showMeshEdges ? 1 : 0
+    u.showEdges.value = display.showMeshEdges || display.wireframe ? 1 : 0
+    u.wireOnly.value = display.wireframe ? 1 : 0
     u.opacity.value = display.transparent ? 0.5 : 1
-    material.depthWrite = !display.transparent
+    material.depthWrite = !display.transparent && !display.wireframe
     const qm = metricFor(activeMesh, metric)
     u.useQuality.value = qm ? 1 : 0
     if (qm) { u.qMin.value = qm.range_min; u.qMax.value = qm.range_max; u.qFlip.value = qm.higher_is_better ? 0 : 1 }
