@@ -10,6 +10,7 @@ import { ApiError } from '../lib/apiError'
 import type { Account, GeometryState, GeometryTopology, HealingSettings, Job, LedgerEntry, Measurement, MeshSettings, MeshSummary, Project, Sample } from '../lib/types'
 import { db, update, upsert } from './db'
 import { jobLockName, manager, newId, utcnow } from './jobs'
+import { browserMeshSettings } from './browserMesh'
 import { estimate as priceEstimate, MAX_ELEMENTS, rates } from './pricing'
 
 const MAX_UPLOAD_MB = 200
@@ -155,14 +156,23 @@ async function readyProject(pid: string): Promise<Project> {
   return p
 }
 
-async function meshRequest(p: Project, settings: MeshSettings, kind: 'mesh' | 'estimate', name: string): Promise<EngineRequest> {
+async function meshRequest(p: Project, settings: MeshSettings, kind: 'mesh' | 'estimate', name: string): Promise<{ req: EngineRequest; settings: MeshSettings; warnings: string[] }> {
   const topo = await topologyOf(p.id)
-  // one browser thread: gmsh-wasm's OpenMP threads do not speed meshing up (spikes/gmsh-wasm)
-  const s = { ...settings, global_settings: { ...settings.global_settings, threads: 1 } }
+  // one thread, and Delaunay instead of HXT: HXT's wasm trap kills the browser tab (see browserMesh.ts)
+  const { settings: s, warnings } = browserMeshSettings(settings)
   return {
-    kind, filename: p.geometry!.filename, source: await sourceBytes(p.id), settings: s, meshName: name, units: topo.units ?? 'mm',
-    bodyNames: bodyNames(topo, settings),
+    req: {
+      kind, filename: p.geometry!.filename, source: await sourceBytes(p.id), settings: s, meshName: name, units: topo.units ?? 'mm',
+      bodyNames: bodyNames(topo, settings),
+    },
+    settings: s,
+    warnings,
   }
+}
+
+/** Say in the job log why the browser meshes with other settings than the user picked. */
+function logWarnings(job: Job, warnings: string[]) {
+  for (const text of warnings) job.log.push({ t: Date.now() / 1000, level: 'warning', text })
 }
 
 // last estimate per project: used to enforce the element limit on mesh requests
@@ -266,13 +276,14 @@ export const localApi: Api = {
   estimate: async (id, settings) => {
     const p = await readyProject(id)
     for (const old of manager.running(id, 'estimate')) manager.cancel(old.id) // a newer estimate supersedes a running one
-    const req = await meshRequest(p, settings, 'estimate', 'estimate') // before the job exists: a failure here leaves no zombie job
+    const { req, settings: run, warnings } = await meshRequest(p, settings, 'estimate', 'estimate') // before the job exists: a failure here leaves no zombie job
     const job = manager.newJob(id, 'estimate', 1)
-    const gs = settings.global_settings
+    logWarnings(job, warnings)
+    const gs = run.global_settings // the settings that actually run
     manager.start(job, req, (j, result, status) => {
       if (status !== 'succeeded' || result?.kind !== 'estimate') return
       const est = result.estimate
-      const e = { ...priceEstimate(est.elements, est.nodes, est.surface_elements, gs.algorithm_3d, gs.element_order, gs.element_type, result.warnings), hmax: est.hmax, hmin: est.hmin }
+      const e = { ...priceEstimate(est.elements, est.nodes, est.surface_elements, gs.algorithm_3d, gs.element_order, gs.element_type, [...warnings, ...result.warnings]), hmax: est.hmax, hmin: est.hmin }
       j.result = { estimate: e }
       j.estimate_credits = 0
       lastEstimate.set(id, { elements: e.elements, settings: JSON.stringify(settings) })
@@ -289,13 +300,14 @@ export const localApi: Api = {
     }
     const mid = newId('msh')
     const meshName = name || `Mesh ${p.mesh_ids.length + 1}`
-    const req = await meshRequest(p, settings, 'mesh', meshName) // before the job exists: a failure here leaves no zombie job
+    const { req, warnings } = await meshRequest(p, settings, 'mesh', meshName) // before the job exists: a failure here leaves no zombie job
     const geometryHash = p.geometry?.hash ?? null // the geometry this mesh is made from
     const job = manager.newJob(id, 'mesh', 1)
+    logWarnings(job, warnings)
     manager.start(job, req, async (j, result: EngineResult | null, status) => {
       if (status !== 'succeeded' || result?.kind !== 'mesh') return
       if (!(await db.get('docs', K.project(id)))) return // project deleted meanwhile
-      const s = result.summary
+      const s = { ...result.summary, warnings: [...warnings, ...result.summary.warnings] }
       await db.put('blobs', K.meshFile(id, mid, 'mesh.m0b'), result.buffer)
       await db.put('blobs', K.meshFile(id, mid, EXPORTS.inp), result.inp)
       if (result.msh) await db.put('blobs', K.meshFile(id, mid, EXPORTS.msh), result.msh.buffer)
