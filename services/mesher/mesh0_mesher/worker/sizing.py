@@ -44,7 +44,8 @@ def size_floor(gs: GlobalMeshSettings, diag: float, settings: MeshSettings | Non
     return settings.healing.small_feature_fraction * diag
 
 
-def apply_global(gs: GlobalMeshSettings, diag: float, want_volume: bool, settings: MeshSettings | None = None) -> dict[str, Any]:
+def apply_global(gs: GlobalMeshSettings, diag: float, want_volume: bool, settings: MeshSettings | None = None,
+                 compounds: int = 0) -> dict[str, Any]:
     hmax, hmin = resolve_sizes(gs, diag)
     floor = size_floor(gs, diag, settings)
     if floor is not None:
@@ -79,8 +80,17 @@ def apply_global(gs: GlobalMeshSettings, diag: float, want_volume: bool, setting
     o("Mesh.HighOrderThresholdMax", 2.0)
     o("General.NumThreads", gs.threads)
     o("Mesh.MaxNumThreads1D", gs.threads)
-    o("Mesh.MaxNumThreads2D", gs.threads)
+    # the multithreaded 2D mesher races on compounds (F-18, worker segfault on B05): one 2D thread while any exist
+    o("Mesh.MaxNumThreads2D", 1 if compounds else gs.threads)
     o("Mesh.MaxNumThreads3D", gs.threads)
+    # gmsh classifies a compound's mesh back onto the original faces (CompoundClassify=1); curved mid-side nodes are
+    # then placed on the original faces, which inverts the elements that straddle a dissolved edge (B05 tangent pair:
+    # 394 of 11 690 quadratic tets) and sends the high-order optimiser into a stall or an abort (F-19, F-42). While
+    # compounds exist, quadratic elements get straight mid-side nodes and no curved-element optimisation.
+    o("Mesh.CompoundClassify", 1)
+    if compounds and gs.element_order == 2:
+        o("Mesh.SecondOrderLinear", 1)
+        o("Mesh.HighOrderOptimize", 0)
     o("Mesh.RecombineAll", 0)
     o("Mesh.Recombine3DAll", 0)
     o("Mesh.SubdivisionAlgorithm", 0)
