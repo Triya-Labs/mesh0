@@ -91,7 +91,7 @@ export function OutlineTree() {
       <Section id="mesh" title="Mesh" icon={<Hexagon size={12} />} open={open} toggle={toggle}>
         <Node depth={1} icon={<Settings2 size={12} />} label="Global settings" selected={is({ kind: 'global' })} onClick={() => inspect({ kind: 'global' })}
           right={<span className="text-fg-4 text-[10.5px] capitalize">{settings.global_settings.element_type.replace('_', ' ')} · {settings.global_settings.element_order === 2 ? 'quadratic' : 'linear'}</span>} />
-        <Node depth={1} icon={<Wrench size={12} />} label="Healing & defeaturing" selected={is({ kind: 'healing' })} onClick={() => inspect({ kind: 'healing' })} />
+        <Node depth={1} icon={<Wrench size={12} />} label="Healing & units" selected={is({ kind: 'healing' })} onClick={() => inspect({ kind: 'healing' })} />
 
         <Group label="Sizing controls" icon={<Ruler size={12} />} count={settings.sizing_controls.length} onAdd={() => addSizing()}>
           {settings.sizing_controls.map((c) => (

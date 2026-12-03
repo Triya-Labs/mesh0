@@ -59,7 +59,8 @@ test('STL input is classified into faces and closed into a volume', async () => 
   assert.equal(r.topology.stats.bodies, 1)
   assert.equal(r.topology.stats.source_kind, 'mesh')
   assert.ok((r.topology.stats.faces as number) >= 14)
-  assert.deepEqual(r.topology.warnings, [])
+  // STL has no unit: the only warning says how its numbers were read
+  assert.deepEqual(r.topology.warnings, ['STL files carry no length unit; numbers were read as millimetres.'])
 })
 
 test('unsupported formats are rejected with the service message', async () => {

@@ -2,7 +2,8 @@ import { Download, Layers, Loader2, Ruler, Tag, Trash2, Crosshair, RefreshCw, He
 import { useEffect, useRef, useState } from 'react'
 import { api, isLocal } from '../../lib/api'
 import { ENTITY_LABEL, ENTITY_PLURAL, fmtBytes, fmtCredits, fmtDuration, fmtInt, fmtNum, timeAgo } from '../../lib/format'
-import type { GlobalMeshSettings, HealingSettings, InflationControl, NamedSelection, RefinementRegion, SizingControl } from '../../lib/types'
+import type { GlobalMeshSettings, GeometryTopology, HealingSettings, InflationControl, LengthUnit, NamedSelection, RefinementRegion, SizingControl } from '../../lib/types'
+import { DEFAULT_HEALING } from '../../lib/types'
 import { useWorkspace } from '../../store/workspace'
 import { Collapsible, Field, NumberField, Row, Segmented, Select, Slider, Stat, TextField, Toggle } from '../ui'
 import { EntityList } from './EntityList'
@@ -107,6 +108,7 @@ function GeometryPanel() {
       </div>
       <Row label="Size (x × y × z)" value={`${fmtNum(dims[0])} × ${fmtNum(dims[1])} × ${fmtNum(dims[2])}`} />
       <Row label="Diagonal" value={fmtNum(topology.diagonal, 4)} />
+      <Row label="Units" value={<button className="hover:text-accent underline decoration-dotted underline-offset-2" title="Change file unit, model unit or scale" onClick={() => inspect({ kind: 'healing' })}>{unitsSummary(topology)}</button>} />
       <Row label="Conformal assembly" value={topology.stats.fragmented ? 'yes (shared faces)' : topology.stats.bodies as number > 1 ? 'no' : '–'} />
       {topology.small_features.length > 0 ? (
         <button className="mt-3 w-full flex items-center gap-2 p-2.5 rounded-md bg-warning-soft border border-warning/30 text-left hover:bg-warning/20" onClick={() => setDock(true, 'issues')}>
@@ -126,6 +128,17 @@ function GeometryPanel() {
       </div>
     </div>
   )
+}
+
+const UNIT_NAME: Record<string, string> = { mm: 'millimetres', cm: 'centimetres', m: 'metres', in: 'inches', ft: 'feet' }
+
+/** "mm", "mm (file in m, converted)", "m (scaled ×0.001)" ... */
+function unitsSummary(t: GeometryTopology): string {
+  const scale = t.scale_applied ?? 1
+  const parts: string[] = []
+  if (t.source_units && t.source_units !== t.units && Math.abs(scale - 1) < 1e-12) parts.push(`file in ${t.source_units}, converted`)
+  if (Math.abs(scale - 1) > 1e-12) parts.push(`scaled ×${fmtNum(scale, 6)}`)
+  return parts.length ? `${t.units} (${parts.join(', ')})` : t.units
 }
 
 function ReplaceGeometryButton() {
@@ -166,11 +179,60 @@ function BodyPanel({ tag }: { tag: number }) {
       </div>
       <Row label="Size" value={`${fmtNum(dims[0])} × ${fmtNum(dims[1])} × ${fmtNum(dims[2])}`} />
       <Row label="Centroid" value={b.centroid.map((v) => fmtNum(v)).join(', ')} />
+      <MassProperties volume={b.volume} inertia={b.inertia} units={topology.units} />
       <div className="mt-3 flex flex-col gap-1">
         <Toggle checked={!hidden} onChange={() => toggleBodyHidden(tag)} label="Visible in viewport" />
         <Toggle checked={meshed} onChange={setBodies} label="Include in mesh" hint="Suppress bodies you do not want to mesh" />
       </div>
       <QuickActions dims={[3]} />
+    </div>
+  )
+}
+
+/** Density presets in kg/m³. */
+const MATERIALS: { value: string; label: string; kgm3: number }[] = [
+  { value: 'steel', label: 'Steel', kgm3: 7850 },
+  { value: 'stainless', label: 'Stainless steel', kgm3: 8000 },
+  { value: 'aluminium', label: 'Aluminium', kgm3: 2700 },
+  { value: 'titanium', label: 'Titanium', kgm3: 4430 },
+  { value: 'copper', label: 'Copper', kgm3: 8960 },
+  { value: 'custom', label: 'Custom', kgm3: 7850 },
+]
+
+function readDensity(): { material: string; kgm3: number } {
+  try {
+    const raw = localStorage.getItem('mesh0.density')
+    if (raw) return JSON.parse(raw)
+  } catch { /* storage unavailable */ }
+  return { material: 'steel', kgm3: 7850 }
+}
+
+/** Mass and inertia about the centroid, from the body's unit-density inertia and a density (a per-viewer preference). */
+function MassProperties({ volume, inertia, units }: { volume: number; inertia?: number[]; units: string }) {
+  const [d, setD] = useState(readDensity)
+  const save = (next: { material: string; kgm3: number }) => {
+    setD(next)
+    try { localStorage.setItem('mesh0.density', JSON.stringify(next)) } catch { /* storage unavailable */ }
+  }
+  if (!(volume > 0)) return null
+  // consistent sets: mm -> t/mm³, t, t·mm²; m -> kg/m³, kg, kg·m²
+  const rho = units === 'mm' ? d.kgm3 * 1e-12 : d.kgm3
+  const massUnit = units === 'mm' ? 't' : 'kg'
+  const mass = volume * rho
+  // drop floating-point noise (products of inertia of a symmetric part come back as ~1e-19)
+  const big = inertia && inertia.length === 9 ? Math.max(...inertia.map(Math.abs)) : 0
+  const I = inertia && inertia.length === 9 ? inertia.map((v) => (Math.abs(v) < big * 1e-9 ? 0 : v * rho)) : null
+  return (
+    <div className="mt-3">
+      <div className="section-title mb-1.5">Mass properties</div>
+      <div className="grid grid-cols-2 gap-1.5 mb-1.5">
+        <Select value={d.material} onChange={(m) => save({ material: m, kgm3: m === 'custom' ? d.kgm3 : MATERIALS.find((x) => x.value === m)!.kgm3 })} options={MATERIALS.map(({ value, label }) => ({ value, label }))} />
+        <NumberField value={d.kgm3} onChange={(v) => save({ material: 'custom', kgm3: v })} unit="kg/m³" min={1} precision={5} />
+      </div>
+      <Row label="Mass" value={`${fmtNum(mass, 5)} ${massUnit}${units === 'mm' ? ` (${fmtNum(mass * 1000, 5)} kg)` : ''}`} />
+      {I && <Row label="Ixx · Iyy · Izz" value={[I[0], I[4], I[8]].map((v) => fmtNum(v, 4)).join('  ')} />}
+      {I && <Row label="Ixy · Ixz · Iyz" value={[I[1], I[2], I[5]].map((v) => fmtNum(v, 4)).join('  ')} />}
+      {I && <div className="text-[11px] text-fg-4 mt-1">Inertia about the centroid in {massUnit}·{units}², the deck&apos;s consistent unit set.</div>}
     </div>
   )
 }
@@ -296,13 +358,32 @@ function HealingPanel() {
   const updateHealing = useWorkspace((s) => s.updateHealing)
   const reprocess = useWorkspace((s) => s.reprocess)
   const topology = useWorkspace((s) => s.topology)
-  const [draft, setDraft] = useState<HealingSettings>(h)
-  useEffect(() => setDraft(h), [h])
+  const [draft, setDraft] = useState<HealingSettings>({ ...DEFAULT_HEALING, ...h })
+  useEffect(() => setDraft({ ...DEFAULT_HEALING, ...h }), [h])
   const set = (p: Partial<HealingSettings>) => setDraft((d) => ({ ...d, ...p }))
-  const changed = JSON.stringify(draft) !== JSON.stringify(topology?.healing_applied ?? h)
+  const applied: HealingSettings = { ...DEFAULT_HEALING, ...(topology?.healing_applied ?? h) }
+  const changed = JSON.stringify(draft) !== JSON.stringify(applied)
+  const unitsChanged = draft.source_unit !== applied.source_unit || draft.target_unit !== applied.target_unit || draft.scale_factor !== applied.scale_factor
+  const declared = topology?.source_units
+  const isStep = !!topology && ['.step', '.stp'].includes(topology.format)
+  const autoLabel = declared ? `From file (${UNIT_NAME[declared] ?? declared})` : isStep ? "From file (none declared: mm)" : "Auto (millimetres)"
   return (
     <div>
-      <Header title="Healing & defeaturing" subtitle="Applied when the CAD file is imported (OpenCASCADE ShapeFix)" icon={<RefreshCw size={15} />} />
+      <Header title="Healing, defeaturing & units" subtitle="Applied when the CAD file is imported (OpenCASCADE ShapeFix)" icon={<RefreshCw size={15} />} />
+      <div className="section-title mb-1.5">Units</div>
+      <Field label="File unit" hint="How the numbers in the file are read. Override it when a part was modelled at the wrong scale or the format has no unit (BREP, STL, OBJ)." inline>
+        <Select value={draft.source_unit} onChange={(v) => set({ source_unit: v })} className="w-44"
+          options={[{ value: 'auto' as const, label: autoLabel }, ...(['mm', 'cm', 'm', 'in', 'ft'] as LengthUnit[]).map((u) => ({ value: u, label: UNIT_NAME[u] }))]} />
+      </Field>
+      <Field label="Model unit" hint="Unit of the model, the mesh sizes and the solver deck (mm-N-MPa-tonne or m-N-Pa-kg)" inline className="mt-1">
+        <Segmented size="sm" value={draft.target_unit} onChange={(v) => set({ target_unit: v })} options={[{ value: 'mm' as const, label: 'mm' }, { value: 'm' as const, label: 'm' }]} />
+      </Field>
+      <Field label="Extra scale" hint="Uniform scale factor applied on import, on top of the unit conversion" inline className="mt-1">
+        <NumberField value={draft.scale_factor} onChange={(v) => set({ scale_factor: v > 0 ? v : 1 })} min={1e-9} precision={6} width="w-28" />
+      </Field>
+      {unitsChanged && <div className="mt-1.5 text-[11.5px] text-warning">Re-importing rescales the model. Sizes typed into existing controls are not converted.</div>}
+      <div className="section-title mt-4 mb-1.5">Healing</div>
+
       <div className="flex flex-col gap-0.5">
         <Toggle checked={draft.enabled} onChange={(v) => set({ enabled: v })} label="Heal geometry on import" />
         <Toggle checked={draft.fix_degenerated} onChange={(v) => set({ fix_degenerated: v })} label="Fix degenerated edges/faces" disabled={!draft.enabled} />

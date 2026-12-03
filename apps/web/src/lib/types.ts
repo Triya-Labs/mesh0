@@ -13,7 +13,15 @@ export interface HealingSettings {
   remove_duplicates: boolean
   conformal_assembly: boolean
   small_feature_fraction: number
+  /** how the file's numbers are read; 'auto' = the unit the STEP file declares, else mm */
+  source_unit: 'auto' | LengthUnit
+  /** unit of the model coordinates and the solver deck */
+  target_unit: 'mm' | 'm'
+  /** extra uniform scale applied on import */
+  scale_factor: number
 }
+
+export type LengthUnit = 'mm' | 'cm' | 'm' | 'in' | 'ft'
 
 export interface SmallFeature {
   kind: 'short_edge' | 'small_face' | 'sliver_face' | 'tiny_body'
@@ -24,7 +32,12 @@ export interface SmallFeature {
   hint: string
 }
 
-export interface BodyInfo { tag: number; name: string; volume: number; area: number; bbox: number[]; centroid: number[]; face_tags: number[]; edge_tags: number[] }
+export interface BodyInfo {
+  tag: number; name: string; volume: number; area: number; bbox: number[]; centroid: number[]
+  /** inertia tensor about the centroid for unit density, row-major 3x3 (model units^5) */
+  inertia?: number[]
+  face_tags: number[]; edge_tags: number[]
+}
 export interface FaceInfo { tag: number; type: string; area: number; body_tags: number[]; edge_tags: number[]; bbox: number[] }
 export interface EdgeInfo { tag: number; type: string; length: number; face_tags: number[]; vertex_tags: number[] }
 export interface VertexInfo { tag: number; xyz: number[]; edge_tags: number[] }
@@ -32,7 +45,12 @@ export interface VertexInfo { tag: number; xyz: number[]; edge_tags: number[] }
 export interface GeometryTopology {
   source_filename: string
   format: string
+  /** unit of the model coordinates (after scaling) = deck unit */
   units: string
+  /** unit declared in the file (STEP); null when the format has none */
+  source_units?: string | null
+  /** uniform scale applied on import */
+  scale_applied?: number
   bbox: number[]
   diagonal: number
   bodies: BodyInfo[]
@@ -302,6 +320,9 @@ export const DEFAULT_HEALING: HealingSettings = {
   remove_duplicates: true,
   conformal_assembly: true,
   small_feature_fraction: 0.004,
+  source_unit: 'auto',
+  target_unit: 'mm',
+  scale_factor: 1,
 }
 
 export const DEFAULT_SETTINGS: MeshSettings = {

@@ -4,8 +4,17 @@ import type { BodyInfo, EdgeInfo, FaceInfo, GeometryTopology, HealingSettings, S
 import { DEFAULT_GLOBAL } from '../lib/types.ts'
 import { pack, type PackBuffer } from './binary.ts'
 import { bbox, boundary, entities, mass, uniqueAbsTags, type Emitter, type Gmsh } from './gmsh.ts'
-import { detectStepUnits, entityName, initGmsh, loadGeometry, modelBbox, type ImportNotes } from './geometryIo.ts'
+import { entityName, initGmsh, loadGeometry, modelBbox, type ImportNotes } from './geometryIo.ts'
 import { resolveSizes } from './sizing.ts'
+
+/** Inertia tensor about the centre of mass for unit density (OCC GProp), row-major 3x3. */
+function inertia(gmsh: Gmsh, dim: number, tag: number): number[] {
+  try {
+    return Array.from(gmsh.model.occ.getMatrixOfInertia(dim, tag).mat)
+  } catch {
+    return []
+  }
+}
 
 function center(gmsh: Gmsh, dim: number, tag: number): number[] {
   try {
@@ -17,7 +26,7 @@ function center(gmsh: Gmsh, dim: number, tag: number): number[] {
   }
 }
 
-export function analyzeTopology(gmsh: Gmsh, filename: string, fmt: string, healing: HealingSettings, notes: ImportNotes, source?: Uint8Array): GeometryTopology {
+export function analyzeTopology(gmsh: Gmsh, filename: string, fmt: string, healing: HealingSettings, notes: ImportNotes): GeometryTopology {
   const { bbox: box, diag } = modelBbox(gmsh)
   const bodies: BodyInfo[] = []
   const faces: FaceInfo[] = []
@@ -38,6 +47,7 @@ export function analyzeTopology(gmsh: Gmsh, filename: string, fmt: string, heali
       area: isCad ? ftags.reduce((a, f) => a + mass(gmsh, 2, f), 0) : 0.0,
       bbox: bbox(gmsh, d, t),
       centroid: isCad ? center(gmsh, d, t) : [0, 0, 0],
+      inertia: isCad ? inertia(gmsh, d, t) : [],
       face_tags: ftags,
       edge_tags: etags,
     })
@@ -106,14 +116,15 @@ export function analyzeTopology(gmsh: Gmsh, filename: string, fmt: string, heali
   }
 
   const isStep = fmt === '.step' || fmt === '.stp'
-  let units = isStep && source ? detectStepUnits(source) : null
+  const auto = (healing.source_unit ?? 'auto') === 'auto'
   const warningsExtra: string[] = []
-  if (units === null) {
-    units = 'mm'
-    if (isStep) warningsExtra.push('No length unit declared in the file; assuming millimetres.')
+  if (isStep && notes.declared_units === null && auto) {
+    warningsExtra.push('No length unit declared in the file; assuming millimetres. Set the source unit in Healing & units if that is wrong.')
+  } else if (!isStep && !['.iges', '.igs'].includes(fmt) && auto) {
+    warningsExtra.push(`${fmt.replace('.', '').toUpperCase()} files carry no length unit; numbers were read as millimetres.`)
   }
   return {
-    source_filename: filename, format: fmt, units, bbox: box, diagonal: diag, bodies, faces, edges, vertices, small_features: small,
+    source_filename: filename, format: fmt, units: notes.units, source_units: notes.declared_units, scale_applied: notes.scale, bbox: box, diagonal: diag, bodies, faces, edges, vertices, small_features: small,
     healing_applied: { ...healing },
     stats: {
       bodies: bodies.length, faces: faces.length, edges: edges.length, vertices: vertices.length,
@@ -307,7 +318,7 @@ export function runGeometry(gmsh: Gmsh, input: GeometryInput, emit: Emitter): Ge
     const notes = loadGeometry(gmsh, path, input.healing, emit)
     for (const w of notes.warnings) emit.log(w, 'warning')
     emit.progress(35, 'topology', 'Analysing topology')
-    const topo = analyzeTopology(gmsh, input.filename, notes.format, input.healing, notes, input.source)
+    const topo = analyzeTopology(gmsh, input.filename, notes.format, input.healing, notes)
     emit.log(`Topology: ${topo.stats.bodies} bodies, ${topo.stats.faces} faces, ${topo.stats.edges} edges, ${topo.stats.small_features} small features flagged`)
     emit.progress(55, 'tessellate', 'Tessellating for display')
     const { buffers, meta } = tessellate(gmsh, topo.diagonal)

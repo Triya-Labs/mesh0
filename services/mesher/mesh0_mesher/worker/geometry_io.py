@@ -47,15 +47,40 @@ def apply_healing_options(h: HealingSettings) -> None:
         gmsh.option.setNumber("Geometry.Tolerance", h.tolerance)
 
 
+# millimetres per unit
+UNIT_MM = {"mm": 1.0, "cm": 10.0, "m": 1000.0, "in": 25.4, "ft": 304.8}
+
+
+def resolve_scale(ext: str, declared: str | None, healing: HealingSettings) -> tuple[float, str]:
+    """Uniform scale to apply after import, and the unit the file's numbers were read in.
+
+    OpenCASCADE converts STEP/IGES coordinates to millimetres using the unit the file declares, so after
+    import the model is in mm (when no unit is declared, the numbers are taken as mm). BREP and mesh formats
+    are unitless: their numbers are taken as mm unless source_unit says otherwise.
+    """
+    native = declared if (ext in (".step", ".stp") and declared in UNIT_MM) else "mm"
+    source = native if healing.source_unit == "auto" else healing.source_unit
+    scale = UNIT_MM[source] / UNIT_MM[native] / UNIT_MM[healing.target_unit] * float(healing.scale_factor)
+    return scale, source
+
+
 def load_geometry(path: str, healing: HealingSettings, log=ipc.log) -> dict[str, Any]:
     """Import CAD or mesh geometry into the current gmsh model. Returns import notes."""
     ext = detect_format(path)
     notes: dict[str, Any] = {"format": ext, "warnings": [], "source_kind": "cad" if ext in CAD_FORMATS else "mesh"}
     apply_healing_options(healing)
+    declared = detect_step_units(path) if ext in (".step", ".stp") else None
+    scale, source_unit = resolve_scale(ext, declared, healing)
+    notes.update(declared_units=declared, source_unit=source_unit, units=healing.target_unit, scale=scale)
 
     if ext in CAD_FORMATS:
+        # Scale at import (a similarity transform, so planes, cylinders, ... stay analytic; occ.dilate would
+        # convert every surface to a B-spline). Healing and the small-feature checks then work in model units.
+        gmsh.option.setNumber("Geometry.OCCScaling", scale)
         gmsh.model.occ.importShapes(path, highestDimOnly=False)
         gmsh.model.occ.synchronize()
+        if abs(scale - 1.0) > 1e-12:
+            log(f"Scaled geometry by {scale:g} ({source_unit} -> {healing.target_unit})")
         nvol = len(gmsh.model.getEntities(3))
         if healing.enabled:
             # ShapeFix pass. Sewing + solid creation only when the file carries no solids
@@ -97,6 +122,9 @@ def load_geometry(path: str, healing: HealingSettings, log=ipc.log) -> dict[str,
         _remove_stray_entities()
     else:
         gmsh.merge(path)
+        if abs(scale - 1.0) > 1e-12:
+            gmsh.model.mesh.affineTransform([scale, 0, 0, 0, 0, scale, 0, 0, 0, 0, scale, 0])
+            log(f"Scaled geometry by {scale:g} ({source_unit} -> {healing.target_unit})")
         # Reconstruct CAD-like topology from the discrete surface: classify by dihedral angle
         angle = 40.0
         gmsh.model.mesh.classifySurfaces(angle * math.pi / 180.0, True, True, 180 * math.pi / 180.0)

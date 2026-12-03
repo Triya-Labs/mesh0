@@ -236,3 +236,66 @@ def test_proximity_detection_is_cheap_on_housing(tmp_path):
     off = min(wall(f"off{i}", {}) for i in range(2))
     on = min(wall(f"on{i}", {"capture_proximity": True, "proximity_cells_across": 1}) for i in range(2))
     assert on < off * 1.3, (on, off)
+
+
+def _metres_copy(tmp_path: Path, sample: str = "bracket") -> Path:
+    """The sample with its STEP header declaring metres instead of millimetres (same numbers)."""
+    text = (SAMPLES / f"{sample}.step").read_text(encoding="latin-1")
+    assert "SI_UNIT(.MILLI.,.METRE.)" in text
+    dest = tmp_path / f"{sample}_m.step"
+    dest.write_text(text.replace("SI_UNIT(.MILLI.,.METRE.)", "SI_UNIT($,.METRE.)"), encoding="latin-1")
+    return dest
+
+
+def _topology(tmp_path, path: Path, healing: dict) -> dict:
+    out = tmp_path / "g" / "out"
+    run_worker("mesh0_mesher.worker.geometry_worker", tmp_path / "g",
+               {"source_path": str(path), "filename": path.name, "healing": healing, "out_dir": str(out)})
+    return json.loads((out / "topology.json").read_text())
+
+
+@pytest.mark.parametrize("healing,expected_x,units,scale", [
+    ({}, 120000.0, "mm", 1.0),                               # declared metres -> converted to mm by OCC
+    ({"target_unit": "m"}, 120.0, "m", 0.001),               # model / deck in metres
+    ({"source_unit": "mm"}, 120.0, "mm", 0.001),             # file declares metres but was modelled in mm
+    ({"scale_factor": 0.5}, 60000.0, "mm", 0.5),             # extra uniform scale
+])
+def test_units_and_scale(tmp_path, healing, expected_x, units, scale):
+    topo = _topology(tmp_path, _metres_copy(tmp_path), healing)
+    assert topo["source_units"] == "m"
+    assert topo["units"] == units
+    assert topo["scale_applied"] == pytest.approx(scale)
+    assert topo["bbox"][3] - topo["bbox"][0] == pytest.approx(expected_x, rel=1e-6)
+    ref = _topology(tmp_path / "ref", SAMPLES / "bracket.step", {})
+    factor = (expected_x / 120.0) ** 3
+    assert topo["stats"]["volume"] == pytest.approx(ref["stats"]["volume"] * factor, rel=1e-6)
+    body = topo["bodies"][0]
+    assert len(body["inertia"]) == 9 and body["inertia"][0] > 0
+
+
+def test_unitless_format_scaled_by_source_unit(tmp_path):
+    import gmsh
+
+    brep = tmp_path / "bracket.brep"
+    gmsh.initialize()
+    gmsh.option.setNumber("General.Terminal", 0)
+    gmsh.model.occ.importShapes(str(SAMPLES / "bracket.step"))
+    gmsh.model.occ.synchronize()
+    gmsh.write(str(brep))
+    gmsh.finalize()
+    topo = _topology(tmp_path, brep, {"source_unit": "in"})
+    assert topo["source_units"] is None
+    assert topo["bbox"][3] - topo["bbox"][0] == pytest.approx(120.0 * 25.4, rel=1e-6)
+
+
+def test_deck_declares_unit_system(tmp_path):
+    path = _metres_copy(tmp_path)
+    ev = run_worker("mesh0_mesher.worker.mesh_worker", tmp_path / "m",
+                    {"source_path": str(path), "filename": path.name,
+                     "settings": {"healing": {"target_unit": "m"}, "global_settings": {"element_order": 1, "fineness": 0.1}},
+                     "out_dir": str(tmp_path / "m" / "out"), "mode": "mesh", "body_names": {}, "mesh_name": "t"})
+    result_of(ev)
+    deck = (tmp_path / "m" / "out" / "mesh.inp").read_text()
+    assert "** Units: m (length). Consistent set: m, N, Pa, kg, s" in deck
+    xs = [float(line.split(",")[1]) for line in deck.split("*NODE")[1].split("*")[0].strip().splitlines()[1:] if "," in line]
+    assert max(xs) == pytest.approx(120.0, rel=1e-3)
