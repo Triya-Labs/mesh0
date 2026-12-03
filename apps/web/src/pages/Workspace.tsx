@@ -128,6 +128,9 @@ function runShortcut(action: ShortcutAction): boolean {
       void s.generateMesh()
       return true
     }
+    case 'hide-bodies': { const b = s.selectionBodies(); if (!b.length) return false; s.hideBodies(b); return true }
+    case 'isolate-bodies': { const b = s.selectionBodies(); if (!b.length) return false; s.isolateBodies(b); return true }
+    case 'show-all-bodies': s.showAllBodies(); return true
     case 'mode-body': s.setSelectionMode('body'); return true
     case 'mode-face': s.setSelectionMode('face'); return true
     case 'mode-edge': s.setSelectionMode('edge'); return true

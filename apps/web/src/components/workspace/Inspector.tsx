@@ -12,6 +12,7 @@ import { sectionPlane, unit } from '../../lib/plane'
 import { solverType } from '../../engine/elements'
 import { Badge, Collapsible, Field, NumberField, Row, Segmented, Select, Slider, Stat, TextField, Toggle } from '../ui'
 import { EntityList } from './EntityList'
+import { selectionTotals } from '../../lib/scopedControls'
 import { InterfacesSection, MeasurePanel } from './Interfaces'
 import { GATE_METRIC, VERDICT_LABEL, VERDICT_TONE } from '../../lib/gates'
 
@@ -310,12 +311,37 @@ function BodyPanel({ tag }: { tag: number }) {
       <Row label="Size" value={`${fmtNum(dims[0])} × ${fmtNum(dims[1])} × ${fmtNum(dims[2])}`} />
       <Row label="Centroid" value={b.centroid.map((v) => fmtNum(v)).join(', ')} />
       <MassProperties volume={b.volume} inertia={b.inertia} units={topology.units} />
+      <BodyDisplay tag={tag} />
       <div className="mt-3 flex flex-col gap-1">
         <Toggle checked={!hidden} onChange={() => toggleBodyHidden(tag)} label="Visible in viewport" />
         <Toggle checked={meshed} onChange={setBodies} label="Include in mesh" hint="Suppress bodies you do not want to mesh" />
       </div>
       <QuickActions dims={[3]} />
       <button className="btn-secondary btn-sm w-full mt-1.5" title="Split this body with a plane (the section plane when it is on)" onClick={() => useWorkspace.getState().addSplit(tag)}><Scissors size={12} /> Split body by plane</button>
+    </div>
+  )
+}
+
+/** Display colour and transparency of a body, plus isolate (viewport only; never sent to the mesher). */
+function BodyDisplay({ tag }: { tag: number }) {
+  const style = useWorkspace((s) => s.display.bodyStyles[tag])
+  const { setBodyStyle, isolateBodies, showAllBodies } = useWorkspace.getState()
+  const anyHidden = useWorkspace((s) => s.display.hiddenBodies.length > 0)
+  const opacity = style?.opacity ?? 1
+  return (
+    <div className="mt-3 flex flex-col gap-2">
+      <div className="field-label">Display</div>
+      <div className="flex items-center gap-2">
+        <input type="color" aria-label="Body colour" className="h-7 w-9 rounded border border-line-2 bg-bg-1 cursor-pointer" value={style?.color ?? '#9fb0c3'} onChange={(e) => setBodyStyle(tag, { color: e.target.value })} />
+        <span className="text-[11.5px] text-fg-3 w-20">Transparency</span>
+        <Slider className="flex-1" value={1 - opacity} onChange={(v) => setBodyStyle(tag, { opacity: 1 - v })} min={0} max={0.9} step={0.05} />
+        <span className="mono text-[11px] text-fg-3 w-9 text-right">{Math.round((1 - opacity) * 100)}%</span>
+      </div>
+      <div className="flex gap-1.5">
+        <button className="btn-secondary btn-sm" title="Show only this body (I)" onClick={() => isolateBodies([tag])}>Isolate</button>
+        <button className="btn-secondary btn-sm" disabled={!anyHidden} title="Show all bodies (Shift+A)" onClick={showAllBodies}>Show all</button>
+        {style && <button className="btn-ghost btn-sm" title="Default colour, opaque" onClick={() => setBodyStyle(tag, { color: null, opacity: 1 })}>Reset look</button>}
+      </div>
     </div>
   )
 }
@@ -664,7 +690,10 @@ function SizingPanel({ c }: { c: SizingControl }) {
       <div className="flex flex-col gap-3">
         <Field label="Name"><TextField value={c.name} onChange={(v) => update(c.id, { name: v })} /></Field>
         <OutdatedBanner kind="sizing" id={c.id} unresolved={c.unresolved} />
-        <EntityList entities={c.entities} onChange={(e) => update(c.id, { entities: e })} accept={[dim]} hint={`Select ${ENTITY_PLURAL[dim]} in the viewport, then click Add.`} />
+        <ScopeSource value={c.named_selection ?? null} dim={dim} onChange={(id) => update(c.id, { named_selection: id })} />
+        {c.named_selection
+          ? <ScopedSummary entities={c.entities} />
+          : <EntityList entities={c.entities} onChange={(e) => update(c.id, { entities: e })} accept={[dim]} hint={`Select ${ENTITY_PLURAL[dim]} in the viewport, then click Add.`} />}
         <Field label="Element size" inline><NumberField value={c.element_size} onChange={(v) => update(c.id, { element_size: v })} unit={units} min={1e-9} width="w-32" /></Field>
         <Field label="Growth rate" inline><NumberField value={c.growth_rate} onChange={(v) => update(c.id, { growth_rate: v })} step={0.05} min={1.05} max={3} width="w-32" /></Field>
         <Field label="Influence distance" hint="Distance over which the local size blends back to the global size. Auto derives it from the growth rate." inline>
@@ -673,6 +702,34 @@ function SizingPanel({ c }: { c: SizingControl }) {
         {c.kind === 'edge' && <Field label="Number of divisions" hint="Overrides the size with a fixed number of elements along each edge" inline><NumberField value={c.num_divisions} onChange={(v) => update(c.id, { num_divisions: v > 0 ? Math.round(v) : null })} onClear={() => update(c.id, { num_divisions: null })} step={1} min={0} placeholder="by size" width="w-32" /></Field>}
         <Toggle checked={c.enabled} onChange={(v) => update(c.id, { enabled: v })} label="Enabled" />
       </div>
+    </div>
+  )
+}
+
+/** Where a control's entities come from: picked in the viewport, or a named selection (resolved when a job is sent). */
+function ScopeSource({ value, dim, onChange }: { value: string | null; dim: number; onChange: (id: string | null) => void }) {
+  const sets = useWorkspace((s) => s.settings.named_selections)
+  const options = [{ value: '', label: 'Picked entities' }, ...sets.map((n) => {
+    const k = n.entities.filter((e) => e.dim === dim).length
+    return { value: n.id, label: `Named selection: ${n.name} (${k} ${k === 1 ? ENTITY_LABEL[dim].toLowerCase() : ENTITY_PLURAL[dim]})` }
+  })]
+  if (!sets.length && !value) return null
+  return (
+    <Field label="Scope from" hint="A named selection keeps this control in step with later edits to the set">
+      <Select value={value ?? ''} onChange={(v) => onChange(v || null)} options={options} />
+    </Field>
+  )
+}
+
+function ScopedSummary({ entities }: { entities: EntityRef[] }) {
+  const topology = useWorkspace((s) => s.topology)
+  const focus = useWorkspace((s) => s.focus)
+  const setSelected = useWorkspace((s) => s.setSelected)
+  const t = topology ? selectionTotals(topology, entities) : null
+  return (
+    <div className="text-[11.5px] text-fg-3 bg-bg-1 border border-line-1 rounded-md p-2 flex items-center justify-between gap-2">
+      <span>{entities.length} {entities.length === 1 ? 'entity' : 'entities'} from the set{t && t.area > 0 ? ` · ${fmtNum(t.area, 4)} ${topology!.units}²` : ''}{t && t.length > 0 ? ` · ${fmtNum(t.length, 4)} ${topology!.units}` : ''}</span>
+      <button className="btn-ghost btn-sm" disabled={!entities.length} onClick={() => { setSelected(entities); const b = entities.find((e) => e.dim === 3); if (b && topology) focus(topology.bodies.find((x) => x.tag === b.tag)?.bbox ?? null) }}>Show</button>
     </div>
   )
 }
@@ -690,7 +747,10 @@ function InflationPanel({ c }: { c: InflationControl }) {
         <Field label="Name"><TextField value={c.name} onChange={(v) => update(c.id, { name: v })} /></Field>
         <Field label="Scope"><Segmented value={c.scope} onChange={(v) => update(c.id, { scope: v, entities: [] })} options={[{ value: 'faces', label: 'Selected faces' }, { value: 'body', label: 'Whole body' }]} className="w-full" /></Field>
         <OutdatedBanner kind="inflation" id={c.id} unresolved={c.unresolved} />
-        <EntityList entities={c.entities} onChange={(e) => update(c.id, { entities: e })} accept={c.scope === 'body' ? [3] : [2]} hint={c.scope === 'body' ? 'Select a body: prism layers are grown on all of its faces.' : 'Select faces; layers on a subset of faces are tetrahedral.'} />
+        <ScopeSource value={c.named_selection ?? null} dim={c.scope === 'body' ? 3 : 2} onChange={(id) => update(c.id, { named_selection: id })} />
+        {c.named_selection
+          ? <ScopedSummary entities={c.entities} />
+          : <EntityList entities={c.entities} onChange={(e) => update(c.id, { entities: e })} accept={c.scope === 'body' ? [3] : [2]} hint={c.scope === 'body' ? 'Select a body: prism layers are grown on all of its faces.' : 'Select faces; layers on a subset of faces are tetrahedral.'} />}
         <Field label="Method">
           <Select value={c.method} onChange={(v) => update(c.id, { method: v })} options={[{ value: 'prism_layers', label: 'Extruded layers (prisms on whole bodies)' }, { value: 'graded_refinement', label: 'Graded near-wall refinement' }]} />
         </Field>
@@ -758,6 +818,8 @@ function SelectionPanel({ c }: { c: NamedSelection }) {
         <SolverName name={c.name} label={c.name} kind="set" />
         <OutdatedBanner kind="selection" id={c.id} unresolved={c.unresolved} />
         <EntityList entities={c.entities} onChange={(e) => update(c.id, { entities: e })} accept={[0, 1, 2, 3]} hint="Select faces (loads, supports, contact), edges, vertices or bodies." />
+        <SetTotals entities={c.entities} />
+        <UsedBy id={c.id} />
         <div className="text-[11.5px] text-fg-3 bg-bg-1 border border-line-1 rounded-md p-2 flex flex-col gap-0.5">
           <div className="font-medium text-fg-2">Will export</div>
           {dims.includes(2) && <div>• <span className="mono">*NSET</span> of face nodes and <span className="mono">*SURFACE, TYPE=ELEMENT</span> with element faces (S1…S6)</div>}
@@ -766,6 +828,35 @@ function SelectionPanel({ c }: { c: NamedSelection }) {
           {!dims.length && <div className="text-fg-4">nothing yet, add entities</div>}
         </div>
       </div>
+    </div>
+  )
+}
+
+function SetTotals({ entities }: { entities: EntityRef[] }) {
+  const topology = useWorkspace((s) => s.topology)
+  if (!topology || !entities.length) return null
+  const t = selectionTotals(topology, entities)
+  const u = topology.units
+  return (
+    <div>
+      {t.faces > 0 && <Row label={`Total area (${t.faces} ${t.faces === 1 ? 'face' : 'faces'})`} value={`${fmtNum(t.area, 4)} ${u}²`} />}
+      {t.edges > 0 && <Row label={`Total length (${t.edges} ${t.edges === 1 ? 'edge' : 'edges'})`} value={`${fmtNum(t.length, 4)} ${u}`} />}
+      {t.bodies > 0 && <Row label={`Total volume (${t.bodies} ${t.bodies === 1 ? 'body' : 'bodies'})`} value={`${fmtNum(t.volume, 4)} ${u}³`} />}
+      {t.vertices > 0 && <Row label="Vertices" value={t.vertices} />}
+    </div>
+  )
+}
+
+/** Controls scoped by this named selection. */
+function UsedBy({ id }: { id: string }) {
+  const sizing = useWorkspace((s) => s.settings.sizing_controls)
+  const inflation = useWorkspace((s) => s.settings.inflation_controls)
+  const inspect = useWorkspace((s) => s.inspect)
+  const users = [...sizing.filter((c) => c.named_selection === id).map((c) => ({ kind: 'sizing' as const, c })), ...inflation.filter((c) => c.named_selection === id).map((c) => ({ kind: 'inflation' as const, c }))]
+  if (!users.length) return null
+  return (
+    <div className="text-[11.5px] text-fg-3">
+      Scopes {users.map((u, i) => <span key={u.c.id}>{i ? ', ' : ''}<button className="text-accent hover:underline" onClick={() => inspect({ kind: u.kind, id: u.c.id })}>{u.c.name}</button></span>)}: edits to this set apply to {users.length === 1 ? 'it' : 'them'}.
     </div>
   )
 }

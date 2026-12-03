@@ -247,6 +247,8 @@ class SizingControl(BaseModel):
     # set when a geometry change left references that could not be matched (kept in `unresolved`, see remap.py)
     outdated: bool = False
     unresolved: list[EntityRef] = []
+    # id of a named selection whose entities replace `entities` when a job is sent (frontend, lib/scopedControls.ts)
+    named_selection: str | None = None
 
 
 class InflationControl(BaseModel):
@@ -263,6 +265,8 @@ class InflationControl(BaseModel):
     method: Literal["prism_layers", "graded_refinement"] = "prism_layers"
     outdated: bool = False
     unresolved: list[EntityRef] = []
+    # id of a named selection whose entities replace `entities` when a job is sent (frontend, lib/scopedControls.ts)
+    named_selection: str | None = None
 
 
 class RefinementRegion(BaseModel):

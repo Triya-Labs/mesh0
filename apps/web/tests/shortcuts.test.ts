@@ -16,7 +16,9 @@ test('no two shortcuts fire on the same key', () => {
 test('letters, case and Shift', () => {
   assert.equal(matchShortcut(ev('f')), 'fit')
   assert.equal(matchShortcut(ev('a')), 'fit-all')
-  assert.equal(matchShortcut(ev('A', { shiftKey: true })), null) // Shift+A is left for show-all
+  assert.equal(matchShortcut(ev('A', { shiftKey: true })), 'show-all-bodies')
+  assert.equal(matchShortcut(ev('h')), 'hide-bodies')
+  assert.equal(matchShortcut(ev('i')), 'isolate-bodies')
   assert.equal(matchShortcut(ev('g')), null) // a bare G must not start a mesh job
   assert.equal(matchShortcut(ev('G', { shiftKey: true })), 'generate')
   assert.equal(matchShortcut(ev('?', { code: 'Slash', shiftKey: true })), 'help')

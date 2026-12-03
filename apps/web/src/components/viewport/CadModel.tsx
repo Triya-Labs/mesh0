@@ -7,7 +7,7 @@ import type { EntityRef, GeometryTopology } from '../../lib/types'
 import { sectionPlane } from '../../lib/plane'
 import { controlEntities, useWorkspace } from '../../store/workspace'
 import { CAD_FRAG, CAD_VERT, EDGE_FRAG, EDGE_VERT } from './shaders'
-import { StateTexture } from './stateTexture'
+import { StateTexture, StyleTexture } from './stateTexture'
 
 // three-mesh-bvh ships prototype augmentations whose signatures lag behind its exports; cast once here.
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree as unknown as typeof THREE.BufferGeometry.prototype.computeBoundsTree
@@ -55,7 +55,7 @@ export function CadModel({ tessellation, topology }: { tessellation: Tessellatio
   const focusEntities = useWorkspace((s) => s.focusEntities)
   const clipPlane = useClipPlane()
 
-  const { geometry, edgeGeometry, pointGeometry, faceState, edgeState, vertState, maxFace } = useMemo(() => {
+  const { geometry, edgeGeometry, pointGeometry, faceState, faceStyle, edgeState, vertState, maxFace } = useMemo(() => {
     const b = tessellation.buffers
     const geometry = new THREE.BufferGeometry()
     geometry.setAttribute('position', new THREE.BufferAttribute(b.positions as Float32Array, 3))
@@ -73,18 +73,26 @@ export function CadModel({ tessellation, topology }: { tessellation: Tessellatio
     const maxFace = Math.max(0, ...tessellation.meta.faces.map((f) => f.tag))
     const maxEdge = Math.max(0, ...tessellation.meta.edges.map((e) => e.tag))
     const maxVert = Math.max(0, ...Array.from(b.vertexTag as Uint32Array))
-    return { geometry, edgeGeometry, pointGeometry, faceState: new StateTexture(maxFace), edgeState: new StateTexture(maxEdge), vertState: new StateTexture(maxVert), maxFace }
+    return { geometry, edgeGeometry, pointGeometry, faceState: new StateTexture(maxFace), faceStyle: new StyleTexture(maxFace), edgeState: new StateTexture(maxEdge), vertState: new StateTexture(maxVert), maxFace }
   }, [tessellation])
 
-  useEffect(() => () => { geometry.disposeBoundsTree(); geometry.dispose(); edgeGeometry.dispose(); pointGeometry.dispose(); faceState.dispose(); edgeState.dispose(); vertState.dispose() }, [geometry, edgeGeometry, pointGeometry, faceState, edgeState, vertState])
+  useEffect(() => () => { geometry.disposeBoundsTree(); geometry.dispose(); edgeGeometry.dispose(); pointGeometry.dispose(); faceState.dispose(); faceStyle.dispose(); edgeState.dispose(); vertState.dispose() }, [geometry, edgeGeometry, pointGeometry, faceState, faceStyle, edgeState, vertState])
 
-  const faceMaterial = useMemo(() => new THREE.ShaderMaterial({
-    vertexShader: CAD_VERT, fragmentShader: CAD_FRAG, transparent: true, side: THREE.DoubleSide,
-    uniforms: {
-      stateTex: { value: faceState.texture }, stateW: { value: faceState.width }, baseColor: { value: COLORS.body }, hoverColor: { value: COLORS.hover },
-      selectColor: { value: COLORS.select }, tintColor: { value: COLORS.tint }, opacity: { value: 1 }, clipPlane: { value: new THREE.Vector4() }, clipEnabled: { value: 0 },
-    },
-  }), [faceState])
+  // two passes: opaque faces with depth writes, then see-through faces (body transparency, global transparency) without
+  const [faceMaterial, glassMaterial] = useMemo(() => {
+    const opaque = new THREE.ShaderMaterial({
+      vertexShader: CAD_VERT, fragmentShader: CAD_FRAG, transparent: true, side: THREE.DoubleSide,
+      uniforms: {
+        stateTex: { value: faceState.texture }, stateW: { value: faceState.width }, baseColor: { value: COLORS.body }, hoverColor: { value: COLORS.hover },
+        selectColor: { value: COLORS.select }, tintColor: { value: COLORS.tint }, opacity: { value: 1 }, clipPlane: { value: new THREE.Vector4() }, clipEnabled: { value: 0 },
+        styleTex: { value: faceStyle.texture }, drawPass: { value: 1 },
+      },
+    })
+    const glass = opaque.clone()
+    glass.uniforms = { ...opaque.uniforms, drawPass: { value: 2 } }
+    glass.depthWrite = false
+    return [opaque, glass]
+  }, [faceState, faceStyle])
   const edgeMaterial = useMemo(() => new THREE.ShaderMaterial({
     vertexShader: EDGE_VERT, fragmentShader: EDGE_FRAG, transparent: true, depthTest: true,
     uniforms: {
@@ -100,7 +108,7 @@ export function CadModel({ tessellation, topology }: { tessellation: Tessellatio
       selectColor: { value: COLORS.edgeSelect }, tintColor: { value: COLORS.edgeTint }, opacity: { value: 0.9 }, clipPlane: { value: new THREE.Vector4() }, clipEnabled: { value: 0 },
     },
   }), [vertState])
-  useEffect(() => () => { faceMaterial.dispose(); edgeMaterial.dispose(); pointMaterial.dispose() }, [faceMaterial, edgeMaterial, pointMaterial])
+  useEffect(() => () => { faceMaterial.dispose(); glassMaterial.dispose(); edgeMaterial.dispose(); pointMaterial.dispose() }, [faceMaterial, glassMaterial, edgeMaterial, pointMaterial])
 
   // --- highlight states -------------------------------------------------------------------
   useEffect(() => {
@@ -134,6 +142,18 @@ export function CadModel({ tessellation, topology }: { tessellation: Tessellatio
     vertState.update(vs, new Set())
   }, [selected, hovered, tinted, display.hiddenBodies, topology, faceState, edgeState, vertState])
 
+  useEffect(() => {
+    const styles = new Map<number, { rgb: [number, number, number]; opacity: number }>()
+    const c = new THREE.Color()
+    for (const b of topology.bodies) {
+      const st = display.bodyStyles[b.tag]
+      if (!st) continue
+      c.set(st.color ?? COLORS.body)
+      for (const f of b.face_tags) if (!styles.has(f)) styles.set(f, { rgb: [c.r, c.g, c.b], opacity: st.opacity })
+    }
+    faceStyle.setStyles(styles)
+  }, [display.bodyStyles, topology, faceStyle])
+
   useFrame(() => {
     faceMaterial.uniforms.opacity.value = display.transparent ? 0.35 : 1
     faceMaterial.uniforms.clipEnabled.value = clipPlane ? 1 : 0
@@ -141,8 +161,9 @@ export function CadModel({ tessellation, topology }: { tessellation: Tessellatio
     if (clipPlane) { faceMaterial.uniforms.clipPlane.value.copy(clipPlane); edgeMaterial.uniforms.clipPlane.value.copy(clipPlane) }
     // wireframe: faces stay pickable but draw nothing (no colour, no depth), so every edge shows
     faceMaterial.colorWrite = !display.wireframe
+    glassMaterial.colorWrite = !display.wireframe
     edgeMaterial.uniforms.baseColor.value = display.wireframe ? COLORS.wire : COLORS.edge
-    faceMaterial.depthWrite = !display.transparent && !display.wireframe
+    faceMaterial.depthWrite = !display.wireframe
   })
 
   // --- picking ----------------------------------------------------------------------------
@@ -229,7 +250,8 @@ export function CadModel({ tessellation, topology }: { tessellation: Tessellatio
     <group visible={visible}>
       <mesh ref={meshRef} geometry={geometry} material={faceMaterial} frustumCulled={false}
         onPointerMove={onMove} onPointerOut={() => faceEvents && onOut()} onClick={onClick} onDoubleClick={onDouble}
-        raycast={faceEvents && visible ? meshRaycast : noRaycast} renderOrder={display.transparent ? 2 : 0} />
+        raycast={faceEvents && visible ? meshRaycast : noRaycast} renderOrder={0} />
+      <mesh geometry={geometry} material={glassMaterial} frustumCulled={false} raycast={noRaycast} renderOrder={2} />
       {(display.showEdges || display.wireframe) && (
         <lineSegments ref={lineRef} geometry={edgeGeometry} material={edgeMaterial} frustumCulled={false} renderOrder={1}
           onPointerMove={onLineMove} onPointerOut={() => selectionMode === 'edge' && onOut()} onClick={onLineClick} onDoubleClick={onDouble}

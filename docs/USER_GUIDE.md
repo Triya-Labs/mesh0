@@ -46,6 +46,17 @@ dashed *crossing* box that selects anything inside it or crossing its border. It
 mode on the tessellated faces, edges, vertices or whole bodies, and selects through the part (hide bodies or use
 the section cut to leave entities out). Shift adds to the selection; a plain drag in box mode replaces it.
 
+**Visibility.** `H` hides the bodies of the selection, `I` isolates them (press again to show everything), and
+`Shift+A` or the "hidden · Show all" chip top-right shows all bodies. In the Inspector of a body you can give it a
+display colour and a transparency, isolate it, or reset its look; the outline shows a colour dot for styled bodies.
+These are display settings only and never reach the mesher. Hovering an entity shows its area (faces), length
+(edges) or volume (bodies) next to its id.
+
+**Named selections as scopes.** A named selection shows the total area, length and volume of its entities. A
+sizing or inflation control can take its scope from a named selection ("Scope from" in its Inspector); it then
+uses the set's entities of the matching type every time you estimate or mesh, so later edits to the set apply.
+Deleting the set leaves the control with its last entities.
+
 ### Views and keys
 Press `?` (or the **?** button in the toolbar) for the full list of keyboard shortcuts.
 * **Fit**: `F` fits the selection (everything when nothing is selected), `A` fits everything. Double-click an

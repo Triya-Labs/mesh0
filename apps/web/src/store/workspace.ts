@@ -9,6 +9,7 @@ import type { PickedNode } from '../lib/nodes'
 import { togglePicked } from '../lib/nodes'
 import { entitiesBox, type Projection, type StandardView } from '../lib/views'
 import { expandSelection, invertSelection, selectOther, type ExpandKind } from '../lib/selectionTools'
+import { bodiesOf, resolveScopedControls } from '../lib/scopedControls'
 import {
   DEFAULT_SETTINGS, uid,
   type EntityRef, type Estimate, type GeometryTopology, type GlobalMeshSettings, type HealingSettings, type InflationControl, type Job, type MappingReport,
@@ -47,10 +48,14 @@ export interface DisplayState {
   showWorst: boolean
   clip: { enabled: boolean; axis: ClipAxis; offset: number; flip: boolean; point?: number[] | null; normal?: number[] | null }
   hiddenBodies: number[]
+  /** per-body display colour (null = default) and opacity (1 = opaque); display only, never sent to the mesher */
+  bodyStyles: Record<number, BodyStyle>
   /** wireframe render mode: faces / mesh fill are not drawn (feature edges or element edges only) */
   wireframe: boolean
   projection: Projection
 }
+
+export interface BodyStyle { color: string | null; opacity: number }
 
 export interface Toast { id: string; kind: 'info' | 'success' | 'error' | 'warning'; title: string; detail?: string }
 
@@ -139,6 +144,14 @@ interface WorkspaceState {
   setShortcutsOpen(open: boolean): void
   pickNode(n: PickedNode | null, additive?: boolean): void
   toggleBodyHidden(tag: number): void
+  /** hide these bodies (H hides the bodies of the selection) */
+  hideBodies(tags: number[]): void
+  /** show only these bodies; isolating the bodies already shown alone shows everything again */
+  isolateBodies(tags: number[]): void
+  showAllBodies(): void
+  setBodyStyle(tag: number, p: Partial<BodyStyle>): void
+  /** bodies owning the current selection (or the body in the Inspector) */
+  selectionBodies(): number[]
 
   updateGlobal(p: Partial<GlobalMeshSettings>): void
   updateHealing(p: Partial<HealingSettings>): void
@@ -189,7 +202,7 @@ const estimateRevisions: Record<string, number> = {}
 
 const defaultDisplay: DisplayState = {
   mode: 'geometry', shaded: true, showEdges: true, showMeshEdges: true, transparent: false, showGrid: true, qualityMetric: null, isolate: null, showWorst: false,
-  clip: { enabled: false, axis: 'z', offset: 0.5, flip: false }, hiddenBodies: [], wireframe: false, projection: 'perspective',
+  clip: { enabled: false, axis: 'z', offset: 0.5, flip: false }, hiddenBodies: [], bodyStyles: {}, wireframe: false, projection: 'perspective',
 }
 
 /** Replace the selection; the Inspector follows it unless a control is being edited. */
@@ -392,6 +405,40 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
   inspect(t) { set({ inspector: t }) },
   focus(bbox) { set((s) => ({ focusRequest: { bbox, nonce: s.focusRequest.nonce + 1 } })) },
+  hideBodies(tags) {
+    if (!tags.length) return
+    set((s) => ({ display: { ...s.display, hiddenBodies: [...new Set([...s.display.hiddenBodies, ...tags])] }, hovered: null }))
+    const hidden = new Set(get().display.hiddenBodies)
+    const left = get().topology ? bodiesOf(get().topology!, get().selected) : []
+    if (left.length && left.every((b) => hidden.has(b))) set({ selected: [] })
+  },
+  isolateBodies(tags) {
+    const topo = get().topology
+    if (!topo || !tags.length) return
+    const want = new Set(tags)
+    const others = topo.bodies.map((b) => b.tag).filter((t) => !want.has(t))
+    const cur = new Set(get().display.hiddenBodies)
+    const already = others.length > 0 && others.every((t) => cur.has(t)) && tags.every((t) => !cur.has(t))
+    set((s) => ({ display: { ...s.display, hiddenBodies: already ? [] : others }, hovered: null }))
+  },
+  showAllBodies() { set((s) => ({ display: { ...s.display, hiddenBodies: [] } })) },
+  setBodyStyle(tag, p) {
+    set((s) => {
+      const cur = s.display.bodyStyles[tag] ?? { color: null, opacity: 1 }
+      const next = { ...cur, ...p }
+      const styles = { ...s.display.bodyStyles }
+      if (next.color === null && next.opacity >= 1) delete styles[tag]
+      else styles[tag] = next
+      return { display: { ...s.display, bodyStyles: styles } }
+    })
+  },
+  selectionBodies() {
+    const { topology, selected, inspector } = get()
+    if (!topology) return []
+    const tags = bodiesOf(topology, selected)
+    if (!tags.length && inspector.kind === 'body') return [inspector.tag]
+    return tags
+  },
   focusEntities(refs) {
     const { topology, selected, meshBuffers } = get()
     const list = refs ?? selected
@@ -553,7 +600,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const { projectId, settings, settingsRevision } = get()
     if (!projectId || operationsPending(get())) return
     try {
-      const job = await api.estimate(projectId, settings)
+      const job = await api.estimate(projectId, resolveScopedControls(settings))
       set({ estimateJobId: job.id })
       estimateRevisions[job.id] = settingsRevision
       get().watchJob(job)
@@ -568,7 +615,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     if (operationsPending(get())) { get().toast({ kind: 'warning', title: 'Apply the geometry operations first', detail: 'The split operations changed since the geometry was built.' }); return }
     await get().saveSettings()
     try {
-      const job = await api.createMesh(projectId, name ?? `Mesh ${meshes.length + 1}`, settings)
+      const job = await api.createMesh(projectId, name ?? `Mesh ${meshes.length + 1}`, resolveScopedControls(settings))
       set({ activeJobId: job.id })
       get().watchJob(job)
       get().setDock(true, 'log')
@@ -705,7 +752,8 @@ function mutateSettings(
   fn: (s: MeshSettings) => MeshSettings,
 ) {
   // every new entity reference gets its fingerprint, so it can be found again after a geometry change
-  const next = withFingerprints(fn(get().settings), get().topology)
+  // controls scoped by a named selection follow the set's current entities
+  const next = withFingerprints(resolveScopedControls(fn(get().settings)), get().topology)
   set({ settings: next, settingsDirty: true, estimateStale: true, settingsRevision: get().settingsRevision + 1 })
   if (saveTimer) clearTimeout(saveTimer)
   saveTimer = setTimeout(() => void get().saveSettings(), 800)

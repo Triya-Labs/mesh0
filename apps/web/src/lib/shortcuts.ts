@@ -22,6 +22,7 @@ export type ShortcutAction =
   | 'mode-body' | 'mode-face' | 'mode-edge' | 'mode-vertex' | 'mode-node'
   | 'select-other'
   | 'box-mode'
+  | 'hide-bodies' | 'isolate-bodies' | 'show-all-bodies'
 
 export interface KeySpec {
   /** KeyboardEvent.key, compared case-insensitively */
@@ -67,6 +68,10 @@ export const SHORTCUTS: Shortcut[] = [
   { action: 'mode-node', keys: [{ key: '5' }], label: 'Pick mesh nodes (id and coordinates)', group: 'Selection', note: 'Needs a mesh; Shift-click adds a node' },
   { action: 'select-other', keys: [{ key: 'n' }], label: 'Select other (next entity under the cursor)', group: 'Selection' },
   { action: 'box-mode', keys: [{ key: 'b' }], label: 'Box select mode on or off', group: 'Selection', note: 'Or Shift+drag; left to right is a window, right to left a crossing box' },
+
+  { action: 'hide-bodies', keys: [{ key: 'h' }], label: 'Hide the bodies of the selection', group: 'Display' },
+  { action: 'isolate-bodies', keys: [{ key: 'i' }], label: 'Isolate the bodies of the selection', group: 'Display', note: 'Again to show everything' },
+  { action: 'show-all-bodies', keys: [{ key: 'A', shift: true }], label: 'Show all bodies', group: 'Display' },
 
   { action: 'generate', keys: [{ key: 'G', shift: true }], label: 'Generate the mesh', group: 'Mesh' },
 ]

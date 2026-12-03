@@ -1,6 +1,7 @@
 import { clsx } from 'clsx'
 import { Box, Circle, Crosshair, X, Compass, HelpCircle, Home, Eye, EyeOff, Grid3X3, Maximize, Minus, MousePointer2, Palette, Scissors, Square, Triangle, Layers2, FlipHorizontal2, SquareDashedMousePointer } from 'lucide-react'
-import { fmtInt } from '../../lib/format'
+import { fmtInt, fmtNum } from '../../lib/format'
+import type { EntityRef, GeometryTopology } from '../../lib/types'
 import { useWorkspace, type SelectionMode } from '../../store/workspace'
 import { Kbd, Segmented, Slider, Tooltip } from '../ui'
 import { cssGradient } from '../../lib/colormap'
@@ -22,6 +23,7 @@ export function ViewportToolbar() {
   const meshLoading = useWorkspace((s) => s.meshLoading)
   const selected = useWorkspace((s) => s.selected)
   const hovered = useWorkspace((s) => s.hovered)
+  const hiddenCount = useWorkspace((s) => s.display.hiddenBodies.length)
   const quality = useWorkspace((s) => metricFor(s.meshes.find((m) => m.id === s.activeMeshId), s.display.qualityMetric))
   const modes: { value: SelectionMode; label: React.ReactNode; title: string; disabled?: boolean }[] = [
     { value: 'body', label: <Box size={13} />, title: 'Select bodies (1)' },
@@ -93,12 +95,22 @@ export function ViewportToolbar() {
 
       <div className="absolute right-3 top-3 flex flex-col items-end gap-1 pointer-events-none">
         {meshLoading && <div className="glass rounded-md border border-line-2 px-2.5 py-1 text-[11px] text-fg-2">Loading mesh… {meshLoading.total ? `${Math.round((meshLoading.loaded / meshLoading.total) * 100)}%` : ''}</div>}
-        {hovered && <div className="glass rounded-md border border-line-2 px-2.5 py-1 text-[11px] text-fg-2 mono">{['Vertex', 'Edge', 'Face', 'Body'][hovered.dim]} {hovered.tag}</div>}
+        {hovered && <div className="glass rounded-md border border-line-2 px-2.5 py-1 text-[11px] text-fg-2 mono">{['Vertex', 'Edge', 'Face', 'Body'][hovered.dim]} {hovered.tag}{topology && hoverSize(topology, hovered)}</div>}
+        {hiddenCount > 0 && <button className="glass rounded-md border border-line-2 px-2.5 py-1 text-[11px] text-fg-2 pointer-events-auto hover:text-fg-1" title="Show all bodies (Shift+A)" onClick={() => useWorkspace.getState().showAllBodies()}>{hiddenCount} hidden · Show all</button>}
         {selected.length > 0 && <div className="glass rounded-md border border-accent/40 px-2.5 py-1 text-[11px] text-fg-1">{selected.length} selected <span className="text-fg-4">· Esc to clear</span></div>}
         {meshBuffers && display.mode === 'mesh' && <div className="glass rounded-md border border-line-2 px-2.5 py-1 text-[11px] text-fg-3 mono">{fmtInt(meshBuffers.meta.num_elements)} elements · {fmtInt(meshBuffers.meta.num_nodes)} nodes</div>}
       </div>
     </>
   )
+}
+
+/** " · 12.5 mm²" for faces, " · 30 mm" for edges, " · 1200 mm³" for bodies (from the topology report). */
+function hoverSize(t: GeometryTopology, e: EntityRef): string {
+  const u = t.units
+  if (e.dim === 2) { const f = t.faces.find((x) => x.tag === e.tag); return f ? ` · ${fmtNum(f.area, 4)} ${u}²` : '' }
+  if (e.dim === 1) { const x = t.edges.find((y) => y.tag === e.tag); return x ? ` · ${fmtNum(x.length, 4)} ${u}` : '' }
+  if (e.dim === 3) { const b = t.bodies.find((y) => y.tag === e.tag); return b ? ` · ${fmtNum(b.volume, 4)} ${u}³` : '' }
+  return ''
 }
 
 const VIEW_ACTIONS: [StandardView, ShortcutAction][] = [
