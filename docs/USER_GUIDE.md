@@ -33,6 +33,12 @@ Inspector's selection panel:
   the view ray, wrapping round, so a face hidden behind another can be picked without hiding bodies.
 Entities on hidden bodies are never added.
 
+**Box select.** Shift+drag on the viewport, or turn on box mode (toolbar button or `B`) and drag. Dragging left
+to right draws a solid *window* that selects entities lying entirely inside it; dragging right to left draws a
+dashed *crossing* box that selects anything inside it or crossing its border. It works in the current selection
+mode on the tessellated faces, edges, vertices or whole bodies, and selects through the part (hide bodies or use
+the section cut to leave entities out). Shift adds to the selection; a plain drag in box mode replaces it.
+
 ## 4. Set up the mesh
 **Global settings**: physics presets (Mechanical / Nonlinear / CFD-grade), element shape (Tet, Hex, Tri, Quad),
 order (linear / quadratic), automatic fineness or manual min/max sizes, growth rate, curvature capture with the
