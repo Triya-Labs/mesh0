@@ -190,12 +190,14 @@ def gate_status(t: ElementTable, thresholds: dict[str, float] | None = None, rel
     order = order_of(t)
     nan = np.full(n, np.nan)
     sicn = m.get("sicn", nan)
+    # hexes: min corner scaled Jacobian (gmsh minSJ is a constant 0.2327 on subdivision hexes, C-1); prisms/quads: minSJ
+    jac_other = np.where(t.family == "hex", m["corner_jac_min"], m.get("min_sj", nan))
     if order == 2:
         with np.errstate(divide="ignore", invalid="ignore"):
             jac_s = np.where(m.get("max_det", nan) > 0, m.get("min_det", nan) / m.get("max_det", nan), 0.0)
-        jac = np.where(simplex, jac_s, m.get("min_sj", nan))
+        jac = np.where(simplex, jac_s, jac_other)
     else:
-        jac = np.where(simplex, np.nan, m.get("min_sj", nan))
+        jac = np.where(simplex, np.nan, jac_other)
     vol = np.abs(m.get("volume", m["volume_linear"]))
     rout = m.get("outer_radius", nan)
     with np.errstate(divide="ignore", invalid="ignore"):

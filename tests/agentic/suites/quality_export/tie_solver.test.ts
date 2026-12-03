@@ -5,7 +5,8 @@
  *                      displacements; and the gate verdict (F-1: duplicate_nodes counts tie nodes).
  *  E02 group {A, B}:   groups survive Replace v1 -> v2 (body_group mapping items found, none outdated) and the deck stays
  *                      valid with the same tie count.
- *  A06 cantilever:     ccx tip deflection vs PL³/3EI + Timoshenko shear for C3D10, C3D20R, C3D8I, C3D8 at default sizes. */
+ *  A06 cantilever:     ccx tip deflection vs PL³/3EI + Timoshenko shear for C3D10, C3D20R, the default linear hex (C3D8),
+ *                      explicit C3D8I and full-integration C3D8 at default sizes. */
 import { describe, test as it } from 'node:test'
 import { budgetFor, corpusFile, entry, runOracle, sampleFile, type CorpusEntry, type MeshSettings, type Mode } from '../../harness/index.ts'
 import { addRow, driver, failedChecks, importEntry, MODES, oracleStatus, resetDriver, scratch, tagOf, validateMesh, withGlobal, type Imported } from './common.ts'
@@ -165,11 +166,14 @@ async function e02(mode: Mode, test: string): Promise<Rows> {
   } } }
 }
 
-const CANTILEVER: { key: string; type: string; global: Partial<MeshSettings['global_settings']> }[] = [
-  { key: 'C3D10', type: 'C3D10', global: { element_type: 'tetrahedral', element_order: 2 } },
-  { key: 'C3D20R', type: 'C3D20R', global: { element_type: 'hexahedral', element_order: 2, hex_formulation: 'default' } },
-  { key: 'C3D8I', type: 'C3D8I', global: { element_type: 'hexahedral', element_order: 1, hex_formulation: 'default' } },
-  { key: 'C3D8', type: 'C3D8', global: { element_type: 'hexahedral', element_order: 1, hex_formulation: 'full' } },
+// `graded`: 'ccx' = tip deflection within tolerance, 'locks' = solver accepted + reaction balance only (explicit full
+// integration, recorded for comparison). C3D8I is asked for explicitly and stays an honest F-3 tracker until PR-23.
+const CANTILEVER: { key: string; type: string; global: Partial<MeshSettings['global_settings']>; graded: 'ccx' | 'locks' }[] = [
+  { key: 'C3D10', type: 'C3D10', global: { element_type: 'tetrahedral', element_order: 2 }, graded: 'ccx' },
+  { key: 'C3D20R', type: 'C3D20R', global: { element_type: 'hexahedral', element_order: 2, hex_formulation: 'default' }, graded: 'ccx' },
+  { key: 'C3D8I', type: 'C3D8I', global: { element_type: 'hexahedral', element_order: 1, hex_formulation: 'incompatible' }, graded: 'ccx' },
+  { key: 'C3D8', type: 'C3D8', global: { element_type: 'hexahedral', element_order: 1, hex_formulation: 'full' }, graded: 'locks' },
+  { key: 'hex_o1_default', type: 'C3D8', global: { element_type: 'hexahedral', element_order: 1, hex_formulation: 'default' }, graded: 'ccx' },
 ]
 
 async function a06(mode: Mode, test: string, c: (typeof CANTILEVER)[number]): Promise<Rows> {
@@ -191,7 +195,7 @@ async function a06(mode: Mode, test: string, c: (typeof CANTILEVER)[number]): Pr
   }, { timeoutMs: 600_000 })
   const cant = cc.cantilever as { fe?: number; total?: number; ratio?: number } | undefined
   const typeOk = types.length === 1 && types[0] === c.type
-  const locks = c.type === 'C3D8'
+  const locks = c.graded === 'locks'
   return { [`${c.key}/solver.ccx`]: { feature: 'solver.ccx', o: {
     status: !typeOk ? 'fail' : locks ? (check(cc, 'solver_accepted')?.status === 'pass' && check(cc, 'reaction_balance')?.status === 'pass' ? 'pass' : 'fail') : (oracleStatus(cc) as 'pass'),
     expected: { element_type: c.type, tip_deflection: sol.tip_deflection.timoshenko, tip_rel: tol, ...(locks ? { graded: 'solver accepted + reaction balance only (C3D8 locks in bending)' } : {}) },

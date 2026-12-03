@@ -18,8 +18,8 @@ def validate(path, **kw):
 
 @pytest.fixture
 def good_hex(tmp_path):
-    c, rows = decks.brick(4, 2, 2, 4, 2, 2, "C3D8I")
-    return decks.write_deck(tmp_path / "hex.inp", c, [("C3D8I", rows, "ALL_C3D8I")],
+    c, rows = decks.brick(4, 2, 2, 4, 2, 2, "C3D8")
+    return decks.write_deck(tmp_path / "hex.inp", c, [("C3D8", rows, "ALL_C3D8")],
                             extra="*ELSET, ELSET=BODY_MAIN, GENERATE\n1, 16, 1\n")
 
 
@@ -75,11 +75,11 @@ def test_duplicate_ids_and_free_nodes(tmp_path):
 
 
 def test_wrong_hex_type_against_formulation(good_hex, tmp_path):
-    p = tmp_path / "c3d8.inp"
-    p.write_text(good_hex.read_text().replace("TYPE=C3D8I", "TYPE=C3D8"))
+    p = tmp_path / "c3d8i.inp"
+    p.write_text(good_hex.read_text().replace("TYPE=C3D8,", "TYPE=C3D8I,"))
     ck = checks(validate(p)[0])
-    assert ck["hex_element_type"]["status"] == "fail" and ck["hex_element_type"]["expected"] == "C3D8I"
-    ck = checks(validate(p, expect={"hex_formulation": "full"})[0])
+    assert ck["hex_element_type"]["status"] == "fail" and ck["hex_element_type"]["expected"] == "C3D8"
+    ck = checks(validate(p, expect={"hex_formulation": "incompatible"})[0])
     assert ck["hex_element_type"]["status"] == "pass"
     ck = checks(validate(good_hex, expect={"hex_formulation": "reduced"})[0])
     assert ck["hex_element_type"]["expected"] == "C3D8R" and ck["hex_element_type"]["status"] == "fail"
@@ -99,7 +99,7 @@ def test_midside_permutation_is_caught(good_hex20, tmp_path):
 
 
 def test_tie_checks(tmp_path):
-    coords, blocks, extra = decks.two_blocks_tied("C3D8I", 2)
+    coords, blocks, extra = decks.two_blocks_tied("C3D8", 2)
     good = decks.write_deck(tmp_path / "tied.inp", coords, blocks, extra)
     out, _ = validate(good, expect={"ties": 1, "body_volumes": {"BODY_BASE": 1000, "BODY_TOP": 1000}})
     assert out["status"] == "pass", [c for c in out["checks"] if c["status"] == "fail"]
@@ -150,7 +150,7 @@ def test_service_hex_deck_and_tampered_quality_set(bracket_hex8, tmp_path):
     summary, out = bracket_hex8
     res, _ = validate(out / "mesh.inp", summary=str(out / "summary.json"), expect={"order": 1, "hex_formulation": "default"})
     ck = checks(res)
-    assert ck["hex_element_type"]["status"] == "pass" and ck["hex_element_type"]["actual"] == ["C3D8I"]
+    assert ck["hex_element_type"]["status"] == "pass" and ck["hex_element_type"]["actual"] == ["C3D8"]
     assert ck["quality_warn_set"]["status"] == "pass" and ck["quality_fail_set"]["status"] == "pass"
     assert summary["gates"]["warned_elements"] > 0
     # drop one member of QUALITY_WARN: both the membership and the size-vs-summary checks must notice
