@@ -35,6 +35,26 @@ export function applyHealingOptions(gmsh: Gmsh, h: HealingSettings): void {
   if (h.tolerance && h.tolerance > 0) gmsh.option.setNumber('Geometry.Tolerance', h.tolerance)
 }
 
+export interface ImportNotes {
+  format: string; warnings: string[]; source_kind: 'cad' | 'mesh'; fragmented?: boolean; classified_faces?: number
+  declared_units: string | null; source_unit: string; units: string; scale: number
+}
+
+/** Millimetres per unit. */
+export const UNIT_MM: Record<string, number> = { mm: 1, cm: 10, m: 1000, in: 25.4, ft: 304.8 }
+
+/**
+ * Uniform scale to apply on import, and the unit the file's numbers were read in. OpenCASCADE converts STEP/IGES
+ * coordinates to millimetres using the unit the file declares (no unit: taken as mm); BREP and mesh formats are
+ * unitless and taken as mm unless `source_unit` says otherwise. Twin of geometry_io.resolve_scale.
+ */
+export function resolveScale(ext: string, declared: string | null, h: HealingSettings): { scale: number; source: string } {
+  const native = (ext === '.step' || ext === '.stp') && declared && declared in UNIT_MM ? declared : 'mm'
+  const source = (h.source_unit ?? 'auto') === 'auto' ? native : h.source_unit
+  const scale = UNIT_MM[source] / UNIT_MM[native] / UNIT_MM[h.target_unit ?? 'mm'] * (h.scale_factor ?? 1)
+  return { scale, source }
+}
+
 /** [volume, cx, cy, cz] of a solid: finds a body again after merging / fragmenting renumbered it. */
 export type Fingerprint = number[]
 export type InterferencePair =
@@ -50,12 +70,23 @@ export interface ImportNotes { format: string; warnings: string[]; source_kind: 
  * checks leave the model and its entity tags exactly as without them. */
 export function loadGeometry(gmsh: Gmsh, path: string, healing: HealingSettings, emit: Emitter, detectInterfaces = false): ImportNotes {
   const ext = detectFormat(path)
-  const notes: ImportNotes = { format: ext, warnings: [], source_kind: CAD_FORMATS.includes(ext) ? 'cad' : 'mesh' }
   applyHealingOptions(gmsh, healing)
+  const declared = ext === '.step' || ext === '.stp' ? detectStepUnits(gmsh.FS.readFile(path) as Uint8Array) : null
+  const { scale, source } = resolveScale(ext, declared, healing)
+  const units = healing.target_unit ?? 'mm'
+  const notes: ImportNotes = {
+    format: ext, warnings: [], source_kind: CAD_FORMATS.includes(ext) ? 'cad' : 'mesh',
+    declared_units: declared, source_unit: source, units, scale,
+  }
+  const scaled = Math.abs(scale - 1) > 1e-12
 
   if (CAD_FORMATS.includes(ext)) {
+    // scale at import (a similarity transform: planes, cylinders, ... stay analytic, unlike occ.dilate);
+    // healing and the small-feature checks then work in model units
+    gmsh.option.setNumber('Geometry.OCCScaling', scale)
     gmsh.model.occ.importShapes(path, false)
     gmsh.model.occ.synchronize()
+    if (scaled) emit.log(`Scaled geometry by ${scale} (${source} -> ${units})`)
     const nvol = entities(gmsh, 3).length
     if (healing.enabled) {
       // ShapeFix pass. Sewing + solid creation only when the file carries no solids (IGES, surface-only STEP):
@@ -93,6 +124,10 @@ export function loadGeometry(gmsh: Gmsh, path: string, healing: HealingSettings,
     removeStrayEntities(gmsh) // free lower-dimensional entities that are not part of any body
   } else {
     gmsh.merge(path)
+    if (scaled) {
+      gmsh.model.mesh.affineTransform([scale, 0, 0, 0, 0, scale, 0, 0, 0, 0, scale, 0])
+      emit.log(`Scaled geometry by ${scale} (${source} -> ${units})`)
+    }
     // reconstruct CAD-like topology from the discrete surface: classify by dihedral angle
     const angle = 40.0
     gmsh.model.mesh.classifySurfaces((angle * Math.PI) / 180, true, true, Math.PI)

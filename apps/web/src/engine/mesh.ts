@@ -544,7 +544,7 @@ function run(gmsh: Gmsh, input: MeshInput, settingsIn: MeshSettings, warnings: s
   for (const [k, v] of elsets) elsets.set(k, v.filter((id) => written[id]))
   for (const [k, v] of surfaces) surfaces.set(k, v.filter(([e]) => written[e]))
   const deck = writeInp({
-    heading: `mesh0 - ${input.meshName || 'mesh'} - ${input.filename}`, nodes: coords, blocks: inpBlocks, nodeSets, elementSets: elsets, surfaces, units: input.units || 'mm',
+    heading: `mesh0 - ${input.meshName || 'mesh'} - ${input.filename}`, nodes: coords, blocks: inpBlocks, nodeSets, elementSets: elsets, surfaces, units: settings.healing.target_unit ?? input.units ?? 'mm',
   })
   exports.push('inp')
   if (deck.skippedTypes.length) warnings.push(`Element types not supported by CalculiX were left out of the .inp: ${deck.skippedTypes.join(', ')}`)

@@ -35,7 +35,6 @@
 6. **Mesh convergence helper**: generate 3 fineness levels, report element counts and cost, hand the set to the
    solver stage.
 7. Large-model path: chunked buffer streaming, server-side section cuts, level-of-detail skin.
-8. Unit conversion on import/export (the STEP unit is detected and shown today; `Geometry.OCCTargetUnit` for scaling).
 9. Service: persistent job queue with recovery, credit holds at job start, storage metering and the monthly
    free-credit grant (published on the rate card as planned), a global memory budget for concurrent jobs.
 

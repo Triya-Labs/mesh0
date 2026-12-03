@@ -539,7 +539,7 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     surfaces = {k: [(e, l) for e, l in v if written[e]] for k, v in surfaces.items()}
     info = write_inp(str(out_dir / EXPORTS["inp"]), heading=f"mesh0 - {inp.get('mesh_name', 'mesh')} - {inp['filename']}",
                      nodes=coords, blocks=inp_blocks, node_sets=node_sets, element_sets=elsets, surfaces=surfaces,
-                     units=inp.get("units") or "mm")
+                     units=settings.healing.target_unit)
     exports.append("inp")
     if info["skipped_types"]:
         warnings.append(f"Element types not supported by CalculiX were left out of the .inp: {', '.join(info['skipped_types'])}")

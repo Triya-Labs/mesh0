@@ -18,7 +18,7 @@ import numpy as np
 from ..models import HealingSettings
 from . import ipc
 from .binary import pack
-from .geometry_io import detect_step_units, entity_name, init_gmsh, load_geometry, model_bbox
+from .geometry_io import entity_name, init_gmsh, load_geometry, model_bbox
 
 
 def _mass(dim: int, tag: int) -> float:
@@ -38,6 +38,16 @@ def _center(dim: int, tag: int) -> list[float]:
     except Exception:
         bb = gmsh.model.getBoundingBox(dim, tag)
         return [(bb[0] + bb[3]) / 2, (bb[1] + bb[4]) / 2, (bb[2] + bb[5]) / 2]
+
+
+def _inertia(dim: int, tag: int) -> list[float]:
+    """Inertia tensor about the centre of mass for unit density (OCC GProp), row-major 3x3."""
+    try:
+        import gmsh
+
+        return [float(v) for v in gmsh.model.occ.getMatrixOfInertia(dim, tag)]
+    except Exception:
+        return []
 
 
 def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: dict, source_path: str = "") -> dict:
@@ -65,6 +75,7 @@ def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: d
             "area": area,
             "bbox": [float(v) for v in gmsh.model.getBoundingBox(d, t)],
             "centroid": _center(d, t) if is_cad else [0, 0, 0],
+            "inertia": _inertia(d, t) if is_cad else [],
             "face_tags": ftags,
             "edge_tags": etags,
         })
@@ -145,16 +156,20 @@ def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: d
         "estimated_elements_default": int(total_volume / (0.14 * (sugg_max * 0.65) ** 3)) if total_volume > 0 else 0,
     }
 
-    units = detect_step_units(source_path) if fmt in (".step", ".stp") else None
-    if units is None:
-        units = "mm"
-        warnings_extra = ["No length unit declared in the file; assuming millimetres."] if fmt in (".step", ".stp") else []
-    else:
-        warnings_extra = []
+    declared = notes.get("declared_units")
+    units = notes.get("units") or healing.target_unit
+    scale = float(notes.get("scale", 1.0))
+    warnings_extra = []
+    if fmt in (".step", ".stp") and declared is None and healing.source_unit == "auto":
+        warnings_extra.append("No length unit declared in the file; assuming millimetres. Set the source unit in Healing & units if that is wrong.")
+    elif fmt not in (".step", ".stp", ".iges", ".igs") and healing.source_unit == "auto":
+        warnings_extra.append(f"{fmt.upper().lstrip('.')} files carry no length unit; numbers were read as millimetres.")
     return {
         "source_filename": filename,
         "format": fmt,
         "units": units,
+        "source_units": declared,
+        "scale_applied": scale,
         "bbox": bbox,
         "diagonal": diag,
         "bodies": bodies,
