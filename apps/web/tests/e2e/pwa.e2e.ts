@@ -93,6 +93,7 @@ test('sample project: geometry, estimate, mesh and .inp export, all in the brows
   await page.screenshot({ path: resolve(SHOTS, 'pwa-mesh-out-of-date.png') })
   await page.getByRole('button', { name: 'Quadratic', exact: true }).click()
   await page.locator('[data-testid="active-mesh-stale"]').waitFor({ state: 'detached' })
+  await page.waitForTimeout(1500) // let the settings autosave (800 ms) store quadratic again before the next test reloads
 })
 
 test('interfaces: overlaps, contacts and gaps are reported, and two bodies can be measured', async () => {
