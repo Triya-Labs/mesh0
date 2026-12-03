@@ -20,6 +20,7 @@ export const COLORS = {
   select: new THREE.Color('#2dd4bf'),
   tint: new THREE.Color('#818cf8'),
   edge: new THREE.Color('#1b2430'),
+  wire: new THREE.Color('#9fb0c3'),
   edgeHover: new THREE.Color('#fbbf24'),
   edgeSelect: new THREE.Color('#5eead4'),
   edgeTint: new THREE.Color('#a5b4fc'),
@@ -51,6 +52,7 @@ export function CadModel({ tessellation, topology }: { tessellation: Tessellatio
   const hover = useWorkspace((s) => s.hover)
   const select = useWorkspace((s) => s.select)
   const setPickStack = useWorkspace((s) => s.setPickStack)
+  const focusEntities = useWorkspace((s) => s.focusEntities)
   const clipPlane = useClipPlane()
 
   const { geometry, edgeGeometry, pointGeometry, faceState, faceStyle, edgeState, vertState, maxFace } = useMemo(() => {
@@ -157,6 +159,11 @@ export function CadModel({ tessellation, topology }: { tessellation: Tessellatio
     faceMaterial.uniforms.clipEnabled.value = clipPlane ? 1 : 0
     edgeMaterial.uniforms.clipEnabled.value = clipPlane ? 1 : 0
     if (clipPlane) { faceMaterial.uniforms.clipPlane.value.copy(clipPlane); edgeMaterial.uniforms.clipPlane.value.copy(clipPlane) }
+    // wireframe: faces stay pickable but draw nothing (no colour, no depth), so every edge shows
+    faceMaterial.colorWrite = !display.wireframe
+    glassMaterial.colorWrite = !display.wireframe
+    edgeMaterial.uniforms.baseColor.value = display.wireframe ? COLORS.wire : COLORS.edge
+    faceMaterial.depthWrite = !display.wireframe
   })
 
   // --- picking ----------------------------------------------------------------------------
@@ -217,6 +224,17 @@ export function CadModel({ tessellation, topology }: { tessellation: Tessellatio
   const onPointMove = (e: ThreeEvent<PointerEvent>) => { if (selectionMode !== 'vertex' || e.index == null) return; e.stopPropagation(); hover(track(e)) }
   const onPointClick = (e: ThreeEvent<MouseEvent>) => { if (selectionMode !== 'vertex' || e.index == null || e.delta > 4) return; e.stopPropagation(); select(track(e as unknown as ThreeEvent<PointerEvent>), additive(e)) }
   const onOut = () => { hover(null); setPickStack([]) }
+  /** double-click frames the entity under the cursor (the two clicks before it have toggled it, so keep it selected) */
+  const onDouble = (e: ThreeEvent<MouseEvent>) => {
+    const ok = e.eventObject === meshRef.current ? faceEvents : e.eventObject === lineRef.current ? selectionMode === 'edge' : selectionMode === 'vertex'
+    if (!ok) return
+    e.stopPropagation()
+    const ent = track(e as unknown as ThreeEvent<PointerEvent>)
+    if (!ent) return
+    const cur = useWorkspace.getState().selected
+    if (!cur.some((x) => x.dim === ent.dim && x.tag === ent.tag)) useWorkspace.getState().setSelected([...cur, ent])
+    focusEntities([ent])
+  }
 
   // raycast thresholds scale with the model
   const raycaster = useThree((s) => s.raycaster)
@@ -231,17 +249,17 @@ export function CadModel({ tessellation, topology }: { tessellation: Tessellatio
   return (
     <group visible={visible}>
       <mesh ref={meshRef} geometry={geometry} material={faceMaterial} frustumCulled={false}
-        onPointerMove={onMove} onPointerOut={() => faceEvents && onOut()} onClick={onClick}
+        onPointerMove={onMove} onPointerOut={() => faceEvents && onOut()} onClick={onClick} onDoubleClick={onDouble}
         raycast={faceEvents && visible ? meshRaycast : noRaycast} renderOrder={0} />
       <mesh geometry={geometry} material={glassMaterial} frustumCulled={false} raycast={noRaycast} renderOrder={2} />
-      {display.showEdges && (
+      {(display.showEdges || display.wireframe) && (
         <lineSegments ref={lineRef} geometry={edgeGeometry} material={edgeMaterial} frustumCulled={false} renderOrder={1}
-          onPointerMove={onLineMove} onPointerOut={() => selectionMode === 'edge' && onOut()} onClick={onLineClick}
+          onPointerMove={onLineMove} onPointerOut={() => selectionMode === 'edge' && onOut()} onClick={onLineClick} onDoubleClick={onDouble}
           raycast={selectionMode === 'edge' && visible ? lineRaycast : noRaycast} />
       )}
       {selectionMode === 'vertex' && (
         <points ref={pointRef} geometry={pointGeometry} material={pointMaterial} frustumCulled={false} renderOrder={3}
-          onPointerMove={onPointMove} onPointerOut={onOut} onClick={onPointClick} raycast={visible ? pointsRaycast : noRaycast} />
+          onPointerMove={onPointMove} onPointerOut={onOut} onClick={onPointClick} onDoubleClick={onDouble} raycast={visible ? pointsRaycast : noRaycast} />
       )}
       {maxFace < 0 && null}
     </group>

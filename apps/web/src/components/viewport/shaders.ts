@@ -146,6 +146,7 @@ export const SKIN_FRAG = /* glsl */ `
   uniform vec3 baseColor;
   uniform vec3 edgeColor;
   uniform float showEdges;
+  uniform float wireOnly;
   uniform float useQuality;
   uniform sampler2D lut;
   uniform float qMin;
@@ -177,7 +178,9 @@ export const SKIN_FRAG = /* glsl */ `
       vec3 d = fwidth(vBary);
       vec3 a3 = smoothstep(vec3(0.0), d * 1.1, vBary);
       float e = min(min(a3.x, a3.y), a3.z);
-      col = mix(edgeColor, col, clamp(e, 0.0, 1.0));
+      // wireframe: element edges only, light on the dark background
+      if (wireOnly > 0.5) { if (e > 0.6) discard; col = albedo; }
+      else col = mix(edgeColor, col, clamp(e, 0.0, 1.0));
     }
     gl_FragColor = vec4(col, opacity);
     #include <colorspace_fragment>

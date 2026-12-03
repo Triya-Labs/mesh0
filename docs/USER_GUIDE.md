@@ -17,7 +17,7 @@ gmsh log stream into the **Log** dock.
 
 ## 3. Select things in the viewport
 Selection filter in the floating toolbar or keys `1` body · `2` face · `3` edge · `4` vertex. Click to select,
-Shift/Ctrl-click to extend, `Esc` to clear, `F` to fit, click empty space to deselect. Hover shows the entity
+Shift/Ctrl-click to extend, `Esc` to clear, click empty space to deselect. Hover shows the entity
 id top-right. `E` toggles feature edges, `X` toggles the section cut, `Q` toggles quality colouring.
 
 **Expand, invert and select other.** Right-click the viewport (without dragging) or use the buttons in the
@@ -49,6 +49,20 @@ These are display settings only and never reach the mesher. Hovering an entity s
 sizing or inflation control can take its scope from a named selection ("Scope from" in its Inspector); it then
 uses the set's entities of the matching type every time you estimate or mesh, so later edits to the set apply.
 Deleting the set leaves the control with its last entities.
+
+### Views and keys
+Press `?` (or the **?** button in the toolbar) for the full list of keyboard shortcuts.
+* **Fit**: `F` fits the selection (everything when nothing is selected), `A` fits everything. Double-click an
+  entity to frame it, double-click empty space to fit everything.
+* **Standard views** (Z up): numpad `1` front, `3` right, `7` top; `Ctrl` + numpad for back, left and bottom;
+  `Home` (or numpad `0`) for the isometric view; numpad `5` switches between perspective and orthographic.
+  Without a number pad, use the views menu (compass button above the view cube), which also has the projection
+  and render mode. Some browsers keep `Ctrl` + numpad for tab switching: the menu always works.
+* **Node mode** (`5`, or the crosshair in the selection filter, once a mesh is open): click the mesh to pick the
+  nearest node; the panel top-left shows its id (the same id as in the exported .inp deck) and coordinates.
+  Shift-click adds nodes; with two picked it shows the distance between them. `Esc` clears.
+* **Render modes**: shaded with edges, shaded, wireframe. `F6` or `W` cycles them; wireframe shows feature
+  edges on the CAD model and element edges on a mesh.
 
 ## 4. Set up the mesh
 **Global settings**: physics presets (Mechanical / Nonlinear / CFD-grade), element shape (Tet, Hex, Tri, Quad),
@@ -93,6 +107,15 @@ Generate card says so when the mesh in the viewport is out of date. The outline 
 elsewhere: a triangle on controls whose entities were lost after a geometry change and on the geometry file
 when healing reported warnings, and a red cross when geometry processing or the last mesh job failed
 (click it to open the log).
+
+**When meshing fails.** mesh0 reads gmsh's log and puts a diagnostics card above the raw log in the Log
+dock: what went wrong in plain words (for example "The surface mesh intersects itself"), the entities gmsh
+named (surface, curve or volume tags, the facet of an HXT/Delaunay intersection, or the curve or surface being
+meshed when 1D/2D meshing stopped) and a hint. **Locate** selects those entities and frames them (and the
+intersection point, when gmsh gives one). **Retry** offers, most likely fix first: another 3D algorithm
+(Delaunay, HXT, Frontal), a coarser local size on the failing faces (adds a face sizing control at the global
+maximum size), a higher defeature threshold, or geometry healing (turns every healing step on, or raises the
+healing tolerance tenfold when it is already on). The last two rebuild the geometry and then mesh again on their own.
 
 ## 6. Check quality
 After meshing the viewport switches to the mesh (toggle CAD/Mesh in the toolbar). The **Quality** dock shows
