@@ -1,0 +1,83 @@
+/** When is a generated mesh out of date, and why. Pure functions, shared by the outline, the inspector and the Generate card. */
+import type { EntityRef, Job, MeshSettings, MeshSummary } from './types.ts'
+
+export interface MeshStaleness {
+  outOfDate: boolean
+  /** plain-language reasons, one per changed area (empty when up to date) */
+  reasons: string[]
+  geometryChanged: boolean
+  settingsChanged: boolean
+}
+
+/** JSON with object keys sorted, so two settings saved in a different key order compare equal. */
+function stable(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(stable).join(',')}]`
+  if (v && typeof v === 'object') return `{${Object.keys(v).filter((k) => (v as Record<string, unknown>)[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${stable((v as Record<string, unknown>)[k])}`).join(',')}}`
+  return JSON.stringify(v ?? null)
+}
+
+const refs = (l: EntityRef[] | undefined) => (l ?? []).map((e) => `${e.dim}:${e.tag}`).sort()
+
+/**
+ * The parts of the settings that change the mesh or its exported files, with display-only fields left out:
+ * control ids and names, named-selection colours, outdated / unresolved flags, fingerprints, thread count
+ * and disabled controls (they do not take part in meshing).
+ * Healing and geometry operations are covered by the geometry hash, so they are compared only when
+ * the mesh predates the hash.
+ */
+function meshingKey(s: MeshSettings, withGeometry: boolean) {
+  const g: Record<string, unknown> = { ...s.global_settings }
+  delete g.threads
+  const sorted = <T>(l: T[]) => l.map(stable).sort()
+  return {
+    global: g,
+    sizing: sorted(s.sizing_controls.filter((c) => c.enabled).map((c) => [c.kind, refs(c.entities), c.element_size, c.growth_rate, c.influence_distance, c.num_divisions])),
+    inflation: sorted(s.inflation_controls.filter((c) => c.enabled).map((c) => [c.scope, refs(c.entities), c.first_layer_thickness, c.growth_rate, c.num_layers, c.method])),
+    regions: sorted(s.refinement_regions.filter((c) => c.enabled).map((c) => [c.shape, c.center, c.radius, c.size, c.element_size, c.transition_thickness])),
+    // names are written to the .inp as sets, so they count
+    selections: sorted(s.named_selections.map((c) => [c.name, refs(c.entities)])),
+    virtual: sorted(s.virtual_topology.map((v) => [v.dim, [...v.tags].sort((a, b) => a - b)])),
+    bodies: [...s.bodies].sort((a, b) => a - b),
+    body_names: sorted((s.body_names ?? []).filter((b) => !b.outdated).map((b) => [b.entity.tag, b.name])),
+    geometry: withGeometry ? { healing: s.healing, operations: sorted((s.operations ?? []).filter((o) => o.enabled).map((o) => [o.body.tag, o.point, o.normal, o.keep])) } : null,
+  }
+}
+
+const AREAS: [keyof ReturnType<typeof meshingKey>, string][] = [
+  ['global', 'Global mesh settings changed'],
+  ['sizing', 'Sizing controls changed'],
+  ['inflation', 'Inflation controls changed'],
+  ['regions', 'Regions of influence changed'],
+  ['selections', 'Named selections changed'],
+  ['virtual', 'Virtual topology changed'],
+  ['bodies', 'Meshed bodies changed'],
+  ['body_names', 'Body names changed'],
+  ['geometry', 'Healing or geometry operations changed'],
+]
+
+/**
+ * A mesh is out of date when the project's current geometry hash differs from the one it was made from,
+ * or when the settings it was made with differ from the current ones (ignoring display-only fields).
+ */
+export function meshStaleness(mesh: Pick<MeshSummary, 'settings' | 'geometry_hash'>, currentHash: string | null | undefined, current: MeshSettings): MeshStaleness {
+  const reasons: string[] = []
+  const geometryChanged = !!mesh.geometry_hash && !!currentHash && mesh.geometry_hash !== currentHash
+  if (geometryChanged) reasons.push('Geometry changed (replaced, re-healed or split) since this mesh was made')
+  const withGeometry = !mesh.geometry_hash || !currentHash
+  const a = meshingKey(mesh.settings, withGeometry)
+  const b = meshingKey(current, withGeometry)
+  // a global field added after the mesh was made (older snapshot) is not a change
+  for (const k of Object.keys(b.global)) if (!(k in a.global)) delete b.global[k]
+  for (const k of Object.keys(a.global)) if (!(k in b.global)) delete a.global[k]
+  let settingsChanged = false
+  for (const [k, label] of AREAS) {
+    if (stable(a[k]) !== stable(b[k])) { reasons.push(label); settingsChanged = true }
+  }
+  return { outOfDate: reasons.length > 0, reasons, geometryChanged, settingsChanged }
+}
+
+/** The most recent mesh job, when it failed (it is cleared by the next mesh job, successful or not). */
+export function lastFailedMeshJob(jobs: Record<string, Job>): Job | null {
+  const mesh = Object.values(jobs).filter((j) => j.kind === 'mesh').sort((x, y) => y.created_at.localeCompare(x.created_at))
+  return mesh[0]?.status === 'failed' ? mesh[0] : null
+}

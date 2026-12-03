@@ -21,6 +21,7 @@ export type ShortcutAction =
   | 'generate'
   | 'mode-body' | 'mode-face' | 'mode-edge' | 'mode-vertex'
   | 'select-other'
+  | 'box-mode'
 
 export interface KeySpec {
   /** KeyboardEvent.key, compared case-insensitively */
@@ -64,6 +65,7 @@ export const SHORTCUTS: Shortcut[] = [
   { action: 'mode-edge', keys: [{ key: '3' }], label: 'Select edges', group: 'Selection' },
   { action: 'mode-vertex', keys: [{ key: '4' }], label: 'Select vertices', group: 'Selection' },
   { action: 'select-other', keys: [{ key: 'n' }], label: 'Select other (next entity under the cursor)', group: 'Selection' },
+  { action: 'box-mode', keys: [{ key: 'b' }], label: 'Box select mode on or off', group: 'Selection', note: 'Or Shift+drag; left to right is a window, right to left a crossing box' },
 
   { action: 'generate', keys: [{ key: 'G', shift: true }], label: 'Generate the mesh', group: 'Mesh' },
 ]

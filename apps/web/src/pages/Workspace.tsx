@@ -133,6 +133,7 @@ function runShortcut(action: ShortcutAction): boolean {
     case 'mode-edge': s.setSelectionMode('edge'); return true
     case 'mode-vertex': s.setSelectionMode('vertex'); return true
     case 'select-other': s.selectOther(); return true
+    case 'box-mode': s.setBoxMode(!s.boxMode); return true
   }
 }
 

@@ -1,5 +1,5 @@
 import { clsx } from 'clsx'
-import { Box, Circle, Compass, HelpCircle, Home, Eye, EyeOff, Grid3X3, Maximize, Minus, MousePointer2, Palette, Scissors, Square, Triangle, Layers2, FlipHorizontal2 } from 'lucide-react'
+import { Box, Circle, Compass, HelpCircle, Home, Eye, EyeOff, Grid3X3, Maximize, Minus, MousePointer2, Palette, Scissors, Square, Triangle, Layers2, FlipHorizontal2, SquareDashedMousePointer } from 'lucide-react'
 import { fmtInt } from '../../lib/format'
 import { useWorkspace, type SelectionMode } from '../../store/workspace'
 import { Kbd, Segmented, Slider, Tooltip } from '../ui'
@@ -12,6 +12,8 @@ import { metricFor } from '../../lib/gates'
 export function ViewportToolbar() {
   const mode = useWorkspace((s) => s.selectionMode)
   const setSelectionMode = useWorkspace((s) => s.setSelectionMode)
+  const boxMode = useWorkspace((s) => s.boxMode)
+  const setBoxMode = useWorkspace((s) => s.setBoxMode)
   const display = useWorkspace((s) => s.display)
   const { setDisplay, setClip, focusEntities, setShortcutsOpen } = useWorkspace.getState()
   const topology = useWorkspace((s) => s.topology)
@@ -32,6 +34,9 @@ export function ViewportToolbar() {
         <div className="glass rounded-lg border border-line-2 p-1 flex items-center gap-1 pointer-events-auto shadow-lg">
           <MousePointer2 size={13} className="text-fg-4 ml-1" />
           <Segmented size="sm" value={mode} onChange={setSelectionMode} options={modes} />
+          <Tooltip label={<span>Box select <Kbd>B</Kbd> · or Shift+drag. Left to right: entirely inside; right to left: touching</span>}>
+            <button aria-label="Box select" aria-pressed={boxMode} className={clsx('icon-btn', boxMode && 'active')} onClick={() => setBoxMode(!boxMode)}><SquareDashedMousePointer size={13} /></button>
+          </Tooltip>
           <div className="w-px h-5 bg-line-2 mx-0.5" />
           {meshBuffers && (
             <Segmented size="sm" value={display.mode} onChange={(v) => setDisplay({ mode: v })} options={[{ value: 'geometry', label: 'CAD' }, { value: 'mesh', label: 'Mesh' }]} />

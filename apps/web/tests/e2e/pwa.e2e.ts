@@ -91,6 +91,16 @@ test('sample project: geometry, estimate, mesh and .inp export, all in the brows
   assert.ok(deck.includes('*ELSET, ELSET=BODY_BODY_1'))
   const vtk = await download('vtk') // derived from the .msh master by a worker on first request
   assert.ok(vtk.startsWith('# vtk DataFile'))
+  // out-of-date marks: a settings change flags the mesh in the outline, the inspector and the Generate card
+  assert.equal(await page.locator('[data-testid="active-mesh-stale"]').count(), 0)
+  await page.getByText('Global settings', { exact: true }).click()
+  await page.getByRole('button', { name: 'Linear', exact: true }).click()
+  await page.locator('[data-testid="active-mesh-stale"]').waitFor()
+  assert.match(await page.locator('[data-status="warning"]', { hasText: 'Mesh 1' }).getAttribute('title') ?? '', /Global mesh settings changed/)
+  await page.screenshot({ path: resolve(SHOTS, 'pwa-mesh-out-of-date.png') })
+  await page.getByRole('button', { name: 'Quadratic', exact: true }).click()
+  await page.locator('[data-testid="active-mesh-stale"]').waitFor({ state: 'detached' })
+  await page.waitForTimeout(1500) // let the settings autosave (800 ms) store quadratic again before the next test reloads
 })
 
 test('interfaces: overlaps, contacts and gaps are reported, and two bodies can be measured', async () => {
@@ -139,6 +149,31 @@ test('selection tools: tangent chain from the boss and select other behind a fac
   await page.getByText('Plane', { exact: true }).waitFor()
   await page.keyboard.press('n')
   await page.getByText('Cylinder', { exact: true }).waitFor()
+})
+
+test('box select: a window round the part selects every face, Escape clears', async () => {
+  await page.keyboard.press('Escape')
+  const box = (await page.locator('canvas').first().boundingBox())!
+  const at = (fx: number, fy: number) => [box.x + box.width * fx, box.y + box.height * fy] as const
+  await page.keyboard.down('Shift')
+  await page.mouse.move(...at(0.15, 0.25))
+  await page.mouse.down()
+  await page.mouse.move(...at(0.5, 0.6), { steps: 4 })
+  await page.mouse.move(...at(0.9, 0.9), { steps: 4 })
+  await page.getByText('Window: entirely inside').waitFor()
+  await page.mouse.up()
+  await page.keyboard.up('Shift')
+  await page.getByText('14 selected').waitFor()
+  await page.keyboard.press('Escape')
+  // right to left over the bore: a crossing box picks faces through the part as well
+  await page.getByRole('button', { name: 'Box select' }).click()
+  await page.mouse.move(...at(0.62, 0.52))
+  await page.mouse.down()
+  await page.mouse.move(...at(0.5, 0.42), { steps: 4 })
+  await page.getByText('Crossing: touches').waitFor()
+  await page.mouse.up()
+  await page.getByText(/^\d+ selected/).waitFor()
+  await page.getByRole('button', { name: 'Box select' }).click()
 })
 
 test('offline: projects persist and meshing still works without a network', async () => {

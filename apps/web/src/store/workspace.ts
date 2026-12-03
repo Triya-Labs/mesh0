@@ -67,6 +67,8 @@ interface WorkspaceState {
   hovered: EntityRef | null
   /** entities under the cursor, front to back (for "select other") */
   pickStack: EntityRef[]
+  /** a plain left-drag draws a selection box instead of orbiting */
+  boxMode: boolean
   inspector: InspectorTarget
   focusRequest: { bbox: number[] | null; nonce: number }
   /** a standard view the camera should turn to (then fit everything) */
@@ -115,6 +117,9 @@ interface WorkspaceState {
   setSelected(list: EntityRef[]): void
   clearSelection(): void
   setPickStack(list: EntityRef[]): void
+  setBoxMode(on: boolean): void
+  /** the result of a box selection: added to the selection, or replacing it */
+  selectMany(list: EntityRef[], additive: boolean): void
   /** grow the selection: tangent chain, same radius, or same area/length (lib/selectionTools.ts) */
   expandSelection(kind: ExpandKind): void
   /** every visible entity of the current mode that is not selected */
@@ -202,6 +207,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   selected: [],
   hovered: null,
   pickStack: [],
+  boxMode: false,
   inspector: { kind: 'project' },
   focusRequest: { bbox: null, nonce: 0 },
   viewRequest: { view: 'home', nonce: 0 },
@@ -336,6 +342,13 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const cur = get().pickStack
     if (cur.length === list.length && cur.every((e, i) => sameEntity(e, list[i]))) return
     set({ pickStack: list })
+  },
+  setBoxMode(on) { set({ boxMode: on }) },
+  selectMany(list, additive) {
+    const cur = additive ? get().selected : []
+    const have = new Set(cur.map((e) => `${e.dim}:${e.tag}`))
+    const next = [...cur, ...list.filter((e) => !have.has(`${e.dim}:${e.tag}`))]
+    if (!additive || next.length !== cur.length) applySelection(set, get, next)
   },
   expandSelection(kind) {
     const { topology, tessellation, selected, display } = get()

@@ -8,6 +8,7 @@ import { CadModel } from './CadModel'
 import { MeshSkin } from './MeshSkin'
 import { ClipPlaneGizmo, RegionGizmos, WorstElements } from './Overlays'
 import { SelectionMenu } from './SelectionMenu'
+import { BoxOverlay, useBoxSelect, ViewBridge } from './BoxSelect'
 
 const FOV = 35
 
@@ -130,6 +131,7 @@ function Scene() {
   return (
     <>
       <CameraRig />
+      <ViewBridge />
       <Floor />
       {tessellation && topology && <CadModel tessellation={tessellation} topology={topology} />}
       {meshBuffers && <MeshSkin mesh={meshBuffers} />}
@@ -187,14 +189,16 @@ function useSelectionMenu() {
 
 export function Viewport() {
   const menu = useSelectionMenu()
+  const box = useBoxSelect()
   return (
-    <div className="absolute inset-0 viewport-bg" {...menu.handlers}>
+    <div className="absolute inset-0 viewport-bg" {...menu.handlers} onPointerDownCapture={(e) => { menu.handlers.onPointerDownCapture(e); box.onPointerDownCapture(e) }}>
       <ViewportBoundary>
       <Canvas dpr={[1, 2]} gl={{ antialias: true, alpha: true, powerPreference: 'high-performance', logarithmicDepthBuffer: false }} camera={{ fov: FOV, near: 0.1, far: 10000, position: [120, -140, 100], up: [0, 0, 1] }}
         onCreated={({ gl }) => { gl.setClearColor(0x000000, 0); gl.toneMapping = THREE.NoToneMapping }} frameloop="always">
         <Scene />
       </Canvas>
       </ViewportBoundary>
+      {box.rect && <BoxOverlay rect={box.rect} />}
       {menu.at && <SelectionMenu at={menu.at} onClose={menu.close} />}
     </div>
   )
