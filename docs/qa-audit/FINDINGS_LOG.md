@@ -83,3 +83,25 @@ Missing stable selectors: `tests/agentic/suites/ui/README.md` (P3 testability).
 | F-34 | Right-click menu "Select other" does nothing (pick stack emptied, selection unchanged); N key works. | `ui/select/behind` | P2 |
 | F-35 | Histogram bin edge: min-angle bin 45–49.5 isolates 4,773 vs label 4,770 (float32 buffer vs float64 binning). | `histogram` | P3 |
 | F-36 | Per-body colour/transparency lost on reload (display-only store state reset by `openProject`). | `body-colour` | P2 |
+
+## Wave 2E PWA offline + parity (PR #28): 174 rows, 145 pass, 17 fail, 11 timeout, 1 skip
+
+Confirmed: F-4 (every mode, offline too), F-30 (E02 v1 crashes the PWA renderer; server 0.8 s), F-16/F-17 (STL).
+Offline: all 7 importable core geometries match the online preview exactly, no network requests, survive an offline reload.
+Envelope: server 1.97 M elements in 86 s (3.1 GB RSS); PWA 895 k in 75 s (1.9 GB); PWA ≈ 2–2.5× slower.
+
+| # | Finding | Rerun (`run.sh pwa_parity --grep …`) | Provisional severity |
+| --- | --- | --- | --- |
+| F-37 | Gate verdict differs between modes on B01, B05, C02, D02, E01-v1, E03-v1, F02 (set changes between runs: C03, E04 in run 1): verdicts sit on a threshold with nondeterministic meshes. | `"parity <case>"` | P2 |
+| F-38 | D01 STL: server mesh times out, PWA meshes; 32 vs 18 faces. | `"parity D01-stl"` | P2 |
+| F-39 | D05 closed STL: 357 k vs 252 k elements (29 % apart). | `"parity D05-stl_closed"` | P2 |
+| F-40 | D05 leaky STL: server import times out; PWA makes 1 face / 2 elements with no error. | `"parity D05-stl_leaky"` | P1 |
+| F-41 | PWA cannot store ~2 M-element meshes: F03 at 0.15× fails post-processing, "serialized value too large (151 MB, max 133 MB)" (IndexedDB). Server: 86 s. | `"perf F03"` | P1 |
+| F-42 | The v2 mesh of all four E pairs with their canonical settings times out in both modes (mapping reports themselves match across modes). Canonical settings include virtual topology, so possibly F-18/F-19: triage in Wave 3. | `remap` rows / `"E0"` | P0 candidate (hang) |
+
+## Gate 2 (2026-12-03, integration branch after #24–#28)
+
+* 1,203 result rows across 5 lanes: 1,047 pass, 127 fail, 20 timeout, 6 known_gap, 3 skip, **0 error, 0 flaky**.
+* Coverage: all 81 feature keys used by the lanes map onto the §5 matrix and every §5 row has at least one result
+  (including both server and PWA modes for every engine feature, offline for the core set, UI for every UI row).
+* No uninvestigated harness crashes. One harness gap (H-1, `exportText` on binary `.msh`) was worked around inside lanes.
