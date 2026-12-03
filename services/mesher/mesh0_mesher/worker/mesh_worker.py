@@ -18,7 +18,7 @@ import numpy as np
 from ..models import MeshSettings
 from . import ipc
 from .binary import pack
-from .elements import CCX_SUPPORTED, FAMILY, GMSH_TYPES, face_keys, hash_keys, solver_type, to_abaqus
+from .elements import CCX_SUPPORTED, FAMILY, GMSH_TYPES, PYRAMID_TYPES, face_keys, hash_keys, solver_type, split_pyramids, to_abaqus, unsupported_types
 from .geometry_io import init_gmsh, load_geometry, model_bbox
 from .inp_writer import renamed, write_inp
 from .quality import compute_metrics, evaluate_gates, gate_summary, node_checks, simplex_mask, summarize, worst_elements
@@ -413,6 +413,45 @@ class VolumeMeshError(RuntimeError):
     """The 3D mesher failed; gmsh's internal lock stays set, so the whole process state must be rebuilt."""
 
 
+def _empty_volumes() -> list[int]:
+    """Volumes that carry no 3D elements after a volume mesh (open shell, failed boundary recovery, Frontal giving up)."""
+    import gmsh
+
+    return [v for _, v in gmsh.model.getEntities(3) if len(gmsh.model.mesh.getElements(3, v)[0]) == 0]
+
+
+def _split_pyramids_in_model(order: int, warnings: list[str]) -> int:
+    """Replace every pyramid in the gmsh mesh by two tets (CalculiX has no pyramid; a deck without them has holes).
+
+    Works on the model itself so that quality, viewer buffers, per-body sets and the .msh all see the same elements.
+    Quadratic pyramids are split on the linear mesh and the second-order nodes rebuilt. Returns the pyramid count."""
+    import gmsh
+
+    count = sum(len(t) for et, t in zip(*gmsh.model.mesh.getElements(3)[:2]) if int(et) in PYRAMID_TYPES)
+    if not count:
+        return 0
+    if order == 2:
+        gmsh.model.mesh.setOrder(1)
+    next_tag = int(gmsh.model.mesh.getMaxElementTag()) + 1
+    for _, v in gmsh.model.getEntities(3):
+        et_v, tg_v, nd_v = gmsh.model.mesh.getElements(3, v)
+        for et, tg, nd in zip(et_v, tg_v, nd_v):
+            if int(et) != 7:
+                continue
+            tets = split_pyramids(np.asarray(nd, dtype=np.int64).reshape(-1, 5))
+            gmsh.model.mesh.removeElements(3, v, [int(t) for t in tg])
+            new_tags = list(range(next_tag, next_tag + len(tets)))
+            next_tag += len(tets)
+            gmsh.model.mesh.addElementsByType(v, 4, new_tags, tets.ravel().tolist())
+    if order == 2:
+        gmsh.model.mesh.setOrder(2)
+    warnings.append(
+        f"{count} pyramid element(s) from the inflation layers were split into two tetrahedra each (CalculiX has no pyramid "
+        "element). Each split pyramid meets a prism on a quad face, so the mesh is non-conforming along those diagonals.")
+    ipc.log(f"Split {count} pyramid(s) into {2 * count} tetrahedra for CalculiX")
+    return count
+
+
 def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, body_names: dict[int, str], warnings: list[str], t_start: float) -> None:
     import gmsh
 
@@ -515,9 +554,14 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         if want_volume:
             raise VolumeMeshError(str(e)) from e
         raise
-    if want_volume and gs.element_type == "hexahedral":
-        # subdivision happens inside generate(); nothing else to do
-        pass
+    if want_volume:
+        # a volume without elements is a failed volume mesh, never a surface-only "success" (F-27)
+        empty = _empty_volumes()
+        if empty:
+            raise VolumeMeshError(
+                f"Volume{'s' if len(empty) > 1 else ''} {', '.join(map(str, empty))} produced no elements "
+                "(open shell or failed boundary recovery); check the geometry for gaps.")
+        _split_pyramids_in_model(order, warnings)
     mesh_seconds = time.time() - t_mesh
     ipc.progress(72, "quality", "Computing quality metrics")
 
@@ -526,11 +570,6 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         b["ccx"] = solver_type(b["ccx"], gs.hex_formulation)
     if not blocks:
         raise RuntimeError("Mesher produced no elements")
-    if want_volume:
-        for _, v in gmsh.model.getEntities(3):
-            et_v, _, _ = gmsh.model.mesh.getElements(3, v)
-            if len(et_v) == 0:
-                warnings.append(f"Volume {v} produced no elements (open shell or failed boundary recovery); check the geometry for gaps.")
     type_blocks = [{"gmsh_type": b["gmsh_type"], "tags": b["tags"], "dim": b["dim"], "corners": b["conn"][:, : b["corners"]]} for b in blocks]
     arrays, qwarn = compute_metrics(type_blocks, order, coords)
     warnings += qwarn
@@ -602,6 +641,11 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
             sel_idx = [bi for bi, g in enumerate(groups["bodies"]) if g["tag"] in tags_set or any(v in tags_set for v in g["volumes"])]
             if sel_idx:
                 elsets[s["name"]] = np.nonzero(np.isin(elem_body, sel_idx))[0] + 1
+    skipped = unsupported_types(b["ccx"] for b in blocks)
+    if skipped:
+        # a deck with holes is a wrong result: fail instead of writing it (C-3)
+        n_skip = sum(len(b["tags"]) for b in blocks if b["ccx"] in skipped)
+        raise RuntimeError(f"The CalculiX deck would leave out {n_skip:,} element(s) of type {', '.join(skipped)}, which CalculiX cannot read.")
     ties = _tie_surfaces(notes.get("ties") or [], face_elements, groups, surfaces, dim, warnings)
     written = np.zeros(n_elem + 1, dtype=bool)
     for b, ib in zip(blocks, inp_blocks):
@@ -621,7 +665,7 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     exports.append("inp")
     warnings += solver_name_warnings(info["names"], groups)
     if info["skipped_types"]:
-        warnings.append(f"Element types not supported by CalculiX were left out of the .inp: {', '.join(info['skipped_types'])}")
+        raise RuntimeError(f"Element types not supported by CalculiX were left out of the .inp: {', '.join(info['skipped_types'])}")
     # --- gmsh master file (binary); vtk/unv/bdf are derived from it on demand by export_worker ---
     gmsh.option.setNumber("Mesh.SaveAll", 1)
     gmsh.option.setNumber("Mesh.Binary", 1)

@@ -35,6 +35,32 @@ export const FACES: Record<Family, number[][]> = {
 export const FAMILY: Record<number, Family> = { 4: 'tet', 11: 'tet', 5: 'hex', 17: 'hex', 12: 'hex', 6: 'wedge', 18: 'wedge', 13: 'wedge', 7: 'pyr', 19: 'pyr', 14: 'pyr' }
 export const CCX_SUPPORTED = new Set(['C3D4', 'C3D10', 'C3D8', 'C3D8I', 'C3D8R', 'C3D20', 'C3D20R', 'C3D6', 'C3D15', 'S3', 'S4', 'S6', 'S8', 'T3D2', 'T3D3'])
 
+export const PYRAMID_TYPES = new Set([7, 19, 14]) // gmsh PYR5 / PYR13 / PYR14
+
+/** Split row-major (E, 5) linear pyramids (gmsh order: base 0-3, apex 4) into (2E, 4) positively oriented tets
+ * (twin of elements.split_pyramids). CalculiX has no pyramid element, so pyramids from inflation layers are written as
+ * two tets each. The base is cut along the diagonal through its smallest node id, so two pyramids sharing a base pick
+ * the same diagonal. Element i becomes rows 2i and 2i + 1. */
+export function splitPyramids(conn: ArrayLike<number>): number[] {
+  const E = conn.length / 5
+  const out: number[] = new Array(E * 8)
+  for (let e = 0; e < E; e++) {
+    const s = e * 5
+    let m = 0
+    for (let k = 1; k < 4; k++) if (conn[s + k] < conn[s + m]) m = k
+    const r = m === 0 || m === 2 ? 0 : 1 // diagonal 0-2 or 1-3
+    const b = [0, 1, 2, 3].map((k) => conn[s + ((r + k) % 4)])
+    const apex = conn[s + 4]
+    out.splice(e * 8, 8, b[0], b[1], b[2], apex, b[0], b[2], b[3], apex)
+  }
+  return out
+}
+
+/** Element names CalculiX cannot read (they would be left out of the deck), sorted and unique. */
+export function unsupportedTypes(names: Iterable<string>): string[] {
+  return [...new Set([...names].filter((n) => !CCX_SUPPORTED.has(n)))].sort()
+}
+
 export type HexFormulation = 'default' | 'reduced' | 'full' | 'incompatible'
 
 /** Hex integration / formulation -> CalculiX element name. "default" is C3D20R for quadratic hexes (reduced

@@ -51,6 +51,33 @@ def solver_type(ccx: str, hex_formulation: str = "default") -> str:
     return table.get(hex_formulation, table["default"]) if table else ccx
 
 
+PYRAMID_TYPES = (7, 19, 14)  # gmsh PYR5 / PYR13 / PYR14
+
+
+def split_pyramids(conn: np.ndarray) -> np.ndarray:
+    """Split (E, 5) linear pyramids (gmsh order: base 0-3, apex 4) into (2E, 4) positively oriented tets.
+
+    CalculiX has no pyramid element, so pyramids from inflation layers are written as two tets each. The base is cut
+    along the diagonal through its smallest node id, so two pyramids sharing a base pick the same diagonal.
+    Element i becomes rows 2i and 2i + 1."""
+    conn = np.asarray(conn)
+    r = np.where(np.isin(np.argmin(conn[:, :4], axis=1), (0, 2)), 0, 1)  # diagonal 0-2 or 1-3
+    idx = np.arange(len(conn))
+    b = [conn[idx, (r + k) % 4] for k in range(4)]
+    apex = conn[:, 4]
+    t1 = np.stack([b[0], b[1], b[2], apex], axis=1)
+    t2 = np.stack([b[0], b[2], b[3], apex], axis=1)
+    out = np.empty((2 * len(conn), 4), dtype=conn.dtype)
+    out[0::2] = t1
+    out[1::2] = t2
+    return out
+
+
+def unsupported_types(names) -> list[str]:
+    """Element names in `names` that CalculiX cannot read (they would be left out of the deck)."""
+    return sorted({n for n in names if n not in CCX_SUPPORTED})
+
+
 def to_abaqus(conn: np.ndarray, gmsh_type: int) -> np.ndarray:
     """Reorder (E, n) gmsh connectivity into Abaqus/CalculiX node order."""
     perm = GMSH_TYPES[gmsh_type][4]

@@ -2,7 +2,7 @@
  * (twin of worker/mesh_worker.py). */
 import type { MeshGates, MeshSettings, QualityMetric, WorstElement } from '../lib/types.ts'
 import { pack, type PackBuffer } from './binary.ts'
-import { CCX_SUPPORTED, FACES, FAMILY, FaceTable, GMSH_TYPES, solverType, sortedKey, toAbaqus } from './elements.ts'
+import { CCX_SUPPORTED, FACES, FAMILY, FaceTable, GMSH_TYPES, PYRAMID_TYPES, solverType, sortedKey, splitPyramids, toAbaqus, unsupportedTypes } from './elements.ts'
 import { bbox, boundary, entities, flatten, mass, tagsOf, uniqueAbsTags, type DimTag, type Emitter, type Gmsh } from './gmsh.ts'
 import { errorText, initGmsh, loadGeometry, modelBbox } from './geometryIo.ts'
 import { writeSource } from './geometry.ts'
@@ -22,6 +22,40 @@ export const SLIVER_GAMMA = 0.01
 
 /** The 3D mesher failed (or left slivers); gmsh's internal state must be rebuilt before another attempt. */
 export class VolumeMeshError extends Error {}
+
+/** Volumes that carry no 3D elements after a volume mesh (open shell, failed boundary recovery, Frontal giving up). */
+export function emptyVolumes(gmsh: Gmsh): number[] {
+  return tagsOf(gmsh, 3).filter((v) => gmsh.model.mesh.getElements(3, v).elementTypes.length === 0)
+}
+
+/** Replace every pyramid in the gmsh mesh by two tets (twin of mesh_worker._split_pyramids_in_model). CalculiX has no
+ * pyramid; a deck without them has holes. Works on the model itself so that quality, viewer buffers, per-body sets and
+ * the .msh all see the same elements. Quadratic pyramids are split on the linear mesh and the second-order nodes rebuilt. */
+export function splitPyramidsInModel(gmsh: Gmsh, order: number, warnings: string[], emit: Emitter): number {
+  const all = gmsh.model.mesh.getElements(3, -1)
+  let count = 0
+  all.elementTypes.forEach((et, k) => { if (PYRAMID_TYPES.has(et)) count += all.elementTags[k].length })
+  if (!count) return 0
+  if (order === 2) gmsh.model.mesh.setOrder(1)
+  let next = gmsh.model.mesh.getMaxElementTag().maxTag + 1
+  for (const v of tagsOf(gmsh, 3)) {
+    const els = gmsh.model.mesh.getElements(3, v)
+    els.elementTypes.forEach((et, k) => {
+      if (et !== 7) return
+      const tets = splitPyramids(els.nodeTags[k])
+      gmsh.model.mesh.removeElements(3, v, Array.from(els.elementTags[k]))
+      const n = tets.length / 4
+      const tags = Array.from({ length: n }, (_, i) => next + i)
+      next += n
+      gmsh.model.mesh.addElementsByType(v, 4, tags, tets)
+    })
+  }
+  if (order === 2) gmsh.model.mesh.setOrder(2)
+  warnings.push(`${count} pyramid element(s) from the inflation layers were split into two tetrahedra each (CalculiX has no pyramid element). ` +
+    'Each split pyramid meets a prism on a quad face, so the mesh is non-conforming along those diagonals.')
+  emit.log(`Split ${count} pyramid(s) into ${2 * count} tetrahedra for CalculiX`)
+  return count
+}
 
 export interface MeshInput {
   filename: string
@@ -492,17 +526,20 @@ function run(gmsh: Gmsh, input: MeshInput, settingsIn: MeshSettings, warnings: s
     if (wantVolume) throw new VolumeMeshError(errorText(e))
     throw e
   }
+  if (wantVolume) {
+    // a volume without elements is a failed volume mesh, never a surface-only "success" (F-27)
+    const empty = emptyVolumes(gmsh)
+    if (empty.length) {
+      throw new VolumeMeshError(`Volume${empty.length > 1 ? 's' : ''} ${empty.join(', ')} produced no elements (open shell or failed boundary recovery); check the geometry for gaps.`)
+    }
+    splitPyramidsInModel(gmsh, order, warnings, emit)
+  }
   const meshSeconds = (performance.now() - tMesh) / 1000
   emit.progress(72, 'quality', 'Computing quality metrics')
 
   const { coords, lut, blocks, dim } = collectMesh(gmsh)
   for (const b of blocks) b.ccx = solverType(b.ccx, gs.hex_formulation ?? 'default') // solver formulation names the block everywhere
   if (!blocks.length) throw new Error('Mesher produced no elements')
-  if (wantVolume) {
-    for (const v of tagsOf(gmsh, 3)) {
-      if (gmsh.model.mesh.getElements(3, v).elementTypes.length === 0) warnings.push(`Volume ${v} produced no elements (open shell or failed boundary recovery); check the geometry for gaps.`)
-    }
-  }
   const metric = computeMetrics(gmsh, blocks.map((b) => ({ gmshType: b.gmshType, tags: b.tags, corners: corners(b), nc: b.nc })), order, coords)
   const arrays: MetricArrays = metric.arrays
   warnings.push(...metric.warnings)
@@ -597,6 +634,12 @@ function run(gmsh: Gmsh, input: MeshInput, settingsIn: MeshSettings, warnings: s
       }
     }
   }
+  const skipped = unsupportedTypes(blocks.map((b) => b.ccx))
+  if (skipped.length) {
+    // a deck with holes is a wrong result: fail instead of writing it (C-3)
+    const nSkip = blocks.filter((b) => skipped.includes(b.ccx)).reduce((a, b) => a + b.tags.length, 0)
+    throw new Error(`The CalculiX deck would leave out ${nSkip.toLocaleString('en-US')} element(s) of type ${skipped.join(', ')}, which CalculiX cannot read.`)
+  }
   const ties = tieSurfaces(gmsh, notes.ties ?? [], faceElements, groups, surfaces, dim, warnings, emit)
   const written = new Uint8Array(nElem + 1)
   for (const ib of inpBlocks) if (CCX_SUPPORTED.has(ib.ccx)) written.fill(1, ib.firstId, ib.firstId + ib.conn.length / ib.width)
@@ -613,7 +656,7 @@ function run(gmsh: Gmsh, input: MeshInput, settingsIn: MeshSettings, warnings: s
   })
   exports.push('inp')
   warnings.push(...solverNameWarnings(deck.names, groups))
-  if (deck.skippedTypes.length) warnings.push(`Element types not supported by CalculiX were left out of the .inp: ${deck.skippedTypes.join(', ')}`)
+  if (deck.skippedTypes.length) throw new Error(`Element types not supported by CalculiX were left out of the .inp: ${deck.skippedTypes.join(', ')}`)
   // --- gmsh master file (binary); vtk/unv/bdf are derived from it on demand (see exportMesh) ---
   gmsh.option.setNumber('Mesh.SaveAll', 1)
   gmsh.option.setNumber('Mesh.Binary', 1)
