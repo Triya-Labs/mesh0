@@ -5,9 +5,11 @@
  * everything else (outer skin + the jagged cut surface) is emitted as a flat-shaded triangle soup.
  */
 
+import { inRange } from '../lib/gates.ts'
+
 interface Block { corners: Uint32Array; nc: number; offset: number }
 interface InitMsg { type: 'init'; nodes: Float32Array; blocks: Block[]; qualities: Record<string, Float32Array> }
-interface CutMsg { type: 'cut'; plane: [number, number, number, number] | null; metric: string | null; id: number }
+interface CutMsg { type: 'cut'; plane: [number, number, number, number] | null; metric: string | null; id: number; isolate?: { metric: string; lo: number; hi: number } | null }
 
 const FACES: Record<number, number[][]> = {
   4: [[0, 1, 2], [0, 3, 1], [1, 3, 2], [2, 3, 0]],
@@ -80,6 +82,11 @@ function cut(m: CutMsg) {
       kept[e] = v <= 0 ? 1 : 0
     }
   } else kept.fill(1)
+  const iso = m.isolate ? qualities[`q_${m.isolate.metric}`] : null
+  if (m.isolate && iso) {
+    const { lo, hi } = m.isolate
+    for (let e = 0; e < numElems; e++) if (kept[e] && !inRange(iso[e], lo, hi)) kept[e] = 0
+  }
 
   // open addressing hash of kept faces
   let cap = 1

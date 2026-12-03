@@ -207,8 +207,10 @@ export function Row({ label, value, className }: { label: ReactNode; value: Reac
 }
 
 /** Simple SVG histogram with an acceptance threshold marker. */
-export function Histogram({ counts, rangeMin, rangeMax, threshold, higherIsBetter, height = 64, onHover, className }: {
-  counts: number[]; rangeMin: number; rangeMax: number; threshold?: number; higherIsBetter?: boolean; height?: number; onHover?: (i: number | null) => void; className?: string
+export function Histogram({ counts, rangeMin, rangeMax, threshold, higherIsBetter, height = 64, onHover, onPick, picked, className }: {
+  counts: number[]; rangeMin: number; rangeMax: number; threshold?: number; higherIsBetter?: boolean; height?: number; onHover?: (i: number | null) => void
+  /** click on a bin; `picked` outlines the chosen one */
+  onPick?: (i: number) => void; picked?: number | null; className?: string
 }) {
   const max = Math.max(1, ...counts)
   const n = counts.length
@@ -221,7 +223,9 @@ export function Histogram({ counts, rangeMin, rangeMax, threshold, higherIsBette
         const h = (Math.log1p(c) / Math.log1p(max)) * (height - 4)
         const x0 = rangeMin + (i / n) * (rangeMax - rangeMin)
         const bad = threshold != null && (higherIsBetter ? x0 + (rangeMax - rangeMin) / n <= threshold : x0 >= threshold)
-        return <rect key={i} x={i * bw + 0.3} y={height - h} width={bw - 0.6} height={h} rx={0.4} fill={bad ? 'var(--color-danger)' : 'var(--color-accent)'} opacity={bad ? 0.85 : 0.75}
+        return <rect key={i} x={i * bw + 0.3} y={height - h} width={bw - 0.6} height={h} rx={0.4} fill={bad ? 'var(--color-danger)' : 'var(--color-accent)'} opacity={picked == null || picked === i ? (bad ? 0.85 : 0.75) : 0.25}
+          className={onPick && c > 0 ? 'cursor-pointer' : undefined}
+          onClick={onPick && c > 0 ? (e) => { e.stopPropagation(); onPick(i) } : undefined}
           onMouseEnter={() => onHover?.(i)} onMouseLeave={() => onHover?.(null)} />
       })}
       {tx != null && <line x1={tx} x2={tx} y1={0} y2={height} stroke="var(--color-warning)" strokeWidth={0.6} strokeDasharray="1.5 1.5" />}
