@@ -91,6 +91,16 @@ test('sample project: geometry, estimate, mesh and .inp export, all in the brows
   assert.ok(deck.includes('*ELSET, ELSET=BODY_BODY_1'))
   const vtk = await download('vtk') // derived from the .msh master by a worker on first request
   assert.ok(vtk.startsWith('# vtk DataFile'))
+  // out-of-date marks: a settings change flags the mesh in the outline, the inspector and the Generate card
+  assert.equal(await page.locator('[data-testid="active-mesh-stale"]').count(), 0)
+  await page.getByText('Global settings', { exact: true }).click()
+  await page.getByRole('button', { name: 'Linear', exact: true }).click()
+  await page.locator('[data-testid="active-mesh-stale"]').waitFor()
+  assert.match(await page.locator('[data-status="warning"]', { hasText: 'Mesh 1' }).getAttribute('title') ?? '', /Global mesh settings changed/)
+  await page.screenshot({ path: resolve(SHOTS, 'pwa-mesh-out-of-date.png') })
+  await page.getByRole('button', { name: 'Quadratic', exact: true }).click()
+  await page.locator('[data-testid="active-mesh-stale"]').waitFor({ state: 'detached' })
+  await page.waitForTimeout(1500) // let the settings autosave (800 ms) store quadratic again before the next test reloads
 })
 
 test('interfaces: overlaps, contacts and gaps are reported, and two bodies can be measured', async () => {
