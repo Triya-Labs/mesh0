@@ -4,6 +4,7 @@ import * as THREE from 'three'
 import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree } from 'three-mesh-bvh'
 import type { Tessellation } from '../../lib/m0b'
 import type { EntityRef, GeometryTopology } from '../../lib/types'
+import { sectionPlane } from '../../lib/plane'
 import { controlEntities, useWorkspace } from '../../store/workspace'
 import { CAD_FRAG, CAD_VERT, EDGE_FRAG, EDGE_VERT } from './shaders'
 import { StateTexture } from './stateTexture'
@@ -214,13 +215,9 @@ export function useClipPlane(): THREE.Vector4 | null {
   const bbox = useWorkspace((s) => s.meshBuffers?.meta.bbox ?? s.topology?.bbox ?? null)
   return useMemo(() => {
     if (!clip.enabled || !bbox) return null
-    const i = { x: 0, y: 1, z: 2 }[clip.axis]
-    const lo = bbox[i], hi = bbox[i + 3]
-    const pos = lo + (hi - lo) * clip.offset
-    const n = [0, 0, 0]
-    n[i] = clip.flip ? -1 : 1
+    const { point: p, normal: n } = sectionPlane(clip, bbox)
     // keep points with n.p + d <= 0
-    const d = -(n[0] * (i === 0 ? pos : 0) + n[1] * (i === 1 ? pos : 0) + n[2] * (i === 2 ? pos : 0))
+    const d = -(n[0] * p[0] + n[1] * p[1] + n[2] * p[2])
     return new THREE.Vector4(n[0], n[1], n[2], d)
   }, [clip, bbox])
 }

@@ -169,6 +169,7 @@ class GeometryTopology(BaseModel):
     stats: dict[str, Any]
     suggested: dict[str, Any]  # suggested default sizing (max/min size) etc.
     warnings: list[str] = []
+    operations: list[dict[str, Any]] = []  # status of each replayed geometry operation
 
 
 # --------------------------------------------------------------------------------------
@@ -280,6 +281,20 @@ class BodyName(BaseModel):
     outdated: bool = False
 
 
+class SplitOperation(BaseModel):
+    """Split a body with a plane (worker/operations.py). Replayed after every import, in list order."""
+    id: str = Field(default_factory=lambda: new_id("op"))
+    name: str = "Split"
+    kind: Literal["split"] = "split"
+    enabled: bool = True
+    body: EntityRef  # the body as it was when the split was defined (tag + fingerprint)
+    point: list[float] = [0.0, 0.0, 0.0]
+    normal: list[float] = [0.0, 0.0, 1.0]
+    keep: Literal["both", "positive", "negative"] = "both"  # positive = the side the normal points to
+    scale: float = 1.0  # scale_applied of the geometry the split was defined on (point and body follow unit changes)
+    outdated: bool = False  # the body was not found when the operations were last replayed
+
+
 class MeshSettings(BaseModel):
     global_settings: GlobalMeshSettings = GlobalMeshSettings()
     healing: HealingSettings = HealingSettings()
@@ -291,6 +306,8 @@ class MeshSettings(BaseModel):
     # subset of body tags to mesh (empty = all)
     bodies: list[int] = []
     body_names: list[BodyName] = []
+    # geometry operations (split by plane), replayed after every import
+    operations: list[SplitOperation] = []
 
 
 # --------------------------------------------------------------------------------------
@@ -386,7 +403,7 @@ class GeometryState(BaseModel):
 
 
 class MappingItem(BaseModel):
-    owner_kind: Literal["sizing", "inflation", "selection", "virtual", "bodies", "body_name"]
+    owner_kind: Literal["sizing", "inflation", "selection", "virtual", "bodies", "body_name", "operation"]
     owner_id: str
     owner_name: str
     dim: int

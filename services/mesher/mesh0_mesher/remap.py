@@ -196,6 +196,22 @@ def remap_settings(settings: dict[str, Any], old_topo: dict[str, Any] | None, ne
         else:
             bn["entity"], bn["outdated"] = _ref(dim, nt, new.get(dim, nt)), False
 
+    # geometry operations find their body themselves when they are replayed (worker/operations.py); the new
+    # topology says how that went
+    status_of = {o.get("id"): o for o in new_topo.get("operations", [])}
+    for op in s.get("operations", []):
+        st = status_of.get(op.get("id"))
+        if st is None or st.get("status") == "disabled":
+            continue
+        r = op.get("body") or {}
+        dim, tag = int(r.get("dim", 3)), int(r.get("tag", -1))
+        status = {"applied": "kept", "remapped": "remapped", "ambiguous": "ambiguous"}.get(st.get("status"), "unmatched")
+        new_tag = st.get("body_tag") if status in ("kept", "remapped") else None
+        note("operation", op, dim, tag, status, new_tag, list(st.get("candidates", [])))
+        op["outdated"] = status not in ("kept", "remapped")
+        if new_tag is not None:
+            op["body"] = {**r, "tag": int(new_tag)}  # the fingerprint keeps describing the body before the split
+
     return s, {"counts": counts, "items": items}
 
 
@@ -228,9 +244,21 @@ def _num(v: Any) -> str:
     return str(v)
 
 
-def geometry_hash(source: bytes, healing: dict[str, Any]) -> str:
-    """sha256 of the source file and the healing settings: equal hashes mean the same imported geometry."""
+def _op_key(op: dict[str, Any]) -> str:
+    fp = (op.get("body") or {}).get("fingerprint") or {}
+    parts = [str(op.get("kind", "split")), _num(bool(op.get("enabled", True))), str(op.get("keep", "both")),
+             ",".join(_num(v) for v in op.get("point", [])), ",".join(_num(v) for v in op.get("normal", [])),
+             str((op.get("body") or {}).get("tag", "")), _num(fp.get("size", 0)), ",".join(_num(v) for v in fp.get("centroid", []))]
+    return "|".join(parts)
+
+
+def geometry_hash(source: bytes, healing: dict[str, Any], operations: list[dict[str, Any]] | None = None) -> str:
+    """sha256 of the source file, the healing settings and the geometry operations: equal hashes mean the same
+    imported geometry."""
     h = hashlib.sha256(source)
     h.update(b"\0")
     h.update(";".join(f"{k}={_num(healing[k])}" for k in sorted(healing)).encode())
+    if operations:
+        h.update(b"\0")
+        h.update("\n".join(_op_key(o) for o in operations).encode())
     return h.hexdigest()

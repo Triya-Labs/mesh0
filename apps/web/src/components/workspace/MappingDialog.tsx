@@ -5,13 +5,14 @@ import { useWorkspace, type InspectorTarget } from '../../store/workspace'
 import { Badge, Dialog } from '../ui'
 
 const OWNER_LABEL: Record<MappingItem['owner_kind'], string> = {
-  sizing: 'Sizing', inflation: 'Inflation', selection: 'Named selection', virtual: 'Virtual topology', bodies: 'Bodies to mesh', body_name: 'Body name',
+  sizing: 'Sizing', inflation: 'Inflation', selection: 'Named selection', virtual: 'Virtual topology', bodies: 'Bodies to mesh', body_name: 'Body name', operation: 'Split',
 }
 
 function target(i: MappingItem): InspectorTarget | null {
   if (i.owner_kind === 'sizing') return { kind: 'sizing', id: i.owner_id }
   if (i.owner_kind === 'inflation') return { kind: 'inflation', id: i.owner_id }
   if (i.owner_kind === 'selection') return { kind: 'selection', id: i.owner_id }
+  if (i.owner_kind === 'operation') return { kind: 'operation', id: i.owner_id }
   return null
 }
 
@@ -30,7 +31,7 @@ export function MappingDialog() {
     close()
   }
   return (
-    <Dialog open onClose={close} width="max-w-2xl" title={report.reason === 'reheal' ? 'Controls after re-healing' : `Controls after replacing ${report.previous_filename || 'the geometry'}`}
+    <Dialog open onClose={close} width="max-w-2xl" title={report.reason === 'reheal' ? 'Controls after rebuilding the geometry' : `Controls after replacing ${report.previous_filename || 'the geometry'}`}
       footer={<button className="btn-primary" onClick={close}>Done</button>}>
       <div className="flex flex-col gap-3 text-[12.5px]">
         {total === 0 ? (

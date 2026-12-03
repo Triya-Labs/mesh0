@@ -215,6 +215,7 @@ def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: d
         },
         "suggested": suggested,
         "warnings": list(notes.get("warnings", [])) + warnings_extra,
+        "operations": list(notes.get("operations", [])),
     }
 
 
@@ -407,7 +408,7 @@ def main(job_dir: str) -> None:
     try:
         gmsh.model.add("geometry")
         ipc.progress(5, "import", f"Importing {inp['filename']}")
-        notes = load_geometry(inp["source_path"], healing, detect_interfaces=True)
+        notes = load_geometry(inp["source_path"], healing, detect_interfaces=True, operations=inp.get("operations") or [])
         for w in notes.get("warnings", []):
             ipc.log(w, "warning")
         ipc.progress(35, "topology", "Analysing topology")

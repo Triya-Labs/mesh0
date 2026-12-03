@@ -1,6 +1,6 @@
 /** Geometry job: import -> heal -> topology report -> small-feature detection -> viewport tessellation
  * (twin of worker/geometry_worker.py). */
-import type { BodyInfo, EdgeInfo, FaceInfo, Gap, GeometryTopology, HealingSettings, Interface, SmallFeature, VertexInfo } from '../lib/types.ts'
+import type { BodyInfo, EdgeInfo, FaceInfo, Gap, GeometryTopology, HealingSettings, Interface, SmallFeature, SplitOperation, VertexInfo } from '../lib/types.ts'
 import { DEFAULT_GLOBAL } from '../lib/types.ts'
 import { pack, type PackBuffer } from './binary.ts'
 import { bbox, boundary, entities, mass, uniqueAbsTags, type Emitter, type Gmsh } from './gmsh.ts'
@@ -161,6 +161,7 @@ export function analyzeTopology(gmsh: Gmsh, filename: string, fmt: string, heali
     },
     suggested,
     warnings: [...notes.warnings, ...warningsExtra],
+    operations: notes.operations,
   }
 }
 
@@ -398,7 +399,7 @@ function reorderQuadHalves(els: { elementTypes: number[]; nodeTags: number[][] }
   })
 }
 
-export interface GeometryInput { filename: string; source: Uint8Array; healing: HealingSettings; threads?: number }
+export interface GeometryInput { filename: string; source: Uint8Array; healing: HealingSettings; operations?: SplitOperation[]; threads?: number }
 export interface GeometryOutput { topology: GeometryTopology; tessellation: ArrayBuffer; stats: GeometryTopology['stats']; units: string; triangles: number }
 
 /** Run the whole geometry job on an initialised-but-idle gmsh module. */
@@ -408,7 +409,7 @@ export function runGeometry(gmsh: Gmsh, input: GeometryInput, emit: Emitter): Ge
     gmsh.model.add('geometry')
     emit.progress(5, 'import', `Importing ${input.filename}`)
     const path = writeSource(gmsh, input.filename, input.source)
-    const notes = loadGeometry(gmsh, path, input.healing, emit, true)
+    const notes = loadGeometry(gmsh, path, input.healing, emit, true, input.operations ?? [])
     for (const w of notes.warnings) emit.log(w, 'warning')
     emit.progress(35, 'topology', 'Analysing topology')
     const topo = analyzeTopology(gmsh, input.filename, notes.format, input.healing, notes)

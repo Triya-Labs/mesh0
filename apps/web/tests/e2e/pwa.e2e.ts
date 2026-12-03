@@ -148,6 +148,19 @@ test('replacing the geometry keeps controls attached and shows the mapping repor
   await page.getByText('Bracket plate', { exact: true }).first().waitFor()
 })
 
+test('split a body by the section plane and rebuild the geometry', async () => {
+  // continues in the project of the previous test
+  await page.keyboard.press('x') // section plane on (mid-plane in z)
+  const body = page.locator('.tree-row').filter({ hasText: 'Bracket plate' }).first()
+  await body.click()
+  await page.getByRole('button', { name: 'Split body by plane' }).click()
+  await page.getByRole('button', { name: 'In front' }).waitFor()
+  await page.getByRole('button', { name: 'Apply and rebuild geometry' }).click()
+  await page.getByText(/· 2 bodies ·/).first().waitFor({ timeout: 180_000 })
+  await page.getByText('Up to date').waitFor({ timeout: 60_000 })
+  await page.screenshot({ path: resolve(SHOTS, 'pwa-split.png') })
+})
+
 test('no page errors', () => {
   assert.deepEqual(errors.filter((e) => !/favicon|Failed to load resource/.test(e)), [])
 })

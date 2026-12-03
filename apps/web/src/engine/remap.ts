@@ -6,12 +6,12 @@
  * same tag and fingerprint -> kept; else exactly one entity of the same dimension and type with its centroid within 0.1 %
  * of the model diagonal and size within 1 % -> remapped; two or more -> ambiguous; none -> unmatched. Unmatched and
  * ambiguous references move to the control's `unresolved` list and the control is flagged `outdated`. */
-import type { EntityRef, Fingerprint, GeometryTopology, MappingItem, MappingStatus, MeshSettings } from '../lib/types.ts'
+import type { EntityRef, Fingerprint, GeometryTopology, MappingItem, MappingStatus, MeshSettings, SplitOperation } from '../lib/types.ts'
 
 export const CENTROID_TOL = 1e-3
 export const SIZE_TOL = 0.01
 
-type Topo = Pick<GeometryTopology, 'diagonal' | 'bodies' | 'faces' | 'edges' | 'vertices' | 'scale_applied'>
+type Topo = Pick<GeometryTopology, 'diagonal' | 'bodies' | 'faces' | 'edges' | 'vertices' | 'operations' | 'scale_applied'>
 type Dim = 0 | 1 | 2 | 3
 
 const center = (bb: number[]) => [(bb[0] + bb[3]) / 2, (bb[1] + bb[4]) / 2, (bb[2] + bb[5]) / 2]
@@ -166,6 +166,20 @@ export function remapSettings(settings: MeshSettings, oldTopo: Partial<Topo> | n
     else { bn.entity = ref(dim, nt, next.get(dim, nt)); bn.outdated = false }
   }
 
+  // geometry operations find their body themselves when they are replayed (operations.ts); the new topology says how
+  const statusOf = new Map((newTopo.operations ?? []).map((o) => [o.id, o]))
+  for (const op of s.operations ?? []) {
+    const st = statusOf.get(op.id)
+    if (!st || st.status === 'disabled') continue
+    const r = op.body ?? { dim: 3, tag: -1 }
+    const dim = Number(r.dim ?? 3), tag = Number(r.tag ?? -1)
+    const status: MappingStatus = ({ applied: 'kept', remapped: 'remapped', ambiguous: 'ambiguous' } as Record<string, MappingStatus>)[st.status] ?? 'unmatched'
+    const newTag = status === 'kept' || status === 'remapped' ? st.body_tag : null
+    note('operation', op, dim, tag, status, newTag, [...(st.candidates ?? [])])
+    op.outdated = status !== 'kept' && status !== 'remapped'
+    if (newTag !== null) op.body = { ...r, tag: Number(newTag) } // the fingerprint keeps describing the body before the split
+  }
+
   return { settings: s, report: { counts, items } }
 }
 
@@ -205,10 +219,19 @@ function num(v: unknown): string {
   return String(v)
 }
 
-/** sha256 of the source file and the healing settings: equal hashes mean the same imported geometry. */
-export async function geometryHash(source: Uint8Array, healing: object): Promise<string> {
+function opKey(op: SplitOperation): string {
+  const fp = op.body?.fingerprint
+  return [String(op.kind ?? 'split'), num(op.enabled !== false), String(op.keep ?? 'both'), (op.point ?? []).map(num).join(','), (op.normal ?? []).map(num).join(','),
+    String(op.body?.tag ?? ''), num(fp?.size ?? 0), (fp?.centroid ?? []).map(num).join(',')].join('|')
+}
+
+/** sha256 of the source file, the healing settings and the geometry operations: equal hashes mean the same imported
+ * geometry. */
+export async function geometryHash(source: Uint8Array, healing: object, operations: SplitOperation[] = []): Promise<string> {
   const h = healing as Record<string, unknown>
-  const tail = new TextEncoder().encode(Object.keys(h).sort().map((k) => `${k}=${num(h[k])}`).join(';'))
+  let text = Object.keys(h).sort().map((k) => `${k}=${num(h[k])}`).join(';')
+  if (operations.length) text += '\0' + operations.map(opKey).join('\n')
+  const tail = new TextEncoder().encode(text)
   const buf = new Uint8Array(source.byteLength + 1 + tail.byteLength)
   buf.set(source, 0)
   buf[source.byteLength] = 0

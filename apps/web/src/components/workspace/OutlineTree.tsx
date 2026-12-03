@@ -1,5 +1,5 @@
 import { clsx } from 'clsx'
-import { AlertTriangle, Box, ChevronRight, Circle, Eye, EyeOff, Hexagon, Layers, Minus, Plus, Ruler, Settings2, Square, Tag, Wrench, Boxes, Crosshair } from 'lucide-react'
+import { AlertTriangle, Box, ChevronRight, Circle, Eye, EyeOff, Hexagon, Layers, Minus, Plus, Ruler, Settings2, Square, Tag, Wrench, Boxes, Crosshair, Scissors } from 'lucide-react'
 import { useRef, useState, type ReactNode } from 'react'
 import { fmtCompact, fmtInt } from '../../lib/format'
 import type { EntityRef } from '../../lib/types'
@@ -36,7 +36,7 @@ export function OutlineTree() {
   const activeMeshId = useWorkspace((s) => s.activeMeshId)
   const hiddenBodies = useWorkspace((s) => s.display.hiddenBodies)
   const renamingBody = useWorkspace((s) => s.renamingBody)
-  const { inspect, select, hover, focus, toggleBodyHidden, openMesh, addSizing, addInflation, addRegion, addNamedSelection, setSelectionMode, setDock } = useWorkspace.getState()
+  const { inspect, select, hover, focus, toggleBodyHidden, openMesh, addSizing, addInflation, addRegion, addNamedSelection, addSplit, setSelectionMode, setDock } = useWorkspace.getState()
   const [open, setOpen] = useState<Record<string, boolean>>({ geometry: true, mesh: true, meshes: true })
   const [openBody, setOpenBody] = useState<Record<number, boolean>>({})
   const [faceLimit, setFaceLimit] = useState<Record<number, number>>({})
@@ -55,6 +55,14 @@ export function OutlineTree() {
         {topology && (
           <>
             <Node depth={1} icon={<Settings2 size={12} />} label={`${topology.source_filename}`} right={<span className="text-fg-4 text-[11px]">{topology.units}</span>} selected={is({ kind: 'geometry' })} onClick={() => inspect({ kind: 'geometry' })} />
+            {(settings.operations ?? []).length > 0 && (
+              <Group label="Geometry operations" icon={<Scissors size={12} />} count={(settings.operations ?? []).length} onAdd={() => { const t = topology.bodies[0]?.tag; if (t !== undefined) addSplit(t) }}>
+                {(settings.operations ?? []).map((o) => (
+                  <Node key={o.id} depth={2} label={<ControlLabel name={o.name} outdated={o.outdated} />} muted={!o.enabled} selected={is({ kind: 'operation', id: o.id })} onClick={() => inspect({ kind: 'operation', id: o.id })}
+                    right={<span className="text-fg-4 text-[10.5px]">{o.keep === 'both' ? 'split' : 'trim'}</span>} />
+                ))}
+              </Group>
+            )}
             {topology.bodies.map((b) => {
               const hidden = hiddenBodies.includes(b.tag)
               const ref: EntityRef = { dim: 3, tag: b.tag }

@@ -56,7 +56,7 @@ self.onmessage = async ({ data: req }: MessageEvent<EngineRequest>) => {
     let result: EngineResult
     let transfer: Transferable[] = []
     if (req.kind === 'geometry') {
-      const output = runGeometry(gmsh, { filename: req.filename, source: req.source, healing: req.healing, threads: 1 }, emit)
+      const output = runGeometry(gmsh, { filename: req.filename, source: req.source, healing: req.healing, operations: req.operations ?? [], threads: 1 }, emit)
       result = { kind: 'geometry', output, seconds: (performance.now() - t0) / 1000 }
       transfer = [output.tessellation]
     } else if (req.kind === 'measure') {

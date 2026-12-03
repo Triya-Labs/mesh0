@@ -1,10 +1,11 @@
-import { Download, Layers, Loader2, Ruler, Tag, Trash2, Crosshair, RefreshCw, Hexagon, AlertTriangle, Sparkles, Upload, Pencil, GitCompareArrows } from 'lucide-react'
+import { Download, Layers, Loader2, Ruler, Tag, Trash2, Crosshair, RefreshCw, Hexagon, AlertTriangle, Sparkles, Upload, Pencil, GitCompareArrows, Scissors, Eye } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { api, isLocal } from '../../lib/api'
 import { ENTITY_LABEL, ENTITY_PLURAL, fmtBytes, fmtCredits, fmtDuration, fmtInt, fmtNum, timeAgo } from '../../lib/format'
-import type { EntityRef, GlobalMeshSettings, GeometryTopology, HealingSettings, InflationControl, LengthUnit, NamedSelection, RefinementRegion, SizingControl } from '../../lib/types'
+import type { EntityRef, GlobalMeshSettings, GeometryTopology, HealingSettings, InflationControl, LengthUnit, NamedSelection, RefinementRegion, SizingControl, SplitOperation } from '../../lib/types'
 import { DEFAULT_HEALING } from '../../lib/types'
-import { displayBodyName, useWorkspace } from '../../store/workspace'
+import { displayBodyName, operationsPending, useWorkspace } from '../../store/workspace'
+import { sectionPlane, unit } from '../../lib/plane'
 import { Collapsible, Field, NumberField, Row, Segmented, Select, Slider, Stat, TextField, Toggle } from '../ui'
 import { EntityList } from './EntityList'
 import { InterfacesSection, MeasurePanel } from './Interfaces'
@@ -52,6 +53,10 @@ export function Inspector() {
     }
     case 'mesh':
       return <MeshPanel id={inspector.id} />
+    case 'operation': {
+      const op = (settings.operations ?? []).find((x) => x.id === inspector.id)
+      return op ? <OperationPanel op={op} /> : <GeometryPanel />
+    }
   }
 }
 
@@ -142,7 +147,7 @@ function MappingSummary() {
   return (
     <button className={`mt-3 w-full flex items-center gap-2 p-2.5 rounded-md border text-left text-[12px] ${lost ? 'bg-warning-soft border-warning/30 hover:bg-warning/20' : 'bg-bg-1 border-line-1 hover:bg-bg-3'}`} onClick={() => show(m)}>
       <GitCompareArrows size={14} className={lost ? 'text-warning shrink-0' : 'text-fg-3 shrink-0'} />
-      <span>Controls after the last {m.reason === 'reheal' ? 're-heal' : 'replace'}: {m.counts.kept} kept, {m.counts.remapped} remapped{lost ? <b>, {lost} not matched</b> : ''}. View report</span>
+      <span>Controls after the last {m.reason === 'reheal' ? 'rebuild' : 'replace'}: {m.counts.kept} kept, {m.counts.remapped} remapped{lost ? <b>, {lost} not matched</b> : ''}. View report</span>
     </button>
   )
 }
@@ -158,6 +163,79 @@ function OutdatedBanner({ kind, id, unresolved }: { kind: 'sizing' | 'inflation'
         <span><b>Outdated.</b> {unresolved.length} {unresolved.length === 1 ? 'entity' : 'entities'} from the previous geometry could not be found ({unresolved.map((e) => `${ENTITY_LABEL[e.dim]} ${e.tag}`).slice(0, 6).join(', ')}{unresolved.length > 6 ? ', …' : ''}). Pick the replacements and add them, then dismiss.</span>
       </div>
       <button className="btn-secondary btn-sm self-end" onClick={() => dismiss(kind, id)}>Dismiss</button>
+    </div>
+  )
+}
+
+const OP_STATUS: Record<string, { label: string; tone: string }> = {
+  applied: { label: 'Applied', tone: 'text-success' },
+  remapped: { label: 'Applied (body found again)', tone: 'text-success' },
+  missed: { label: 'The plane does not cut the body', tone: 'text-warning' },
+  unmatched: { label: 'Body not found', tone: 'text-danger' },
+  ambiguous: { label: 'Body ambiguous', tone: 'text-danger' },
+  invalid: { label: 'Invalid plane', tone: 'text-danger' },
+  failed: { label: 'Failed', tone: 'text-danger' },
+  disabled: { label: 'Disabled', tone: 'text-fg-4' },
+  unsupported: { label: 'Needs CAD input', tone: 'text-danger' },
+}
+
+/** A split by plane: body, plane (point + normal, or taken from the section plane), which side to keep. */
+function OperationPanel({ op }: { op: SplitOperation }) {
+  const topology = useWorkspace((s) => s.topology)
+  const clip = useWorkspace((s) => s.display.clip)
+  const pending = useWorkspace(operationsPending)
+  const busy = useWorkspace((s) => s.project?.geometry?.status === 'processing')
+  const bodyName = useWorkspace((s) => {
+    const b = s.topology?.bodies.find((x) => x.tag === op.body.tag)
+    return b ? displayBodyName(s, b.tag, b.name) : `Body ${op.body.tag}`
+  })
+  const { updateOperation, removeOperation, applyOperations, setClip } = useWorkspace.getState()
+  const st = topology?.operations?.find((o) => o.id === op.id)
+  const units = topology?.units ?? 'mm'
+  // the point is stored at the scale the split was defined at; shown and edited in the current units
+  const scale = topology?.scale_applied ?? 1
+  const point = op.point.map((v) => v * (scale / (op.scale || 1)))
+  const setVec = (key: 'point' | 'normal', i: number, v: number) => key === 'point'
+    ? updateOperation(op.id, { point: point.map((x, k) => (k === i ? v : x)), scale })
+    : updateOperation(op.id, { normal: op.normal.map((x, k) => (k === i ? v : x)) })
+  const fromSection = () => {
+    if (!topology) return
+    const p = sectionPlane(clip.enabled ? clip : { ...clip, enabled: true }, topology.bbox)
+    updateOperation(op.id, { point: p.point.map((v) => Number(v.toPrecision(6))), normal: p.normal, scale })
+  }
+  const preview = () => setClip({ enabled: true, axis: 'custom', point, normal: unit(op.normal) ?? [0, 0, 1], flip: false })
+  return (
+    <div>
+      <Header title={op.name} subtitle={`Split · ${bodyName}`} icon={<Scissors size={15} />}
+        actions={<button className="icon-btn hover:text-danger" title="Delete operation" onClick={() => removeOperation(op.id)}><Trash2 size={13} /></button>} />
+      <div className="flex flex-col gap-3">
+        {op.outdated && (
+          <div className="flex items-start gap-2 p-2.5 rounded-md bg-warning-soft border border-warning/30 text-[12px]"><AlertTriangle size={14} className="text-warning shrink-0 mt-0.5" />
+            <span><b>Outdated.</b> {st?.message || 'The body to split was not found in the current geometry.'}</span></div>
+        )}
+        {st && !op.outdated && <Row label="Status" value={<span className={OP_STATUS[st.status]?.tone}>{OP_STATUS[st.status]?.label ?? st.status}{st.pieces.length > 1 ? ` · bodies ${st.pieces.join(', ')}` : ''}</span>} />}
+        <Field label="Name"><TextField value={op.name} onChange={(v) => updateOperation(op.id, { name: v })} /></Field>
+        <Toggle checked={op.enabled} onChange={(v) => updateOperation(op.id, { enabled: v })} label="Enabled" />
+        <Field label={`Point (${units})`}>
+          <div className="grid grid-cols-3 gap-1">{[0, 1, 2].map((i) => <NumberField key={i} value={point[i]} onChange={(v) => setVec('point', i, v)} />)}</div>
+        </Field>
+        <Field label="Normal" hint="Direction of the positive side; it does not need to be unit length.">
+          <div className="grid grid-cols-3 gap-1">{[0, 1, 2].map((i) => <NumberField key={i} value={op.normal[i]} onChange={(v) => setVec('normal', i, v)} />)}</div>
+        </Field>
+        <div className="grid grid-cols-2 gap-1.5">
+          <button className="btn-secondary btn-sm" title="Take point and normal from the viewport's section plane" onClick={fromSection}><Scissors size={12} /> From section plane</button>
+          <button className="btn-secondary btn-sm" title="Show this plane as the section plane" onClick={preview}><Eye size={12} /> Preview plane</button>
+        </div>
+        <Field label="Keep">
+          <Segmented value={op.keep} onChange={(v) => updateOperation(op.id, { keep: v })} className="w-full"
+            options={[{ value: 'both', label: 'Both sides' }, { value: 'negative', label: 'Behind', title: 'The side opposite the normal' }, { value: 'positive', label: 'In front', title: 'The side the normal points to' }]} />
+        </Field>
+        {!unit(op.normal) && <div className="text-[11.5px] text-danger">The normal must not be zero.</div>}
+        <button className="btn-primary w-full" disabled={!pending || busy || !unit(op.normal)} onClick={() => void applyOperations()}>
+          {busy ? 'Rebuilding geometry…' : pending ? 'Apply and rebuild geometry' : 'Up to date'}
+        </button>
+        <div className="text-[11.5px] text-fg-4">Operations are replayed in order after every import, re-heal and Replace. Controls on entities the cut changes are reported after the rebuild.</div>
+      </div>
     </div>
   )
 }
@@ -226,6 +304,7 @@ function BodyPanel({ tag }: { tag: number }) {
         <Toggle checked={meshed} onChange={setBodies} label="Include in mesh" hint="Suppress bodies you do not want to mesh" />
       </div>
       <QuickActions dims={[3]} />
+      <button className="btn-secondary btn-sm w-full mt-1.5" title="Split this body with a plane (the section plane when it is on)" onClick={() => useWorkspace.getState().addSplit(tag)}><Scissors size={12} /> Split body by plane</button>
     </div>
   )
 }

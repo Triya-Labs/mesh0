@@ -64,13 +64,16 @@ def resolve_scale(ext: str, declared: str | None, healing: HealingSettings) -> t
     return scale, source
 
 
-def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_interfaces: bool = False) -> dict[str, Any]:
-    """Import CAD or mesh geometry into the current gmsh model. Returns import notes.
+def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_interfaces: bool = False,
+                  operations: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """Import CAD or mesh geometry into the current gmsh model. Returns import notes;
+    notes["operations"] holds one status per replayed geometry operation (see operations.py).
 
     detect_interfaces: check body pairs for overlaps, contacts and gaps before the assembly is fragmented
     (notes["interference"]). The checks leave the model and its entity tags exactly as without them."""
     ext = detect_format(path)
-    notes: dict[str, Any] = {"format": ext, "warnings": [], "source_kind": "cad" if ext in CAD_FORMATS else "mesh"}
+    notes: dict[str, Any] = {"format": ext, "warnings": [], "source_kind": "cad" if ext in CAD_FORMATS else "mesh", "operations": []}
+    operations = [o for o in (operations or [])]
     apply_healing_options(healing)
     declared = detect_step_units(path) if ext in (".step", ".stp") else None
     scale, source_unit = resolve_scale(ext, declared, healing)
@@ -106,6 +109,11 @@ def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_inter
         if healing.remove_duplicates:
             gmsh.model.occ.removeAllDuplicates()
             gmsh.model.occ.synchronize()
+        if operations:
+            # before the conformal fragment, which then makes the new interfaces shared with touching bodies
+            from .operations import apply_operations
+
+            notes["operations"] = apply_operations(operations, log, scale)
         vols = gmsh.model.getEntities(3)
         if len(vols) == 0:
             faces = gmsh.model.getEntities(2)
@@ -144,6 +152,8 @@ def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_inter
             notes["warnings"].append(f"Surface mesh is not a closed shell; volume could not be created ({e}).")
             gmsh.model.geo.synchronize()
         notes["classified_faces"] = len(surfaces)
+        notes["operations"] = [{"id": o.get("id", ""), "status": "unsupported", "body_tag": None, "candidates": [], "pieces": [],
+                                "message": "Geometry operations need CAD input (STEP, IGES, BREP)."} for o in operations]
     return notes
 
 
