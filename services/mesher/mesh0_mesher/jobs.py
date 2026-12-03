@@ -13,6 +13,7 @@ from typing import Any, Callable
 
 from .config import settings
 from .models import Job, JobLogLine, utcnow
+from .worker.diagnostics import diagnose
 
 GMSH_LINE = re.compile(r"^(Info|Warning|Error|Debug)\s*:\s*(.*)$")
 PCT = re.compile(r"\[\s*(\d+)%\]")
@@ -41,6 +42,7 @@ class JobManager:
         self.procs: dict[str, subprocess.Popen] = {}
         self.callbacks: dict[str, Callable[[Job], None]] = {}
         self.watchdogs: dict[str, threading.Timer] = {}
+        self.stderr_readers: dict[str, threading.Thread] = {}
         self.timed_out: set[str] = set()
         self.cancelling: set[str] = set()
         self.log_base: dict[str, int] = {}  # lines dropped from the front of job.log
@@ -87,8 +89,10 @@ class JobManager:
             job.phase = "starting"
             job.message = "Starting worker"
             self._bump(job)
+        reader = threading.Thread(target=self._drain_stderr, args=(job, proc, job_dir), daemon=True)
+        self.stderr_readers[job.id] = reader
+        reader.start()
         threading.Thread(target=self._pump, args=(job, proc, job_dir), daemon=True).start()
-        threading.Thread(target=self._drain_stderr, args=(job, proc, job_dir), daemon=True).start()
         # watchdog: a worker that stops talking (e.g. stuck in a native call) is killed at the time limit
         watchdog = threading.Timer(settings.job_timeout_s, self._timeout, args=(job, proc))
         watchdog.daemon = True
@@ -185,6 +189,11 @@ class JobManager:
         tail: list[str] = []
         assert proc.stderr is not None
         for line in proc.stderr:
+            # gmsh writes its warnings and errors to stderr: they belong in the job log (and the diagnostics)
+            if GMSH_LINE.match(line.rstrip()):
+                with self.lock:
+                    self._handle_gmsh_line(job, line.rstrip())
+                    self._bump(job)
             tail.append(line.rstrip())
             if len(tail) > 60:
                 tail.pop(0)
@@ -217,6 +226,9 @@ class JobManager:
                 timed_out = True
                 proc.kill()
         rc = proc.wait()
+        reader = self.stderr_readers.pop(job.id, None)
+        if reader:
+            reader.join(timeout=5)  # the last gmsh errors arrive on stderr
         with self.lock:
             wd = self.watchdogs.pop(job.id, None)
             if wd:
@@ -239,6 +251,9 @@ class JobManager:
                 job.error = job.error or f"Worker exited with code {rc}"
                 job.message = "Failed"
                 self._log(job, job.error, "error")
+                if job.kind == "mesh":
+                    # a failed mesh: say which entities failed and what to try, from gmsh's log
+                    job.result = {**(job.result or {}), "diagnostics": diagnose(job.error, [(l.level, l.text) for l in job.log])}
             else:
                 job.status = "succeeded"
                 job.progress = 100.0

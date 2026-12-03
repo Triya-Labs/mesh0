@@ -581,6 +581,11 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
             const m = p.geometry?.mapping
             if (m && m.job_id === j.id) set({ mappingReport: m })
           }
+          if (regenerateAfterGeometry) {
+            // a retry from the failure diagnostics changed the healing: mesh again once the geometry is rebuilt
+            regenerateAfterGeometry = false
+            if (j.status === 'succeeded') void get().generateMesh()
+          }
           if (j.status === 'succeeded') get().toast({ kind: 'success', title: 'Geometry ready', detail: `${(j.result as { stats?: { faces?: number } })?.stats?.faces ?? ''} faces analysed` })
           else if (j.status === 'failed') get().toast({ kind: 'error', title: 'Geometry processing failed', detail: j.error ?? undefined })
         } else if (j.kind === 'estimate') {
@@ -684,6 +689,10 @@ function mutateSettings(
   if (saveTimer) clearTimeout(saveTimer)
   saveTimer = setTimeout(() => void get().saveSettings(), 800)
 }
+
+let regenerateAfterGeometry = false
+/** Generate a mesh as soon as the geometry job that is about to start (or running) succeeds. */
+export function regenerateAfterNextGeometry() { regenerateAfterGeometry = true }
 
 /** Save pending settings now (instead of after the autosave delay). */
 async function flushSettings(get: () => WorkspaceState) {

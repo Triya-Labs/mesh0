@@ -94,6 +94,15 @@ elsewhere: a triangle on controls whose entities were lost after a geometry chan
 when healing reported warnings, and a red cross when geometry processing or the last mesh job failed
 (click it to open the log).
 
+**When meshing fails.** mesh0 reads gmsh's log and puts a diagnostics card above the raw log in the Log
+dock: what went wrong in plain words (for example "The surface mesh intersects itself"), the entities gmsh
+named (surface, curve or volume tags, the facet of an HXT/Delaunay intersection, or the curve or surface being
+meshed when 1D/2D meshing stopped) and a hint. **Locate** selects those entities and frames them (and the
+intersection point, when gmsh gives one). **Retry** offers, most likely fix first: another 3D algorithm
+(Delaunay, HXT, Frontal), a coarser local size on the failing faces (adds a face sizing control at the global
+maximum size), a higher defeature threshold, or geometry healing (turns every healing step on, or raises the
+healing tolerance tenfold when it is already on). The last two rebuild the geometry and then mesh again on their own.
+
 ## 6. Check quality
 After meshing the viewport switches to the mesh (toggle CAD/Mesh in the toolbar). The **Quality** dock shows
 histograms for Element Quality (Ansys definition), SICN (gmsh), gamma, aspect ratio, skewness (with the Ansys

@@ -10,6 +10,7 @@ import { gapsOf, interfacesOf } from '../../lib/interfaces'
 import { InterferenceIssues } from './Interfaces'
 import { binRange, metricFor, VERDICT_LABEL, VERDICT_TONE, verdictText } from '../../lib/gates'
 import type { MeshGates, QualityMetric } from '../../lib/types'
+import { DiagnosticsCard } from './Diagnostics'
 
 export function Dock() {
   const open = useWorkspace((s) => s.dockOpen)
@@ -68,6 +69,7 @@ function LogTab() {
       </div>
       <div className="flex-1 flex flex-col min-w-0">
         {(job.status === 'running' || job.status === 'queued') && <div className="px-3 pt-2"><ProgressBar value={job.progress} /></div>}
+        <DiagnosticsCard job={job} />
         <div ref={ref} className="flex-1 overflow-y-auto px-3 py-2 mono text-[11px] leading-[1.55]" onScroll={(e) => { const el = e.currentTarget; setFollow(el.scrollHeight - el.scrollTop - el.clientHeight < 24) }}>
           {lines.map((l, i) => (
             <div key={i} className={clsx('whitespace-pre-wrap break-words', l.level === 'error' && 'text-danger', l.level === 'warning' && 'text-warning', l.level === 'debug' && 'text-fg-4', l.level === 'info' && 'text-fg-2')}>

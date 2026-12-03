@@ -1,5 +1,6 @@
 /** In-browser job manager: one engine Web Worker per job, live log + progress, cancellation and a time limit
  * (the twin of services/mesher/mesh0_mesher/jobs.py). */
+import { diagnose } from '../engine/diagnostics.ts'
 import type { EngineMessage, EngineRequest, EngineResult } from '../engine/protocol.ts'
 import type { Job, JobLogLine } from '../lib/types.ts'
 
@@ -154,6 +155,8 @@ class JobManager {
     job.finished_at = utcnow()
     if (error) { job.error = scrubPaths(error); job.message = message ?? 'Failed'; this.log(job, job.error, 'error') }
     else if (message) job.message = message
+    // a failed mesh: say which entities failed and what to try, from gmsh's log
+    if (status === 'failed' && job.kind === 'mesh') job.result = { ...(job.result ?? {}), diagnostics: diagnose(job.error, job.log) }
     let final = status
     if (done) {
       try {
