@@ -1,10 +1,10 @@
 /** Geometry job: import -> heal -> topology report -> small-feature detection -> viewport tessellation
  * (twin of worker/geometry_worker.py). */
-import type { BodyInfo, EdgeInfo, FaceInfo, GeometryTopology, HealingSettings, SmallFeature, VertexInfo } from '../lib/types.ts'
+import type { BodyInfo, EdgeInfo, FaceInfo, Gap, GeometryTopology, HealingSettings, Interface, SmallFeature, VertexInfo } from '../lib/types.ts'
 import { DEFAULT_GLOBAL } from '../lib/types.ts'
 import { pack, type PackBuffer } from './binary.ts'
 import { bbox, boundary, entities, mass, uniqueAbsTags, type Emitter, type Gmsh } from './gmsh.ts'
-import { detectStepUnits, entityName, initGmsh, loadGeometry, modelBbox, type ImportNotes } from './geometryIo.ts'
+import { detectStepUnits, entityName, initGmsh, loadGeometry, modelBbox, type Fingerprint, type ImportNotes } from './geometryIo.ts'
 import { resolveSizes } from './sizing.ts'
 
 function center(gmsh: Gmsh, dim: number, tag: number): number[] {
@@ -94,6 +94,8 @@ export function analyzeTopology(gmsh: Gmsh, filename: string, fmt: string, heali
     }
   }
 
+  const { interfaces, gaps } = buildInterfaces(notes, faces, bodies, diag)
+
   // ---- suggested sizing: identical to the automatic sizing at the default fineness ----
   const [suggMax, suggMin] = resolveSizes(DEFAULT_GLOBAL, diag)
   const totalVolume = bodies.reduce((a, b) => a + b.volume, 0)
@@ -114,15 +116,83 @@ export function analyzeTopology(gmsh: Gmsh, filename: string, fmt: string, heali
   }
   return {
     source_filename: filename, format: fmt, units, bbox: box, diagonal: diag, bodies, faces, edges, vertices, small_features: small,
+    interfaces, gaps,
     healing_applied: { ...healing },
     stats: {
       bodies: bodies.length, faces: faces.length, edges: edges.length, vertices: vertices.length,
       volume: totalVolume, area: bodies.reduce((a, b) => a + b.area, 0),
-      small_features: small.length, fragmented: Boolean(notes.fragmented), source_kind: notes.source_kind,
+      small_features: small.length,
+      interfaces: interfaces.length, overlaps: interfaces.filter((i) => i.kind === 'overlap').length, gaps: gaps.length,
+      fragmented: Boolean(notes.fragmented), source_kind: notes.source_kind,
     },
     suggested,
     warnings: [...notes.warnings, ...warningsExtra],
   }
+}
+
+/** Interfaces and gaps between bodies, in the tags of the final (merged / fragmented) model (twin of
+ * geometry_worker.build_interfaces). Overlaps and gaps come from the checks before merging, whose bodies are found again
+ * by fingerprint (volume + centre of mass). Contacts are the faces two final bodies share; an overlap region that became
+ * its own body is reported with its overlap, not as two contacts. */
+export function buildInterfaces(notes: ImportNotes, faces: FaceInfo[], bodies: BodyInfo[], diag: number): { interfaces: Interface[]; gaps: Gap[] } {
+  const inter = notes.interference ?? { pairs: [], bodies: {} }
+  const areaOf = new Map(faces.map((f) => [f.tag, f.area]))
+  const facesOf = new Map(bodies.map((b) => [b.tag, b.face_tags]))
+  const finals = bodies.map((b) => [b.tag, [b.volume, ...b.centroid]] as const)
+  const match = (fp: Fingerprint): number | null => {
+    for (const [tag, g] of finals) {
+      if (Math.abs(g[0] - fp[0]) <= 1e-5 * Math.max(fp[0], 1e-30) && Math.hypot(g[1] - fp[1], g[2] - fp[2], g[3] - fp[3]) <= 1e-5 * diag) return tag
+    }
+    return null
+  }
+  const final = (t: number): number => {
+    const info = inter.bodies[t]
+    for (const fp of info?.pieces ?? []) {
+      const m = match(fp)
+      if (m !== null) return m
+    }
+    return (info ? match(info.full) : null) ?? t
+  }
+  const sumArea = (tags: number[]) => tags.reduce((a, f) => a + (areaOf.get(f) ?? 0), 0)
+
+  const interfaces: Interface[] = []
+  const gaps: Gap[] = []
+  const overlapBodies = new Set<number>()
+  for (const p of inter.pairs) {
+    const a = final(p.a), b = final(p.b)
+    const [lo, hi] = [Math.min(a, b), Math.max(a, b)]
+    if (p.kind === 'overlap') {
+      const shared = [...new Set(p.region.map(match).filter((m): m is number => m !== null && m !== a && m !== b))].sort((x, y) => x - y)
+      for (const s of shared) overlapBodies.add(s)
+      const ftags = [...new Set(shared.flatMap((s) => facesOf.get(s) ?? []))].sort((x, y) => x - y)
+      interfaces.push({ id: `overlap-${lo}-${hi}`, kind: 'overlap', body_a: lo, body_b: hi, face_tags: ftags, area: sumArea(ftags), volume: p.volume, overlap_bodies: shared })
+    } else if (p.kind === 'gap') {
+      const [pa, pb] = a <= b ? [p.point_a, p.point_b] : [p.point_b, p.point_a]
+      gaps.push({ body_a: lo, body_b: hi, distance: p.distance, point_a: pa, point_b: pb })
+    } else if (!notes.fragmented) {
+      // touching bodies that were not fragmented share no faces: their meshes will not be conformal there
+      interfaces.push({ id: `contact-${lo}-${hi}`, kind: 'contact', body_a: lo, body_b: hi, face_tags: [], area: 0, volume: 0, overlap_bodies: [] })
+    }
+  }
+
+  const contacts = new Map<string, { a: number; b: number; tags: number[] }>()
+  for (const f of faces) {
+    const bt = f.body_tags
+    if (bt.length !== 2 || bt.some((t) => overlapBodies.has(t))) continue
+    const [a, b] = [Math.min(...bt), Math.max(...bt)]
+    const c = contacts.get(`${a}-${b}`) ?? { a, b, tags: [] }
+    c.tags.push(f.tag)
+    contacts.set(`${a}-${b}`, c)
+  }
+  const seen = new Set(interfaces.map((i) => i.id))
+  for (const { a, b, tags } of [...contacts.values()].sort((x, y) => x.a - y.a || x.b - y.b)) {
+    if (seen.has(`contact-${a}-${b}`)) continue
+    const ftags = [...tags].sort((x, y) => x - y)
+    interfaces.push({ id: `contact-${a}-${b}`, kind: 'contact', body_a: a, body_b: b, face_tags: ftags, area: sumArea(ftags), volume: 0, overlap_bodies: [] })
+  }
+  interfaces.sort((x, y) => Number(x.kind !== 'overlap') - Number(y.kind !== 'overlap') || x.body_a - y.body_a || x.body_b - y.body_b)
+  gaps.sort((x, y) => x.body_a - y.body_a || x.body_b - y.body_b)
+  return { interfaces, gaps }
 }
 
 /** Python's round(x, n) for display values (half-even differences are irrelevant at 4 decimals). */
@@ -304,7 +374,7 @@ export function runGeometry(gmsh: Gmsh, input: GeometryInput, emit: Emitter): Ge
     gmsh.model.add('geometry')
     emit.progress(5, 'import', `Importing ${input.filename}`)
     const path = writeSource(gmsh, input.filename, input.source)
-    const notes = loadGeometry(gmsh, path, input.healing, emit)
+    const notes = loadGeometry(gmsh, path, input.healing, emit, true)
     for (const w of notes.warnings) emit.log(w, 'warning')
     emit.progress(35, 'topology', 'Analysing topology')
     const topo = analyzeTopology(gmsh, input.filename, notes.format, input.healing, notes, input.source)

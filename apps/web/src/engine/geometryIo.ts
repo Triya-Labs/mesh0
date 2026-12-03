@@ -1,7 +1,7 @@
 /** Shared geometry import + healing so that the topology analysis and the meshing job see the exact same
  * entity tags (twin of services/mesher/mesh0_mesher/worker/geometry_io.py). */
 import type { HealingSettings } from '../lib/types.ts'
-import { bbox, entities, flatten, type Emitter, type Gmsh } from './gmsh.ts'
+import { bbox, entities, flatten, mass, pairs as dimTagPairs, type DimTag, type Emitter, type Gmsh } from './gmsh.ts'
 
 export const CAD_FORMATS = ['.step', '.stp', '.iges', '.igs', '.brep', '.brp']
 export const MESH_FORMATS = ['.stl', '.obj', '.off', '.ply']
@@ -35,10 +35,20 @@ export function applyHealingOptions(gmsh: Gmsh, h: HealingSettings): void {
   if (h.tolerance && h.tolerance > 0) gmsh.option.setNumber('Geometry.Tolerance', h.tolerance)
 }
 
-export interface ImportNotes { format: string; warnings: string[]; source_kind: 'cad' | 'mesh'; fragmented?: boolean; classified_faces?: number }
+/** [volume, cx, cy, cz] of a solid: finds a body again after merging / fragmenting renumbered it. */
+export type Fingerprint = number[]
+export type InterferencePair =
+  | { kind: 'overlap'; a: number; b: number; volume: number; region: Fingerprint[] }
+  | { kind: 'contact'; a: number; b: number }
+  | { kind: 'gap'; a: number; b: number; distance: number; point_a: number[]; point_b: number[] }
+export interface Interference { pairs: InterferencePair[]; bodies: Record<number, { full: Fingerprint; pieces: Fingerprint[] }> }
 
-/** Import CAD or mesh geometry (already written to `path` in gmsh's MEMFS) into the current model. */
-export function loadGeometry(gmsh: Gmsh, path: string, healing: HealingSettings, emit: Emitter): ImportNotes {
+export interface ImportNotes { format: string; warnings: string[]; source_kind: 'cad' | 'mesh'; fragmented?: boolean; classified_faces?: number; interference?: Interference }
+
+/** Import CAD or mesh geometry (already written to `path` in gmsh's MEMFS) into the current model.
+ * detectInterfaces: check body pairs for overlaps, contacts and gaps before they are merged (notes.interference); the
+ * checks leave the model and its entity tags exactly as without them. */
+export function loadGeometry(gmsh: Gmsh, path: string, healing: HealingSettings, emit: Emitter, detectInterfaces = false): ImportNotes {
   const ext = detectFormat(path)
   const notes: ImportNotes = { format: ext, warnings: [], source_kind: CAD_FORMATS.includes(ext) ? 'cad' : 'mesh' }
   applyHealingOptions(gmsh, healing)
@@ -55,6 +65,10 @@ export function loadGeometry(gmsh: Gmsh, path: string, healing: HealingSettings,
         healing.fix_small_faces, healing.sew_faces && surfaceOnly, healing.make_solids && surfaceOnly)
       gmsh.model.occ.synchronize()
       if (surfaceOnly && entities(gmsh, 3).length) notes.warnings.push('Surfaces were sewn into solid bodies during healing.')
+    }
+    if (detectInterfaces && entities(gmsh, 3).length > 1) {
+      // before removeAllDuplicates / fragment: both merge interfering bodies, which hides the overlap
+      notes.interference = detectInterference(gmsh, entities(gmsh, 3).map(([, t]) => t), healing, notes.warnings)
     }
     if (healing.remove_duplicates) {
       gmsh.model.occ.removeAllDuplicates()
@@ -95,6 +109,83 @@ export function loadGeometry(gmsh: Gmsh, path: string, healing: HealingSettings,
     notes.classified_faces = surfaces.length
   }
   return notes
+}
+
+export const MAX_INTERFERENCE_PAIRS = 2000
+
+/** Largest axis separation of two boxes (negative when they overlap on every axis). */
+function bboxGap(a: number[], b: number[]): number {
+  return Math.max(...[0, 1, 2].map((k) => Math.max(a[k] - b[k + 3], b[k] - a[k + 3])))
+}
+
+/** Classify body pairs before they are merged: overlap (interfering volumes), contact (touching) or gap (closer than
+ * healing.gap_tolerance). Pairs are prefiltered by bounding box. Booleans are computed with their inputs kept and their
+ * results removed again, so the model and its entity tags stay exactly as without the checks.
+ *
+ * Removing duplicates / fragmenting renumbers bodies and splits overlapping ones, so every body is described by
+ * fingerprints of the pieces it will become: itself, or itself minus the bodies it overlaps, plus the overlap regions.
+ * buildInterfaces (geometry.ts) matches them against the final bodies. */
+export function detectInterference(gmsh: Gmsh, volTags: number[], healing: HealingSettings, warnings: string[]): Interference {
+  const { diag } = modelBbox(gmsh)
+  const touch = Math.max(healing.tolerance, 1e-7 * diag)
+  const reach = Math.max(healing.gap_tolerance, 0) + touch
+  const boxes = new Map(volTags.map((t) => [t, bbox(gmsh, 3, t)]))
+  const volumes = new Map(volTags.map((t) => [t, mass(gmsh, 3, t)]))
+  let candidates: [number, number][] = []
+  volTags.forEach((a, i) => { for (const b of volTags.slice(i + 1)) if (bboxGap(boxes.get(a)!, boxes.get(b)!) <= reach) candidates.push([a, b]) })
+  if (candidates.length > MAX_INTERFERENCE_PAIRS) {
+    warnings.push(`Interface detection checked the first ${MAX_INTERFERENCE_PAIRS} of ${candidates.length} candidate body pairs.`)
+    candidates = candidates.slice(0, MAX_INTERFERENCE_PAIRS)
+  }
+  const pairs: InterferencePair[] = []
+  const partners = new Map<number, number[]>()
+  for (const [a, b] of candidates) {
+    let overlap = 0
+    let region: Fingerprint[] = []
+    if (bboxGap(boxes.get(a)!, boxes.get(b)!) < -touch) {
+      region = booleanFingerprints(gmsh, 'intersect', a, [b]).filter((fp) => fp[0] > 0)
+      overlap = region.reduce((s, fp) => s + fp[0], 0)
+    }
+    if (overlap > Math.max(1e-12 * diag ** 3, 1e-6 * Math.min(volumes.get(a)!, volumes.get(b)!))) {
+      pairs.push({ kind: 'overlap', a, b, volume: overlap, region })
+      partners.set(a, [...(partners.get(a) ?? []), b])
+      partners.set(b, [...(partners.get(b) ?? []), a])
+      continue
+    }
+    let d: ReturnType<Gmsh['model']['occ']['getDistance']>
+    try { d = gmsh.model.occ.getDistance(3, a, 3, b) } catch { continue }
+    if (d.distance <= touch) pairs.push({ kind: 'contact', a, b })
+    else if (d.distance <= healing.gap_tolerance) pairs.push({ kind: 'gap', a, b, distance: d.distance, point_a: [d.x1, d.y1, d.z1], point_b: [d.x2, d.y2, d.z2] })
+  }
+  const bodies: Interference['bodies'] = {}
+  for (const t of [...new Set(pairs.flatMap((p) => [p.a, p.b]))].sort((x, y) => x - y)) {
+    const pieces = partners.has(t) ? booleanFingerprints(gmsh, 'cut', t, partners.get(t)!).filter((fp) => fp[0] > 0) : []
+    bodies[t] = { full: [volumes.get(t)!, ...occCenter(gmsh, t)], pieces }
+  }
+  gmsh.model.occ.synchronize()
+  return { pairs, bodies }
+}
+
+/** Fingerprints of the solids of a boolean whose inputs are kept; the result is removed again. */
+function booleanFingerprints(gmsh: Gmsh, op: 'intersect' | 'cut', obj: number, tools: number[]): Fingerprint[] {
+  let out: DimTag[]
+  try {
+    out = dimTagPairs(gmsh.model.occ[op]([3, obj], flatten(tools.map((t) => [3, t])), -1, false, false).outDimTags)
+  } catch {
+    return []
+  }
+  const fps = out.filter(([d]) => d === 3).map(([, t]) => [mass(gmsh, 3, t), ...occCenter(gmsh, t)])
+  if (out.length) gmsh.model.occ.remove(flatten(out), true)
+  return fps
+}
+
+function occCenter(gmsh: Gmsh, tag: number): number[] {
+  try {
+    const c = gmsh.model.occ.getCenterOfMass(3, tag)
+    return [c.x, c.y, c.z]
+  } catch {
+    return [0, 0, 0]
+  }
 }
 
 function removeStrayEntities(gmsh: Gmsh): void {

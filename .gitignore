@@ -15,3 +15,4 @@ services/mesher/samples/*.stl
 .DS_Store
 # playwright
 test-results/
+services/mesher/data-test/

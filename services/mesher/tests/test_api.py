@@ -52,3 +52,25 @@ def test_full_flow():
     assert client.post(f"/api/projects/{pid}/meshes", json={"settings": {"global_settings": {"element_order": 3}}}).status_code == 422
     client.delete(f"/api/projects/{pid}")
     assert client.get(f"/api/projects/{pid}").status_code == 404
+
+
+def test_interference_sample_and_measure():
+    p = client.post("/api/projects", json={"name": "measure test", "sample": "interference"}).json()
+    pid = p["id"]
+    assert wait_job(p["geometry"]["job_id"])["status"] == "succeeded"
+    topo = client.get(f"/api/projects/{pid}/geometry/topology").json()
+    assert topo["stats"]["overlaps"] == 1 and len(topo["gaps"]) == 1
+    gap = topo["gaps"][0]
+    m = client.post(f"/api/projects/{pid}/geometry/measure", json={"a": {"dim": 3, "tag": gap["body_a"]}, "b": {"dim": 3, "tag": gap["body_b"]}})
+    assert m.status_code == 200, m.text
+    assert m.json()["distance"] == pytest.approx(0.05, abs=1e-9) and m.json()["angle_deg"] is None
+    # two faces of the same body: a side face and the top face meet at 90 degrees
+    body = next(b for b in topo["bodies"] if b["tag"] == gap["body_a"])
+    faces = [f for f in topo["faces"] if f["tag"] in body["face_tags"]]
+    top = max(faces, key=lambda f: f["bbox"][2])
+    side = next(f for f in faces if abs(f["bbox"][0] - f["bbox"][3]) < 1e-6)
+    m = client.post(f"/api/projects/{pid}/geometry/measure", json={"a": {"dim": 2, "tag": top["tag"]}, "b": {"dim": 2, "tag": side["tag"]}}).json()
+    assert m["distance"] == pytest.approx(0.0, abs=1e-9) and m["angle_deg"] == pytest.approx(90.0)
+    bad = client.post(f"/api/projects/{pid}/geometry/measure", json={"a": {"dim": 2, "tag": 99999}, "b": {"dim": 2, "tag": top["tag"]}})
+    assert bad.status_code == 400
+    client.delete(f"/api/projects/{pid}")
