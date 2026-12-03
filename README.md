@@ -120,7 +120,7 @@ services/mesher/
   mesh0_mesher/worker/    gmsh workers: geometry_io, geometry_worker, sizing, mesh_worker, quality, elements, inp_writer, binary
   mesh0_mesher/jobs.py    one subprocess per job, JSON-lines IPC, progress parsing of gmsh's log
   mesh0_mesher/routers/   projects & geometry, meshes & jobs, account & pricing, SSE events
-  samples/                generated sample parts (bracket, flange, housing assembly, tiny_features)
+  samples/                generated sample parts (bracket, flange, housing assembly, tiny_features, thin_plate)
   tests/                  node-ordering self-check, pipeline, API
 docs/                     ARCHITECTURE.md, ROADMAP.md, DECISIONS.md, RESEARCH.md (+ research/*.json)
 ```

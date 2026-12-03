@@ -4,7 +4,7 @@ import { api, isLocal } from '../../lib/api'
 import { ENTITY_LABEL, ENTITY_PLURAL, fmtBytes, fmtCredits, fmtDuration, fmtInt, fmtNum, timeAgo } from '../../lib/format'
 import type { GlobalMeshSettings, HealingSettings, InflationControl, NamedSelection, RefinementRegion, SizingControl } from '../../lib/types'
 import { useWorkspace } from '../../store/workspace'
-import { Badge, Collapsible, Field, NumberField, Row, Segmented, Select, Slider, Stat, TextField, Toggle } from '../ui'
+import { Collapsible, Field, NumberField, Row, Segmented, Select, Slider, Stat, TextField, Toggle } from '../ui'
 import { EntityList } from './EntityList'
 import { InterfacesSection, MeasurePanel } from './Interfaces'
 
@@ -275,7 +275,8 @@ function GlobalPanel() {
         <Field label="Growth rate" hint="Ratio between adjacent element sizes when transitioning from fine to coarse regions (Ansys: 1.2 CFD, 1.5 nonlinear, 1.85 Mechanical fast transition)" inline><NumberField value={gs.growth_rate} onChange={(v) => updateGlobal({ growth_rate: v })} step={0.05} min={1.05} max={3} width="w-28" /></Field>
         <Toggle checked={gs.capture_curvature} onChange={(v) => updateGlobal({ capture_curvature: v })} label="Capture curvature" hint="Refine elements on curved faces so that each element spans at most the normal angle" />
         {gs.capture_curvature && <Field label="Curvature normal angle" hint={`${Math.round(360 / gs.curvature_normal_angle)} elements per full circle`} inline><NumberField value={gs.curvature_normal_angle} onChange={(v) => updateGlobal({ curvature_normal_angle: v })} unit="°" step={1} min={3} max={90} width="w-28" /></Field>}
-        <Toggle checked={gs.capture_proximity} onChange={(v) => updateGlobal({ capture_proximity: v })} label={<span>Capture proximity <Badge tone="violet" className="ml-1">soon</Badge></span>} hint="Gap-based refinement is planned; not applied by the prototype backend" />
+        <Toggle checked={gs.capture_proximity} onChange={(v) => updateGlobal({ capture_proximity: v })} label="Capture proximity" hint="Refine narrow gaps between faces of the same body: thin walls and slots" />
+        {gs.capture_proximity && <Field label="Cells across gap" hint="Elements through thin walls and across slots (floored at the minimum size)" inline><NumberField value={gs.proximity_cells_across} onChange={(v) => updateGlobal({ proximity_cells_across: Math.round(v) })} step={1} min={1} max={10} width="w-28" /></Field>}
         <Toggle checked={gs.extend_size_from_boundary} onChange={(v) => updateGlobal({ extend_size_from_boundary: v })} label="Extend sizes from boundary" hint="Interior element size grows from the surface mesh size (recommended)" />
       </Collapsible>
       <Collapsible title="Algorithms & quality" defaultOpen={false}>
@@ -513,6 +514,7 @@ function MeshPanel({ id }: { id: string }) {
             <span className="chip">{gs.size_mode === 'auto' ? `Fineness ${Math.round(gs.fineness * 100)}%` : `max ${fmtNum(gs.max_size ?? 0)}`}</span>
             <span className="chip">{gs.algorithm_3d.toUpperCase()}</span>
             {gs.capture_curvature && <span className="chip">Curvature {gs.curvature_normal_angle}°</span>}
+            {gs.capture_proximity && <span className="chip">Proximity {gs.proximity_cells_across} across</span>}
             {m.settings.sizing_controls.length > 0 && <span className="chip">{m.settings.sizing_controls.length} sizing</span>}
             {m.settings.inflation_controls.length > 0 && <span className="chip">{m.settings.inflation_controls.length} inflation</span>}
             {m.settings.named_selections.length > 0 && <span className="chip">{m.settings.named_selections.length} selections</span>}

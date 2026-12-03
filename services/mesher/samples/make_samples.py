@@ -8,6 +8,7 @@ Each sample is chosen to exercise a different part of the mesher:
   tiny_features  - part with deliberately small edges/faces (small-feature detection, defeaturing)
   interference   - unfused assembly: two overlapping blocks, a block resting on one of them, and a block 0.05 mm
                    away from the other (overlap / contact / gap detection)
+  thin_plate     - 2 mm sheet with a hole and a slot (proximity capture through the thickness)
 """
 from __future__ import annotations
 
@@ -126,12 +127,23 @@ def interference() -> str:
     return _finish("interference")
 
 
+def thin_plate() -> str:
+    _begin("thin_plate")
+    occ = gmsh.model.occ
+    plate = occ.addBox(0, 0, 0, 60, 40, 2)
+    hole = occ.addCylinder(20, 20, -1, 0, 0, 4, 8)
+    slot = occ.addBox(40, 10, -1, 3, 20, 4)  # 3 mm slot: proximity across air as well
+    occ.cut([(3, plate)], [(3, hole), (3, slot)])
+    return _finish("thin_plate")
+
+
 SAMPLES = {
     "bracket": bracket,
     "flange": flange,
     "housing": housing,
     "tiny_features": tiny_features,
     "interference": interference,
+    "thin_plate": thin_plate,
 }
 
 

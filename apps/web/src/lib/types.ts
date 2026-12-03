@@ -87,6 +87,7 @@ export interface GlobalMeshSettings {
   capture_curvature: boolean
   curvature_normal_angle: number
   capture_proximity: boolean
+  proximity_cells_across: number
   algorithm_2d: Algorithm2D
   algorithm_3d: Algorithm3D
   optimize: boolean
@@ -301,6 +302,7 @@ export const DEFAULT_GLOBAL: GlobalMeshSettings = {
   capture_curvature: true,
   curvature_normal_angle: 36,
   capture_proximity: false,
+  proximity_cells_across: 3,
   algorithm_2d: 'frontal_delaunay',
   algorithm_3d: 'hxt',
   optimize: true,

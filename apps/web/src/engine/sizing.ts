@@ -1,6 +1,6 @@
 /** Translate MeshSettings into gmsh options and background size fields (twin of worker/sizing.py). */
 import type { GlobalMeshSettings, MeshSettings } from '../lib/types.ts'
-import { boundary, uniqueAbsTags, type Gmsh } from './gmsh.ts'
+import { bbox, boundary, entities, uniqueAbsTags, type Gmsh } from './gmsh.ts'
 
 export const ALGO_2D: Record<GlobalMeshSettings['algorithm_2d'], number> = {
   auto: 2, meshadapt: 1, delaunay: 5, frontal_delaunay: 6, frontal_quads: 8, packing_parallelograms: 9, quasi_structured_quad: 11,
@@ -107,10 +107,117 @@ function blendDistance(hLocal: number, hFar: number, growth: number, explicit: n
   return Math.max(hLocal, (Math.max(hFar, hLocal) - hLocal) / (g - 1.0))
 }
 
+export const PROXIMITY_MAX_PAIRS = 2000
+const PROXIMITY_PARALLEL = 0.7 // |cos| between the two face normals and the gap direction at the closest points
+const PROXIMITY_BUCKET = 1.25 // faces whose target sizes differ by less than this ratio share one size field
+
+/** A narrow gap between two faces of the same body: [faceA, faceB, gap]. */
+export type ProximityPair = [number, number, number]
+
+function bboxGap(a: number[], b: number[]): number {
+  let s = 0
+  for (let k = 0; k < 3; k++) {
+    const d = Math.max(0, b[k] - a[k + 3], a[k] - b[k + 3])
+    s += d * d
+  }
+  return Math.sqrt(s)
+}
+
+function faceNormal(gmsh: Gmsh, tag: number, xyz: number[]): number[] | null {
+  let n: number[]
+  try {
+    const uv = gmsh.model.getParametrization(2, tag, xyz).parametricCoord
+    n = Array.from(gmsh.model.getNormal(tag, Array.from(uv)).normals).slice(0, 3)
+  } catch {
+    return null
+  }
+  const ln = Math.hypot(n[0], n[1], n[2])
+  return ln > 0 ? n.map((v) => v / ln) : null
+}
+
+/** Face pairs of the same body that face each other across a gap (wall thickness or slot) narrower than limit
+ * (twin of sizing.find_proximity). Candidates: faces sharing a volume, no shared curve, bounding boxes closer than
+ * limit; the closest candidates (at most maxPairs) are measured with occ.getDistance and kept when both normals and
+ * the gap direction are parallel at the closest points. Sorted by face tags. */
+export function findProximity(gmsh: Gmsh, limit: number, diag: number, maxPairs = PROXIMITY_MAX_PAIRS): ProximityPair[] {
+  const faces = entities(gmsh, 2).map(([, t]) => t).sort((a, b) => a - b)
+  const bodies = new Map<number, Set<number>>()
+  const curves = new Map<number, Set<number>>()
+  const boxes = new Map<number, number[]>()
+  for (const f of faces) {
+    const adj = gmsh.model.getAdjacencies(2, f)
+    bodies.set(f, new Set(Array.from(adj.upward, Number)))
+    curves.set(f, new Set(Array.from(adj.downward, (c) => Math.abs(Number(c)))))
+    boxes.set(f, bbox(gmsh, 2, f))
+  }
+  const shares = (x: Set<number>, y: Set<number>) => [...x].some((v) => y.has(v))
+  const cands: [number, number, number][] = []
+  for (let i = 0; i < faces.length; i++) {
+    const a = faces[i]
+    for (let j = i + 1; j < faces.length; j++) {
+      const b = faces[j]
+      if (!shares(bodies.get(a)!, bodies.get(b)!) || shares(curves.get(a)!, curves.get(b)!)) continue
+      const g = bboxGap(boxes.get(a)!, boxes.get(b)!)
+      if (g < limit) cands.push([g, a, b])
+    }
+  }
+  cands.sort((p, q) => p[0] - q[0] || p[1] - q[1] || p[2] - q[2])
+  const eps = diag * 1e-6
+  const out: ProximityPair[] = []
+  const dot = (p: number[], q: number[]) => Math.abs(p[0] * q[0] + p[1] * q[1] + p[2] * q[2])
+  for (const [, a, b] of cands.slice(0, maxPairs)) {
+    let r: ReturnType<Gmsh['model']['occ']['getDistance']>
+    try {
+      r = gmsh.model.occ.getDistance(2, a, 2, b)
+    } catch {
+      continue
+    }
+    const d = r.distance
+    if (!(eps < d && d < limit)) continue
+    const na = faceNormal(gmsh, a, [r.x1, r.y1, r.z1])
+    const nb = faceNormal(gmsh, b, [r.x2, r.y2, r.z2])
+    if (!na || !nb) continue
+    const u = [(r.x2 - r.x1) / d, (r.y2 - r.y1) / d, (r.z2 - r.z1) / d]
+    if (dot(na, nb) > PROXIMITY_PARALLEL && dot(na, u) > PROXIMITY_PARALLEL && dot(nb, u) > PROXIMITY_PARALLEL) out.push([a, b, d])
+  }
+  return out.sort((p, q) => p[0] - q[0] || p[1] - q[1])
+}
+
+/** Gaps narrower than this need refinement to get proximity_cells_across elements across them. */
+export function proximityLimit(gs: GlobalMeshSettings, hmax: number): number {
+  return hmax * gs.proximity_cells_across
+}
+
+/** Group proximity faces into [faces, size, gap] for one Distance + Threshold field each (twin of
+ * sizing.proximity_groups). Each face takes gap / cellsAcross of its narrowest pair (never below hmin); faces whose
+ * sizes fall in the same PROXIMITY_BUCKET band share a field with the band's smallest size and widest gap. */
+export function proximityGroups(proximity: ProximityPair[], faceTags: Set<number>, hmax: number, hmin: number, cellsAcross: number): [number[], number, number][] {
+  const best = new Map<number, [number, number]>()
+  for (const [a, b, gap] of proximity) {
+    if (!faceTags.has(a) || !faceTags.has(b)) continue
+    const size = Math.max(gap / cellsAcross, hmin)
+    if (size >= hmax) continue
+    for (const f of [a, b]) {
+      const cur = best.get(f)
+      if (!cur || size < cur[0]) best.set(f, [size, gap])
+    }
+  }
+  const bands = new Map<number, number[]>()
+  for (const [f, [size]] of best) {
+    const k = Math.floor(Math.log(size / hmin) / Math.log(PROXIMITY_BUCKET) + 1e-9)
+    bands.set(k, [...(bands.get(k) ?? []), f])
+  }
+  return [...bands.keys()].sort((x, y) => x - y).map((k) => {
+    const faces = bands.get(k)!.sort((x, y) => x - y)
+    return [faces, Math.min(...faces.map((f) => best.get(f)![0])), Math.max(...faces.map((f) => best.get(f)![1]))]
+  })
+}
+
 /** Create Distance/Threshold/Box/Ball/Constant fields for all local controls. Returns notes.
- * volumeMap maps original body tags to the volumes that replaced them (prism layers + core). */
+ * volumeMap maps original body tags to the volumes that replaced them (prism layers + core).
+ * proximity holds the face pairs of findProximity (used when capture_proximity is on). */
 export function buildFields(gmsh: Gmsh, settings: MeshSettings, hmax: number, hmin: number, faceTags: Set<number>, edgeTags: Set<number>,
-  volTags: Set<number>, vertexTags: Set<number>, volumeMap: Map<number, number[]> = new Map()): string[] {
+  volTags: Set<number>, vertexTags: Set<number>, volumeMap: Map<number, number[]> = new Map(), proximity: ProximityPair[] = []): string[] {
   const notes: string[] = []
   const field = gmsh.model.mesh.field
   const ids: number[] = []
@@ -203,6 +310,23 @@ export function buildFields(gmsh: Gmsh, settings: MeshSettings, hmax: number, hm
     }
     if (!faces.length) { notes.push(`Inflation '${inf.name}': no valid faces`); continue }
     ids.push(distanceThreshold({ SurfacesList: faces }, Math.max(inf.first_layer_thickness, hmin * 0.1), inf.growth_rate, total * 1.5))
+  }
+
+  const gs = settings.global_settings
+  if (gs.capture_proximity && proximity.length) {
+    for (const [faces, size, gap] of proximityGroups(proximity, faceTags, hmax, hmin, gs.proximity_cells_across)) {
+      const d = field.add('Distance')
+      field.setNumbers(d, 'SurfacesList', faces)
+      field.setNumber(d, 'Sampling', 100)
+      const t = field.add('Threshold')
+      field.setNumber(t, 'InField', d)
+      field.setNumber(t, 'SizeMin', size)
+      field.setNumber(t, 'SizeMax', hmax)
+      field.setNumber(t, 'DistMin', gap)
+      field.setNumber(t, 'DistMax', gap + blendDistance(size, hmax, gs.growth_rate, null))
+      field.setNumber(t, 'StopAtDistMax', 1)
+      ids.push(t)
+    }
   }
 
   if (ids.length) {
