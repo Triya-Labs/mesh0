@@ -2,6 +2,7 @@
  * entity tags (twin of services/mesher/mesh0_mesher/worker/geometry_io.py). */
 import type { HealingSettings, OperationStatus, SplitOperation } from '../lib/types.ts'
 import { bbox, entities, flatten, mass, pairs as dimTagPairs, type DimTag, type Emitter, type Gmsh } from './gmsh.ts'
+import { activeGroups, applyGroups, type GroupPart, type Tie } from './groups.ts'
 import { applyOperations } from './operations.ts'
 
 export const CAD_FORMATS = ['.step', '.stp', '.iges', '.igs', '.brep', '.brp']
@@ -64,7 +65,7 @@ export type InterferencePair =
   | { kind: 'gap'; a: number; b: number; distance: number; point_a: number[]; point_b: number[] }
 export interface Interference { pairs: InterferencePair[]; bodies: Record<number, { full: Fingerprint; pieces: Fingerprint[] }> }
 
-export interface ImportNotes { format: string; warnings: string[]; source_kind: 'cad' | 'mesh'; fragmented?: boolean; classified_faces?: number; interference?: Interference; operations: OperationStatus[] }
+export interface ImportNotes { format: string; warnings: string[]; source_kind: 'cad' | 'mesh'; fragmented?: boolean; classified_faces?: number; interference?: Interference; operations: OperationStatus[]; groups?: GroupPart[]; ties?: Tie[] }
 
 /** Import CAD or mesh geometry (already written to `path` in gmsh's MEMFS) into the current model and replay the
  * geometry operations; notes.operations holds one status per operation (see operations.ts).
@@ -103,7 +104,10 @@ export function loadGeometry(gmsh: Gmsh, path: string, healing: HealingSettings,
       // before removeAllDuplicates / fragment: both merge interfering bodies, which hides the overlap
       notes.interference = detectInterference(gmsh, entities(gmsh, 3).map(([, t]) => t), healing, notes.warnings)
     }
-    if (healing.remove_duplicates) {
+    const groups = nvol > 0 ? activeGroups(healing) : []
+    if (healing.remove_duplicates && !groups.length) {
+      // (removeAllDuplicates fragments everything, which would share faces across groups; each group's own fragment
+      // removes the duplicates within it)
       gmsh.model.occ.removeAllDuplicates()
       gmsh.model.occ.synchronize()
     }
@@ -113,7 +117,14 @@ export function loadGeometry(gmsh: Gmsh, path: string, healing: HealingSettings,
     if (vols.length === 0 && entities(gmsh, 2).length) {
       notes.warnings.push('No solid bodies found; geometry imported as surfaces (shell). Volume meshing is unavailable unless the surfaces form a closed shell.')
     }
-    if (healing.conformal_assembly && vols.length > 1) {
+    if (groups.length && vols.length > 1) {
+      // share topology per group: fragment within each group, tie touching bodies of different groups
+      const { diag } = modelBbox(gmsh)
+      const res = applyGroups(gmsh, groups, scale, Math.max(healing.tolerance, 1e-7 * diag), diag, notes.warnings, (t) => emit.log(t))
+      notes.fragmented = true
+      notes.groups = res.groups
+      notes.ties = res.ties
+    } else if (healing.conformal_assembly && vols.length > 1) {
       // fragment all bodies against each other so touching bodies share faces -> conformal mesh
       try {
         gmsh.model.occ.fragment(flatten(vols.slice(0, 1)), flatten(vols.slice(1)))

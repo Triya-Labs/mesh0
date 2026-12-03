@@ -3,10 +3,11 @@
 import type { MeshSettings, QualityMetric, WorstElement } from '../lib/types.ts'
 import { pack, type PackBuffer } from './binary.ts'
 import { CCX_SUPPORTED, FACES, FAMILY, FaceTable, GMSH_TYPES, sortedKey, toAbaqus } from './elements.ts'
-import { bbox, boundary, entities, flatten, tagsOf, uniqueAbsTags, type DimTag, type Emitter, type Gmsh } from './gmsh.ts'
+import { bbox, boundary, entities, flatten, mass, tagsOf, uniqueAbsTags, type DimTag, type Emitter, type Gmsh } from './gmsh.ts'
 import { errorText, initGmsh, loadGeometry, modelBbox } from './geometryIo.ts'
 import { writeSource } from './geometry.ts'
-import { writeInp, type InpBlock } from './inpWriter.ts'
+import { renamed, writeInp, type InpBlock } from './inpWriter.ts'
+import type { Tie } from './groups.ts'
 import { computeMetrics, summarize, worstElements, type MetricArrays } from './quality.ts'
 import { applyGlobal, buildFields, findProximity, layerHeights, proximityLimit, type ProximityPair, type Sizes } from './sizing.ts'
 
@@ -164,6 +165,59 @@ function physicalGroups(gmsh: Gmsh, settings: MeshSettings, bodyNames: Record<nu
 interface Block { gmshType: number; ccx: string; tags: number[]; conn: Int32Array; nn: number; nc: number; dim: number; offset: number }
 
 /** Nodes (sorted by tag, compact 0-based ids) and element blocks (3D if present else 2D). */
+/** A *SURFACE for each side of every tied interface (touching bodies of different share-topology groups) and the *TIE
+ * that joins them. The slave is the side with the smaller area; for equal areas, the finer mesh. */
+function tieSurfaces(gmsh: Gmsh, ties: Tie[], faceElements: Map<number, [number, number][]>, groups: Groups, surfaces: Map<string, [number, number][]>,
+  dim: number, warnings: string[], emit: Emitter): { name: string; slave: string; master: string; comment: string }[] {
+  if (!ties.length) return []
+  if (dim !== 3) {
+    warnings.push('Tied interfaces between body groups need a volume mesh; no *TIE was written.')
+    return []
+  }
+  const nameOf = new Map(groups.bodies.map((g) => [g.tag, g.name]))
+  const out: { name: string; slave: string; master: string; comment: string }[] = []
+  for (const t of ties) {
+    const sides = ([[t.a, t.faces_a], [t.b, t.faces_b]] as const).map(([body, faces]) => {
+      const fe = faces.flatMap((f) => faceElements.get(f) ?? []).filter(([e]) => e !== NO_PARENT)
+      const area = faces.reduce((s, f) => s + mass(gmsh, 2, f), 0)
+      return { body, faces: uniquePairs(fe).map(([e, l]): [number, number] => [e + 1, l + 1]), area }
+    })
+    if (!sides[0].faces.length || !sides[1].faces.length) continue // a body that is not meshed (Bodies to mesh)
+    const [a, b] = sides
+    const [slave, master] = Math.abs(a.area - b.area) <= 1e-6 * Math.max(a.area, b.area)
+      ? (a.faces.length >= b.faces.length ? [a, b] : [b, a])
+      : (a.area < b.area ? [a, b] : [b, a])
+    const k = out.length + 1
+    surfaces.set(`TIE${k}_SLAVE`, slave.faces)
+    surfaces.set(`TIE${k}_MASTER`, master.faces)
+    const ns = nameOf.get(slave.body) ?? `Body ${slave.body}`, nm = nameOf.get(master.body) ?? `Body ${master.body}`
+    out.push({ name: `TIE${k}`, slave: `TIE${k}_SLAVE`, master: `TIE${k}_MASTER`, comment: `Tie ${k}: ${ns} (slave) to ${nm} (master), bodies in different share-topology groups` })
+  }
+  if (out.length) emit.log(`Tied interfaces: ${out.length} *TIE between body groups`)
+  return out
+}
+
+/** One warning listing the body and selection names the deck had to change (beyond case and spaces). */
+export function solverNameWarnings(names: Record<'elset' | 'nset' | 'surface', Map<string, string>>, groups: Pick<Groups, 'bodies' | 'selections'>): string[] {
+  const changed: string[] = []
+  for (const g of groups.bodies) {
+    const key = `BODY_${g.name}`
+    const w = names.elset.get(key)
+    if (w && renamed(key, w)) changed.push(`body '${g.name}' -> ${w}`)
+  }
+  for (const sel of new Set(groups.selections.map((s) => s.name))) {
+    for (const kind of ['nset', 'elset', 'surface'] as const) {
+      const w = names[kind].get(sel)
+      if (w) {
+        if (renamed(sel, w)) changed.push(`selection '${sel}' -> ${w}`)
+        break
+      }
+    }
+  }
+  if (!changed.length) return []
+  return ['Names changed for CalculiX, which takes only letters, digits, _ and - (up to 70 characters, not starting with a digit): ' + changed.join('; ') + '.']
+}
+
 function collectMesh(gmsh: Gmsh): { coords: Float64Array; lut: Int32Array; blocks: Block[]; dim: number } {
   const { nodeTags, coord } = gmsh.model.mesh.getNodes(-1, -1, false, false)
   const order = Array.from(nodeTags.keys()).sort((a, b) => nodeTags[a] - nodeTags[b])
@@ -539,14 +593,16 @@ function run(gmsh: Gmsh, input: MeshInput, settingsIn: MeshSettings, warnings: s
       }
     }
   }
+  const ties = tieSurfaces(gmsh, notes.ties ?? [], faceElements, groups, surfaces, dim, warnings, emit)
   const written = new Uint8Array(nElem + 1)
   for (const ib of inpBlocks) if (CCX_SUPPORTED.has(ib.ccx)) written.fill(1, ib.firstId, ib.firstId + ib.conn.length / ib.width)
   for (const [k, v] of elsets) elsets.set(k, v.filter((id) => written[id]))
   for (const [k, v] of surfaces) surfaces.set(k, v.filter(([e]) => written[e]))
   const deck = writeInp({
-    heading: `mesh0 - ${input.meshName || 'mesh'} - ${input.filename}`, nodes: coords, blocks: inpBlocks, nodeSets, elementSets: elsets, surfaces, units: settings.healing.target_unit ?? input.units ?? 'mm',
+    heading: `mesh0 - ${input.meshName || 'mesh'} - ${input.filename}`, nodes: coords, blocks: inpBlocks, nodeSets, elementSets: elsets, surfaces, units: settings.healing.target_unit ?? input.units ?? 'mm', ties,
   })
   exports.push('inp')
+  warnings.push(...solverNameWarnings(deck.names, groups))
   if (deck.skippedTypes.length) warnings.push(`Element types not supported by CalculiX were left out of the .inp: ${deck.skippedTypes.join(', ')}`)
   // --- gmsh master file (binary); vtk/unv/bdf are derived from it on demand (see exportMesh) ---
   gmsh.option.setNumber('Mesh.SaveAll', 1)

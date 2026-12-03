@@ -5,7 +5,7 @@ import { useWorkspace, type InspectorTarget } from '../../store/workspace'
 import { Badge, Dialog } from '../ui'
 
 const OWNER_LABEL: Record<MappingItem['owner_kind'], string> = {
-  sizing: 'Sizing', inflation: 'Inflation', selection: 'Named selection', virtual: 'Virtual topology', bodies: 'Bodies to mesh', body_name: 'Body name', operation: 'Split',
+  sizing: 'Sizing', inflation: 'Inflation', selection: 'Named selection', virtual: 'Virtual topology', bodies: 'Bodies to mesh', body_name: 'Body name', operation: 'Split', body_group: 'Body group',
 }
 
 function target(i: MappingItem): InspectorTarget | null {
@@ -13,6 +13,7 @@ function target(i: MappingItem): InspectorTarget | null {
   if (i.owner_kind === 'inflation') return { kind: 'inflation', id: i.owner_id }
   if (i.owner_kind === 'selection') return { kind: 'selection', id: i.owner_id }
   if (i.owner_kind === 'operation') return { kind: 'operation', id: i.owner_id }
+  if (i.owner_kind === 'body_group') return { kind: 'healing' }
   return null
 }
 

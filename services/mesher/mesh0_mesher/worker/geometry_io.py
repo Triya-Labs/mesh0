@@ -106,7 +106,12 @@ def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_inter
         if detect_interfaces and len(gmsh.model.getEntities(3)) > 1:
             # before removeAllDuplicates / fragment: both merge interfering bodies, which hides the overlap
             notes["interference"] = detect_interference([t for _, t in gmsh.model.getEntities(3)], healing, notes["warnings"])
-        if healing.remove_duplicates:
+        from .groups import active_groups, apply_groups
+
+        groups = active_groups(healing) if nvol > 0 else []
+        if healing.remove_duplicates and not groups:
+            # (removeAllDuplicates fragments everything, which would share faces across groups; each group's own
+            # fragment removes the duplicates within it)
             gmsh.model.occ.removeAllDuplicates()
             gmsh.model.occ.synchronize()
         if operations:
@@ -122,7 +127,14 @@ def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_inter
                     "No solid bodies found; geometry imported as surfaces (shell). Volume meshing is unavailable "
                     "unless the surfaces form a closed shell."
                 )
-        if healing.conformal_assembly and len(vols) > 1:
+        if groups and len(vols) > 1:
+            # share topology per group: fragment within each group, tie touching bodies of different groups
+            _, diag = model_bbox()
+            res = apply_groups(groups, scale, max(healing.tolerance, 1e-7 * diag), diag, notes["warnings"], log)
+            notes["fragmented"] = True
+            notes["groups"] = res["groups"]
+            notes["ties"] = res["ties"]
+        elif healing.conformal_assembly and len(vols) > 1:
             # Fragment all bodies against each other so touching bodies share faces -> conformal mesh
             try:
                 gmsh.model.occ.fragment(vols[:1], vols[1:])

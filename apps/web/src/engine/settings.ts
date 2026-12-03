@@ -1,12 +1,16 @@
 /** Fill partial settings with the defaults of services/mesher/mesh0_mesher/models.py (pydantic does this server-side). */
 import { DEFAULT_GLOBAL, DEFAULT_HEALING, uid } from '../lib/types.ts'
-import type { BodyName, HealingSettings, SplitOperation, InflationControl, MeshSettings, NamedSelection, RefinementRegion, SizingControl, VirtualTopology } from '../lib/types.ts'
+import type { BodyGroup, BodyName, HealingSettings, SplitOperation, InflationControl, MeshSettings, NamedSelection, RefinementRegion, SizingControl, VirtualTopology } from '../lib/types.ts'
 
 type Partial2<T> = { [K in keyof T]?: T[K] extends (infer U)[] ? Partial<U>[] : T[K] extends object ? Partial<T[K]> : T[K] }
 export type MeshSettingsInput = Partial2<MeshSettings>
 
 export function healingWithDefaults(h?: Partial<HealingSettings>): HealingSettings {
-  return { ...DEFAULT_HEALING, ...(h ?? {}) }
+  const out = { ...DEFAULT_HEALING, ...(h ?? {}) }
+  out.body_groups = ((out.body_groups ?? []) as Partial<BodyGroup>[]).map((g): BodyGroup => ({
+    id: uid('grp'), name: 'Group', bodies: [], scale: 1, outdated: false, unresolved: [], ...g,
+  }))
+  return out
 }
 
 export function withDefaults(s: MeshSettingsInput = {}): MeshSettings {

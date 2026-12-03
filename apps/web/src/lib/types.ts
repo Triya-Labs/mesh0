@@ -4,6 +4,19 @@
 export interface Fingerprint { type: string; centroid: number[]; size: number; bbox: number[] }
 export interface EntityRef { dim: 0 | 1 | 2 | 3; tag: number; fingerprint?: Fingerprint | null }
 
+/** Bodies that share topology (engine/groups.ts): fragmented together, so touching bodies of one group share faces and
+ * mesh conformally. Bodies in different groups keep their own faces (non-conformal) and are joined by *TIE in the deck.
+ * Bodies in no group share topology with each other, as when there are no groups. */
+export interface BodyGroup {
+  id: string
+  name: string
+  bodies: EntityRef[]
+  /** scale_applied of the geometry the references were made on (they follow unit changes) */
+  scale?: number
+  outdated?: boolean
+  unresolved?: EntityRef[]
+}
+
 export interface HealingSettings {
   enabled: boolean
   tolerance: number
@@ -14,6 +27,8 @@ export interface HealingSettings {
   make_solids: boolean
   remove_duplicates: boolean
   conformal_assembly: boolean
+  /** share topology per group; empty = all bodies share (when conformal_assembly is on) */
+  body_groups?: BodyGroup[]
   small_feature_fraction: number
   /** how the file's numbers are read; 'auto' = the unit the STEP file declares, else mm */
   source_unit: 'auto' | LengthUnit
@@ -58,6 +73,11 @@ export interface Interface {
   volume: number
   /** bodies the overlap region became after fragmenting */
   overlap_bodies: number[]
+  /** contact between bodies of different share-topology groups: faces not shared, tied in the deck (*TIE) */
+  tied?: boolean
+  /** faces of body_a / body_b in contact (tied interfaces only) */
+  faces_a?: number[]
+  faces_b?: number[]
 }
 
 /** Two bodies that do not touch but are closer than HealingSettings.gap_tolerance. */
@@ -283,7 +303,7 @@ export interface GeometryState {
 
 export type MappingStatus = 'kept' | 'remapped' | 'unmatched' | 'ambiguous'
 export interface MappingItem {
-  owner_kind: 'sizing' | 'inflation' | 'selection' | 'virtual' | 'bodies' | 'body_name' | 'operation'
+  owner_kind: 'sizing' | 'inflation' | 'selection' | 'virtual' | 'bodies' | 'body_name' | 'operation' | 'body_group'
   owner_id: string
   owner_name: string
   dim: number
@@ -402,6 +422,7 @@ export const DEFAULT_HEALING: HealingSettings = {
   make_solids: true,
   remove_duplicates: true,
   conformal_assembly: true,
+  body_groups: [],
   small_feature_fraction: 0.004,
   source_unit: 'auto',
   target_unit: 'mm',

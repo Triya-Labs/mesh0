@@ -15,6 +15,17 @@ export function safeName(name: string, used?: Set<string>): string {
   return s
 }
 
+/** The name as CalculiX would see it if only case and spaces changed. */
+export function plainName(name: string): string {
+  return name.trim().replace(/\s+/g, '_').toUpperCase()
+}
+
+/** True when writing `name` as `written` changed more than case and spaces (characters CalculiX cannot take, a leading
+ * digit, more than 70 characters, or a clash with another set). */
+export function renamed(name: string, written: string): boolean {
+  return written !== plainName(name)
+}
+
 /** printf("%.<p>g") as used by numpy.savetxt. */
 export function fmtG(x: number, p = 10): string {
   if (x === 0) return Object.is(x, -0) ? '-0' : '0'
@@ -75,7 +86,10 @@ export const UNIT_SYSTEMS: Record<string, string> = {
 export function writeInp(opts: {
   heading: string; nodes: Float64Array; blocks: InpBlock[]; nodeSets: Map<string, ArrayLike<number>>; elementSets: Map<string, ArrayLike<number>>
   surfaces: Map<string, [number, number][]>; units?: string
-}): { text: string[]; skippedTypes: string[]; elementsWritten: number } {
+  /** slave / master name entries of `surfaces` */
+  ties?: { name: string; slave: string; master: string; comment?: string }[]
+}): { text: string[]; skippedTypes: string[]; elementsWritten: number; names: Record<'elset' | 'nset' | 'surface', Map<string, string>> } {
+  const names = { elset: new Map<string, string>(), nset: new Map<string, string>(), surface: new Map<string, string>() }
   const usedEl = new Set<string>()
   const usedN = new Set<string>()
   const usedS = new Set<string>()
@@ -107,20 +121,30 @@ export function writeInp(opts: {
   f.write(`1, ${total}, 1\n`)
   for (const [name, ids] of opts.elementSets) {
     if (ids.length === 0) continue
-    f.write(`*ELSET, ELSET=${safeName(name, usedEl)}\n`)
+    names.elset.set(name, safeName(name, usedEl))
+    f.write(`*ELSET, ELSET=${names.elset.get(name)}\n`)
     rows(f, ids)
   }
   for (const [name, ids] of opts.nodeSets) {
     if (ids.length === 0) continue
-    f.write(`*NSET, NSET=${safeName(name, usedN)}\n`)
+    names.nset.set(name, safeName(name, usedN))
+    f.write(`*NSET, NSET=${names.nset.get(name)}\n`)
     rows(f, ids)
   }
   for (const [name, faces] of opts.surfaces) {
     if (!faces.length) continue
-    f.write(`*SURFACE, NAME=${safeName(name, usedS)}, TYPE=ELEMENT\n`)
+    names.surface.set(name, safeName(name, usedS))
+    f.write(`*SURFACE, NAME=${names.surface.get(name)}, TYPE=ELEMENT\n`)
     for (const [eid, lf] of faces) f.write(`${eid}, S${lf}\n`)
+  }
+  const usedT = new Set<string>()
+  for (const t of opts.ties ?? []) {
+    const slave = names.surface.get(t.slave), master = names.surface.get(t.master)
+    if (!slave || !master) continue
+    if (t.comment) f.write(`** ${t.comment}\n`)
+    f.write(`*TIE, NAME=${safeName(t.name, usedT)}\n${slave}, ${master}\n`)
   }
   f.write('** End of mesh. Material, steps and boundary conditions are appended by the solver setup.\n')
   f.flush()
-  return { text: f.parts, skippedTypes: [...new Set(skipped)].sort(), elementsWritten: total }
+  return { text: f.parts, skippedTypes: [...new Set(skipped)].sort(), elementsWritten: total, names }
 }

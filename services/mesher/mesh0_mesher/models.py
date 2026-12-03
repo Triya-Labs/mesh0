@@ -39,6 +39,18 @@ class EntityRef(BaseModel):
     fingerprint: Fingerprint | None = None
 
 
+class BodyGroup(BaseModel):
+    """Bodies that share topology: they are fragmented together, so touching bodies of one group share faces and get a
+    conformal mesh. Bodies in different groups keep their own faces and are meshed independently (non-conformal); the
+    solver deck ties them with *TIE. Bodies in no group share topology with each other, as when there are no groups."""
+    id: str = Field(default_factory=lambda: new_id("grp"))
+    name: str = "Group"
+    bodies: list[EntityRef] = []
+    scale: float = 1.0  # scale_applied of the geometry the references were made on (they follow unit changes)
+    outdated: bool = False
+    unresolved: list[EntityRef] = []
+
+
 class HealingSettings(BaseModel):
     """Geometry clean-up performed on import (OpenCASCADE ShapeFix via gmsh)."""
     enabled: bool = True
@@ -51,6 +63,8 @@ class HealingSettings(BaseModel):
     remove_duplicates: bool = True
     # fragment touching bodies so they share faces (conformal multi-body mesh)
     conformal_assembly: bool = True
+    # share topology per group (see BodyGroup); empty = all bodies share (when conformal_assembly is on)
+    body_groups: list[BodyGroup] = []
     # Defeaturing threshold as a fraction of the bounding-box diagonal; edges / faces smaller than this
     # are reported as small features and (when fix_small_* is on) passed to OCC's fixers.
     small_feature_fraction: float = 0.004
@@ -124,6 +138,10 @@ class Interface(BaseModel):
     area: float
     volume: float = 0.0              # overlap volume (0 for contacts)
     overlap_bodies: list[int] = []   # bodies the overlap region became after fragmenting
+    # contact between bodies of different share-topology groups: the faces are not shared, the deck ties them (*TIE)
+    tied: bool = False
+    faces_a: list[int] = []          # faces of body_a in contact (tied interfaces only)
+    faces_b: list[int] = []
 
 
 class Gap(BaseModel):
@@ -403,7 +421,7 @@ class GeometryState(BaseModel):
 
 
 class MappingItem(BaseModel):
-    owner_kind: Literal["sizing", "inflation", "selection", "virtual", "bodies", "body_name", "operation"]
+    owner_kind: Literal["sizing", "inflation", "selection", "virtual", "bodies", "body_name", "operation", "body_group"]
     owner_id: str
     owner_name: str
     dim: int
