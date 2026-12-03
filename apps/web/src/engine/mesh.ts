@@ -424,6 +424,7 @@ function run(gmsh: Gmsh, input: MeshInput, settingsIn: MeshSettings, warnings: s
   if (gs.quad_recombine_surface && wantVolume) warnings.push('Quad surface recombination is ignored for volume meshes: it would create pyramid elements that CalculiX cannot read.')
   let sets = entitySets(gmsh)
   emit.log(`Global size: max ${fmt4(sizes.hmax)}, min ${fmt4(sizes.hmin)} (model diagonal ${fmt4(diag)})`)
+  if (sizes.floor !== null && Math.abs(sizes.hmin - sizes.floor) <= sizes.floor * 1e-9) emit.log(`Minimum size raised to the small-feature threshold ${fmt4(sizes.floor)}: features below it are not resolved`)
   if (sizes.effective_min < sizes.hmin) emit.log(`Minimum size lowered to ${fmt4(sizes.effective_min)} so that local controls are honoured`)
   // stale references after a re-import are reported before any compute is spent
   const existing = (dim: number) => ({ 0: sets.vertex, 1: sets.edge, 2: sets.face, 3: sets.vol } as Record<number, Set<number>>)[dim] ?? new Set<number>()

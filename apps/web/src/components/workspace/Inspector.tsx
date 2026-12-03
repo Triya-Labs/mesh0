@@ -16,10 +16,15 @@ import { InterfacesSection, MeasurePanel } from './Interfaces'
 import { GATE_METRIC, VERDICT_LABEL, VERDICT_TONE } from '../../lib/gates'
 
 /** Mirror of services/mesher sizing.resolve_sizes so the UI quotes the sizes the backend will use. */
-export function effectiveSizes(gs: GlobalMeshSettings, diag: number): { max: number; min: number } {
-  if (gs.size_mode === 'manual' && gs.max_size) return { max: gs.max_size, min: gs.min_size ?? gs.max_size / 10 }
-  const max = diag * Math.exp(Math.log(0.08) + gs.fineness * (Math.log(0.012) - Math.log(0.08)))
-  return { max, min: max / 20 }
+export function effectiveSizes(gs: GlobalMeshSettings, diag: number, smallFeatureFraction?: number): { max: number; min: number } {
+  let max: number, min: number
+  if (gs.size_mode === 'manual' && gs.max_size) { max = gs.max_size; min = gs.min_size ?? gs.max_size / 10 } else {
+    max = diag * Math.exp(Math.log(0.08) + gs.fineness * (Math.log(0.012) - Math.log(0.08)))
+    min = max / 20
+  }
+  // small-feature size floor (sizing.apply_global): min = max(min, threshold), never above max
+  if (smallFeatureFraction !== undefined && gs.size_floor_from_defeature !== false) min = Math.max(min, Math.min(smallFeatureFraction * diag, max))
+  return { max, min }
 }
 
 export function Inspector() {
@@ -455,6 +460,10 @@ function GlobalPanel() {
   const units = topology?.units ?? 'mm'
   const diag = topology?.diagonal ?? 100
   const autoMax = diag * Math.exp(Math.log(0.08) + gs.fineness * (Math.log(0.012) - Math.log(0.08)))
+  const smallFeatureFraction = useWorkspace((s) => s.settings.healing.small_feature_fraction)
+  const floorOn = gs.size_floor_from_defeature !== false
+  const floorSize = smallFeatureFraction * diag
+  const autoMin = effectiveSizes({ ...gs, size_mode: 'auto' }, diag, smallFeatureFraction).min
   const presets: { label: string; title: string; p: Partial<GlobalMeshSettings> }[] = [
     { label: 'Mechanical', title: 'Ansys Mechanical-like: quadratic tets, growth 1.5, curvature 36°', p: { element_type: 'tetrahedral', element_order: 2, growth_rate: 1.5, curvature_normal_angle: 36, capture_curvature: true } },
     { label: 'Nonlinear', title: 'Nonlinear / contact: quadratic tets, growth 1.5, curvature 60°', p: { element_type: 'tetrahedral', element_order: 2, growth_rate: 1.5, curvature_normal_angle: 60, capture_curvature: true } },
@@ -484,7 +493,7 @@ function GlobalPanel() {
           <Segmented value={gs.size_mode} onChange={(v) => updateGlobal({ size_mode: v, max_size: v === 'manual' && !gs.max_size ? Number(autoMax.toPrecision(3)) : gs.max_size, min_size: v === 'manual' && !gs.min_size ? Number((autoMax / 20).toPrecision(3)) : gs.min_size })} options={[{ value: 'auto', label: 'Automatic' }, { value: 'manual', label: 'Manual' }]} className="w-full" />
         </Field>
         {gs.size_mode === 'auto' ? (
-          <Field label={<span>Fineness <span className="text-fg-4 font-normal">· max {fmtNum(autoMax)} {units}, min {fmtNum(autoMax / 20)} {units}</span></span>}>
+          <Field label={<span>Fineness <span className="text-fg-4 font-normal">· max {fmtNum(autoMax)} {units}, min {fmtNum(autoMin)} {units}</span></span>}>
             <Slider value={gs.fineness} onChange={(v) => updateGlobal({ fineness: v })} marks={['Coarse', 'Medium', 'Fine', 'Very fine']} />
           </Field>
         ) : (
@@ -499,6 +508,8 @@ function GlobalPanel() {
         <Toggle checked={gs.capture_proximity} onChange={(v) => updateGlobal({ capture_proximity: v })} label="Capture proximity" hint="Refine narrow gaps between faces of the same body: thin walls and slots" />
         {gs.capture_proximity && <Field label="Cells across gap" hint="Elements through thin walls and across slots (floored at the minimum size)" inline><NumberField value={gs.proximity_cells_across} onChange={(v) => updateGlobal({ proximity_cells_across: Math.round(v) })} step={1} min={1} max={10} width="w-28" /></Field>}
         <Toggle checked={gs.extend_size_from_boundary} onChange={(v) => updateGlobal({ extend_size_from_boundary: v })} label="Extend sizes from boundary" hint="Interior element size grows from the surface mesh size (recommended)" />
+        <Toggle checked={floorOn} onChange={(v) => updateGlobal({ size_floor_from_defeature: v })} label="Floor sizes at the small-feature threshold" hint={`The minimum size is at least ${fmtNum(floorSize)} ${units} (${(smallFeatureFraction * 100).toFixed(2)}% of the diagonal, set under Geometry healing), so curvature and proximity refinement stop at features smaller than that. Local sizing controls can still go below it.`} />
+        {floorOn && <div className="text-[11px] text-fg-4 -mt-0.5">Features under {fmtNum(floorSize)} {units} are not resolved by the mesh.</div>}
       </Collapsible>
       <Collapsible title="Algorithms & quality" defaultOpen={false}>
         <Field label="Surface algorithm"><Select value={gs.algorithm_2d} onChange={(v) => updateGlobal({ algorithm_2d: v })} options={[

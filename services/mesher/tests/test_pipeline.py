@@ -365,3 +365,27 @@ def test_deck_declares_unit_system(tmp_path):
     assert "** Units: m (length). Consistent set: m, N, Pa, kg, s" in deck
     xs = [float(line.split(",")[1]) for line in deck.split("*NODE")[1].split("*")[0].strip().splitlines()[1:] if "," in line]
     assert max(xs) == pytest.approx(120.0, rel=1e-3)
+
+
+def _skin_edges(out):
+    from mesh0_mesher.worker.binary import unpack
+
+    b, _ = unpack((out / "mesh.m0b").read_bytes())
+    t, n = b["skinTris"], b["nodes"]
+    return np.concatenate([np.linalg.norm(n[t[:, i]] - n[t[:, (i + 1) % 3]], axis=1) for i in range(3)])
+
+
+def test_small_feature_size_floor(tmp_path):
+    # the floor (healing.small_feature_fraction x diagonal) raises the min size: fewer elements, no refinement below it
+    off, out_off = _mesh(tmp_path / "off", "tiny_features", {"global_settings": {"element_order": 1, "fineness": 0.3, "size_floor_from_defeature": False}})
+    on, out_on = _mesh(tmp_path / "on", "tiny_features", {"global_settings": {"element_order": 1, "fineness": 0.3}})
+    s_off, s_on = off["summary"]["sizes"], on["summary"]["sizes"]
+    assert s_off["floor"] is None
+    diag = float(np.linalg.norm(np.subtract(on["summary"]["bbox"][3:], on["summary"]["bbox"][:3])))
+    assert abs(s_on["floor"] - 0.004 * diag) < 1e-6 * diag
+    assert s_on["hmin"] == max(s_off["hmin"], s_on["floor"]) and s_on["hmin"] > s_off["hmin"]
+    assert on["summary"]["num_elements"] < 0.95 * off["summary"]["num_elements"]
+    e_off, e_on = _skin_edges(out_off), _skin_edges(out_on)
+    # only edges the geometry itself forces (the 0.15 mm step) stay below the floor
+    assert (e_on < 0.7 * s_on["floor"]).mean() < (e_off < 0.7 * s_on["floor"]).mean()
+    assert e_on.min() >= 0.15 * 0.99

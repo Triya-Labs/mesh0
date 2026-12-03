@@ -37,8 +37,18 @@ def smallest_local_size(settings: MeshSettings) -> float | None:
     return min(sizes) if sizes else None
 
 
+def size_floor(gs: GlobalMeshSettings, diag: float, settings: MeshSettings | None) -> float | None:
+    """Small-feature size floor: the defeaturing threshold (fraction of the diagonal), or None when off."""
+    if settings is None or not gs.size_floor_from_defeature:
+        return None
+    return settings.healing.small_feature_fraction * diag
+
+
 def apply_global(gs: GlobalMeshSettings, diag: float, want_volume: bool, settings: MeshSettings | None = None) -> dict[str, Any]:
     hmax, hmin = resolve_sizes(gs, diag)
+    floor = size_floor(gs, diag, settings)
+    if floor is not None:
+        hmin = max(hmin, min(floor, hmax))
     # gmsh clamps every size field value to Mesh.MeshSizeMin, so the global minimum must not hide local controls
     local_min = smallest_local_size(settings) if settings else None
     effective_min = min(hmin, max(local_min, diag * 1e-6)) if local_min else hmin
@@ -90,7 +100,7 @@ def apply_global(gs: GlobalMeshSettings, diag: float, want_volume: bool, setting
             o("Mesh.Algorithm", 8)
     # NOTE: quad_recombine_surface is ignored for volume meshes: quads on the boundary force Delaunay to
     # insert pyramids, which CalculiX cannot read (the worker reports this in its warnings).
-    return {"hmax": hmax, "hmin": hmin, "effective_min": effective_min}
+    return {"hmax": hmax, "hmin": hmin, "effective_min": effective_min, "floor": floor}
 
 
 def _blend_distance(h_local: float, h_far: float, growth: float, explicit: float | None) -> float:

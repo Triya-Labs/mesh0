@@ -35,10 +35,18 @@ export function smallestLocalSize(settings: MeshSettings): number | null {
   return sizes.length ? Math.min(...sizes) : null
 }
 
-export interface Sizes { hmax: number; hmin: number; effective_min: number }
+export interface Sizes { hmax: number; hmin: number; effective_min: number; floor: number | null }
+
+/** Small-feature size floor: the defeaturing threshold (fraction of the diagonal), or null when off. */
+export function sizeFloor(gs: GlobalMeshSettings, diag: number, settings?: MeshSettings): number | null {
+  if (!settings || gs.size_floor_from_defeature === false) return null
+  return (settings.healing.small_feature_fraction ?? 0.004) * diag
+}
 
 export function applyGlobal(gmsh: Gmsh, gs: GlobalMeshSettings, diag: number, wantVolume: boolean, settings?: MeshSettings): Sizes {
-  const [hmax, hmin] = resolveSizes(gs, diag)
+  const [hmax, hmin0] = resolveSizes(gs, diag)
+  const floor = sizeFloor(gs, diag, settings)
+  const hmin = floor !== null ? Math.max(hmin0, Math.min(floor, hmax)) : hmin0
   // gmsh clamps every size field value to Mesh.MeshSizeMin, so the global minimum must not hide local controls
   const localMin = settings ? smallestLocalSize(settings) : null
   const effectiveMin = localMin ? Math.min(hmin, Math.max(localMin, diag * 1e-6)) : hmin
@@ -92,7 +100,7 @@ export function applyGlobal(gmsh: Gmsh, gs: GlobalMeshSettings, diag: number, wa
   }
   // NOTE: quad_recombine_surface is ignored for volume meshes: quads on the boundary force Delaunay to insert
   // pyramids, which CalculiX cannot read (the worker reports this in its warnings).
-  return { hmax, hmin, effective_min: effectiveMin }
+  return { hmax, hmin, effective_min: effectiveMin, floor }
 }
 
 /** Python's round(): half to even, so option values match the service exactly. */

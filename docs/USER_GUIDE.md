@@ -71,6 +71,12 @@ as the alternative. Linear hexes default to `C3D8I` (incompatible modes, accurat
 integration, locks in bending) and `C3D8R` (reduced integration, needs fine meshes to avoid hourglassing).
 Tets (`C3D4` / `C3D10`) and prism-layer wedges (`C3D6` / `C3D15`) have a single formulation in CalculiX.
 
+**Small-feature size floor** (Sizing, on by default) raises the minimum element size to the small-feature
+threshold set under Geometry healing (0.4 % of the diagonal by default), so curvature and proximity refinement
+stop at features smaller than that instead of filling tiny fillets, holes and steps with elements. Edges the
+geometry itself forces (a 0.15 mm step stays 0.15 mm) and explicit local sizing controls can still go below it.
+Turn it off to resolve every feature. The fineness label shows the floored minimum.
+
 **Local controls** (outline → Mesh → `+`, or the quick-action buttons in the inspector when something is
 selected):
 * **Sizing** on bodies, faces, edges (size or number of divisions) or vertices, with growth rate and
