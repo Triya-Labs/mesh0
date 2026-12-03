@@ -1,0 +1,21 @@
+{
+  "//": "Type-check only (node runs the .ts files directly): apps/web/node_modules/.bin/tsc -p tests/agentic/harness",
+  "compilerOptions": {
+    "target": "es2023",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["node", "vite/client"],
+    "typeRoots": ["../../../apps/web/node_modules/@types", "../../../apps/web/node_modules"],
+    "paths": { "playwright": ["../../../apps/web/node_modules/playwright"], "vite": ["../../../apps/web/node_modules/vite"], "*": ["../../../apps/web/node_modules/*"] },
+    "skipLibCheck": true,
+    "module": "nodenext",
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "moduleDetection": "force",
+    "noEmit": true,
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "erasableSyntaxOnly": true
+  },
+  "include": ["*.ts"]
+}
