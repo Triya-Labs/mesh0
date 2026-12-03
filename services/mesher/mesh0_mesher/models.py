@@ -178,6 +178,7 @@ class GeometryTopology(BaseModel):
 ElementType = Literal["tetrahedral", "hexahedral", "surface_tri", "surface_quad"]
 Algorithm2D = Literal["auto", "meshadapt", "delaunay", "frontal_delaunay", "frontal_quads", "packing_parallelograms", "quasi_structured_quad"]
 Algorithm3D = Literal["delaunay", "frontal", "hxt"]
+HexFormulation = Literal["default", "reduced", "full", "incompatible"]
 HighOrderOptimize = Literal["none", "optimization", "elastic", "elastic_optimization", "fast_curving"]
 
 
@@ -185,6 +186,8 @@ class GlobalMeshSettings(BaseModel):
     element_type: ElementType = "tetrahedral"
     element_order: Literal[1, 2] = 2
     serendipity: bool = True  # 20-node hex / 15-node prism instead of 27 / 18 (SecondOrderIncomplete)
+    # hex formulation in the deck: default = C3D20R (quadratic) / C3D8I (linear); see worker/elements.HEX_FORMULATIONS
+    hex_formulation: HexFormulation = "default"
     size_mode: Literal["auto", "manual"] = "auto"
     # auto: 0 = coarse ... 1 = very fine. Maps to max size = diag * lerp(0.08, 0.012) and min = max/10
     fineness: float = Field(default=0.5, ge=0, le=1)

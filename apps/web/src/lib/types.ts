@@ -114,12 +114,15 @@ export interface SplitOperation {
 export type ElementType = 'tetrahedral' | 'hexahedral' | 'surface_tri' | 'surface_quad'
 export type Algorithm2D = 'auto' | 'meshadapt' | 'delaunay' | 'frontal_delaunay' | 'frontal_quads' | 'packing_parallelograms' | 'quasi_structured_quad'
 export type Algorithm3D = 'delaunay' | 'frontal' | 'hxt'
+export type HexFormulation = 'default' | 'reduced' | 'full' | 'incompatible'
 export type HighOrderOptimize = 'none' | 'optimization' | 'elastic' | 'elastic_optimization' | 'fast_curving'
 
 export interface GlobalMeshSettings {
   element_type: ElementType
   element_order: 1 | 2
   serendipity: boolean
+  /** hex formulation in the deck: default = C3D20R (quadratic) / C3D8I (linear) */
+  hex_formulation?: HexFormulation
   size_mode: 'auto' | 'manual'
   fineness: number
   max_size: number | null
@@ -381,6 +384,7 @@ export const DEFAULT_GLOBAL: GlobalMeshSettings = {
   element_type: 'tetrahedral',
   element_order: 2,
   serendipity: true,
+  hex_formulation: 'default',
   size_mode: 'auto',
   fineness: 0.5,
   max_size: null,
