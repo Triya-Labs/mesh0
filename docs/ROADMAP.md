@@ -24,8 +24,8 @@
 ## Next (mesher)
 1. **Virtual topology UI**: merge small faces / short edges from the Issues tab in one click (backend
    `setCompound` already wired), with a preview of the merged face.
-2. **Proximity capture**: cells-across-gap refinement using a distance field between opposing faces
-   (medial-axis approximation) — currently labelled "soon" in the UI and not applied.
+2. **Proximity capture**: shipped as gap / cells-across refinement on whole faces of narrow face pairs.
+   Next: restrict the refinement to the narrow region of large faces (medial-axis approximation).
 3. **Mapped / swept hex meshing** on sweepable bodies (gmsh transfinite + extrude) and hex-dominant
    recombination with quality guards, as an alternative to subdivision hexes.
 4. **Partial-face prism layers** with proper trimming of adjacent faces (today: graded refinement fallback),

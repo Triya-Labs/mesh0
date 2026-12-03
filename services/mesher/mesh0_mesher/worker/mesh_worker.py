@@ -22,7 +22,7 @@ from .elements import CCX_SUPPORTED, FAMILY, GMSH_TYPES, face_keys, hash_keys, t
 from .geometry_io import init_gmsh, load_geometry, model_bbox
 from .inp_writer import write_inp
 from .quality import compute_metrics, summarize, worst_elements
-from .sizing import apply_global, build_fields, layer_heights
+from .sizing import apply_global, build_fields, find_proximity, layer_heights, proximity_limit
 
 EXPORTS = {"inp": "mesh.inp", "msh": "mesh.msh", "vtk": "mesh.vtk", "unv": "mesh.unv", "bdf": "mesh.bdf"}
 
@@ -392,8 +392,15 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         if c.enabled and any(e.tag not in existing.get(e.dim, set()) for e in c.entities):
             warnings.append(f"Sizing '{c.name}' refers to entities that no longer exist.")
 
+    # proximity pairs are measured on the CAD faces, before inflation layers replace any of them
+    proximity: list[tuple[int, int, float]] = []
+    if gs.capture_proximity:
+        proximity = find_proximity(proximity_limit(gs, sizes["hmax"]), diag)
+        if proximity:
+            ipc.log(f"Proximity: {len(proximity)} narrow face pair(s), smallest gap {min(p[2] for p in proximity):.4g}")
+
     if mode == "estimate":
-        notes_f = build_fields(settings, sizes["hmax"], sizes["hmin"], face_tags, edge_tags, vol_tags, vertex_tags)
+        notes_f = build_fields(settings, sizes["hmax"], sizes["hmin"], face_tags, edge_tags, vol_tags, vertex_tags, proximity=proximity)
         warnings += notes_f
         ipc.progress(20, "estimate", "Surface meshing for estimate")
         gmsh.option.setNumber("Mesh.ElementOrder", 1)
@@ -427,7 +434,7 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
 
     # size fields after the layer step so that body-scoped controls follow the replacement volumes
     face_tags, edge_tags, vol_tags, vertex_tags = _entity_sets()
-    notes_f = build_fields(settings, sizes["hmax"], sizes["hmin"], face_tags, edge_tags, vol_tags, vertex_tags, volume_map=replaced)
+    notes_f = build_fields(settings, sizes["hmax"], sizes["hmin"], face_tags, edge_tags, vol_tags, vertex_tags, volume_map=replaced, proximity=proximity)
     warnings += notes_f
 
     groups = _physical_groups(settings, body_names, replaced, warnings)

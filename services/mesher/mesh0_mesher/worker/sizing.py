@@ -100,11 +100,114 @@ def _blend_distance(h_local: float, h_far: float, growth: float, explicit: float
     return max(h_local, (max(h_far, h_local) - h_local) / (g - 1.0))
 
 
+PROXIMITY_MAX_PAIRS = 2000
+PROXIMITY_PARALLEL = 0.7  # |cos| between the two face normals and the gap direction at the closest points
+
+
+def _bbox_gap(a: list[float], b: list[float]) -> float:
+    s = 0.0
+    for k in range(3):
+        d = max(0.0, b[k] - a[k + 3], a[k] - b[k + 3])
+        s += d * d
+    return math.sqrt(s)
+
+
+def _face_normal(tag: int, xyz: list[float]) -> list[float] | None:
+    try:
+        uv = gmsh.model.getParametrization(2, tag, xyz)
+        n = list(gmsh.model.getNormal(tag, uv))[:3]
+    except Exception:
+        return None
+    ln = math.sqrt(sum(v * v for v in n))
+    return [v / ln for v in n] if ln > 0 else None
+
+
+def find_proximity(limit: float, diag: float, max_pairs: int = PROXIMITY_MAX_PAIRS) -> list[tuple[int, int, float]]:
+    """Face pairs of the same body that face each other across a gap (wall thickness or slot) narrower than limit.
+
+    Candidates: faces sharing a volume, no shared curve, bounding boxes closer than limit; the closest candidates
+    (at most max_pairs) are measured with occ.getDistance and kept when both normals and the gap direction are
+    parallel at the closest points. Returns (face_a, face_b, gap) sorted by face tags."""
+    faces = sorted(t for _, t in gmsh.model.getEntities(2))
+    bodies: dict[int, set[int]] = {}
+    curves: dict[int, set[int]] = {}
+    boxes: dict[int, list[float]] = {}
+    for f in faces:
+        up, down = gmsh.model.getAdjacencies(2, f)
+        bodies[f] = {int(v) for v in up}
+        curves[f] = {abs(int(c)) for c in down}
+        boxes[f] = list(gmsh.model.getBoundingBox(2, f))
+    cands: list[tuple[float, int, int]] = []
+    for i, a in enumerate(faces):
+        for b in faces[i + 1:]:
+            if not (bodies[a] & bodies[b]) or (curves[a] & curves[b]):
+                continue
+            g = _bbox_gap(boxes[a], boxes[b])
+            if g < limit:
+                cands.append((g, a, b))
+    cands.sort()
+    eps = diag * 1e-6
+    out: list[tuple[int, int, float]] = []
+    for _, a, b in cands[:max_pairs]:
+        try:
+            d, x1, y1, z1, x2, y2, z2 = gmsh.model.occ.getDistance(2, a, 2, b)
+        except Exception:
+            continue
+        if not (eps < d < limit):
+            continue
+        na, nb = _face_normal(a, [x1, y1, z1]), _face_normal(b, [x2, y2, z2])
+        if na is None or nb is None:
+            continue
+        u = [(x2 - x1) / d, (y2 - y1) / d, (z2 - z1) / d]
+        dot = lambda p, q: abs(p[0] * q[0] + p[1] * q[1] + p[2] * q[2])  # noqa: E731
+        if dot(na, nb) > PROXIMITY_PARALLEL and dot(na, u) > PROXIMITY_PARALLEL and dot(nb, u) > PROXIMITY_PARALLEL:
+            out.append((a, b, float(d)))
+    out.sort()
+    return out
+
+
+def proximity_limit(gs: GlobalMeshSettings, hmax: float) -> float:
+    """Gaps narrower than this need refinement to get proximity_cells_across elements across them."""
+    return hmax * gs.proximity_cells_across
+
+
+PROXIMITY_BUCKET = 1.25  # faces whose target sizes differ by less than this ratio share one size field
+
+
+def proximity_groups(proximity: list[tuple[int, int, float]], face_tags: set[int], hmax: float, hmin: float,
+                     cells_across: int) -> list[tuple[list[int], float, float]]:
+    """Group proximity faces into (faces, size, gap) for one Distance + Threshold field each.
+
+    Each face takes gap / cells_across of its narrowest pair (never below hmin); faces whose sizes fall in the same
+    PROXIMITY_BUCKET band share a field with the band's smallest size and widest gap, which keeps the field count
+    small for parts with hundreds of pairs."""
+    best: dict[int, tuple[float, float]] = {}
+    for a, b, gap in proximity:
+        if a not in face_tags or b not in face_tags:
+            continue
+        size = max(gap / cells_across, hmin)
+        if size >= hmax:
+            continue
+        for f in (a, b):
+            if f not in best or size < best[f][0]:
+                best[f] = (size, gap)
+    bands: dict[int, list[int]] = {}
+    for f, (size, _) in best.items():
+        bands.setdefault(math.floor(math.log(size / hmin) / math.log(PROXIMITY_BUCKET) + 1e-9), []).append(f)
+    out = []
+    for k in sorted(bands):
+        faces = sorted(bands[k])
+        out.append((faces, min(best[f][0] for f in faces), max(best[f][1] for f in faces)))
+    return out
+
+
 def build_fields(settings: MeshSettings, hmax: float, hmin: float, face_tags: set[int], edge_tags: set[int],
-                 vol_tags: set[int], vertex_tags: set[int], log=print, volume_map: dict[int, list[int]] | None = None) -> list[str]:
+                 vol_tags: set[int], vertex_tags: set[int], log=print, volume_map: dict[int, list[int]] | None = None,
+                 proximity: list[tuple[int, int, float]] | None = None) -> list[str]:
     """Create Distance/Threshold/Box/Ball/Constant fields for all local controls. Returns notes.
 
-    volume_map maps original body tags to the volumes that replaced them (prism layers + core)."""
+    volume_map maps original body tags to the volumes that replaced them (prism layers + core).
+    proximity holds the face pairs of find_proximity (used when capture_proximity is on)."""
     notes: list[str] = []
     volume_map = volume_map or {}
     field = gmsh.model.mesh.field
@@ -206,6 +309,21 @@ def build_fields(settings: MeshSettings, hmax: float, hmin: float, face_tags: se
             notes.append(f"Inflation '{inf.name}': no valid faces")
             continue
         ids.append(distance_threshold({"SurfacesList": faces}, max(inf.first_layer_thickness, hmin * 0.1), inf.growth_rate, total * 1.5))
+
+    gs = settings.global_settings
+    if gs.capture_proximity and proximity:
+        for faces, size, gap in proximity_groups(proximity, face_tags, hmax, hmin, gs.proximity_cells_across):
+            d = field.add("Distance")
+            field.setNumbers(d, "SurfacesList", faces)
+            field.setNumber(d, "Sampling", 100)
+            t = field.add("Threshold")
+            field.setNumber(t, "InField", d)
+            field.setNumber(t, "SizeMin", size)
+            field.setNumber(t, "SizeMax", hmax)
+            field.setNumber(t, "DistMin", gap)
+            field.setNumber(t, "DistMax", gap + _blend_distance(size, hmax, gs.growth_rate, None))
+            field.setNumber(t, "StopAtDistMax", 1)
+            ids.append(t)
 
     if ids:
         m = field.add("Min")
