@@ -279,6 +279,23 @@ test('viewport keys: shortcuts dialog, standard views, projection and render mod
   await page.keyboard.press('Numpad5')
   await page.getByRole('button', { name: 'Views' }).click()
   await page.getByRole('menuitemcheckbox', { name: /Perspective/ }).waitFor()
+  await page.keyboard.press('Escape')
+  // node mode after meshing: click the mesh, get the nearest node id and coordinates
+  await page.getByRole('button', { name: /Generate mesh/ }).click()
+  await waitForToast('Mesh generated')
+  await page.keyboard.press('w') // back to shaded with edges
+  await page.locator('canvas').first().click({ position: { x: 20, y: 300 } })
+  await page.keyboard.press('5')
+  await page.getByLabel('Picked nodes').getByText('Click the mesh to pick the nearest node', { exact: false }).waitFor()
+  const box = (await page.locator('canvas').first().boundingBox())!
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  await page.locator('[data-node-id]').first().waitFor()
+  await page.keyboard.down('Shift')
+  await page.mouse.click(box.x + box.width / 2 + 40, box.y + box.height / 2 + 10)
+  await page.keyboard.up('Shift')
+  await page.locator('[data-node-id]').nth(1).waitFor()
+  await page.getByText(/^distance /).waitFor()
+  await page.screenshot({ path: resolve(SHOTS, 'pwa-node-pick.png') })
 })
 
 test('no page errors', () => {

@@ -17,7 +17,7 @@ export function StatusBar() {
       <span className="capitalize">{mode} selection</span>
       <div className="flex-1" />
       <span className="flex items-center gap-1">{settingsDirty ? 'saving…' : 'settings saved'}</span>
-      <span className="hidden lg:flex items-center gap-1"><Kbd>F</Kbd> fit <Kbd>X</Kbd> section <Kbd>⇧G</Kbd> generate <Kbd>1-4</Kbd> select mode <Kbd>Esc</Kbd> clear <Kbd>?</Kbd> all shortcuts</span>
+      <span className="hidden lg:flex items-center gap-1"><Kbd>F</Kbd> fit <Kbd>X</Kbd> section <Kbd>⇧G</Kbd> generate <Kbd>1-5</Kbd> select mode <Kbd>Esc</Kbd> clear <Kbd>?</Kbd> all shortcuts</span>
     </div>
   )
 }

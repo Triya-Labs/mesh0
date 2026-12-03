@@ -19,7 +19,7 @@ export type ShortcutAction =
   | 'toggle-clip'
   | 'toggle-quality'
   | 'generate'
-  | 'mode-body' | 'mode-face' | 'mode-edge' | 'mode-vertex'
+  | 'mode-body' | 'mode-face' | 'mode-edge' | 'mode-vertex' | 'mode-node'
   | 'select-other'
   | 'box-mode'
 
@@ -64,6 +64,7 @@ export const SHORTCUTS: Shortcut[] = [
   { action: 'mode-face', keys: [{ key: '2' }], label: 'Select faces', group: 'Selection' },
   { action: 'mode-edge', keys: [{ key: '3' }], label: 'Select edges', group: 'Selection' },
   { action: 'mode-vertex', keys: [{ key: '4' }], label: 'Select vertices', group: 'Selection' },
+  { action: 'mode-node', keys: [{ key: '5' }], label: 'Pick mesh nodes (id and coordinates)', group: 'Selection', note: 'Needs a mesh; Shift-click adds a node' },
   { action: 'select-other', keys: [{ key: 'n' }], label: 'Select other (next entity under the cursor)', group: 'Selection' },
   { action: 'box-mode', keys: [{ key: 'b' }], label: 'Box select mode on or off', group: 'Selection', note: 'Or Shift+drag; left to right is a window, right to left a crossing box' },
 

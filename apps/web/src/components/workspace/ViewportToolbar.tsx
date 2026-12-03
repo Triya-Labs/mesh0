@@ -1,5 +1,5 @@
 import { clsx } from 'clsx'
-import { Box, Circle, Compass, HelpCircle, Home, Eye, EyeOff, Grid3X3, Maximize, Minus, MousePointer2, Palette, Scissors, Square, Triangle, Layers2, FlipHorizontal2, SquareDashedMousePointer } from 'lucide-react'
+import { Box, Circle, Crosshair, X, Compass, HelpCircle, Home, Eye, EyeOff, Grid3X3, Maximize, Minus, MousePointer2, Palette, Scissors, Square, Triangle, Layers2, FlipHorizontal2, SquareDashedMousePointer } from 'lucide-react'
 import { fmtInt } from '../../lib/format'
 import { useWorkspace, type SelectionMode } from '../../store/workspace'
 import { Kbd, Segmented, Slider, Tooltip } from '../ui'
@@ -8,6 +8,7 @@ import { shortcutLabel, type ShortcutAction } from '../../lib/shortcuts'
 import { RENDER_MODE_LABELS, RENDER_MODES, VIEW_LABELS, renderModeOf, renderModePatch, type StandardView } from '../../lib/views'
 import { useEffect, useRef, useState } from 'react'
 import { metricFor } from '../../lib/gates'
+import { pickedDistance } from '../../lib/nodes'
 
 export function ViewportToolbar() {
   const mode = useWorkspace((s) => s.selectionMode)
@@ -22,11 +23,12 @@ export function ViewportToolbar() {
   const selected = useWorkspace((s) => s.selected)
   const hovered = useWorkspace((s) => s.hovered)
   const quality = useWorkspace((s) => metricFor(s.meshes.find((m) => m.id === s.activeMeshId), s.display.qualityMetric))
-  const modes: { value: SelectionMode; label: React.ReactNode; title: string }[] = [
+  const modes: { value: SelectionMode; label: React.ReactNode; title: string; disabled?: boolean }[] = [
     { value: 'body', label: <Box size={13} />, title: 'Select bodies (1)' },
     { value: 'face', label: <Square size={13} />, title: 'Select faces (2)' },
     { value: 'edge', label: <Minus size={13} />, title: 'Select edges (3)' },
     { value: 'vertex', label: <Circle size={13} />, title: 'Select vertices (4)' },
+    { value: 'node', label: <Crosshair size={13} />, title: meshBuffers ? 'Pick mesh nodes (5)' : 'Pick mesh nodes (5): generate or open a mesh first', disabled: !meshBuffers },
   ]
   return (
     <>
@@ -87,6 +89,7 @@ export function ViewportToolbar() {
           <button className="btn-ghost btn-sm" onClick={() => setDisplay({ isolate: null })}>Show all</button>
         </div>
       )}
+      {mode === 'node' && meshBuffers && <NodePanel />}
 
       <div className="absolute right-3 top-3 flex flex-col items-end gap-1 pointer-events-none">
         {meshLoading && <div className="glass rounded-md border border-line-2 px-2.5 py-1 text-[11px] text-fg-2">Loading mesh… {meshLoading.total ? `${Math.round((meshLoading.loaded / meshLoading.total) * 100)}%` : ''}</div>}
@@ -147,6 +150,36 @@ function ViewsMenu() {
           <button aria-label="Views" aria-expanded={open} className={clsx('icon-btn', open && 'active')} onClick={() => setOpen(!open)}><Compass size={13} /></button>
         </Tooltip>
       </div>
+    </div>
+  )
+}
+
+/** Picked mesh nodes: id (as in the .inp deck) and coordinates, and the distance between two. */
+function NodePanel() {
+  // bottom-left, above the quality legend when it shows
+  const legend = useWorkspace((s) => !!s.display.qualityMetric && s.display.mode === 'mesh')
+  const picked = useWorkspace((s) => s.pickedNodes)
+  const units = useWorkspace((s) => s.topology?.units ?? '')
+  const pickNode = useWorkspace((s) => s.pickNode)
+  const dist = pickedDistance(picked)
+  const fmt = (v: number) => (Math.abs(v) >= 1e4 || (v !== 0 && Math.abs(v) < 1e-3) ? v.toExponential(4) : v.toFixed(4))
+  return (
+    <div aria-label="Picked nodes" className={clsx('absolute left-3 glass rounded-lg border border-line-2 p-2.5 w-[300px] shadow-lg text-[11.5px]', legend ? 'bottom-[100px]' : 'bottom-3')}>
+      <div className="flex items-center justify-between mb-1">
+        <span className="text-fg-2 font-medium flex items-center gap-1.5"><Crosshair size={12} className="text-accent" /> Nodes</span>
+        {picked.length > 0 && <button className="icon-btn" aria-label="Clear picked nodes" onClick={() => pickNode(null)}><X size={12} /></button>}
+      </div>
+      {picked.length === 0 && <div className="text-fg-4">Click the mesh to pick the nearest node. Shift-click adds more.</div>}
+      <div className="max-h-48 overflow-y-auto">
+        {picked.map((n) => (
+          <div key={n.id} data-node-id={n.id} className="flex items-baseline gap-2 py-0.5 mono">
+            <span className="text-accent w-16 shrink-0">{n.id}</span>
+            <span className="text-fg-3 truncate">{n.xyz.map(fmt).join(', ')}</span>
+          </div>
+        ))}
+      </div>
+      {dist !== null && <div className="mt-1 pt-1 border-t border-line-1 text-fg-2 mono">distance {fmt(dist)} {units}</div>}
+      {picked.length > 0 && <div className="text-[10.5px] text-fg-4 mt-1">Node ids match the exported .inp deck{units ? `; coordinates in ${units}` : ''}.</div>}
     </div>
   )
 }
