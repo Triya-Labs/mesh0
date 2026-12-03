@@ -6,7 +6,16 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 
 const GMSH_DIST = resolve(import.meta.dirname, 'node_modules/@loumalouomega/gmsh-wasm/dist')
-const GMSH_FILES = ['gmsh.mjs', 'gmsh-core.mjs', 'gmsh-core.wasm', 'gmsh-descriptor.mjs', 'runtime.mjs']
+const GMSH_FILES = ['gmsh.mjs', 'gmsh-core.mjs', 'gmsh-descriptor.mjs', 'runtime.mjs']
+// gmsh-core.wasm (41 MB) is shipped in parts: static hosts cap file sizes (Cloudflare Pages: 25 MiB per file).
+// engine/worker.ts fetches gmsh/wasm.json, joins the parts and instantiates the module itself.
+const WASM_PART_BYTES = 20 * 1024 * 1024
+function wasmParts(): { manifest: { bytes: number; parts: string[] }; parts: [string, Buffer][] } {
+  const wasm = readFileSync(resolve(GMSH_DIST, 'gmsh-core.wasm'))
+  const parts: [string, Buffer][] = []
+  for (let o = 0, i = 0; o < wasm.length; o += WASM_PART_BYTES, i++) parts.push([`gmsh-core.wasm.${i}`, wasm.subarray(o, o + WASM_PART_BYTES)])
+  return { manifest: { bytes: wasm.length, parts: parts.map(([n]) => n) }, parts }
+}
 const SAMPLES_DIR = resolve(import.meta.dirname, '../../services/mesher/samples')
 const SAMPLES = readdirSync(SAMPLES_DIR).filter((f) => f.endsWith('.step'))
 
@@ -31,26 +40,33 @@ function localBackend(enabled: boolean): Plugin {
     name: 'mesh0-local-backend',
     apply: () => enabled,
     configureServer(server) {
+      const split = wasmParts()
+      const generated = new Map<string, Buffer>([['wasm.json', Buffer.from(JSON.stringify(split.manifest))], ...split.parts])
       server.middlewares.use((req, res, next) => {
         const url = (req.url ?? '').split('?')[0]
         const m = /^(?:.*\/)?(gmsh|samples)\/([\w.-]+)$/.exec(url)
         const file = m && (m[1] === 'gmsh' ? (GMSH_FILES.includes(m[2]) ? resolve(GMSH_DIST, m[2]) : null) : SAMPLES.includes(m[2]) ? resolve(SAMPLES_DIR, m[2]) : null)
-        if (!file) return next()
-        res.setHeader('Content-Type', typeOf(file))
+        const body = m && m[1] === 'gmsh' ? generated.get(m[2]) : undefined
+        if (!file && !body) return next()
+        res.setHeader('Content-Type', file ? typeOf(file) : m![2].endsWith('.json') ? 'application/json' : 'application/octet-stream')
         for (const [k, v] of Object.entries(ISOLATION)) res.setHeader(k, v)
-        res.end(readFileSync(file))
+        res.end(body ?? readFileSync(file!))
       })
     },
     generateBundle(_, bundle) {
       for (const f of GMSH_FILES) this.emitFile({ type: 'asset', fileName: `gmsh/${f}`, source: readFileSync(resolve(GMSH_DIST, f)) })
+      const split = wasmParts()
+      for (const [name, data] of split.parts) this.emitFile({ type: 'asset', fileName: `gmsh/${name}`, source: data })
+      this.emitFile({ type: 'asset', fileName: 'gmsh/wasm.json', source: JSON.stringify(split.manifest) })
       for (const f of SAMPLES) this.emitFile({ type: 'asset', fileName: `samples/${f}`, source: readFileSync(resolve(SAMPLES_DIR, f)) })
       // service worker: precache everything the app needs, versioned by the content of the build
-      const files = [...Object.keys(bundle), ...publicFiles(), ...GMSH_FILES.map((f) => `gmsh/${f}`), ...SAMPLES.map((f) => `samples/${f}`)]
+      const gmshFiles = [...GMSH_FILES, 'wasm.json', ...split.manifest.parts]
+      const files = [...Object.keys(bundle), ...publicFiles(), ...gmshFiles.map((f) => `gmsh/${f}`), ...SAMPLES.map((f) => `samples/${f}`)]
         .filter((f) => !f.endsWith('.map') && !f.endsWith('.woff') && f !== 'sw.js' && f !== '_headers') // every target browser uses .woff2
       // version = content of everything precached: bundle file names carry content hashes, the rest is hashed here
       const hash = createHash('sha256')
       for (const f of Object.keys(bundle).sort()) hash.update(f)
-      for (const f of GMSH_FILES) hash.update(readFileSync(resolve(GMSH_DIST, f)))
+      for (const f of [...GMSH_FILES, 'gmsh-core.wasm']) hash.update(readFileSync(resolve(GMSH_DIST, f)))
       for (const f of SAMPLES) hash.update(readFileSync(resolve(SAMPLES_DIR, f)))
       for (const f of publicFiles().sort()) hash.update(f).update(readFileSync(resolve(PUBLIC_DIR, f)))
       const sw = readFileSync(resolve(import.meta.dirname, 'src/sw.js'), 'utf8')
