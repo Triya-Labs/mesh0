@@ -47,6 +47,17 @@ elements, nodes, time, credits and dollars, with the formula behind them on hove
 computed from the published rate; *Cancel* stops it. If the HXT kernel cannot mesh a geometry the job is
 retried once with the Delaunay kernel (noted in the warnings).
 
+**Out-of-date meshes and status marks.** A generated mesh is *out of date* when the geometry changed since it
+was made (replaced, re-healed or split: the geometry hash differs) or when the mesh settings changed
+(global settings, enabled sizing / inflation controls, regions of influence, named selections, virtual
+topology, meshed bodies or body names). Display-only edits do not count: control names, selection colours,
+thread count and disabled controls. An out-of-date mesh gets a warning triangle in **Generated meshes**
+(hover it for the reasons), the mesh inspector lists the reasons with a **Regenerate** button, and the
+Generate card says so when the mesh in the viewport is out of date. The outline uses the same marks
+elsewhere: a triangle on controls whose entities were lost after a geometry change and on the geometry file
+when healing reported warnings, and a red cross when geometry processing or the last mesh job failed
+(click it to open the log).
+
 ## 6. Check quality
 After meshing the viewport switches to the mesh (toggle CAD/Mesh in the toolbar). The **Quality** dock shows
 histograms for Element Quality (Ansys definition), SICN (gmsh), gamma, aspect ratio, skewness (with the Ansys
