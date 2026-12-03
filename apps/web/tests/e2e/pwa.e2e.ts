@@ -1,7 +1,7 @@
 /** End-to-end: the production build in headless Chromium, with no meshing service anywhere.
  * Build first (npm run build); run with npm run test:e2e. Screenshots land in test-results/. */
 import assert from 'node:assert/strict'
-import { mkdirSync, readFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { after, before, test } from 'node:test'
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright'
@@ -52,10 +52,16 @@ test('the app is a cross-origin isolated, installable PWA', async () => {
     const c = await caches.open(keys.find((k) => k.startsWith('mesh0-'))!)
     return (await c.keys()).map((r) => new URL(r.url).pathname)
   })
-  for (const p of ['/', '/gmsh/gmsh-core.wasm', '/gmsh/gmsh.mjs', '/samples/bracket.step', '/manifest.webmanifest', '/icons/icon-512.png']) assert.ok(cached.includes(p), p)
+  for (const p of ['/', '/gmsh/wasm.json', '/gmsh/gmsh-core.wasm.0', '/gmsh/gmsh-core.wasm.1', '/gmsh/gmsh.mjs', '/samples/bracket.step', '/manifest.webmanifest', '/icons/icon-512.png']) assert.ok(cached.includes(p), p)
   const manifest = await (await page.request.get(`${url}manifest.webmanifest`)).json()
   assert.equal(manifest.display, 'standalone')
   assert.ok(manifest.icons.some((i: { sizes: string }) => i.sizes === '512x512'))
+})
+
+test('every file fits static hosts (Cloudflare Pages: at most 25 MiB per file)', () => {
+  const walk = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(resolve(d, e.name)) : [resolve(d, e.name)]))
+  const big = walk(resolve(WEB, 'dist')).filter((f) => statSync(f).size > 25 * 1024 * 1024)
+  assert.deepEqual(big, [])
 })
 
 test('sample project: geometry, estimate, mesh and .inp export, all in the browser', async () => {
