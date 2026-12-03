@@ -55,9 +55,18 @@ def _payload(p, ms: MeshSettings, out_dir: Path, mode: str, name: str) -> dict[s
     return {
         "source_path": str(store.geometry_dir(p.id) / f"source{p.geometry.format}"),
         "filename": p.geometry.filename, "settings": ms.model_dump(), "out_dir": str(out_dir), "mode": mode,
-        "body_names": {str(b["tag"]): b["name"] for b in topo.get("bodies", [])}, "mesh_name": name,
+        "body_names": body_names(topo, ms), "mesh_name": name,
         "units": topo.get("units", "mm"),
     }
+
+
+def body_names(topo: dict[str, Any], ms: MeshSettings) -> dict[str, str]:
+    """Body names from the topology report, with the user's renames (F2) on top."""
+    names = {str(b["tag"]): b["name"] for b in topo.get("bodies", [])}
+    for bn in ms.body_names:
+        if not bn.outdated and str(bn.entity.tag) in names and bn.name.strip():
+            names[str(bn.entity.tag)] = bn.name.strip()
+    return names
 
 
 # last successful estimate per project: used to enforce the element limit on mesh requests
@@ -113,6 +122,7 @@ def create_mesh(pid: str, body: MeshRequest) -> Job:
             raise HTTPException(402, f"Estimated cost {last['credits']:.2f} credits exceeds the balance {acc.balance_credits:.2f}")
     mid = new_id("msh")
     name = body.name or f"Mesh {len(p.mesh_ids) + 1}"
+    ghash = p.geometry.hash  # the geometry this mesh is made from
     job = Job(project_id=pid, kind="mesh", cpu_cores=cores)
     manager.create(job)
     out_dir = store.mesh_dir(pid, mid)
@@ -131,6 +141,7 @@ def create_mesh(pid: str, body: MeshRequest) -> Job:
                 quality=s["quality"], worst_elements=s["worst_elements"], wall_seconds=j.wall_seconds, cpu_cores=j.cpu_cores,
                 cost_credits=credits, exports=s["exports"], warnings=s.get("warnings", []), bbox=s.get("bbox", []),
                 skin_triangles=s.get("skin_triangles", 0), mesh_seconds=s.get("mesh_seconds", 0.0), metered_credits=metered,
+                geometry_hash=ghash,
             )
             store.save_mesh_summary(summary)
             store.update_project(pid, lambda proj: proj.mesh_ids.append(mid))

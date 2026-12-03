@@ -17,6 +17,24 @@ function center(gmsh: Gmsh, dim: number, tag: number): number[] {
   }
 }
 
+const bboxCenter = (b: number[]) => [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2]
+
+/** Bodies sharing a name (patterned parts, unnamed STEP solids) get ' (2)', ' (3)' ... suffixes. */
+export function uniqueBodyNames(bodies: { name: string }[]): void {
+  const seen = new Map<string, number>()
+  const taken = new Set(bodies.map((b) => b.name))
+  for (const b of bodies) {
+    const n = (seen.get(b.name) ?? 0) + 1
+    seen.set(b.name, n)
+    if (n > 1) {
+      let k = n
+      while (taken.has(`${b.name} (${k})`)) k++
+      b.name = `${b.name} (${k})`
+      taken.add(b.name)
+    }
+  }
+}
+
 export function analyzeTopology(gmsh: Gmsh, filename: string, fmt: string, healing: HealingSettings, notes: ImportNotes, source?: Uint8Array): GeometryTopology {
   const { bbox: box, diag } = modelBbox(gmsh)
   const bodies: BodyInfo[] = []
@@ -42,21 +60,26 @@ export function analyzeTopology(gmsh: Gmsh, filename: string, fmt: string, heali
       edge_tags: etags,
     })
   }
+  uniqueBodyNames(bodies)
 
   for (const [d, t] of entities(gmsh, 2)) {
+    const fbb = bbox(gmsh, d, t)
     faces.push({
       tag: t,
       type: gmsh.model.getType(d, t).entityType,
       area: isCad ? mass(gmsh, 2, t) : 0.0,
       body_tags: bodyOfFace.get(t) ?? [],
       edge_tags: uniqueAbsTags(boundary(gmsh, [[d, t]], false, false, false)),
-      bbox: bbox(gmsh, d, t),
+      bbox: fbb,
+      centroid: isCad ? center(gmsh, d, t) : bboxCenter(fbb),
     })
   }
 
   for (const [d, t] of entities(gmsh, 1)) {
     const adj = gmsh.model.getAdjacencies(d, t)
-    edges.push({ tag: t, type: gmsh.model.getType(d, t).entityType, length: isCad ? mass(gmsh, 1, t) : 0.0, face_tags: [...adj.upward], vertex_tags: [...adj.downward] })
+    const ebb = bbox(gmsh, d, t)
+    edges.push({ tag: t, type: gmsh.model.getType(d, t).entityType, length: isCad ? mass(gmsh, 1, t) : 0.0, face_tags: [...adj.upward], vertex_tags: [...adj.downward],
+      bbox: ebb, centroid: isCad ? center(gmsh, d, t) : bboxCenter(ebb) })
   }
 
   for (const [d, t] of entities(gmsh, 0)) {

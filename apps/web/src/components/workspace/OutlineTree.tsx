@@ -1,9 +1,9 @@
 import { clsx } from 'clsx'
 import { AlertTriangle, Box, ChevronRight, Circle, Eye, EyeOff, Hexagon, Layers, Minus, Plus, Ruler, Settings2, Square, Tag, Wrench, Boxes, Crosshair } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { fmtCompact, fmtInt } from '../../lib/format'
 import type { EntityRef } from '../../lib/types'
-import { entityKey, sameEntity, useWorkspace, type InspectorTarget } from '../../store/workspace'
+import { displayBodyName, entityKey, sameEntity, useWorkspace, type InspectorTarget } from '../../store/workspace'
 import { Badge, Spinner } from '../ui'
 
 function Node({ depth = 0, icon, label, right, selected, hovered, onClick, onHover, expandable, open, onToggle, muted, className }: {
@@ -35,6 +35,7 @@ export function OutlineTree() {
   const hovered = useWorkspace((s) => s.hovered)
   const activeMeshId = useWorkspace((s) => s.activeMeshId)
   const hiddenBodies = useWorkspace((s) => s.display.hiddenBodies)
+  const renamingBody = useWorkspace((s) => s.renamingBody)
   const { inspect, select, hover, focus, toggleBodyHidden, openMesh, addSizing, addInflation, addRegion, addNamedSelection, setSelectionMode, setDock } = useWorkspace.getState()
   const [open, setOpen] = useState<Record<string, boolean>>({ geometry: true, mesh: true, meshes: true })
   const [openBody, setOpenBody] = useState<Record<number, boolean>>({})
@@ -57,9 +58,13 @@ export function OutlineTree() {
             {topology.bodies.map((b) => {
               const hidden = hiddenBodies.includes(b.tag)
               const ref: EntityRef = { dim: 3, tag: b.tag }
+              const name = displayBodyName({ settings }, b.tag, b.name)
+              const label = renamingBody === b.tag
+                ? <RenameInput initial={name} onDone={(v) => { if (v !== null) useWorkspace.getState().renameBody(b.tag, v); useWorkspace.getState().setRenamingBody(null) }} />
+                : <span title={name !== b.name ? `Renamed from ${b.name} (F2)` : 'F2 to rename'} onDoubleClick={(e) => { e.stopPropagation(); useWorkspace.getState().setRenamingBody(b.tag) }}>{name}</span>
               return (
                 <div key={b.tag}>
-                  <Node depth={1} icon={<Boxes size={12} />} label={b.name} expandable open={openBody[b.tag]} onToggle={() => setOpenBody((o) => ({ ...o, [b.tag]: !o[b.tag] }))}
+                  <Node depth={1} icon={<Boxes size={12} />} label={label} expandable open={openBody[b.tag]} onToggle={() => setOpenBody((o) => ({ ...o, [b.tag]: !o[b.tag] }))}
                     selected={isSel(ref) || is({ kind: 'body', tag: b.tag })} hovered={sameEntity(hovered, ref)} muted={hidden}
                     onClick={() => { setSelectionMode('body'); select(ref); inspect({ kind: 'body', tag: b.tag }) }} onHover={(h) => hover(h ? ref : null)}
                     right={
@@ -95,13 +100,13 @@ export function OutlineTree() {
 
         <Group label="Sizing controls" icon={<Ruler size={12} />} count={settings.sizing_controls.length} onAdd={() => addSizing()}>
           {settings.sizing_controls.map((c) => (
-            <Node key={c.id} depth={2} label={c.name} muted={!c.enabled} selected={is({ kind: 'sizing', id: c.id })} onClick={() => inspect({ kind: 'sizing', id: c.id })}
+            <Node key={c.id} depth={2} label={<ControlLabel name={c.name} outdated={c.outdated} />} muted={!c.enabled} selected={is({ kind: 'sizing', id: c.id })} onClick={() => inspect({ kind: 'sizing', id: c.id })}
               right={<span className="text-fg-4 text-[10.5px] mono">{c.entities.length} · {fmtCompact(c.element_size)}</span>} />
           ))}
         </Group>
         <Group label="Inflation" icon={<Layers size={12} />} count={settings.inflation_controls.length} onAdd={() => addInflation()}>
           {settings.inflation_controls.map((c) => (
-            <Node key={c.id} depth={2} label={c.name} muted={!c.enabled} selected={is({ kind: 'inflation', id: c.id })} onClick={() => inspect({ kind: 'inflation', id: c.id })}
+            <Node key={c.id} depth={2} label={<ControlLabel name={c.name} outdated={c.outdated} />} muted={!c.enabled} selected={is({ kind: 'inflation', id: c.id })} onClick={() => inspect({ kind: 'inflation', id: c.id })}
               right={<span className="text-fg-4 text-[10.5px] mono">{c.num_layers} layers</span>} />
           ))}
         </Group>
@@ -113,7 +118,7 @@ export function OutlineTree() {
         </Group>
         <Group label="Named selections" icon={<Tag size={12} />} count={settings.named_selections.length} onAdd={() => addNamedSelection()}>
           {settings.named_selections.map((c) => (
-            <Node key={c.id} depth={2} label={c.name} selected={is({ kind: 'selection', id: c.id })} onClick={() => { inspect({ kind: 'selection', id: c.id }); useWorkspace.getState().setSelected(c.entities) }}
+            <Node key={c.id} depth={2} label={<ControlLabel name={c.name} outdated={c.outdated} />} selected={is({ kind: 'selection', id: c.id })} onClick={() => { inspect({ kind: 'selection', id: c.id }); useWorkspace.getState().setSelected(c.entities) }}
               right={<span className="text-fg-4 text-[10.5px] mono">{c.entities.length}</span>} />
           ))}
         </Group>
@@ -128,6 +133,23 @@ export function OutlineTree() {
         ))}
       </Section>
     </div>
+  )
+}
+
+/** A control's name, with a warning when a geometry change left some of its references unmatched. */
+function ControlLabel({ name, outdated }: { name: string; outdated?: boolean }) {
+  if (!outdated) return <>{name}</>
+  return <span className="inline-flex items-center gap-1" title="Outdated: some entities could not be found after the geometry changed"><AlertTriangle size={11} className="text-warning shrink-0" />{name}</span>
+}
+
+function RenameInput({ initial, onDone }: { initial: string; onDone: (v: string | null) => void }) {
+  const [v, setV] = useState(initial)
+  const done = useRef(false) // Enter / Escape unmount the input, and its blur must not commit a second time
+  const finish = (value: string | null) => { if (!done.current) { done.current = true; onDone(value) } }
+  return (
+    <input autoFocus className="input h-5 px-1 text-[12.5px] w-full" value={v} aria-label="Body name" onChange={(e) => setV(e.target.value)}
+      onFocus={(e) => e.target.select()} onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') finish(v); else if (e.key === 'Escape') finish(null) }} onBlur={() => finish(v)} />
   )
 }
 

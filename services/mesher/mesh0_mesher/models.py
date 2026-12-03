@@ -24,9 +24,19 @@ def utcnow() -> str:
 # --------------------------------------------------------------------------------------
 # Geometry
 # --------------------------------------------------------------------------------------
+class Fingerprint(BaseModel):
+    """What an entity looked like when a control referenced it, so the reference can be found again after the
+    geometry is re-imported or replaced and gmsh hands out different tags (see remap.py)."""
+    type: str
+    centroid: list[float]
+    size: float  # volume, area, length (0 for vertices)
+    bbox: list[float]
+
+
 class EntityRef(BaseModel):
     dim: int = Field(ge=0, le=3)
     tag: int
+    fingerprint: Fingerprint | None = None
 
 
 class HealingSettings(BaseModel):
@@ -73,6 +83,7 @@ class FaceInfo(BaseModel):
     body_tags: list[int]
     edge_tags: list[int]
     bbox: list[float]
+    centroid: list[float] = []
 
 
 class EdgeInfo(BaseModel):
@@ -81,6 +92,8 @@ class EdgeInfo(BaseModel):
     length: float
     face_tags: list[int]
     vertex_tags: list[int]
+    bbox: list[float] = []
+    centroid: list[float] = []
 
 
 class VertexInfo(BaseModel):
@@ -154,6 +167,9 @@ class SizingControl(BaseModel):
     influence_distance: float | None = None
     # for edges: number of divisions instead of size (optional)
     num_divisions: int | None = None
+    # set when a geometry change left references that could not be matched (kept in `unresolved`, see remap.py)
+    outdated: bool = False
+    unresolved: list[EntityRef] = []
 
 
 class InflationControl(BaseModel):
@@ -168,6 +184,8 @@ class InflationControl(BaseModel):
     num_layers: int = Field(default=5, ge=1, le=40)
     # prism_layers: true extruded prisms (gmsh extrudeBoundaryLayer); graded: Threshold-field refinement fallback
     method: Literal["prism_layers", "graded_refinement"] = "prism_layers"
+    outdated: bool = False
+    unresolved: list[EntityRef] = []
 
 
 class RefinementRegion(BaseModel):
@@ -189,6 +207,8 @@ class NamedSelection(BaseModel):
     name: str = "Selection"
     entities: list[EntityRef] = []
     color: str | None = None
+    outdated: bool = False
+    unresolved: list[EntityRef] = []
 
 
 class VirtualTopology(BaseModel):
@@ -197,6 +217,15 @@ class VirtualTopology(BaseModel):
     name: str = "Virtual face"
     dim: Literal[1, 2] = 2
     tags: list[int] = []
+    outdated: bool = False
+    unresolved: list[int] = []  # tags from the previous geometry that could not be matched
+
+
+class BodyName(BaseModel):
+    """A body renamed by the user (F2 in the outline); follows the body across geometry changes."""
+    entity: EntityRef
+    name: str
+    outdated: bool = False
 
 
 class MeshSettings(BaseModel):
@@ -209,6 +238,7 @@ class MeshSettings(BaseModel):
     virtual_topology: list[VirtualTopology] = []
     # subset of body tags to mesh (empty = all)
     bodies: list[int] = []
+    body_names: list[BodyName] = []
 
 
 # --------------------------------------------------------------------------------------
@@ -283,6 +313,8 @@ class MeshSummary(BaseModel):
     skin_triangles: int = 0
     mesh_seconds: float = 0.0
     metered_credits: float = 0.0  # before the per-job minimum
+    # sha256 of the source file + healing settings the mesh was made from (see remap.geometry_hash)
+    geometry_hash: str | None = None
 
 
 # --------------------------------------------------------------------------------------
@@ -297,6 +329,29 @@ class GeometryState(BaseModel):
     job_id: str | None = None
     error: str | None = None
     stats: dict[str, Any] = {}
+    hash: str | None = None  # sha256 of source + healing settings
+    mapping: MappingReport | None = None  # how controls were re-attached after the last Replace / re-heal
+
+
+class MappingItem(BaseModel):
+    owner_kind: Literal["sizing", "inflation", "selection", "virtual", "bodies", "body_name"]
+    owner_id: str
+    owner_name: str
+    dim: int
+    old_tag: int
+    new_tag: int | None = None
+    status: Literal["kept", "remapped", "unmatched", "ambiguous"]
+    candidates: list[int] = []
+
+
+class MappingReport(BaseModel):
+    job_id: str | None = None
+    reason: Literal["replace", "reheal"] = "replace"
+    previous_filename: str = ""
+    filename: str = ""
+    created_at: str = Field(default_factory=utcnow)
+    counts: dict[str, int] = {}
+    items: list[MappingItem] = []
 
 
 class Project(BaseModel):
@@ -353,3 +408,7 @@ class Estimate(BaseModel):
     breakdown: dict[str, Any]
     warnings: list[str] = []
     too_large: bool = False
+
+
+GeometryState.model_rebuild()
+Project.model_rebuild()
