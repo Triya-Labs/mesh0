@@ -55,3 +55,18 @@ Confirmed: F-4 (8 A03 rows blocked), F-2 (A05 hexes).
 | F-26 | PWA only, borderline: region median edge 1.42 h vs 1.4 h band. | `regions/A01` | P3 |
 
 Harness gap (H-1): `Driver.exportText` corrupts binary `.msh` (text decoding). Oracle note: proximity graded as gap / median wall edge.
+
+## Wave 2C quality/failure/export (PR #26): 370 rows, 334 pass, 36 fail
+
+Confirmed both modes: F-1 (tied housing FAIL, duplicate_nodes 1400), F-3 (C3D8I A06 8.3 % too flexible), F-4, F-7 (IGES deck volume wrong),
+F-16 (leaky STL: server timeout, PWA wrong volume), F-13 (C04 no `*TIE`; ccx shows blocks floating). F-13 is geometry-specific:
+the housing sample with a lid group ties correctly (ccx reaction −500 N); C04's blocks sit inside a larger coplanar face.
+
+| # | Finding | Rerun (`run.sh quality_export --grep …`) | Provisional severity |
+| --- | --- | --- | --- |
+| F-27 | F01 "Retry with Frontal" reports success with only S6 shells ("Volume 1 produced no elements") and verdict PASS: a failed solid mesh looks valid. | `failure/F01` | P0 (silent wrong result) |
+| F-28 | B04 meshes at default, but the "raise defeature threshold" retry (0.004→0.01) makes it fail (overlapping facets, surface 13). | `failure/B04` | P1 |
+| F-29 | F01 with Delaunay: diagnostics give only a point, no failing face. | `failure/F01` | P2 |
+| F-30 | PWA tab crashes meshing E02 v1 at default settings (4/4, fresh contexts); server meshes it (5.5k elements). | `MESH0_QA_MODES=pwa … --grep 'sweep/E02/'` | P0 (crash, PWA) |
+| F-31 | PWA `.msh` unreadable by 64-bit gmsh (= F-24). | `sweep/A01_step/` | P1 |
+| F-32 | F03: fineness 0.2→0.8 changes element count only ×1.03 (~795k): fineness slider ineffective on this part (recorded as pass by the lane; to triage in Wave 3). | `sweep/F03` | P2 (triage) |
