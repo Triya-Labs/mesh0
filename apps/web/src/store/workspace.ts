@@ -5,6 +5,7 @@ import { fmtDuration } from '../lib/format'
 import { parseM0B, type MeshBuffers, type Tessellation } from '../lib/m0b'
 import { fingerprintOf, withFingerprints } from '../engine/remap'
 import { sectionPlane } from '../lib/plane'
+import { expandSelection, invertSelection, selectOther, type ExpandKind } from '../lib/selectionTools'
 import {
   DEFAULT_SETTINGS, uid,
   type EntityRef, type Estimate, type GeometryTopology, type GlobalMeshSettings, type HealingSettings, type InflationControl, type Job, type MappingReport,
@@ -60,6 +61,8 @@ interface WorkspaceState {
   selectionMode: SelectionMode
   selected: EntityRef[]
   hovered: EntityRef | null
+  /** entities under the cursor, front to back (for "select other") */
+  pickStack: EntityRef[]
   inspector: InspectorTarget
   focusRequest: { bbox: number[] | null; nonce: number }
 
@@ -104,6 +107,13 @@ interface WorkspaceState {
   select(e: EntityRef | null, additive?: boolean): void
   setSelected(list: EntityRef[]): void
   clearSelection(): void
+  setPickStack(list: EntityRef[]): void
+  /** grow the selection: tangent chain, same radius, or same area/length (lib/selectionTools.ts) */
+  expandSelection(kind: ExpandKind): void
+  /** every visible entity of the current mode that is not selected */
+  invertSelection(): void
+  /** swap the picked entity under the cursor for the next one behind it */
+  selectOther(): void
   inspect(t: InspectorTarget): void
   focus(bbox: number[] | null): void
   toggleBodyHidden(tag: number): void
@@ -160,6 +170,16 @@ const defaultDisplay: DisplayState = {
   clip: { enabled: false, axis: 'z', offset: 0.5, flip: false }, hiddenBodies: [],
 }
 
+/** Replace the selection; the Inspector follows it unless a control is being edited. */
+function applySelection(set: (p: Partial<WorkspaceState>) => void, get: () => WorkspaceState, next: EntityRef[]) {
+  set({ selected: next })
+  const insp = get().inspector
+  const editing = insp.kind === 'sizing' || insp.kind === 'inflation' || insp.kind === 'selection'
+  if (editing) return
+  const last = next[next.length - 1]
+  if (last) set({ inspector: last.dim === 3 && next.length === 1 ? { kind: 'body', tag: last.tag } : { kind: 'entity', ref: last } })
+}
+
 export const useWorkspace = create<WorkspaceState>((set, get) => ({
   projectId: null,
   project: null,
@@ -170,6 +190,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   selectionMode: 'face',
   selected: [],
   hovered: null,
+  pickStack: [],
   inspector: { kind: 'project' },
   focusRequest: { bbox: null, nonce: 0 },
   settings: structuredClone(DEFAULT_SETTINGS),
@@ -298,6 +319,36 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
   setSelected(list) { set({ selected: list }) },
   clearSelection() { set({ selected: [], hovered: null }) },
+  setPickStack(list) {
+    const cur = get().pickStack
+    if (cur.length === list.length && cur.every((e, i) => sameEntity(e, list[i]))) return
+    set({ pickStack: list })
+  },
+  expandSelection(kind) {
+    const { topology, tessellation, selected, display } = get()
+    if (!topology || !tessellation) return
+    const next = expandSelection(topology, tessellation, selected, kind, display.hiddenBodies)
+    const added = next.length - selected.length
+    const what = kind === 'tangent' ? 'tangent faces' : kind === 'radius' ? 'faces with the same radius' : 'entities of the same size'
+    if (!selected.some((e) => e.dim === 2 || (kind === 'size' && e.dim === 1))) {
+      get().toast({ kind: 'info', title: kind === 'size' ? 'Select a face or an edge first' : 'Select a face first' })
+      return
+    }
+    if (!added) { get().toast({ kind: 'info', title: `No other ${what}` }); return }
+    applySelection(set, get, next)
+    get().toast({ kind: 'success', title: `Added ${added} ${what}` })
+  },
+  invertSelection() {
+    const { topology, selected, selectionMode, display } = get()
+    if (!topology) return
+    applySelection(set, get, invertSelection(topology, selectionMode, selected, display.hiddenBodies))
+  },
+  selectOther() {
+    const r = selectOther(get().pickStack, get().selected)
+    if (!r) { get().toast({ kind: 'info', title: 'Nothing else under the cursor' }); return }
+    applySelection(set, get, r.selected)
+    set({ hovered: r.picked })
+  },
   inspect(t) { set({ inspector: t }) },
   focus(bbox) { set((s) => ({ focusRequest: { bbox, nonce: s.focusRequest.nonce + 1 } })) },
   toggleBodyHidden(tag) {
