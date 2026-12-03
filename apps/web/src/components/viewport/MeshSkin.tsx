@@ -8,6 +8,7 @@ import { COLORS, useClipPlane } from './CadModel'
 import { SKIN_FRAG, SKIN_VERT } from './shaders'
 import { inRange, metricFor } from '../../lib/gates'
 import { nearestNode } from '../../lib/nodes'
+import { hitCorners, hitSkinNodes } from '../../lib/meshPick'
 
 const INTERIOR_CUT_LIMIT = 1_500_000
 const noRaycast = () => null
@@ -139,17 +140,18 @@ export function MeshSkin({ mesh }: { mesh: MeshBuffers }) {
   }, [nodeMode, geometry])
   const firstHit = (e: ThreeEvent<PointerEvent | MouseEvent>) => {
     for (const hit of e.intersections) {
-      if (hit.object !== e.eventObject || hit.faceIndex == null) continue
+      if (hit.object !== e.eventObject || !hit.face) continue
       const p = hit.point
       if (clipPlane && !cut && p.x * clipPlane.x + p.y * clipPlane.y + p.z * clipPlane.z + clipPlane.w > 0) continue
-      return hit as THREE.Intersection & { faceIndex: number }
+      return hit as THREE.Intersection & { face: THREE.Face }
     }
     return null
   }
-  /** corner of the hit triangle closest to the hit point (display position, no id) */
-  const nearestCorner = (hit: THREE.Intersection & { faceIndex: number }): [number, number, number] => {
+  /** corner of the hit triangle closest to the hit point (display position, no id). The BVH re-sorts the soup's index,
+   *  so the triangle comes from hit.face (read through the index), never from hit.faceIndex (F-33). */
+  const nearestCorner = (hit: THREE.Intersection & { face: THREE.Face }): [number, number, number] => {
     const pos = geometry.getAttribute('position') as THREE.BufferAttribute
-    const n = nearestNode(pos.array, [hit.point.x, hit.point.y, hit.point.z], [hit.faceIndex * 3, hit.faceIndex * 3 + 1, hit.faceIndex * 3 + 2])!
+    const n = nearestNode(pos.array, [hit.point.x, hit.point.y, hit.point.z], hitCorners(hit.face))!
     return n.xyz
   }
   const onMove = (e: ThreeEvent<PointerEvent>) => {
@@ -170,7 +172,7 @@ export function MeshSkin({ mesh }: { mesh: MeshBuffers }) {
     // the full skin soup keeps the skin's triangle order and so its node indices; a cut or isolated soup does not,
     // so search all nodes there
     const tris = mesh.buffers.skinTris as Uint32Array
-    const candidates = cut || isolate ? null : [tris[hit.faceIndex * 3], tris[hit.faceIndex * 3 + 1], tris[hit.faceIndex * 3 + 2]]
+    const candidates = cut || isolate ? null : hitSkinNodes(hit.face, tris)
     pickNode(nearestNode(nodes, corner, candidates), additive)
   }
   const markers = useMemo(() => {
