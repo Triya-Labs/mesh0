@@ -1,0 +1,28 @@
+{
+  "id": "mesh_controls/inflation/A06/prism_on_tip_face_falls_back/pwa",
+  "expected": {
+    "effective_method": "graded_refinement",
+    "face_median_edge": [
+      0.3,
+      0.7
+    ],
+    "first_element_along_ray_max": 0.7,
+    "fallback_warning": true
+  },
+  "actual": {
+    "face_edge": {
+      "n": 132,
+      "min": 3.528,
+      "median": 4.794,
+      "p90": 5.235,
+      "max": 5.524
+    },
+    "first_element_along_ray": 1.203,
+    "prism_types": [],
+    "fallback_warning": true,
+    "warnings": [
+      "Body 1: inflation on a subset of faces uses graded near-wall refinement (extruded prism layers need the whole body surface)."
+    ]
+  },
+  "notes": "face median 4.794, first element 1.203 for a first layer of 0.5"
+}

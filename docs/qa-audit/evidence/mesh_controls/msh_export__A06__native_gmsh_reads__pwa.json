@@ -1,0 +1,15 @@
+{
+  "id": "mesh_controls/msh_export/A06/native_gmsh_reads/pwa",
+  "expected": {
+    "native_gmsh_opens_msh": true,
+    "size_t_declared": 8
+  },
+  "actual": {
+    "size_t_declared": 4,
+    "opened": false,
+    "error": "probe: Exception: Binary file has sizeof(size_t) = 4, not matching machine sizeof(size_t) = 8",
+    "types": null,
+    "bytes": 250467
+  },
+  "notes": "the exported .msh cannot be opened by 64-bit gmsh (the desktop app, the Python API): gmsh-wasm writes binary MSH 4.1 with 4-byte size_t"
+}

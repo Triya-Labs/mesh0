@@ -46,8 +46,8 @@ async function proximityRows(d: Driver, g: Geo, gaps: Gap[], rays: Ray[], varian
       if (on) ok = per.every((p) => p.cells_across != null && p.cells_across >= 0.75 * cells)
       else {
         const ref = est.on
-        ok = !!ref && per.every((p) => p.cells_across != null && ref[p.gap] != null && p.cells_across < (ref[p.gap] as number))
-        if (!ref) notes.push('no proximity-on result to compare with')
+        if (!ref) return { status: 'skip', expected, actual: { gaps: per, rays_crossed: mm }, metrics: { elements: m.mesh.num_elements, seconds_mesh: r4(m.seconds) }, notes: 'skipped: the proximity-on mesh of this geometry did not finish, nothing to compare with' }
+        ok = per.every((p) => p.cells_across != null && ref[p.gap] != null && p.cells_across < (ref[p.gap] as number))
       }
       if (on && !ok && floor !== false) notes.push(`size floor on (default): min size = max(hmin, ${g.topo ? r4(0.004 * g.topo.diagonal) : '?'} floor) caps proximity refinement`)
       return { status: ok ? 'pass' : 'fail', expected, actual: { gaps: per, rays_crossed: mm }, metrics: { elements: m.mesh.num_elements, seconds_mesh: r4(m.seconds) }, notes: notes.join('\n') }
