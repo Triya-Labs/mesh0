@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import * as THREE from 'three'
+import { sectionPlane } from '../../lib/plane'
 import { useWorkspace } from '../../store/workspace'
 
 /** Refinement regions drawn as translucent volumes; the active one glows. */
@@ -52,16 +53,17 @@ export function ClipPlaneGizmo() {
   const clip = useWorkspace((s) => s.display.clip)
   const bbox = useWorkspace((s) => s.meshBuffers?.meta.bbox ?? s.topology?.bbox ?? null)
   if (!clip.enabled || !bbox) return null
-  const i = { x: 0, y: 1, z: 2 }[clip.axis]
-  const pos = bbox[i] + (bbox[i + 3] - bbox[i]) * clip.offset
-  const c = [(bbox[0] + bbox[3]) / 2, (bbox[1] + bbox[4]) / 2, (bbox[2] + bbox[5]) / 2]
+  const { point: c, normal: n } = sectionPlane(clip, bbox)
+  // the plane through the point, turned from +z onto the normal, large enough to cover the model
+  const diag = Math.hypot(bbox[3] - bbox[0], bbox[4] - bbox[1], bbox[5] - bbox[2]) * 1.15
+  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(n[0], n[1], n[2]))
   const size = [bbox[3] - bbox[0], bbox[4] - bbox[1], bbox[5] - bbox[2]].map((v) => v * 1.15)
-  c[i] = pos
+  const axisAligned = clip.axis !== 'custom'
+  const w = axisAligned ? (clip.axis === 'x' ? size[2] : size[0]) : diag
+  const h = axisAligned ? (clip.axis === 'y' ? size[2] : size[1]) : diag
   const rot: [number, number, number] = clip.axis === 'x' ? [0, Math.PI / 2, 0] : clip.axis === 'y' ? [Math.PI / 2, 0, 0] : [0, 0, 0]
-  const w = clip.axis === 'x' ? size[2] : size[0]
-  const h = clip.axis === 'y' ? size[2] : size[1]
   return (
-    <mesh position={[c[0], c[1], c[2]]} rotation={rot} renderOrder={5}>
+    <mesh position={[c[0], c[1], c[2]]} {...(axisAligned ? { rotation: rot } : { quaternion: q })} renderOrder={5}>
       <planeGeometry args={[w, h]} />
       <meshBasicMaterial color="#22d3ee" transparent opacity={0.06} side={THREE.DoubleSide} depthWrite={false} />
       <lineSegments>

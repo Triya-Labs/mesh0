@@ -98,7 +98,8 @@ async function ingestGeometry(p: Project, bytes: Uint8Array, filename: string, h
   // the topology the current references were made against, to re-attach them once the new geometry is ready
   const oldTopo = (await db.get<GeometryTopology>('blobs', K.geo(p.id, 'topology'))) ?? null
   const previousFilename = p.geometry?.filename ?? ''
-  const hash = await geometryHash(bytes, healing)
+  const operations = p.mesh_settings.operations ?? []
+  const hash = await geometryHash(bytes, healing, operations)
   const job = manager.newJob(p.id, 'geometry', 1)
   // mark the geometry as processing first: from here on no mesh or estimate can start on the outputs deleted below
   await updateProject(p.id, (proj) => {
@@ -107,7 +108,7 @@ async function ingestGeometry(p: Project, bytes: Uint8Array, filename: string, h
   })
   await Promise.all((['topology', 'tess'] as const).map((n) => db.del('blobs', K.geo(p.id, n))))
   await db.put('blobs', K.geo(p.id, 'source'), bytes.slice().buffer)
-  const req: EngineRequest = { kind: 'geometry', filename, source: bytes, healing }
+  const req: EngineRequest = { kind: 'geometry', filename, source: bytes, healing, operations }
   manager.start(job, req, async (j, result, status) => {
     const cur = await db.get<Project>('docs', K.project(p.id))
     if (!cur?.geometry || cur.geometry.job_id !== j.id) return // superseded by a newer upload or deleted
@@ -246,7 +247,7 @@ export const localApi: Api = {
     const job = manager.newJob(id, 'export' as Job['kind'], 1)
     try {
       return await new Promise<Measurement>((resolve, reject) => {
-        manager.start(job, { kind: 'measure', filename: p.geometry!.filename, source, healing: healingWithDefaults(topo.healing_applied), a, b }, (j, result, status) => {
+        manager.start(job, { kind: 'measure', filename: p.geometry!.filename, source, healing: healingWithDefaults(topo.healing_applied), a, b, operations: p.mesh_settings.operations ?? [] }, (j, result, status) => {
           if (status === 'succeeded' && result?.kind === 'measure') resolve(result.measurement)
           else reject(new ApiError(status === 'failed' && /No entity/.test(j.error ?? '') ? 400 : 500, `Measurement ${status === 'cancelled' ? 'was cancelled' : 'failed'}${j.error ? `: ${j.error}` : ''}`))
         })

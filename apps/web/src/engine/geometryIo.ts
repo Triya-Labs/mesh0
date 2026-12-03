@@ -1,7 +1,8 @@
 /** Shared geometry import + healing so that the topology analysis and the meshing job see the exact same
  * entity tags (twin of services/mesher/mesh0_mesher/worker/geometry_io.py). */
-import type { HealingSettings } from '../lib/types.ts'
+import type { HealingSettings, OperationStatus, SplitOperation } from '../lib/types.ts'
 import { bbox, entities, flatten, mass, pairs as dimTagPairs, type DimTag, type Emitter, type Gmsh } from './gmsh.ts'
+import { applyOperations } from './operations.ts'
 
 export const CAD_FORMATS = ['.step', '.stp', '.iges', '.igs', '.brep', '.brp']
 export const MESH_FORMATS = ['.stl', '.obj', '.off', '.ply']
@@ -63,12 +64,13 @@ export type InterferencePair =
   | { kind: 'gap'; a: number; b: number; distance: number; point_a: number[]; point_b: number[] }
 export interface Interference { pairs: InterferencePair[]; bodies: Record<number, { full: Fingerprint; pieces: Fingerprint[] }> }
 
-export interface ImportNotes { format: string; warnings: string[]; source_kind: 'cad' | 'mesh'; fragmented?: boolean; classified_faces?: number; interference?: Interference }
+export interface ImportNotes { format: string; warnings: string[]; source_kind: 'cad' | 'mesh'; fragmented?: boolean; classified_faces?: number; interference?: Interference; operations: OperationStatus[] }
 
-/** Import CAD or mesh geometry (already written to `path` in gmsh's MEMFS) into the current model.
+/** Import CAD or mesh geometry (already written to `path` in gmsh's MEMFS) into the current model and replay the
+ * geometry operations; notes.operations holds one status per operation (see operations.ts).
  * detectInterfaces: check body pairs for overlaps, contacts and gaps before they are merged (notes.interference); the
  * checks leave the model and its entity tags exactly as without them. */
-export function loadGeometry(gmsh: Gmsh, path: string, healing: HealingSettings, emit: Emitter, detectInterfaces = false): ImportNotes {
+export function loadGeometry(gmsh: Gmsh, path: string, healing: HealingSettings, emit: Emitter, detectInterfaces = false, operations: SplitOperation[] = []): ImportNotes {
   const ext = detectFormat(path)
   applyHealingOptions(gmsh, healing)
   const declared = ext === '.step' || ext === '.stp' ? detectStepUnits(gmsh.FS.readFile(path) as Uint8Array) : null
@@ -76,7 +78,7 @@ export function loadGeometry(gmsh: Gmsh, path: string, healing: HealingSettings,
   const units = healing.target_unit ?? 'mm'
   const notes: ImportNotes = {
     format: ext, warnings: [], source_kind: CAD_FORMATS.includes(ext) ? 'cad' : 'mesh',
-    declared_units: declared, source_unit: source, units, scale,
+    declared_units: declared, source_unit: source, units, scale, operations: [],
   }
   const scaled = Math.abs(scale - 1) > 1e-12
 
@@ -105,6 +107,8 @@ export function loadGeometry(gmsh: Gmsh, path: string, healing: HealingSettings,
       gmsh.model.occ.removeAllDuplicates()
       gmsh.model.occ.synchronize()
     }
+    // before the conformal fragment, which then makes the new interfaces shared with touching bodies
+    if (operations.length) notes.operations = applyOperations(gmsh, operations, (t, l) => emit.log(t, l), scale)
     const vols = entities(gmsh, 3)
     if (vols.length === 0 && entities(gmsh, 2).length) {
       notes.warnings.push('No solid bodies found; geometry imported as surfaces (shell). Volume meshing is unavailable unless the surfaces form a closed shell.')
@@ -142,6 +146,7 @@ export function loadGeometry(gmsh: Gmsh, path: string, healing: HealingSettings,
       gmsh.model.geo.synchronize()
     }
     notes.classified_faces = surfaces.length
+    notes.operations = operations.map((o) => ({ id: o.id ?? '', status: 'unsupported', body_tag: null, candidates: [], pieces: [], message: 'Geometry operations need CAD input (STEP, IGES, BREP).' }))
   }
   return notes
 }

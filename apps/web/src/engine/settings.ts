@@ -1,6 +1,6 @@
 /** Fill partial settings with the defaults of services/mesher/mesh0_mesher/models.py (pydantic does this server-side). */
 import { DEFAULT_GLOBAL, DEFAULT_HEALING, uid } from '../lib/types.ts'
-import type { BodyName, HealingSettings, InflationControl, MeshSettings, NamedSelection, RefinementRegion, SizingControl, VirtualTopology } from '../lib/types.ts'
+import type { BodyName, HealingSettings, SplitOperation, InflationControl, MeshSettings, NamedSelection, RefinementRegion, SizingControl, VirtualTopology } from '../lib/types.ts'
 
 type Partial2<T> = { [K in keyof T]?: T[K] extends (infer U)[] ? Partial<U>[] : T[K] extends object ? Partial<T[K]> : T[K] }
 export type MeshSettingsInput = Partial2<MeshSettings>
@@ -26,5 +26,8 @@ export function withDefaults(s: MeshSettingsInput = {}): MeshSettings {
     virtual_topology: (s.virtual_topology ?? []).map((c): VirtualTopology => ({ id: uid('vt'), name: 'Virtual face', dim: 2, tags: [], ...c })),
     bodies: s.bodies ?? [],
     body_names: (s.body_names ?? []) as BodyName[],
+    operations: ((s.operations ?? []) as Partial<SplitOperation>[]).map((o): SplitOperation => ({
+      id: uid('op'), name: 'Split', kind: 'split', enabled: true, body: { dim: 3, tag: -1 }, point: [0, 0, 0], normal: [0, 0, 1], keep: 'both', scale: 1, outdated: false, ...o,
+    })),
   }
 }

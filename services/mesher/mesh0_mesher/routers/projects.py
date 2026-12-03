@@ -131,7 +131,8 @@ def _ingest_geometry(p: Project, src: Path, filename: str, healing: HealingSetti
     gdir.mkdir(parents=True, exist_ok=True)
     dest = gdir / f"source{fmt}"
     shutil.copyfile(src, dest)
-    ghash = geometry_hash(dest.read_bytes(), healing.model_dump())
+    operations = [o.model_dump() for o in p.mesh_settings.operations]
+    ghash = geometry_hash(dest.read_bytes(), healing.model_dump(), operations)
     job = Job(project_id=p.id, kind="geometry", cpu_cores=2)
     manager.create(job)
     work_dir = store.jobs_dir(p.id) / job.id / "out"
@@ -165,7 +166,7 @@ def _ingest_geometry(p: Project, src: Path, filename: str, healing: HealingSetti
         shutil.rmtree(work_dir, ignore_errors=True)
 
     manager.start(job, "mesh0_mesher.worker.geometry_worker", store.jobs_dir(p.id) / job.id,
-                  {"source_path": str(dest), "filename": filename, "healing": healing.model_dump(), "out_dir": str(work_dir), "threads": 2}, done)
+                  {"source_path": str(dest), "filename": filename, "healing": healing.model_dump(), "operations": operations, "out_dir": str(work_dir), "threads": 2}, done)
     return job
 
 
@@ -271,7 +272,8 @@ def measure(pid: str, req: MeasureRequest) -> Measurement:
     job_dir.mkdir(parents=True, exist_ok=True)
     try:
         (job_dir / "input.json").write_text(json.dumps({"source_path": str(src), "filename": p.geometry.filename,
-                                                        "healing": healing or p.mesh_settings.healing.model_dump(), "a": req.a.model_dump(), "b": req.b.model_dump()}))
+                                                        "healing": healing or p.mesh_settings.healing.model_dump(), "a": req.a.model_dump(), "b": req.b.model_dump(),
+                                                        "operations": [o.model_dump() for o in p.mesh_settings.operations]}))
         try:
             proc = subprocess.run([sys.executable, "-m", "mesh0_mesher.worker.measure_worker", str(job_dir)], capture_output=True, text=True,
                                   cwd=str(Path(__file__).resolve().parents[2]), timeout=MEASURE_TIMEOUT_S)

@@ -1,6 +1,6 @@
 /** Measure job: minimum distance and angle between two entities (twin of worker/measure_worker.py). Re-imports the
  * geometry with the same deterministic sequence as the geometry job, so the tags are the topology's. */
-import type { EntityRef, HealingSettings, Measurement } from '../lib/types.ts'
+import type { EntityRef, HealingSettings, Measurement, SplitOperation } from '../lib/types.ts'
 import { entities, silentEmitter, type Gmsh } from './gmsh.ts'
 import { initGmsh, loadGeometry } from './geometryIo.ts'
 import { writeSource } from './geometry.ts'
@@ -38,13 +38,13 @@ export function measure(gmsh: Gmsh, a: EntityRef, b: EntityRef): Measurement {
   return { a, b, distance: d.distance, point_a: pa, point_b: pb, angle_deg: angle }
 }
 
-export interface MeasureInput { filename: string; source: Uint8Array; healing: HealingSettings; a: EntityRef; b: EntityRef }
+export interface MeasureInput { filename: string; source: Uint8Array; healing: HealingSettings; a: EntityRef; b: EntityRef; operations?: SplitOperation[] }
 
 export function runMeasure(gmsh: Gmsh, input: MeasureInput): Measurement {
   initGmsh(gmsh, 1)
   try {
     gmsh.model.add('measure')
-    loadGeometry(gmsh, writeSource(gmsh, input.filename, input.source), input.healing, silentEmitter)
+    loadGeometry(gmsh, writeSource(gmsh, input.filename, input.source), input.healing, silentEmitter, false, input.operations ?? [])
     return measure(gmsh, input.a, input.b)
   } finally {
     try { gmsh.finalize() } catch { /* already finalised */ }

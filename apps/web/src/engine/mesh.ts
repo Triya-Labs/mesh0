@@ -344,7 +344,7 @@ function run(gmsh: Gmsh, input: MeshInput, settingsIn: MeshSettings, warnings: s
   gmsh.model.add('mesh')
   emit.progress(2, 'import', `Importing ${input.filename}`)
   const path = writeSource(gmsh, input.filename, input.source)
-  const notes = loadGeometry(gmsh, path, settings.healing, emit)
+  const notes = loadGeometry(gmsh, path, settings.healing, emit, false, settings.operations ?? [])
   warnings.push(...notes.warnings)
   const { bbox: box, diag } = modelBbox(gmsh)
 

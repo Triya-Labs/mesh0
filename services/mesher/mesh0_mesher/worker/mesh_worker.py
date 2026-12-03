@@ -354,7 +354,7 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     gs = settings.global_settings
     gmsh.model.add("mesh")
     ipc.progress(2, "import", f"Importing {inp['filename']}")
-    notes = load_geometry(inp["source_path"], settings.healing)
+    notes = load_geometry(inp["source_path"], settings.healing, operations=[o.model_dump() for o in settings.operations])
     warnings += notes.get("warnings", [])
     bbox, diag = model_bbox()
 

@@ -57,7 +57,8 @@ def main(job_dir: str) -> None:
     init_gmsh(threads=1)
     try:
         gmsh.model.add("measure")
-        load_geometry(inp["source_path"], HealingSettings.model_validate(inp.get("healing", {})), log=lambda *a, **k: None)
+        load_geometry(inp["source_path"], HealingSettings.model_validate(inp.get("healing", {})), log=lambda *a, **k: None,
+                      operations=inp.get("operations") or [])
         ipc.result(measurement=measure(inp["a"], inp["b"]))
     except Exception as e:
         ipc.error(f"{type(e).__name__}: {e}", traceback=traceback.format_exc())

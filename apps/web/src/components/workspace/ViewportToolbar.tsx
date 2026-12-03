@@ -46,9 +46,16 @@ export function ViewportToolbar() {
       {display.clip.enabled && (
         <div className="absolute top-14 left-1/2 -translate-x-1/2 glass rounded-lg border border-line-2 px-3 py-2 flex items-center gap-3 shadow-lg w-[420px]">
           <Scissors size={13} className="text-accent" />
-          <Segmented size="sm" value={display.clip.axis} onChange={(v) => setClip({ axis: v })} options={[{ value: 'x', label: 'X' }, { value: 'y', label: 'Y' }, { value: 'z', label: 'Z' }]} />
-          <Slider className="flex-1" value={display.clip.offset} onChange={(v) => setClip({ offset: v })} min={0.001} max={0.999} step={0.001} />
-          <span className="mono text-[11px] text-fg-3 w-10 text-right">{Math.round(display.clip.offset * 100)}%</span>
+          <Segmented size="sm" value={display.clip.axis} onChange={(v) => setClip({ axis: v })} options={[{ value: 'x', label: 'X' }, { value: 'y', label: 'Y' }, { value: 'z', label: 'Z' },
+            { value: 'custom', label: 'Plane', title: 'Point and normal (set from a split operation)', disabled: !display.clip.point }]} />
+          {display.clip.axis === 'custom' ? (
+            <span className="flex-1 mono text-[11px] text-fg-3 truncate">n = ({(display.clip.normal ?? []).map((v) => v.toFixed(2)).join(', ')})</span>
+          ) : (
+            <>
+              <Slider className="flex-1" value={display.clip.offset} onChange={(v) => setClip({ offset: v })} min={0.001} max={0.999} step={0.001} />
+              <span className="mono text-[11px] text-fg-3 w-10 text-right">{Math.round(display.clip.offset * 100)}%</span>
+            </>
+          )}
           <Tooltip label="Flip side"><button className="icon-btn" onClick={() => setClip({ flip: !display.clip.flip })}><FlipHorizontal2 size={13} /></button></Tooltip>
         </div>
       )}

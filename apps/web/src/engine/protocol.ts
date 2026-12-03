@@ -1,13 +1,13 @@
 /** Messages between the page (local/jobs.ts) and the engine worker (engine/worker.ts). */
-import type { EntityRef, HealingSettings, Measurement, MeshSettings } from '../lib/types.ts'
+import type { EntityRef, HealingSettings, Measurement, MeshSettings, SplitOperation } from '../lib/types.ts'
 import type { GeometryOutput } from './geometry.ts'
 import type { ExportFormat, MeshResultSummary, RawEstimate } from './mesh.ts'
 
 export type EngineRequest =
-  | { kind: 'geometry'; filename: string; source: Uint8Array; healing: HealingSettings }
+  | { kind: 'geometry'; filename: string; source: Uint8Array; healing: HealingSettings; operations?: SplitOperation[] }
   | { kind: 'mesh' | 'estimate'; filename: string; source: Uint8Array; settings: MeshSettings; bodyNames: Record<number, string>; meshName: string; units: string }
   | { kind: 'export'; msh: Uint8Array; format: Exclude<ExportFormat, 'inp' | 'msh'> }
-  | { kind: 'measure'; filename: string; source: Uint8Array; healing: HealingSettings; a: EntityRef; b: EntityRef }
+  | { kind: 'measure'; filename: string; source: Uint8Array; healing: HealingSettings; a: EntityRef; b: EntityRef; operations?: SplitOperation[] }
 
 export type EngineResult =
   | { kind: 'geometry'; output: GeometryOutput; seconds: number }

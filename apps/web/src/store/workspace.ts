@@ -3,11 +3,12 @@ import { create } from 'zustand'
 import { api, isLocal } from '../lib/api'
 import { fmtDuration } from '../lib/format'
 import { parseM0B, type MeshBuffers, type Tessellation } from '../lib/m0b'
-import { withFingerprints } from '../engine/remap'
+import { fingerprintOf, withFingerprints } from '../engine/remap'
+import { sectionPlane } from '../lib/plane'
 import {
   DEFAULT_SETTINGS, uid,
   type EntityRef, type Estimate, type GeometryTopology, type GlobalMeshSettings, type HealingSettings, type InflationControl, type Job, type MappingReport,
-  type MeshSettings, type MeshSummary, type NamedSelection, type PricingRates, type Account, type Project, type RefinementRegion, type SizingControl,
+  type MeshSettings, type MeshSummary, type NamedSelection, type SplitOperation, type PricingRates, type Account, type Project, type RefinementRegion, type SizingControl,
 } from '../lib/types'
 
 export type SelectionMode = 'body' | 'face' | 'edge' | 'vertex'
@@ -23,9 +24,10 @@ export type InspectorTarget =
   | { kind: 'region'; id: string }
   | { kind: 'selection'; id: string }
   | { kind: 'mesh'; id: string }
+  | { kind: 'operation'; id: string }
 
 export type DockTab = 'log' | 'statistics' | 'quality' | 'issues'
-export type ClipAxis = 'x' | 'y' | 'z'
+export type ClipAxis = 'x' | 'y' | 'z' | 'custom'
 
 export interface DisplayState {
   mode: 'geometry' | 'mesh'
@@ -36,7 +38,7 @@ export interface DisplayState {
   showGrid: boolean
   qualityMetric: string | null
   showWorst: boolean
-  clip: { enabled: boolean; axis: ClipAxis; offset: number; flip: boolean }
+  clip: { enabled: boolean; axis: ClipAxis; offset: number; flip: boolean; point?: number[] | null; normal?: number[] | null }
   hiddenBodies: number[]
 }
 
@@ -119,6 +121,14 @@ interface WorkspaceState {
   dismissUnresolved(kind: 'sizing' | 'inflation' | 'selection', id: string): void
   renameBody(tag: number, name: string): void
   setRenamingBody(tag: number | null): void
+  /** add a split of the body by the section plane (or its mid-plane); not applied until applyOperations() */
+  addSplit(bodyTag: number): string
+  updateOperation(id: string, p: Partial<SplitOperation>): void
+  removeOperation(id: string): void
+  /** save the operations and rebuild the geometry with them */
+  applyOperations(): Promise<void>
+  /** the operations the current geometry was built with (JSON), to tell pending edits apart */
+  appliedOperations: string
   showMapping(r: MappingReport | null): void
   assignSelectionTo(kind: 'sizing' | 'inflation' | 'selection', id: string, replace?: boolean): void
   saveSettings(): Promise<void>
@@ -183,6 +193,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   toasts: [],
   mappingReport: null,
   renamingBody: null,
+  appliedOperations: '[]',
 
   async openProject(id) {
     // tear down previous watchers and any pending autosave of the previous project
@@ -195,7 +206,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     })
     const project = await api.project(id)
     if (get().projectId !== id) return // the user moved on to another project meanwhile
-    set({ project, settings: project.mesh_settings })
+    set({ project, settings: project.mesh_settings, appliedOperations: opsKey(project.mesh_settings) })
     void api.pricing().then((p) => set({ pricing: p })).catch(() => undefined)
     void api.account().then((a) => set({ account: a })).catch(() => undefined)
     const jobs = await api.jobs(id).catch(() => [] as Job[])
@@ -230,6 +241,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       if (get().projectId !== id) return
       const tessellation = parseM0B(buf) as Tessellation
       set({ topology, tessellation, geometryLoading: false, estimateStale: true })
+      // operations saved but never applied (e.g. the page was reloaded before Apply) are still pending
+      const ids = (l: { id: string }[] | undefined) => (l ?? []).map((o) => o.id).join()
+      if (ids(get().settings.operations) !== ids(topology.operations)) set({ appliedOperations: '' })
       get().focus(topology.bbox)
       if (get().inspector.kind === 'project') set({ inspector: { kind: 'geometry' } })
     } catch (e) {
@@ -390,6 +404,34 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
   showMapping(r) { set({ mappingReport: r }) },
   setRenamingBody(tag) { set({ renamingBody: tag }) },
+  addSplit(bodyTag) {
+    const { topology, display, settings } = get()
+    const b = topology?.bodies.find((x) => x.tag === bodyTag)
+    const bb = b?.bbox ?? topology?.bbox ?? [0, 0, 0, 1, 1, 1]
+    // the section plane when it is on, else the body's mid-plane across its longest side
+    let plane = display.clip.enabled && topology ? sectionPlane(display.clip, topology.bbox) : null
+    if (!plane) {
+      const ext = [bb[3] - bb[0], bb[4] - bb[1], bb[5] - bb[2]]
+      const i = ext.indexOf(Math.max(...ext))
+      plane = { point: [(bb[0] + bb[3]) / 2, (bb[1] + bb[4]) / 2, (bb[2] + bb[5]) / 2], normal: [0, 1, 2].map((k) => (k === i ? 1 : 0)) }
+    }
+    const op: SplitOperation = {
+      id: uid('op'), name: `Split ${(settings.operations ?? []).length + 1}`, kind: 'split', enabled: true,
+      body: { dim: 3, tag: bodyTag, fingerprint: topology ? fingerprintOf(topology, 3, bodyTag) : null },
+      point: plane.point.map(round6), normal: plane.normal.map(round6), keep: 'both', scale: topology?.scale_applied ?? 1, outdated: false,
+    }
+    mutateSettings(set, get, (s) => ({ ...s, operations: [...(s.operations ?? []), op] }))
+    set({ inspector: { kind: 'operation', id: op.id } })
+    return op.id
+  },
+  updateOperation(id, p) { mutateSettings(set, get, (s) => ({ ...s, operations: (s.operations ?? []).map((o) => (o.id === id ? { ...o, ...p } : o)) })) },
+  removeOperation(id) {
+    mutateSettings(set, get, (s) => ({ ...s, operations: (s.operations ?? []).filter((o) => o.id !== id) }))
+    set({ inspector: { kind: 'geometry' } })
+  },
+  async applyOperations() {
+    await get().reprocess(get().settings.healing)
+  },
   async saveSettings() {
     const { projectId, settings } = get()
     if (!projectId) return
@@ -403,7 +445,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   async runEstimate() {
     const { projectId, settings, settingsRevision } = get()
-    if (!projectId) return
+    if (!projectId || operationsPending(get())) return
     try {
       const job = await api.estimate(projectId, settings)
       set({ estimateJobId: job.id })
@@ -417,6 +459,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const { projectId, settings, meshes } = get()
     if (!projectId) return
     if (isBusy(get())) { get().toast({ kind: 'warning', title: 'A job is already running', detail: 'Wait for it to finish or cancel it first.' }); return }
+    if (operationsPending(get())) { get().toast({ kind: 'warning', title: 'Apply the geometry operations first', detail: 'The split operations changed since the geometry was built.' }); return }
     await get().saveSettings()
     try {
       const job = await api.createMesh(projectId, name ?? `Mesh ${meshes.length + 1}`, settings)
@@ -447,7 +490,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
           const p = get().project
           if (j.status === 'succeeded' && p && !get().settingsDirty) {
             // the controls were re-attached to the new entity tags by the service: take its settings
-            set({ settings: p.mesh_settings, settingsRevision: get().settingsRevision + 1, estimateStale: true })
+            set({ settings: p.mesh_settings, settingsRevision: get().settingsRevision + 1, estimateStale: true, appliedOperations: opsKey(p.mesh_settings) })
             const m = p.geometry?.mapping
             if (m && m.job_id === j.id) set({ mappingReport: m })
           }
@@ -531,6 +574,15 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 }))
 
 function round3(v: number) { return Number(v.toPrecision(3)) }
+function round6(v: number) { return Math.abs(v) < 1e-12 ? 0 : Number(v.toPrecision(6)) }
+
+/** The parts of the operations that change the geometry (not the outdated flag or the resolved tag). */
+function opsKey(s: MeshSettings): string {
+  return JSON.stringify((s.operations ?? []).map((o) => [o.id, o.enabled, o.keep, o.point, o.normal, o.body.fingerprint ?? o.body.tag]))
+}
+
+/** True when the operations were edited since the geometry was built with them. */
+export const operationsPending = (s: Pick<WorkspaceState, 'settings' | 'appliedOperations'>): boolean => opsKey(s.settings) !== s.appliedOperations
 
 function mutateSettings(
   set: (p: Partial<WorkspaceState>) => void,

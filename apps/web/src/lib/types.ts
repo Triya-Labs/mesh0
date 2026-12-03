@@ -88,6 +88,27 @@ export interface GeometryTopology {
   stats: Record<string, number | string | boolean>
   suggested: { max_size: number; min_size: number; curvature_normal_angle: number; growth_rate: number; estimated_elements_default: number }
   warnings: string[]
+  /** status of each replayed geometry operation */
+  operations?: OperationStatus[]
+}
+
+export interface OperationStatus { id: string; status: string; body_tag: number | null; candidates: number[]; pieces: number[]; message: string }
+
+/** Split a body with a plane (engine/operations.ts). Replayed after every import, in list order. */
+export interface SplitOperation {
+  id: string
+  name: string
+  kind: 'split'
+  enabled: boolean
+  /** the body as it was when the split was defined (tag + fingerprint) */
+  body: EntityRef
+  point: number[]
+  normal: number[]
+  /** positive = the side the normal points to */
+  keep: 'both' | 'positive' | 'negative'
+  /** scale_applied of the geometry the split was defined on (point and body follow unit changes) */
+  scale?: number
+  outdated?: boolean
 }
 
 export type ElementType = 'tetrahedral' | 'hexahedral' | 'surface_tri' | 'surface_quad'
@@ -176,6 +197,8 @@ export interface MeshSettings {
   virtual_topology: VirtualTopology[]
   bodies: number[]
   body_names?: BodyName[]
+  /** geometry operations (split by plane), replayed after every import */
+  operations?: SplitOperation[]
 }
 
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
@@ -260,7 +283,7 @@ export interface GeometryState {
 
 export type MappingStatus = 'kept' | 'remapped' | 'unmatched' | 'ambiguous'
 export interface MappingItem {
-  owner_kind: 'sizing' | 'inflation' | 'selection' | 'virtual' | 'bodies' | 'body_name'
+  owner_kind: 'sizing' | 'inflation' | 'selection' | 'virtual' | 'bodies' | 'body_name' | 'operation'
   owner_id: string
   owner_name: string
   dim: number
@@ -396,6 +419,7 @@ export const DEFAULT_SETTINGS: MeshSettings = {
   virtual_topology: [],
   bodies: [],
   body_names: [],
+  operations: [],
 }
 
 export function uid(prefix: string): string {
