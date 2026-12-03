@@ -141,6 +141,8 @@ export interface GlobalMeshSettings {
   smoothing_steps: number
   threads: number
   extend_size_from_boundary: boolean
+  /** min size = max(min size, defeaturing threshold); local controls may still go below it */
+  size_floor_from_defeature?: boolean
   quad_recombine_surface: boolean
 }
 
@@ -403,6 +405,7 @@ export const DEFAULT_GLOBAL: GlobalMeshSettings = {
   smoothing_steps: 1,
   threads: 4,
   extend_size_from_boundary: true,
+  size_floor_from_defeature: true,
   quad_recombine_surface: false,
 }
 

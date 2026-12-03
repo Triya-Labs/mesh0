@@ -379,6 +379,8 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         warnings.append("Quad surface recombination is ignored for volume meshes: it would create pyramid elements that CalculiX cannot read.")
     face_tags, edge_tags, vol_tags, vertex_tags = _entity_sets()
     ipc.log(f"Global size: max {sizes['hmax']:.4g}, min {sizes['hmin']:.4g} (model diagonal {diag:.4g})")
+    if sizes["floor"] is not None and abs(sizes["hmin"] - sizes["floor"]) <= sizes["floor"] * 1e-9:
+        ipc.log(f"Minimum size raised to the small-feature threshold {sizes['floor']:.4g}: features below it are not resolved")
     if sizes["effective_min"] < sizes["hmin"]:
         ipc.log(f"Minimum size lowered to {sizes['effective_min']:.4g} so that local controls are honoured")
     # stale references after a re-import are reported before any money is spent

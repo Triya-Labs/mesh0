@@ -207,6 +207,9 @@ class GlobalMeshSettings(BaseModel):
     smoothing_steps: int = Field(default=1, ge=0, le=20)
     threads: int = Field(default=4, ge=1, le=64)
     extend_size_from_boundary: bool = True
+    # small-feature size floor: min size = max(min size, healing.small_feature_fraction x diagonal) so gmsh does
+    # not resolve features below the defeaturing threshold (explicit local controls still go below it)
+    size_floor_from_defeature: bool = True
     quad_recombine_surface: bool = False  # recombine surface triangles into quads (for surface meshes / hex)
 
 

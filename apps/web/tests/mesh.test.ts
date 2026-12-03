@@ -277,3 +277,38 @@ print(json.dumps(out))`, names) as Record<string, { pairs: ProximityPair[]; grou
     groups.forEach(([, size, gap], i) => assert.ok(Math.abs(size - py.groups[i][1]) < 1e-9 && Math.abs(gap - py.groups[i][2]) < 1e-6, name))
   }
 })
+
+function skinEdges(r: Mesh): number[] {
+  const { buffers: b } = buffers(r)
+  const out: number[] = []
+  for (let t = 0; t < b.skinTris.length; t += 3) {
+    for (let k = 0; k < 3; k++) {
+      const i = b.skinTris[t + k] * 3, j = b.skinTris[t + ((k + 1) % 3)] * 3
+      out.push(Math.hypot(b.nodes[i] - b.nodes[j], b.nodes[i + 1] - b.nodes[j + 1], b.nodes[i + 2] - b.nodes[j + 2]))
+    }
+  }
+  return out
+}
+
+test('small-feature size floor coarsens tiny features (and matches the Python worker)', { skip: PYTHON_SKIP }, async () => {
+  const off = await mesh('tiny_features', { global_settings: { element_order: 1, fineness: 0.3, size_floor_from_defeature: false } })
+  const settings: MeshSettingsInput = { global_settings: { element_order: 1, fineness: 0.3, threads: 1 } }
+  const on = await mesh('tiny_features', settings)
+  const so = off.summary.sizes, sn = on.summary.sizes
+  assert.equal(so.floor, null)
+  const bb = on.summary.bbox
+  const diag = Math.hypot(bb[3] - bb[0], bb[4] - bb[1], bb[5] - bb[2])
+  assert.ok(Math.abs(sn.floor! - 0.004 * diag) < 1e-6 * diag)
+  assert.equal(sn.hmin, Math.max(so.hmin, sn.floor!))
+  assert.ok(sn.hmin > so.hmin)
+  assert.ok(on.summary.num_elements < 0.95 * off.summary.num_elements, `${on.summary.num_elements} vs ${off.summary.num_elements}`)
+  const eo = skinEdges(off), en = skinEdges(on), lim = 0.7 * sn.floor!
+  assert.ok(en.filter((e) => e < lim).length / en.length < eo.filter((e) => e < lim).length / eo.length)
+  assert.ok(Math.min(...en) >= 0.15 * 0.99) // only the 0.15 mm step forces edges below the floor
+  const py = runPythonWorker('mesh_worker', {
+    source_path: join(SAMPLES, 'tiny_features.step'), filename: 'tiny_features.step', settings, mode: 'mesh', body_names: { 1: 'Main' }, mesh_name: 't',
+  })
+  const theirs = JSON.parse(readFileSync(join(py.out, 'summary.json'), 'utf8').replace(/\bNaN\b/g, 'null'))
+  assert.deepEqual(sn, theirs.sizes)
+  assert.ok(Math.abs(on.summary.num_elements - theirs.num_elements) / theirs.num_elements < 0.05, `${on.summary.num_elements} vs ${theirs.num_elements}`)
+})
