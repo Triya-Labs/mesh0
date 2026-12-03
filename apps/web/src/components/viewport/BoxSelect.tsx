@@ -60,6 +60,7 @@ export function useBoxSelect() {
     const ws = useWorkspace.getState()
     if (!ws.topology || !ws.tessellation || !(e.shiftKey || ws.boxMode)) return
     if (ws.display.mode === 'mesh' && !ws.display.transparent) return
+    if (ws.selectionMode === 'node') return // node mode picks single mesh nodes
     if ((e.target as HTMLElement).tagName !== 'CANVAS') return
     const box = e.currentTarget.getBoundingClientRect()
     start.current = { x: e.clientX - box.left, y: e.clientY - box.top, additive: e.shiftKey || e.ctrlKey || e.metaKey, host: e.currentTarget }
@@ -72,7 +73,7 @@ export function useBoxSelect() {
 function run(r: Rect, additive: boolean) {
   const ws = useWorkspace.getState()
   const cam = view.camera
-  if (!ws.topology || !ws.tessellation || !cam) return
+  if (!ws.topology || !ws.tessellation || !cam || ws.selectionMode === 'node') return
   cam.updateMatrixWorld()
   const v = new THREE.Vector3()
   const { width, height } = view.size

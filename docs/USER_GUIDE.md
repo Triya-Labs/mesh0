@@ -47,6 +47,9 @@ Press `?` (or the **?** button in the toolbar) for the full list of keyboard sho
   `Home` (or numpad `0`) for the isometric view; numpad `5` switches between perspective and orthographic.
   Without a number pad, use the views menu (compass button above the view cube), which also has the projection
   and render mode. Some browsers keep `Ctrl` + numpad for tab switching: the menu always works.
+* **Node mode** (`5`, or the crosshair in the selection filter, once a mesh is open): click the mesh to pick the
+  nearest node; the panel top-left shows its id (the same id as in the exported .inp deck) and coordinates.
+  Shift-click adds nodes; with two picked it shows the distance between them. `Esc` clears.
 * **Render modes**: shaded with edges, shaded, wireframe. `F6` or `W` cycles them; wireframe shows feature
   edges on the CAD model and element edges on a mesh.
 

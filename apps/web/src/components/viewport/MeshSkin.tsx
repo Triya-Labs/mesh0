@@ -1,4 +1,4 @@
-import { useFrame } from '@react-three/fiber'
+import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { makeLUT } from '../../lib/colormap'
@@ -7,8 +7,11 @@ import { useWorkspace, type DisplayState } from '../../store/workspace'
 import { COLORS, useClipPlane } from './CadModel'
 import { SKIN_FRAG, SKIN_VERT } from './shaders'
 import { inRange, metricFor } from '../../lib/gates'
+import { nearestNode } from '../../lib/nodes'
 
 const INTERIOR_CUT_LIMIT = 1_500_000
+const noRaycast = () => null
+const meshRaycast = THREE.Mesh.prototype.raycast
 
 interface CutResult { positions: Float32Array; bary: Float32Array; quality: Float32Array; elem: Uint32Array; kept: number }
 
@@ -95,7 +98,7 @@ export function MeshSkin({ mesh }: { mesh: MeshBuffers }) {
     g.computeBoundingSphere()
     return g
   }, [soup, cut])
-  useEffect(() => () => geometry.dispose(), [geometry])
+  useEffect(() => () => { geometry.disposeBoundsTree(); geometry.dispose() }, [geometry])
 
   const lut = useMemo(() => makeLUT('quality'), [])
   const material = useMemo(() => new THREE.ShaderMaterial({
@@ -123,5 +126,74 @@ export function MeshSkin({ mesh }: { mesh: MeshBuffers }) {
     if (clipPlane) u.clipPlane.value.copy(clipPlane)
   })
 
-  return <mesh geometry={geometry} material={material} frustumCulled={false} visible={display.mode === 'mesh'} />
+  // --- node picking (node mode) ----------------------------------------------------------
+  const nodeMode = useWorkspace((s) => s.selectionMode === 'node') && display.mode === 'mesh'
+  const picked = useWorkspace((s) => s.pickedNodes)
+  const pickNode = useWorkspace((s) => s.pickNode)
+  const [hoverPos, setHoverPos] = useState<[number, number, number] | null>(null)
+  const canvas = useThree((s) => s.gl.domElement)
+  const setCursor = (c: string) => { if (canvas.style.cursor !== c) canvas.style.cursor = c }
+  useEffect(() => {
+    // BVH only when picking: building it costs time and memory on large meshes
+    if (nodeMode && !geometry.boundsTree) geometry.computeBoundsTree()
+  }, [nodeMode, geometry])
+  const firstHit = (e: ThreeEvent<PointerEvent | MouseEvent>) => {
+    for (const hit of e.intersections) {
+      if (hit.object !== e.eventObject || hit.faceIndex == null) continue
+      const p = hit.point
+      if (clipPlane && !cut && p.x * clipPlane.x + p.y * clipPlane.y + p.z * clipPlane.z + clipPlane.w > 0) continue
+      return hit as THREE.Intersection & { faceIndex: number }
+    }
+    return null
+  }
+  /** corner of the hit triangle closest to the hit point (display position, no id) */
+  const nearestCorner = (hit: THREE.Intersection & { faceIndex: number }): [number, number, number] => {
+    const pos = geometry.getAttribute('position') as THREE.BufferAttribute
+    const n = nearestNode(pos.array, [hit.point.x, hit.point.y, hit.point.z], [hit.faceIndex * 3, hit.faceIndex * 3 + 1, hit.faceIndex * 3 + 2])!
+    return n.xyz
+  }
+  const onMove = (e: ThreeEvent<PointerEvent>) => {
+    if (!nodeMode) return
+    e.stopPropagation()
+    const hit = firstHit(e)
+    setHoverPos(hit ? nearestCorner(hit) : null)
+    setCursor(hit ? 'crosshair' : 'default')
+  }
+  const onClick = (e: ThreeEvent<MouseEvent>) => {
+    if (!nodeMode || e.delta > 4) return
+    e.stopPropagation()
+    const hit = firstHit(e)
+    const additive = e.nativeEvent.shiftKey || e.nativeEvent.ctrlKey || e.nativeEvent.metaKey
+    if (!hit) { pickNode(null, additive); return }
+    const nodes = mesh.buffers.nodes as Float32Array
+    const corner = nearestCorner(hit)
+    // the full skin soup keeps the skin's triangle order and so its node indices; a cut or isolated soup does not,
+    // so search all nodes there
+    const tris = mesh.buffers.skinTris as Uint32Array
+    const candidates = cut || isolate ? null : [tris[hit.faceIndex * 3], tris[hit.faceIndex * 3 + 1], tris[hit.faceIndex * 3 + 2]]
+    pickNode(nearestNode(nodes, corner, candidates), additive)
+  }
+  const markers = useMemo(() => {
+    const hp = nodeMode ? hoverPos : null
+    const pts = [...picked.map((p) => p.xyz), ...(hp ? [hp] : [])]
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(pts.flat()), 3))
+    const col = [...picked.map(() => [0.18, 0.83, 0.75]), ...(hp ? [[0.96, 0.69, 0.25]] : [])]
+    g.setAttribute('color', new THREE.BufferAttribute(Float32Array.from(col.flat()), 3))
+    return g
+  }, [picked, hoverPos, nodeMode])
+  useEffect(() => () => markers.dispose(), [markers])
+
+  return (
+    <group visible={display.mode === 'mesh'}>
+      <mesh geometry={geometry} material={material} frustumCulled={false}
+        onPointerMove={onMove} onPointerOut={() => { setHoverPos(null); if (nodeMode) setCursor('default') }} onClick={onClick}
+        raycast={nodeMode ? meshRaycast : noRaycast} />
+      {nodeMode && (picked.length > 0 || hoverPos) && (
+        <points geometry={markers} frustumCulled={false} renderOrder={10} raycast={noRaycast}>
+          <pointsMaterial size={9} sizeAttenuation={false} vertexColors depthTest={false} transparent />
+        </points>
+      )}
+    </group>
+  )
 }
