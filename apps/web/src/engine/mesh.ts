@@ -2,7 +2,7 @@
  * (twin of worker/mesh_worker.py). */
 import type { MeshGates, MeshSettings, QualityMetric, WorstElement } from '../lib/types.ts'
 import { pack, type PackBuffer } from './binary.ts'
-import { CCX_SUPPORTED, FACES, FAMILY, FaceTable, GMSH_TYPES, solverType, sortedKey, toAbaqus } from './elements.ts'
+import { CCX_SUPPORTED, FACES, FAMILY, FaceTable, GMSH_TYPES, PYRAMID_TYPES, WEDGE_QUADS, bilinearCentreEquation, diagonalRotation, faceCentreEquation, solverType, sortedKey, splitPyramidsCentre, splitPyramidsQuadratic, toAbaqus, unsupportedTypes } from './elements.ts'
 import { bbox, boundary, entities, flatten, mass, tagsOf, uniqueAbsTags, type DimTag, type Emitter, type Gmsh } from './gmsh.ts'
 import { errorText, initGmsh, loadGeometry, modelBbox } from './geometryIo.ts'
 import { writeSource } from './geometry.ts'
@@ -22,6 +22,93 @@ export const SLIVER_GAMMA = 0.01
 
 /** The 3D mesher failed (or left slivers); gmsh's internal state must be rebuilt before another attempt. */
 export class VolumeMeshError extends Error {}
+
+/** Volumes that carry no 3D elements after a volume mesh (open shell, failed boundary recovery, Frontal giving up). */
+export function emptyVolumes(gmsh: Gmsh): number[] {
+  return tagsOf(gmsh, 3).filter((v) => gmsh.model.mesh.getElements(3, v).elementTypes.length === 0)
+}
+
+/** Replace every pyramid in the gmsh mesh by tets (twin of mesh_worker._split_pyramids_in_model). CalculiX has no
+ * pyramid; a deck without them has holes. Works on the model itself so that quality, viewer buffers, per-body sets and
+ * the .msh all see the same elements. Linear: 4 tets around a new node on the base centre; quadratic: 2 tet10s cut along
+ * one diagonal, with a mid-node on it (new, or the PYR14 base centre). New nodes are shared by the pyramids on the same
+ * base. Where the base is a prism's quad face, the new node is tied to that face by an *EQUATION (bilinear / serendipity
+ * centre value), so the deck stays conforming and passes the patch test. Returns the count and the equations (gmsh tags). */
+export function splitPyramidsInModel(gmsh: Gmsh, order: number, warnings: string[], emit: Emitter): { count: number; equations: [number, number][][] } {
+  const all = gmsh.model.mesh.getElements(3, -1)
+  let count = 0
+  all.elementTypes.forEach((et, k) => { if (PYRAMID_TYPES.has(et)) count += all.elementTags[k].length })
+  const equations: [number, number][][] = []
+  if (!count) return { count, equations }
+  const key = (ids: ArrayLike<number>) => Array.from(ids).sort((x, y) => x - y).join(',')
+  const prismQuads = new Set<string>()
+  for (const [wt, nn] of [[6, 6], [18, 15], [13, 18]]) {
+    const w = gmsh.model.mesh.getElementsByType(wt, -1).nodeTags
+    for (let e = 0; e * nn < w.length; e++) for (const q of WEDGE_QUADS) prismQuads.add(key(q.map((k) => w[e * nn + k])))
+  }
+  const { nodeTags, coord } = gmsh.model.mesh.getNodes(-1, -1, false, false)
+  const pos = new Map<number, number>()
+  nodeTags.forEach((t, i) => pos.set(t, i * 3))
+  const at = (n: number, d: number) => coord[pos.get(n)! + d]
+  let next = gmsh.model.mesh.getMaxElementTag().maxTag + 1
+  let nextNode = gmsh.model.mesh.getMaxNodeTag().maxTag + 1
+  const newNodes = new Map<string, number>() // sorted base corners -> node added on that base
+  const tied = new Set<number>()
+  for (const v of tagsOf(gmsh, 3)) {
+    const els = gmsh.model.mesh.getElements(3, v)
+    els.elementTypes.forEach((et, k) => {
+      if (!PYRAMID_TYPES.has(et)) return
+      const nn = GMSH_TYPES[et][2]
+      const conn = els.nodeTags[k]
+      const E = conn.length / nn
+      const extra: number[] = new Array(E)
+      const addTags: number[] = []
+      const addXyz: number[] = []
+      for (let e = 0; e < E; e++) {
+        const s = e * nn
+        if (et === 14) { extra[e] = conn[s + 13]; continue } // PYR14: the base centre is the diagonal mid-node
+        const kb = key([conn[s], conn[s + 1], conn[s + 2], conn[s + 3]])
+        if (!newNodes.has(kb)) {
+          newNodes.set(kb, nextNode)
+          addTags.push(nextNode++)
+          if (et === 7) for (let d = 0; d < 3; d++) addXyz.push((at(conn[s], d) + at(conn[s + 1], d) + at(conn[s + 2], d) + at(conn[s + 3], d)) / 4)
+          else {
+            const r = diagonalRotation(conn, s)
+            for (let d = 0; d < 3; d++) addXyz.push((at(conn[s + r], d) + at(conn[s + r + 2], d)) / 2)
+          }
+        }
+        extra[e] = newNodes.get(kb)!
+      }
+      if (addTags.length) gmsh.model.mesh.addNodes(3, v, addTags, addXyz)
+      let tets: number[]
+      let tetType = 4
+      if (et === 7) {
+        tets = splitPyramidsCentre(conn, extra)
+        for (let e = 0; e < E; e++) {
+          const b = Array.from(conn.slice(e * 5, e * 5 + 4))
+          if (prismQuads.has(key(b)) && !tied.has(extra[e])) { tied.add(extra[e]); equations.push(bilinearCentreEquation(extra[e], b)) }
+        }
+      } else {
+        tetType = 11
+        const sp = splitPyramidsQuadratic(conn, nn, extra)
+        tets = sp.tets
+        sp.base.forEach((b, e) => {
+          if (prismQuads.has(key(b)) && !tied.has(extra[e])) { tied.add(extra[e]); equations.push(faceCentreEquation(extra[e], b, sp.mids[e])) }
+        })
+      }
+      gmsh.model.mesh.removeElements(3, v, Array.from(els.elementTags[k]))
+      const n = tets.length / (tetType === 4 ? 4 : 10)
+      const tags = Array.from({ length: n }, (_, i) => next + i)
+      next += n
+      gmsh.model.mesh.addElementsByType(v, tetType, tags, tets)
+    })
+  }
+  const per = order === 1 ? 4 : 2
+  warnings.push(`${count} pyramid element(s) from the inflation layers were split into ${per} tetrahedra each (CalculiX has no pyramid element).` +
+    (equations.length ? ` ${equations.length} node(s) added on pyramid bases are tied to the neighbouring prism faces (*EQUATION) to keep the mesh conforming.` : ''))
+  emit.log(`Split ${count} pyramid(s) into ${per * count} tetrahedra for CalculiX`)
+  return { count, equations }
+}
 
 export interface MeshInput {
   filename: string
@@ -492,17 +579,21 @@ function run(gmsh: Gmsh, input: MeshInput, settingsIn: MeshSettings, warnings: s
     if (wantVolume) throw new VolumeMeshError(errorText(e))
     throw e
   }
+  let pyramidEquations: [number, number][][] = []
+  if (wantVolume) {
+    // a volume without elements is a failed volume mesh, never a surface-only "success" (F-27)
+    const empty = emptyVolumes(gmsh)
+    if (empty.length) {
+      throw new VolumeMeshError(`Volume${empty.length > 1 ? 's' : ''} ${empty.join(', ')} produced no elements (open shell or failed boundary recovery); check the geometry for gaps.`)
+    }
+    pyramidEquations = splitPyramidsInModel(gmsh, order, warnings, emit).equations
+  }
   const meshSeconds = (performance.now() - tMesh) / 1000
   emit.progress(72, 'quality', 'Computing quality metrics')
 
   const { coords, lut, blocks, dim } = collectMesh(gmsh)
   for (const b of blocks) b.ccx = solverType(b.ccx, gs.hex_formulation ?? 'default') // solver formulation names the block everywhere
   if (!blocks.length) throw new Error('Mesher produced no elements')
-  if (wantVolume) {
-    for (const v of tagsOf(gmsh, 3)) {
-      if (gmsh.model.mesh.getElements(3, v).elementTypes.length === 0) warnings.push(`Volume ${v} produced no elements (open shell or failed boundary recovery); check the geometry for gaps.`)
-    }
-  }
   const metric = computeMetrics(gmsh, blocks.map((b) => ({ gmshType: b.gmshType, tags: b.tags, corners: corners(b), nc: b.nc })), order, coords)
   const arrays: MetricArrays = metric.arrays
   warnings.push(...metric.warnings)
@@ -597,6 +688,12 @@ function run(gmsh: Gmsh, input: MeshInput, settingsIn: MeshSettings, warnings: s
       }
     }
   }
+  const skipped = unsupportedTypes(blocks.map((b) => b.ccx))
+  if (skipped.length) {
+    // a deck with holes is a wrong result: fail instead of writing it (C-3)
+    const nSkip = blocks.filter((b) => skipped.includes(b.ccx)).reduce((a, b) => a + b.tags.length, 0)
+    throw new Error(`The CalculiX deck would leave out ${nSkip.toLocaleString('en-US')} element(s) of type ${skipped.join(', ')}, which CalculiX cannot read.`)
+  }
   const ties = tieSurfaces(gmsh, notes.ties ?? [], faceElements, groups, surfaces, dim, warnings, emit)
   const written = new Uint8Array(nElem + 1)
   for (const ib of inpBlocks) if (CCX_SUPPORTED.has(ib.ccx)) written.fill(1, ib.firstId, ib.firstId + ib.conn.length / ib.width)
@@ -610,10 +707,11 @@ function run(gmsh: Gmsh, input: MeshInput, settingsIn: MeshSettings, warnings: s
   for (const [k, v] of surfaces) surfaces.set(k, v.filter(([e]) => written[e]))
   const deck = writeInp({
     heading: `mesh0 - ${input.meshName || 'mesh'} - ${input.filename}`, nodes: coords, blocks: inpBlocks, nodeSets, elementSets: elsets, surfaces, units: settings.healing.target_unit ?? input.units ?? 'mm', ties,
+    equations: pyramidEquations.map((eq) => eq.map(([n, c]) => [lut[n] + 1, c] as [number, number])),
   })
   exports.push('inp')
   warnings.push(...solverNameWarnings(deck.names, groups))
-  if (deck.skippedTypes.length) warnings.push(`Element types not supported by CalculiX were left out of the .inp: ${deck.skippedTypes.join(', ')}`)
+  if (deck.skippedTypes.length) throw new Error(`Element types not supported by CalculiX were left out of the .inp: ${deck.skippedTypes.join(', ')}`)
   // --- gmsh master file (binary); vtk/unv/bdf are derived from it on demand (see exportMesh) ---
   gmsh.option.setNumber('Mesh.SaveAll', 1)
   gmsh.option.setNumber('Mesh.Binary', 1)

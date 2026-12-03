@@ -88,6 +88,8 @@ export function writeInp(opts: {
   surfaces: Map<string, [number, number][]>; units?: string
   /** slave / master name entries of `surfaces` */
   ties?: { name: string; slave: string; master: string; comment?: string }[]
+  /** linear constraints [[node id, coefficient], ...], the first node dependent; written for each translational dof */
+  equations?: [number, number][][]
 }): { text: string[]; skippedTypes: string[]; elementsWritten: number; names: Record<'elset' | 'nset' | 'surface', Map<string, string>> } {
   const names = { elset: new Map<string, string>(), nset: new Map<string, string>(), surface: new Map<string, string>() }
   const usedEl = new Set<string>()
@@ -143,6 +145,16 @@ export function writeInp(opts: {
     if (!slave || !master) continue
     if (t.comment) f.write(`** ${t.comment}\n`)
     f.write(`*TIE, NAME=${safeName(t.name, usedT)}\n${slave}, ${master}\n`)
+  }
+  if (opts.equations?.length) {
+    f.write(`** ${opts.equations.length} node(s) added on split pyramid bases, tied to the neighbouring prism face\n`)
+    for (const terms of opts.equations) {
+      for (const dof of [1, 2, 3]) {
+        f.write(`*EQUATION\n${terms.length}\n`)
+        const cells = terms.map(([n, c]) => `${n}, ${dof}, ${c}`)
+        for (let i = 0; i < cells.length; i += 4) f.write(cells.slice(i, i + 4).join(', ') + '\n')
+      }
+    }
   }
   f.write('** End of mesh. Material, steps and boundary conditions are appended by the solver setup.\n')
   f.flush()

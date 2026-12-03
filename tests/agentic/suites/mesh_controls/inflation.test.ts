@@ -1,4 +1,4 @@
-/** 2B: inflation layers (A06, A04), regions of influence (A01) and body suppression (C04).
+/** 2B: inflation layers (A06, A04, A01 prism_body from PR-03), regions of influence (A01) and body suppression (C04).
  *
  * Inflation oracle: element runs along a ray from the inflated face into the body (probe.py ray): the number of leading
  * prism runs is the layer count and the first run's length is the first-layer thickness (10 % tolerance, the ray is
@@ -109,6 +109,51 @@ test('inflation/A04', { timeout: 30 * 60_000 }, async () => {
     ])
     const r = radial('inner', 20, 13, 101.7, 1, 2.5)
     await gradedRow(d, g, 'graded_inner_face', 'inner', 'graded_refinement', { first: 1.5, growth: 1.2, layers: 3 }, r)
+  })
+})
+
+// PR-03 (C-3): body prism layers on a cube (5 × 0.2 mm, growth 1.2, linear) used to leave pyramids at the edges that
+// the deck writer dropped (a deck with holes, warning only). Every element must be written: no unsupported type in the
+// deck and the per-body ELSET volumes add up to the body volume; or the job fails loudly. Recipe: rootcause/capability.md
+// appendix 4. Total layer thickness 1.49 mm < 8 % of 100 mm, so real prisms are built.
+test('inflation/A01/prism_body', { timeout: 30 * 60_000 }, async () => {
+  await eachMode(async (d) => {
+    const g = await geometry(d, 'A01')
+    const o = { first: 0.2, growth: 1.2, layers: 5 }
+    const heights = Array.from({ length: o.layers }, (_, i) => o.first * o.growth ** i)
+    const truth = (g.e.truth as { volume: number }).volume
+    const expected = { layers_along_each_ray: o.layers, first_layer_thickness: o.first, deck: 'every element written (only CalculiX types), sum of BODY_ ELSET volumes = body volume (0.5 %)', or: 'the job fails with an error', body_volume: truth }
+    await row('inflation', 'A01', 'prism_body', d, 'mesh.inflation.prism', async (): Promise<Outcome> => {
+      if (!g.ok) return blocked(g, expected)
+      const s = await defaults(d, g, { element_order: 1 })
+      s.inflation_controls = [inflation('body', [ref(g, 'body')], { ...o, method: 'prism_layers' })]
+      const m = await meshFiles(d, g, 'prism_body', s)
+      if (!m.mesh) {
+        // failing loudly is an accepted outcome; a timeout or a silent failure is not
+        const loud = m.job.status === 'failed' && !!m.error
+        return { status: loud ? 'pass' : m.job.status === 'timeout' ? 'timeout' : 'fail', expected, actual: { status: m.job.status, error: m.error }, notes: loud ? 'the job failed with an error instead of writing a deck with holes' : '' }
+      }
+      const rays = [
+        { name: 'top_inward', origin: [50.37, 49.71, 100.05], direction: [0, 0, -1], length: 3 },
+        { name: 'xmin_inward', origin: [-0.05, 50.37, 49.71], direction: [1, 0, 0], length: 3 },
+      ]
+      const res = await probe(m.msh!, rays.map((r) => ({ kind: 'ray', ...r, samples: 4000 })))
+      const per = rays.map((r, i) => ({ ray: r.name, ...layers(res[i].runs) }))
+      const vd = await validateDeck(m.inp!, { mesh_only: true, order: 1, volume: truth, volume_rel: 0.005 },
+        ['syntax', 'node_count_per_type', 'ccx_element_types', 'winding_positive_jacobian', 'mesh_volume_vs_truth', 'body_volumes_sum_to_total'])
+      const bodyVolumes = ((vd.stats as { body_volumes?: Record<string, number> } | undefined)?.body_volumes) ?? {}
+      const bodySum = Object.values(bodyVolumes).reduce((a, b) => a + b, 0)
+      const unsupported = Object.keys(m.mesh.element_counts).filter((t) => !/^(C3D(4|10|6|15|8|8I|8R|20|20R))$/.test(t))
+      const layersOk = per.every((p) => p.count === o.layers && within10(p.first, o.first) && p.thicknesses.every((t, k) => within10(t, heights[k])))
+      const bodyOk = Math.abs(bodySum - truth) <= 0.005 * truth
+      const ok = layersOk && vd.ok && bodyOk && unsupported.length === 0 && !m.mesh.warnings.some((w) => /left out of the \.inp/.test(w))
+      return {
+        status: ok ? 'pass' : 'fail', expected,
+        actual: { rays: per, deck_types: m.mesh.element_counts, unsupported_types: unsupported, body_volumes: Object.fromEntries(Object.entries(bodyVolumes).map(([k, v]) => [k, r4(v)])), body_volume_sum: r4(bodySum), deck_failed: vd.failed.map((c) => c.name), warnings: m.mesh.warnings },
+        metrics: { elements: m.mesh.num_elements, seconds_mesh: r4(m.seconds), body_volume_sum: r4(bodySum) },
+        notes: ok ? '' : [!layersOk && per.map((p) => `${p.ray}: ${p.count} prism layers`).join('; '), unsupported.length && `unsupported types in the deck: ${unsupported.join(', ')}`, !bodyOk && `BODY_ ELSET volumes sum to ${r4(bodySum)} vs ${truth}`, !vd.ok && `deck checks failed: ${vd.failed.map((c) => c.name).join(', ')}`].filter(Boolean).join('; '),
+      }
+    })
   })
 })
 
