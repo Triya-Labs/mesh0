@@ -45,7 +45,9 @@ def size_floor(gs: GlobalMeshSettings, diag: float, settings: MeshSettings | Non
 
 
 def apply_global(gs: GlobalMeshSettings, diag: float, want_volume: bool, settings: MeshSettings | None = None,
-                 compounds: int = 0) -> dict[str, Any]:
+                 compounds: int = 0, mesh_source: bool = False) -> dict[str, Any]:
+    """mesh_source: the geometry is a triangle mesh (STL, ...). Curvature sizing is off there: every facet crease of a
+    discrete face reads as curvature and drives the size to the floor (F-38)."""
     hmax, hmin = resolve_sizes(gs, diag)
     floor = size_floor(gs, diag, settings)
     if floor is not None:
@@ -59,7 +61,7 @@ def apply_global(gs: GlobalMeshSettings, diag: float, want_volume: bool, setting
     o("Mesh.MeshSizeFactor", 1.0)
     o("Mesh.MeshSizeExtendFromBoundary", 1 if gs.extend_size_from_boundary else 0)
     o("Mesh.MeshSizeFromPoints", 1)
-    if gs.capture_curvature:
+    if gs.capture_curvature and not mesh_source:
         o("Mesh.MeshSizeFromCurvature", max(4, int(round(360.0 / gs.curvature_normal_angle))))
         o("Mesh.MinimumElementsPerTwoPi", max(4, int(round(360.0 / gs.curvature_normal_angle))))
     else:
@@ -88,7 +90,9 @@ def apply_global(gs: GlobalMeshSettings, diag: float, want_volume: bool, setting
     # 394 of 11 690 quadratic tets) and sends the high-order optimiser into a stall or an abort (F-19, F-42). While
     # compounds exist, quadratic elements get straight mid-side nodes and no curved-element optimisation.
     o("Mesh.CompoundClassify", 1)
-    if compounds and gs.element_order == 2:
+    # Mesh sources (STL): the surface is facets, so curving mid-side nodes onto the reparametrised discrete faces adds no
+    # accuracy, and the high-order optimiser aborts on them ("Failed to reach critical value", D05 sphere): straight too.
+    if (compounds or mesh_source) and gs.element_order == 2:
         o("Mesh.SecondOrderLinear", 1)
         o("Mesh.HighOrderOptimize", 0)
     o("Mesh.RecombineAll", 0)

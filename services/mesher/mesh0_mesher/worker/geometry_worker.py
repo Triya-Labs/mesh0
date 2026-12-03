@@ -77,6 +77,9 @@ def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: d
     bodies, faces, edges, vertices = [], [], [], []
     body_of_face: dict[int, list[int]] = {}
     is_cad = notes.get("source_kind") == "cad"
+    # mesh sources: mass properties from the closed triangle shells (mesh_shell, divergence theorem; F-8)
+    shell = notes.get("mesh_shell") or {}
+    shell_bodies, shell_faces, shell_edges = shell.get("bodies", {}), shell.get("faces", {}), shell.get("edges", {})
 
     vol_ents = gmsh.model.getEntities(3)
     for i, (d, t) in enumerate(vol_ents):
@@ -87,15 +90,16 @@ def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: d
         etags = sorted({abs(x[1]) for x in ebnd})
         for f in ftags:
             body_of_face.setdefault(f, []).append(t)
-        area = sum(_mass(2, f) for f in ftags) if is_cad else 0.0
+        sb = shell_bodies.get(t)
+        area = sum(_mass(2, f) for f in ftags) if is_cad else (sb["area"] if sb else 0.0)
         bodies.append({
             "tag": t,
             "name": entity_name(d, t, f"Body {i + 1}"),
-            "volume": _mass(3, t) if is_cad else 0.0,
+            "volume": _mass(3, t) if is_cad else (sb["volume"] if sb else 0.0),
             "area": area,
             "bbox": [float(v) for v in gmsh.model.getBoundingBox(d, t)],
-            "centroid": _center(d, t) if is_cad else [0, 0, 0],
-            "inertia": _inertia(d, t) if is_cad else [],
+            "centroid": _center(d, t) if is_cad else (list(sb["centroid"]) if sb else [0, 0, 0]),
+            "inertia": _inertia(d, t) if is_cad else (list(sb["inertia"]) if sb else []),
             "face_tags": ftags,
             "edge_tags": etags,
         })
@@ -107,11 +111,11 @@ def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: d
         faces.append({
             "tag": t,
             "type": gmsh.model.getType(d, t),
-            "area": _mass(2, t) if is_cad else 0.0,
+            "area": _mass(2, t) if is_cad else (shell_faces[t]["area"] if t in shell_faces else 0.0),
             "body_tags": body_of_face.get(t, []),
             "edge_tags": sorted({abs(x[1]) for x in down}),
             "bbox": fbb,
-            "centroid": _center(d, t) if is_cad else _bbox_center(fbb),
+            "centroid": _center(d, t) if is_cad else (list(shell_faces[t]["centroid"]) if t in shell_faces else _bbox_center(fbb)),
         })
 
     for d, t in gmsh.model.getEntities(1):
@@ -120,7 +124,7 @@ def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: d
         edges.append({
             "tag": t,
             "type": gmsh.model.getType(d, t),
-            "length": _mass(1, t) if is_cad else 0.0,
+            "length": _mass(1, t) if is_cad else shell_edges.get(t, 0.0),
             "face_tags": [int(x) for x in up],
             "vertex_tags": [int(x) for x in down],
             "bbox": ebb,
@@ -345,11 +349,14 @@ def _generate_display_mesh(faces: list[int]) -> tuple[set[int], list[str]]:
     return skipped, errors
 
 
-def tessellate(diag: float, warnings: list[str] | None = None) -> tuple[dict[str, np.ndarray], dict]:
+def tessellate(diag: float, warnings: list[str] | None = None, mesh_source: bool = False) -> tuple[dict[str, np.ndarray], dict]:
     """Coarse curvature-adapted surface mesh used only for display + picking.
 
     Fault tolerant per face, so a display problem never fails an import (F-4): a face gmsh cannot mesh, or whose
-    triangles cannot be read, is left out and named in a warning (appended to warnings and logged)."""
+    triangles cannot be read, is left out and named in a warning (appended to warnings and logged).
+
+    mesh_source: the faces already carry the input triangles (geometry_io.build_mesh_source); they are drawn as they
+    are, with normals from the triangles, instead of re-meshing the discrete surfaces (F-38)."""
     import gmsh
 
     gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", 40)
@@ -360,7 +367,9 @@ def tessellate(diag: float, warnings: list[str] | None = None) -> tuple[dict[str
     gmsh.option.setNumber("Mesh.ElementOrder", 1)
     gmsh.option.setNumber("Mesh.Optimize", 0)
     face_tags = [f for _, f in gmsh.model.getEntities(2)]
-    _, errors = _generate_display_mesh(face_tags)
+    errors: list[str] = []
+    if not mesh_source:
+        _, errors = _generate_display_mesh(face_tags)
 
     positions, normals, indices, face_of_vertex = [], [], [], []
     face_ranges = []
@@ -403,6 +412,8 @@ def tessellate(diag: float, warnings: list[str] | None = None) -> tuple[dict[str
         tri_local = perm[pos]
         # normals from parametrisation, oriented to agree with the triangle winding
         try:
+            if mesh_source:
+                raise ValueError  # facet normals: the parametrisation of a discrete face is not its surface normal
             nrm = np.asarray(gmsh.model.getNormal(f, params), dtype=np.float64).reshape(-1, 3)
             if nrm.shape[0] != coords.shape[0]:
                 raise ValueError
@@ -515,7 +526,7 @@ def main(job_dir: str) -> None:
         ipc.log(f"Topology: {topo['stats']['bodies']} bodies, {topo['stats']['faces']} faces, {topo['stats']['edges']} edges, "
                 f"{topo['stats']['small_features']} small features flagged")
         ipc.progress(55, "tessellate", "Tessellating for display")
-        buffers, meta = tessellate(topo["diagonal"], topo["warnings"])
+        buffers, meta = tessellate(topo["diagonal"], topo["warnings"], mesh_source=notes.get("source_kind") == "mesh")
         meta["bbox"] = topo["bbox"]
         (out_dir / "tess.m0b").write_bytes(pack(buffers, meta))
         (out_dir / "topology.json").write_text(json.dumps(topo))

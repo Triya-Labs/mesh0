@@ -207,22 +207,80 @@ def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_inter
         if abs(scale - 1.0) > 1e-12:
             gmsh.model.mesh.affineTransform([scale, 0, 0, 0, 0, scale, 0, 0, 0, 0, scale, 0])
             log(f"Scaled geometry by {scale:g} ({source_unit} -> {healing.target_unit})")
-        # Reconstruct CAD-like topology from the discrete surface: classify by dihedral angle
-        angle = 40.0
-        gmsh.model.mesh.classifySurfaces(angle * math.pi / 180.0, True, True, 180 * math.pi / 180.0)
-        gmsh.model.mesh.createGeometry()
-        surfaces = gmsh.model.getEntities(2)
-        try:
-            loop = gmsh.model.geo.addSurfaceLoop([t for _, t in surfaces])
-            gmsh.model.geo.addVolume([loop])
-            gmsh.model.geo.synchronize()
-        except Exception as e:
-            notes["warnings"].append(f"Surface mesh is not a closed shell; volume could not be created ({e}).")
-            gmsh.model.geo.synchronize()
-        notes["classified_faces"] = len(surfaces)
+        # Reconstruct CAD-like topology from the input triangles in our own code (mesh_shell), not gmsh's
+        # classifySurfaces, so both engines get the same faces (F-17); no volume unless the shell is closed (F-16)
+        build_mesh_source(notes, log)
         notes["operations"] = [{"id": o.get("id", ""), "status": "unsupported", "body_tag": None, "candidates": [], "pieces": [],
                                 "message": "Geometry operations need CAD input (STEP, IGES, BREP)."} for o in operations]
     return notes
+
+
+def build_mesh_source(notes: dict[str, Any], log=ipc.log) -> None:
+    """Replace the merged triangles by discrete entities from mesh_shell.build_shell: points, curves and faces carrying
+    the input triangles, reparametrised for meshing (createGeometry), and one volume per closed shell (cavities as
+    inner loops). An open or non-manifold shell gets a "not closed" warning and no volume. notes["mesh_shell"] keeps
+    the shell's mass properties (bodies in volume-tag order, face areas, curve lengths) for the topology report."""
+    from .mesh_shell import build_shell, closure_warning
+
+    tags, xyz, _ = gmsh.model.mesh.getNodes()
+    pos = {int(t): i for i, t in enumerate(tags)}
+    tris: list[int] = []
+    for et, en in zip(*gmsh.model.mesh.getElements(2)[::2]):
+        if et == 2:
+            tris.extend(pos[int(x)] for x in en)
+        elif et == 3:  # quads (OBJ/PLY): two triangles each
+            q = [pos[int(x)] for x in en]
+            for k in range(0, len(q), 4):
+                tris.extend([q[k], q[k + 1], q[k + 2], q[k], q[k + 2], q[k + 3]])
+    shell = build_shell([float(v) for v in xyz], tris)
+    st = shell["stats"]
+    log(f"Mesh source: {st['triangles']} triangles, {st['nodes']} nodes, {st['shells']} shell(s), "
+        f"{st['free_edges']} free / {st['nonmanifold_edges']} non-manifold edges -> {len(shell['faces'])} faces, "
+        f"{len(shell['curves'])} curves")
+    if st["degenerate_triangles"] or st["duplicate_triangles"]:
+        notes["warnings"].append(f"Mesh source: ignored {st['degenerate_triangles']} degenerate and "
+                                 f"{st['duplicate_triangles']} duplicate triangles.")
+    w = closure_warning(st)
+    if w:
+        notes["warnings"].append(w)
+    gmsh.model.removeEntities(gmsh.model.getEntities(), recursive=True)
+    gmsh.model.mesh.clear()
+    nodes = shell["nodes"]
+    owner = [0] * len(nodes)  # 0: not yet placed on an entity
+
+    def add_nodes(dim: int, tag: int, ids: list[int]) -> None:
+        mine = [v for v in ids if not owner[v]]
+        for v in mine:
+            owner[v] = 1
+        if mine:
+            gmsh.model.mesh.addNodes(dim, tag, [v + 1 for v in mine], [c for v in mine for c in nodes[v]])
+
+    point_tag = {v: i + 1 for i, v in enumerate(shell["points"])}
+    for v, t in point_tag.items():
+        gmsh.model.addDiscreteEntity(0, t)
+        add_nodes(0, t, [v])
+    for c in shell["curves"]:
+        ch = c["nodes"]
+        gmsh.model.addDiscreteEntity(1, c["tag"], [point_tag[ch[0]], point_tag[ch[-1]]])
+        add_nodes(1, c["tag"], ch[1:-1])
+        gmsh.model.mesh.addElementsByType(c["tag"], 1, [], [v + 1 for k in range(len(ch) - 1) for v in (ch[k], ch[k + 1])])
+    for f in shell["faces"]:
+        gmsh.model.addDiscreteEntity(2, f["tag"], f["curves"])
+        add_nodes(2, f["tag"], sorted(set(f["tris"])))
+        gmsh.model.mesh.addElementsByType(f["tag"], 2, [], [v + 1 for v in f["tris"]])
+    gmsh.model.mesh.createGeometry()
+    for b in shell["bodies"]:
+        try:
+            loops = [gmsh.model.geo.addSurfaceLoop(fs) for fs in b["shells"]]
+            gmsh.model.geo.addVolume(loops, b["tag"])
+        except Exception as e:  # pragma: no cover - a closed shell always bounds a volume
+            notes["warnings"].append(f"Closed surface {b['tag']} could not be turned into a volume ({e}).")
+    gmsh.model.geo.synchronize()
+    notes["classified_faces"] = len(shell["faces"])
+    notes["mesh_shell"] = {"closed": shell["closed"], "stats": st,
+                           "bodies": {b["tag"]: {k: b[k] for k in ("volume", "area", "centroid", "inertia")} for b in shell["bodies"]},
+                           "faces": {f["tag"]: {"area": f["area"], "centroid": f["centroid"]} for f in shell["faces"]},
+                           "edges": shell["curve_length"]}
 
 
 NO_GEOMETRY = ("No geometry could be read from this file: OpenCASCADE transferred no shapes. The file may be corrupt, "

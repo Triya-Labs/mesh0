@@ -718,7 +718,7 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
 
     compounds = _apply_virtual_topology(settings, warnings)
 
-    sizes = apply_global(gs, diag, want_volume, settings, compounds=len(compounds))
+    sizes = apply_global(gs, diag, want_volume, settings, compounds=len(compounds), mesh_source=notes.get("source_kind") == "mesh")
     if compounds and gs.element_order == 2:
         warnings.append("Quadratic elements with virtual topology use straight mid-side nodes (no curved-element "
                         "optimisation): curved mid-side nodes invert the elements that cross a dissolved edge.")
