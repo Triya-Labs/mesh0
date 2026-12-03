@@ -37,3 +37,21 @@ Confirmed in both modes: F-4, F-5, F-6 (server exit -11, PWA "null function"; ba
 | F-15 | D04 healing off: 5/13/9 faces/edges/vertices vs manifest 5/20/20; triage importer merge vs manifest. | `--grep "healing D04"` | triage |
 | F-16 | D05 leaky STL: server times out at 30 s (stuck tessellating); PWA imports with no "not closed" warning. | `--grep "corrupt D05 leaky"` | P1 (hang) / P2 |
 | F-17 | STL topology parity: server 32/76/46 vs PWA 18/44/29. | pwa_parity | P2 |
+
+## Wave 2B mesh controls (PR #25): 172 rows, 135 pass, 27 fail, 8 timeout, 2 skip
+
+Confirmed: F-4 (8 A03 rows blocked), F-2 (A05 hexes).
+
+| # | Finding | Rerun (`tests/agentic/run.sh mesh_controls --grep …`) | Provisional severity |
+| --- | --- | --- | --- |
+| F-18 | Virtual topology on a 90° face pair crashes the server worker (exit -11); PWA times out. | `sizing/B05` | P0 (crash/hang) |
+| F-19 | VT on a tangent pair: quadratic hangs in the high-order optimiser; linear has no effect (internal edge still meshed). | `sizing/B05` | P0 (hang) / P1 |
+| F-20 | Face-scoped prism inflation warns it falls back to graded refinement, but nothing is refined: `mesh_worker.py` runs `generate(2)` before the size fields exist. | `inflation/A06` | P1 (silent no-op) |
+| F-21 | Body prism layers + face sizing fail with a PLC error. | `inflation/A06` | P1 |
+| F-22 | Proximity: ~1.9 cells across B01's 1 mm plate and 1.1 across the slot (target 3); default size floor 0.537 caps it; with the floor off the mesh times out. | `proximity/B01` | P1 |
+| F-23 | Neither backend resolves `SizingControl.named_selection`; only the UI client (`lib/scopedControls.ts`) does, so API users silently lose the control. | `sizing/B05` | P1 |
+| F-24 | PWA only: `.msh` export declares a 4-byte size_t, so 64-bit gmsh refuses it. | `msh_export/A06` | P1 |
+| F-25 | Linear tets on A05 torus 4.9 % low in volume (tolerance 3 %): curvature capture too coarse at default. | `element_types/A05` | P2 |
+| F-26 | PWA only, borderline: region median edge 1.42 h vs 1.4 h band. | `regions/A01` | P3 |
+
+Harness gap (H-1): `Driver.exportText` corrupts binary `.msh` (text decoding). Oracle note: proximity graded as gap / median wall edge.
