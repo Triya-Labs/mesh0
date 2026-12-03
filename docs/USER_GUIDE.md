@@ -17,8 +17,19 @@ gmsh log stream into the **Log** dock.
 
 ## 3. Select things in the viewport
 Selection filter in the floating toolbar or keys `1` body · `2` face · `3` edge · `4` vertex. Click to select,
-Shift/Ctrl-click to extend, `Esc` to clear, `F` to fit, click empty space to deselect. Hover shows the entity
+Shift/Ctrl-click to extend, `Esc` to clear, click empty space to deselect. Hover shows the entity
 id top-right. `E` toggles feature edges, `X` toggles the section cut, `Q` toggles quality colouring.
+
+### Views and keys
+Press `?` (or the **?** button in the toolbar) for the full list of keyboard shortcuts.
+* **Fit**: `F` fits the selection (everything when nothing is selected), `A` fits everything. Double-click an
+  entity to frame it, double-click empty space to fit everything.
+* **Standard views** (Z up): numpad `1` front, `3` right, `7` top; `Ctrl` + numpad for back, left and bottom;
+  `Home` (or numpad `0`) for the isometric view; numpad `5` switches between perspective and orthographic.
+  Without a number pad, use the views menu (compass button above the view cube), which also has the projection
+  and render mode. Some browsers keep `Ctrl` + numpad for tab switching: the menu always works.
+* **Render modes**: shaded with edges, shaded, wireframe. `F6` or `W` cycles them; wireframe shows feature
+  edges on the CAD model and element edges on a mesh.
 
 ## 4. Set up the mesh
 **Global settings**: physics presets (Mechanical / Nonlinear / CFD-grade), element shape (Tet, Hex, Tri, Quad),

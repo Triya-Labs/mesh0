@@ -13,7 +13,9 @@ import { TopBar } from '../components/workspace/TopBar'
 import { ViewportToolbar } from '../components/workspace/ViewportToolbar'
 import { Viewport } from '../components/viewport/Viewport'
 import { useWorkspace } from '../store/workspace'
-import { Spinner } from '../components/ui'
+import { Dialog, Kbd, Spinner } from '../components/ui'
+import { SHORTCUT_GROUPS, SHORTCUTS, keyLabel, matchShortcut, type ShortcutAction } from '../lib/shortcuts'
+import { nextRenderMode, renderModeOf, renderModePatch } from '../lib/views'
 
 export function Workspace() {
   const { id } = useParams()
@@ -50,6 +52,7 @@ export function Workspace() {
       <StatusBar />
       <Toasts />
       <MappingDialog />
+      <ShortcutsDialog />
     </div>
   )
 }
@@ -79,38 +82,82 @@ function useShortcuts() {
       const t = e.target as HTMLElement
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return
       if (e.repeat || e.defaultPrevented || document.querySelector('[role=dialog]')) return
-      if (e.key === 'Escape') { useWorkspace.getState().clearSelection(); return }
-      if (e.ctrlKey || e.metaKey || e.altKey) return // leave browser shortcuts alone
-      const s = useWorkspace.getState()
-      switch (e.key.toLowerCase()) {
-        case 'f2': {
-          // rename the selected body in the outline
-          const tag = s.inspector.kind === 'body' ? s.inspector.tag : s.selected.find((x) => x.dim === 3)?.tag
-          if (tag === undefined || !s.topology?.bodies.some((b) => b.tag === tag)) return
-          s.setRenamingBody(tag)
-          break
-        }
-        case 'f': s.focus(s.topology?.bbox ?? null); break
-        case 'x': s.setClip({ enabled: !s.display.clip.enabled }); break
-        case 'g': {
-          // Shift+G only: a bare key must not start a billable job
-          if (!e.shiftKey) return
-          const est = s.estimate
-          if (!s.topology || est?.too_large || (est && s.account && est.credits > s.account.balance_credits)) return
-          void s.generateMesh()
-          break
-        }
-        case '1': s.setSelectionMode('body'); break
-        case '2': s.setSelectionMode('face'); break
-        case '3': s.setSelectionMode('edge'); break
-        case '4': s.setSelectionMode('vertex'); break
-        case 'e': s.setDisplay({ showEdges: !s.display.showEdges }); break
-        case 'q': if (s.meshBuffers) s.setDisplay({ qualityMetric: s.display.qualityMetric ? null : 'element_quality' }); break
-        default: return
-      }
+      const action = matchShortcut(e)
+      if (!action || !runShortcut(action)) return
       e.preventDefault()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
+}
+
+/** Runs a shortcut action; false when it does not apply now (the key then keeps its browser meaning). */
+function runShortcut(action: ShortcutAction): boolean {
+  const s = useWorkspace.getState()
+  switch (action) {
+    case 'help': s.setShortcutsOpen(true); return true
+    case 'clear-selection': s.clearSelection(); return true
+    case 'rename-body': {
+      // rename the selected body in the outline
+      const tag = s.inspector.kind === 'body' ? s.inspector.tag : s.selected.find((x) => x.dim === 3)?.tag
+      if (tag === undefined || !s.topology?.bodies.some((b) => b.tag === tag)) return false
+      s.setRenamingBody(tag)
+      return true
+    }
+    case 'fit': s.focusEntities(); return true
+    case 'fit-all': s.focusEntities([]); return true
+    case 'view-home': s.setView('home'); return true
+    case 'view-front': s.setView('front'); return true
+    case 'view-back': s.setView('back'); return true
+    case 'view-right': s.setView('right'); return true
+    case 'view-left': s.setView('left'); return true
+    case 'view-top': s.setView('top'); return true
+    case 'view-bottom': s.setView('bottom'); return true
+    case 'toggle-projection': s.setDisplay({ projection: s.display.projection === 'perspective' ? 'orthographic' : 'perspective' }); return true
+    case 'cycle-render-mode': s.setDisplay(renderModePatch(nextRenderMode(renderModeOf(s.display)))); return true
+    case 'toggle-edges': s.setDisplay({ showEdges: !s.display.showEdges, wireframe: false }); return true
+    case 'toggle-clip': s.setClip({ enabled: !s.display.clip.enabled }); return true
+    case 'toggle-quality':
+      if (!s.meshBuffers) return false
+      s.setDisplay({ qualityMetric: s.display.qualityMetric ? null : 'element_quality' })
+      return true
+    case 'generate': {
+      // Shift+G only: a bare key must not start a billable job
+      const est = s.estimate
+      if (!s.topology || est?.too_large || (est && s.account && est.credits > s.account.balance_credits)) return false
+      void s.generateMesh()
+      return true
+    }
+    case 'mode-body': s.setSelectionMode('body'); return true
+    case 'mode-face': s.setSelectionMode('face'); return true
+    case 'mode-edge': s.setSelectionMode('edge'); return true
+    case 'mode-vertex': s.setSelectionMode('vertex'); return true
+  }
+}
+
+function ShortcutsDialog() {
+  const open = useWorkspace((s) => s.shortcutsOpen)
+  const setOpen = useWorkspace((s) => s.setShortcutsOpen)
+  const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
+  return (
+    <Dialog open={open} onClose={() => setOpen(false)} title="Keyboard shortcuts" width="max-w-2xl">
+      <div className="grid grid-cols-2 gap-x-6 gap-y-4 max-h-[70vh] overflow-y-auto text-[12px]">
+        {SHORTCUT_GROUPS.map((g) => (
+          <div key={g}>
+            <div className="text-[11px] uppercase tracking-wide text-fg-4 mb-1.5">{g}</div>
+            {SHORTCUTS.filter((x) => x.group === g).map((x) => (
+              <div key={x.action} className="flex items-start justify-between gap-3 py-1 border-b border-line-1 last:border-0">
+                <div>
+                  <div className="text-fg-2">{x.label}</div>
+                  {x.note && <div className="text-[11px] text-fg-4">{x.note}</div>}
+                </div>
+                <div className="flex gap-1 shrink-0">{x.keys.map((k, i) => <Kbd key={i}>{keyLabel(k, mac)}</Kbd>)}</div>
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
+      <div className="text-[11px] text-fg-4 mt-3">Numpad views use the number pad; without one, use the views menu next to the view cube.</div>
+    </Dialog>
+  )
 }
