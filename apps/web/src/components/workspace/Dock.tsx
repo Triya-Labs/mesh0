@@ -8,6 +8,8 @@ import { activeJob, useWorkspace, type DockTab } from '../../store/workspace'
 import { Badge, EmptyState, Histogram, ProgressBar } from '../ui'
 import { gapsOf, interfacesOf } from '../../lib/interfaces'
 import { InterferenceIssues } from './Interfaces'
+import { metricFor, VERDICT_LABEL, VERDICT_TONE, verdictText } from '../../lib/gates'
+import type { MeshGates } from '../../lib/types'
 
 export function Dock() {
   const open = useWorkspace((s) => s.dockOpen)
@@ -94,6 +96,7 @@ function StatsTab() {
         <div className="section-title mb-2">Counts</div>
         <Line k="Elements" v={fmtInt(m.num_elements)} />
         <Line k="Nodes" v={fmtInt(m.num_nodes)} />
+        {!!m.dof && <Line k="Degrees of freedom" v={fmtInt(m.dof)} />}
         {Object.entries(m.element_counts).map(([k, v]) => <Line key={k} k={<span className="mono">{k}</span>} v={fmtInt(v)} />)}
         <Line k="Skin triangles" v={fmtInt(m.skin_triangles)} />
         <Line k="gmsh time" v={fmtDuration(m.mesh_seconds)} />
@@ -150,6 +153,7 @@ function QualityTab() {
               <Histogram counts={q.counts} rangeMin={q.range_min} rangeMax={q.range_max} threshold={q.threshold} higherIsBetter={q.higher_is_better} height={56} onHover={(i) => setHoverBin(i == null ? null : { name: q.name, i })} />
               <div className="flex justify-between text-[10px] text-fg-4 mono"><span>{q.range_min}</span>{hb != null ? <span className="text-fg-2">{fmtNum(q.range_min + hb * binW, 2)}–{fmtNum(q.range_min + (hb + 1) * binW, 2)}: {fmtInt(q.counts[hb])}</span> : <span>{q.higher_is_better ? '↑ better' : '↓ better'}</span>}<span>{q.range_max}</span></div>
               <div className="grid grid-cols-3 text-[10.5px] mono text-fg-3"><span>min {fmtNum(q.min, 2)}</span><span className="text-center">mean {fmtNum(q.mean, 2)}</span><span className="text-right">max {fmtNum(q.max, 2)}</span></div>
+              {(q.std != null || q.tail != null) && <div className="grid grid-cols-2 text-[10.5px] mono text-fg-4"><span>σ {fmtNum(q.std ?? 0, 3)}</span>{q.tail != null && <span className="text-right" title={q.higher_is_better ? '0.1st percentile: the worst 0.1% of elements are below this' : '99.9th percentile: the worst 0.1% of elements are above this'}>{q.higher_is_better ? 'p0.1' : 'p99.9'} {fmtNum(q.tail, 2)}</span>}</div>}
               <div className="text-[10px] text-fg-4">threshold {q.higher_is_better ? '≥' : '≤'} {q.threshold} · {fmtNum(100 - (q.below_threshold / Math.max(1, m.num_elements)) * 100, 3)}% pass</div>
               {q.bands && <div className="flex h-1.5 rounded overflow-hidden mt-0.5" title={q.bands.map((b) => `${b.label}: ${fmtInt(b.count)}`).join(' · ')}>{q.bands.map((b, i) => <div key={b.label} style={{ width: `${(b.count / Math.max(1, m.num_elements)) * 100}%`, background: ['#2dd4bf', '#34d399', '#fbbf24', '#f97316', '#f87171'][i] }} />)}</div>}
             </button>
@@ -157,9 +161,10 @@ function QualityTab() {
         })}
       </div>
       <div className="w-64 shrink-0 flex flex-col gap-2">
+        {m.gates && <GatesCard gates={m.gates} active={metric === 'gate'} onShow={() => setDisplay({ qualityMetric: metric === 'gate' ? null : 'gate' })} />}
         {metric && (
           <div className="rounded-md border border-line-1 bg-bg-1 p-2">
-            <div className="text-[11px] text-fg-3 mb-1">Color scale · {m.quality.find((q) => q.name === metric)?.label}</div>
+            <div className="text-[11px] text-fg-3 mb-1">Color scale · {metricFor(m, metric)?.label}</div>
             <div className="h-2 rounded" style={{ background: cssGradient('quality') }} />
             <div className="flex justify-between text-[10px] text-fg-4 mono mt-0.5"><span>worst</span><span>best</span></div>
           </div>
@@ -176,6 +181,30 @@ function QualityTab() {
           ))}
         </div>
       </div>
+    </div>
+  )
+}
+
+/** Spec 4.3 gates: FAIL blocks a solver run, WARN needs review. Failed and warned elements are ELSETs in the .inp deck. */
+function GatesCard({ gates, active, onShow }: { gates: MeshGates; active: boolean; onShow: () => void }) {
+  const hit = gates.rules.filter((r) => r.count > 0)
+  return (
+    <div className={clsx('rounded-md border p-2 flex flex-col gap-1.5', gates.verdict === 'fail' ? 'border-danger/40 bg-danger-soft/30' : gates.verdict === 'warn' ? 'border-warning/40 bg-warning-soft/30' : 'border-line-1 bg-bg-1')}>
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11.5px] font-medium">Quality gates</span>
+        <Badge tone={VERDICT_TONE[gates.verdict]}>{VERDICT_LABEL[gates.verdict]}</Badge>
+      </div>
+      <div className="text-[11px] text-fg-3">{verdictText(gates)}</div>
+      <div className="flex flex-col">
+        {(hit.length ? hit : gates.rules).map((r) => (
+          <div key={r.id} className="flex items-center justify-between gap-2 text-[11px] py-[1px]">
+            <span className={clsx('truncate', r.count ? 'text-fg-2' : 'text-fg-4')}>{r.label}</span>
+            <span className={clsx('mono shrink-0', !r.count ? 'text-fg-4' : r.level === 'fail' ? 'text-danger' : 'text-warning')}>{r.count ? `${fmtInt(r.count)} ${r.unit === 'nodes' ? 'nodes' : 'el'}` : 'ok'}</span>
+          </div>
+        ))}
+      </div>
+      {gates.verdict !== 'pass' && <div className="text-[10px] text-fg-4">Exported decks carry ELSET {gates.failed_elements ? 'QUALITY_FAIL' : ''}{gates.failed_elements && gates.warned_elements ? ' and ' : ''}{gates.warned_elements ? 'QUALITY_WARN' : ''}.</div>}
+      <button className={clsx('btn-sm w-full', active ? 'btn-primary' : 'btn-secondary')} onClick={onShow}>{active ? 'Hide gate colours' : 'Show in viewport'}</button>
     </div>
   )
 }
