@@ -179,7 +179,13 @@ export function loadGeometry(gmsh: Gmsh, path: string, healing: HealingSettings,
     // healing and the small-feature checks then work in model units
     gmsh.option.setNumber('Geometry.OCCScaling', scale)
     const fixed = ext === '.iges' || ext === '.igs' ? igesUnits(gmsh.FS.readFile(path) as Uint8Array) : null
-    if (fixed) notes.warnings.push(...fixed.warnings)
+    if (fixed?.problem) {
+      if ((healing.source_unit ?? 'auto') === 'auto') {
+        throw new Error(`The IGES file declares an invalid length unit (${fixed.problem}), so the size of the model is unknown. `
+          + 'Set the source unit to the unit its coordinates are in, or export the file again (preferably as STEP).')
+      }
+      notes.warnings.push(`The IGES file declares an invalid length unit (${fixed.problem}); its coordinates were read as ${healing.source_unit}, the source unit you set.`)
+    }
     importCad(gmsh, path, ext, fixed?.fixed ?? null)
     if (scaled) emit.log(`Scaled geometry by ${scale} (${source} -> ${units})`)
     const nvol = entities(gmsh, 3).length
@@ -513,12 +519,14 @@ export function igesParams(g: string): [string, number, number][] | null {
 }
 
 /**
- * Check the IGES global-section units flag. OpenCASCADE transfers nothing from a file whose units flag is invalid, and
- * (with import-time ShapeFix) used to crash on that empty transfer (F-6). An invalid flag is taken as millimetres with
- * a warning: the file is rewritten with flag 2 / "MM" so that the geometry still imports. Twin of geometry_io.iges_units.
+ * Check the IGES global-section units flag: { fixed: the file rewritten with flag 2 / "MM", unit: the declared unit,
+ * problem: "units flag ..." when it is invalid }. OpenCASCADE transfers nothing from a file whose units flag is invalid,
+ * and (with import-time ShapeFix) used to crash on that empty transfer (F-6). loadGeometry rejects such a file unless
+ * source_unit names the unit, and then imports the rewritten copy (read as mm) and scales it from that unit.
+ * Twin of geometry_io.iges_units.
  */
-export function igesUnits(bytes: Uint8Array): { fixed: Uint8Array | null; unit: string | null; warnings: string[] } {
-  const none = { fixed: null, unit: null, warnings: [] }
+export function igesUnits(bytes: Uint8Array): { fixed: Uint8Array | null; unit: string | null; problem: string | null } {
+  const none = { fixed: null, unit: null, problem: null }
   const text = new TextDecoder('latin1').decode(bytes)
   const lines = text.match(/[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$/g) ?? []
   const gidx = lines.map((ln, k) => (ln.replace(/[\r\n]+$/, '').length >= 73 && ln[72] === 'G' ? k : -1)).filter((k) => k >= 0)
@@ -531,10 +539,8 @@ export function igesUnits(bytes: Uint8Array): { fixed: Uint8Array | null; unit: 
   let flag: number | null = flagText ? Math.trunc(Number(flagText)) : 1 // empty: the IGES default, inches
   if (Number.isNaN(flag)) flag = null
   const unit = flag === 3 ? IGES_UNIT_NAMES[name] ?? null : flag !== null ? IGES_UNIT_FLAGS[flag] ?? null : null
-  if (unit !== null) return { fixed: null, unit, warnings: [] }
+  if (unit !== null) return { fixed: null, unit, problem: null }
   const shown = flagText + (name ? ` ('${params[14][0].trim()}')` : '')
-  const warning = `The IGES file declares an invalid length unit (units flag ${shown}); its coordinates were read `
-    + 'as millimetres. Check the model size, or set the source unit.'
   // replace parameters 14 and 15 and re-wrap the global section into 72-column records
   const end15 = params.length > 14 ? params[14][2] : params[13][2]
   const sep = params.length > 14 ? g[params[13][2]] : ''
@@ -554,7 +560,7 @@ export function igesUnits(bytes: Uint8Array): { fixed: Uint8Array | null; unit: 
   const out = rest.join('')
   const fixed = new Uint8Array(out.length)
   for (let k = 0; k < out.length; k++) fixed[k] = out.charCodeAt(k) & 0xff
-  return { fixed, unit: null, warnings: [warning] }
+  return { fixed, unit: null, problem: `units flag ${shown}` }
 }
 
 /** A WebAssembly trap ("null function", "unreachable", "memory access out of bounds") means the kernel crashed rather

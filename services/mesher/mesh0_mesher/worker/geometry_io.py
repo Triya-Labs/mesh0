@@ -112,8 +112,14 @@ def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_inter
         gmsh.option.setNumber("Geometry.OCCScaling", scale)
         if ext in (".iges", ".igs"):
             with open(path, "rb") as fh:
-                fixed, _, warns = iges_units(fh.read())
-            notes["warnings"].extend(warns)
+                fixed, _, problem = iges_units(fh.read())
+            if problem:
+                if healing.source_unit == "auto":
+                    raise ValueError(f"The IGES file declares an invalid length unit ({problem}), so the size of the "
+                                     "model is unknown. Set the source unit to the unit its coordinates are in, or "
+                                     "export the file again (preferably as STEP).")
+                notes["warnings"].append(f"The IGES file declares an invalid length unit ({problem}); its coordinates "
+                                         f"were read as {healing.source_unit}, the source unit you set.")
         else:
             fixed = None
         _import_cad(path, ext, fixed)
@@ -538,21 +544,23 @@ def _iges_params(g: str) -> list[tuple[str, int, int]] | None:
     return out
 
 
-def iges_units(data: bytes) -> tuple[bytes | None, str | None, list[str]]:
-    """Check the IGES global-section units flag. Returns (rewritten file or None, declared unit or None, warnings).
+def iges_units(data: bytes) -> tuple[bytes | None, str | None, str | None]:
+    """Check the IGES global-section units flag. Returns (file rewritten with flag 2 / "MM", declared unit, problem):
+    (None, unit, None) for a valid flag, (bytes, None, "units flag ...") for an invalid one, (None, None, None) when
+    there is no global section to read.
 
     OpenCASCADE transfers nothing from a file whose units flag is invalid, and (with import-time ShapeFix) used to
-    crash on that empty transfer (F-6). An invalid flag is taken as millimetres with a warning: the file is
-    rewritten with flag 2 / "MM" so that the geometry still imports."""
+    crash on that empty transfer (F-6). load_geometry rejects such a file unless source_unit names the unit, and
+    then imports the rewritten copy (read as mm) and scales it from that unit."""
     text = data.decode("latin-1")
     lines = re.findall(r"[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$", text)
     gidx = [k for k, ln in enumerate(lines) if len(ln.rstrip("\r\n")) >= 73 and ln[72] == "G"]
     if not gidx:
-        return None, None, []
+        return None, None, None
     g = "".join(lines[k][:72] for k in gidx)
     params = _iges_params(g)
     if params is None or len(params) < 14:
-        return None, None, []
+        return None, None, None
     flag_text = params[13][0].strip()
     name = (params[14][0].strip().upper() if len(params) > 14 else "")
     unit: str | None
@@ -565,10 +573,8 @@ def iges_units(data: bytes) -> tuple[bytes | None, str | None, list[str]]:
     else:
         unit = _IGES_UNIT_FLAGS.get(flag) if flag is not None else None
     if unit is not None:
-        return None, unit, []
+        return None, unit, None
     shown = flag_text + (f" ('{params[14][0].strip()}')" if name else "")
-    warning = (f"The IGES file declares an invalid length unit (units flag {shown}); its coordinates were read "
-               "as millimetres. Check the model size, or set the source unit.")
     # replace parameters 14 and 15 and re-wrap the global section into 72-column records
     end15 = params[14][2] if len(params) > 14 else params[13][2]
     sep = g[params[13][2]] if len(params) > 14 else ""
@@ -583,4 +589,4 @@ def iges_units(data: bytes) -> tuple[bytes | None, str | None, list[str]]:
         if len(ln) >= 73 and ln[72] == "T":
             rest[k] = re.sub(r"G\s*\d{7}", f"G{len(new_g):07d}", ln, count=1)
             break
-    return "".join(rest).encode("latin-1"), None, [warning]
+    return "".join(rest).encode("latin-1"), None, f"units flag {shown}"

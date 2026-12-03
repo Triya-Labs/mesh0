@@ -1,5 +1,5 @@
-"""PR-04 (F-6, F-7): an IGES with an invalid units flag imports as millimetres with a warning instead of crashing the
-geometry worker; import-time ShapeFix is off; an import with no shapes is a clear error; surface-only IGES is sewn
+"""PR-04 (F-6, F-7): an IGES with an invalid units flag is rejected with a message (or read in the source unit the user
+sets) instead of crashing the geometry worker; import-time ShapeFix is off; an import with no shapes is a clear error; surface-only IGES is sewn
 with a tolerance ladder and the tolerance is reported; a worker killed by a signal gets a readable message."""
 from __future__ import annotations
 
@@ -50,18 +50,16 @@ def test_global_section_params():
 
 def test_valid_units_untouched():
     fixed, unit, warns = iges_units(D01.read_bytes())
-    assert (fixed, unit, warns) == (None, "mm", [])
+    assert (fixed, unit, warns) == (None, "mm", None)
     for flag, name, unit in [("1", "4HINCH", "in"), ("3", "4HINCH", "in"), ("3", "2HCM", "cm"), ("6", "1HM", "m"), ("", "", "in")]:
         assert iges_units(_with_units(flag, name))[:2] == (None, unit), (flag, name)
 
 
 @pytest.mark.parametrize("flag,name", [("99", "5HBOGUS"), ("3", "6HPARSEC"), ("0", "2HMM"), ("x", "")])
 def test_invalid_units_rewritten_as_mm(flag, name):
-    fixed, unit, warns = iges_units(_with_units(flag, name))
-    assert unit is None and fixed is not None and len(warns) == 1
-    assert f"units flag {flag}" in warns[0] and "read as millimetres" in warns[0]
-    again = iges_units(fixed)
-    assert again == (None, "mm", [])
+    fixed, unit, problem = iges_units(_with_units(flag, name))
+    assert unit is None and fixed is not None and problem.startswith(f"units flag {flag}")
+    assert iges_units(fixed) == (None, "mm", None)
     lines = fixed.decode("latin-1").splitlines()
     assert all(len(ln) == 80 for ln in lines)
     ng = sum(ln[72] == "G" for ln in lines)
@@ -77,13 +75,25 @@ def test_sew_ladder():
     assert sew_ladder(1e-8, 1e-3) == pytest.approx([1e-8])
 
 
-def test_f05_bad_units_imports_with_warning():
+def _errors(r: subprocess.CompletedProcess) -> list[str]:
+    return [e["error"] for e in (json.loads(ln) for ln in r.stdout.splitlines() if ln.startswith("{")) if "error" in e]
+
+
+def test_f05_bad_units_is_rejected_with_a_message():
     """F-6: used to die with signal 11 inside importShapes."""
-    r, d = _worker(F05)
+    r, _ = _worker(F05)
+    assert r.returncode > 0, r.stderr[-2000:]  # reported and exited, not killed by a signal
+    assert any("declares an invalid length unit (units flag 99 ('BOGUS'))" in e and "Set the source unit" in e
+               for e in _errors(r)), r.stdout[-2000:]
+
+
+@pytest.mark.parametrize("unit,volume", [("mm", 1000.0), ("in", 1000.0 * 25.4 ** 3)])
+def test_f05_bad_units_reads_in_the_source_unit(unit, volume):
+    r, d = _worker(F05, {"source_unit": unit})
     assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
     t = json.loads((d / "topology.json").read_text())
-    assert len(t["bodies"]) == 1 and t["bodies"][0]["volume"] == pytest.approx(1000.0, rel=1e-6)
-    assert any("invalid length unit" in w for w in t["warnings"])
+    assert len(t["bodies"]) == 1 and t["bodies"][0]["volume"] == pytest.approx(volume, rel=1e-6)
+    assert any(f"were read as {unit}, the source unit you set" in w for w in t["warnings"])
 
 
 def test_d01_iges_sews_into_the_step_solid():
@@ -120,8 +130,7 @@ def test_no_shapes_is_a_clear_error(tmp_path):
                  "END-ISO-10303-21;\n")
     r, _ = _worker(p)
     assert r.returncode > 0  # reported and exited, not killed by a signal
-    errors = [json.loads(ln) for ln in r.stdout.splitlines() if ln.startswith("{") and '"error"' in ln]
-    assert any(NO_GEOMETRY in e.get("error", "") for e in errors), r.stdout[-2000:]
+    assert any(NO_GEOMETRY in e for e in _errors(r)), r.stdout[-2000:]
 
 
 def test_exit_message():

@@ -1,5 +1,5 @@
 /** PR-04 (F-6, F-7) in the TypeScript engine, against worker/geometry_io.py and jobs.py: an IGES with an invalid units
- * flag imports as millimetres with a warning instead of trapping the WASM kernel; an import with no shapes is a clear
+ * flag is rejected with a message (or read in the source unit the user sets) instead of trapping the WASM kernel; an import with no shapes is a clear
  * error; surface-only IGES is sewn with a tolerance ladder and the tolerance is reported; a WASM trap gets a readable
  * message. */
 import assert from 'node:assert/strict'
@@ -38,14 +38,14 @@ test('global-section parameters, Hollerith strings and custom delimiters', () =>
 })
 
 test('valid units are left alone; invalid ones are rewritten as mm', () => {
-  assert.deepEqual(igesUnits(bytes(D01)), { fixed: null, unit: 'mm', warnings: [] })
+  assert.deepEqual(igesUnits(bytes(D01)), { fixed: null, unit: 'mm', problem: null })
   for (const [flag, name, unit] of [['1', '4HINCH', 'in'], ['3', '4HINCH', 'in'], ['3', '2HCM', 'cm'], ['6', '1HM', 'm'], ['', '', 'in']]) {
     assert.equal(igesUnits(withUnits(flag, name)).unit, unit, `${flag} ${name}`)
   }
   for (const [flag, name] of [['99', '5HBOGUS'], ['3', '6HPARSEC'], ['0', '2HMM'], ['x', '']]) {
     const r = igesUnits(withUnits(flag, name))
-    assert.ok(r.fixed && r.unit === null && r.warnings.length === 1 && r.warnings[0].includes(`units flag ${flag}`))
-    assert.deepEqual(igesUnits(r.fixed), { fixed: null, unit: 'mm', warnings: [] })
+    assert.ok(r.fixed && r.unit === null && r.problem?.startsWith(`units flag ${flag}`))
+    assert.deepEqual(igesUnits(r.fixed), { fixed: null, unit: 'mm', problem: null })
     const lines = latin1(r.fixed).split('\n').filter(Boolean)
     assert.ok(lines.every((l) => l.length === 80))
     const keep = latin1(bytes(F05)).split('\n').filter((l) => 'DP'.includes(l[72] ?? 'x'))
@@ -62,23 +62,29 @@ from mesh0_mesher.worker.geometry_io import iges_units, sew_ladder
 data = json.load(sys.stdin)
 out = []
 for s in data["files"]:
-    fixed, unit, warns = iges_units(s.encode("latin-1"))
-    out.append([fixed.decode("latin-1") if fixed is not None else None, unit, warns])
+    fixed, unit, problem = iges_units(s.encode("latin-1"))
+    out.append([fixed.decode("latin-1") if fixed is not None else None, unit, problem])
 json.dump({"units": out, "ladders": [sew_ladder(b, d) for b, d in data["ladders"]]}, sys.stdout)
 `, { files: inputs, ladders: [[1e-8, 202], [1e-3, 202], [1e-8, 1e-3]] }) as { units: unknown[]; ladders: number[][] }
   const ours = inputs.map((s) => {
     const r = igesUnits(Uint8Array.from(s, (c) => c.charCodeAt(0)))
-    return [r.fixed ? latin1(r.fixed) : null, r.unit, r.warnings]
+    return [r.fixed ? latin1(r.fixed) : null, r.unit, r.problem]
   })
   assert.deepEqual(ours, theirs.units)
   assert.equal(diff([sewLadder(1e-8, 202), sewLadder(1e-3, 202), sewLadder(1e-8, 1e-3)], theirs.ladders, 1e-12), null)
 })
 
-test('F05: the bad-units IGES imports as a 10 mm cube with a units warning', async () => {
-  const t = await topology(nameOf(F05), bytes(F05))
-  assert.equal(t.bodies.length, 1)
-  assert.ok(Math.abs(t.bodies[0].volume - 1000) < 1e-6)
-  assert.ok(t.warnings.some((w) => w.includes('invalid length unit')))
+test('F05: the bad-units IGES is rejected with a message', async () => {
+  await assert.rejects(topology(nameOf(F05), bytes(F05)), (e: Error) => e.message.includes("declares an invalid length unit (units flag 99 ('BOGUS'))") && e.message.includes('Set the source unit'))
+})
+
+test('F05: with a source unit set, the bad-units IGES is read in that unit', async () => {
+  for (const [unit, volume] of [['mm', 1000], ['in', 1000 * 25.4 ** 3]] as const) {
+    const t = await topology(nameOf(F05), bytes(F05), { source_unit: unit })
+    assert.equal(t.bodies.length, 1)
+    assert.ok(Math.abs(t.bodies[0].volume - volume) / volume < 1e-6, `${unit}: ${t.bodies[0].volume}`)
+    assert.ok(t.warnings.some((w) => w.includes(`were read as ${unit}, the source unit you set`)))
+  }
 })
 
 test('D01: the trimmed-surface IGES is sewn into one solid of 78,429.2 mm³', async () => {
@@ -106,10 +112,11 @@ test('D04: an open box that never closes keeps the faces the healing tolerance l
   assert.ok(t.warnings.some((w) => w.startsWith('Surfaces could not be sewn into a closed solid')))
 })
 
-test('F05, D01 IGES and D04 topologies identical to the Python worker', { skip: PYTHON_SKIP }, async () => {
-  for (const path of [F05, D01, D04]) {
-    const ours = await topology(nameOf(path), bytes(path))
-    const py = runPythonWorker('geometry_worker', { source_path: path, filename: nameOf(path), healing: {} })
+test('F05 (source unit in), D01 IGES and D04 topologies identical to the Python worker', { skip: PYTHON_SKIP }, async () => {
+  const cases: [string, Partial<HealingSettings>][] = [[F05, { source_unit: 'in' }], [D01, {}], [D04, {}]]
+  for (const [path, healing] of cases) {
+    const ours = await topology(nameOf(path), bytes(path), healing)
+    const py = runPythonWorker('geometry_worker', { source_path: path, filename: nameOf(path), healing })
     const theirs = JSON.parse(readFileSync(join(py.out, 'topology.json'), 'utf8'))
     assert.equal(diff(ours, theirs, 1e-7), null, nameOf(path))
   }
