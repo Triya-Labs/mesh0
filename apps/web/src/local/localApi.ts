@@ -7,7 +7,7 @@ import { bodyNames, geometryHash, remapSettings } from '../engine/remap.ts'
 import { healingWithDefaults, withDefaults } from '../engine/settings.ts'
 import type { Api, BackendMode, Health } from '../lib/api'
 import { ApiError } from '../lib/apiError'
-import type { Account, GeometryState, GeometryTopology, HealingSettings, Job, LedgerEntry, MeshSettings, MeshSummary, Project, Sample } from '../lib/types'
+import type { Account, GeometryState, GeometryTopology, HealingSettings, Job, LedgerEntry, Measurement, MeshSettings, MeshSummary, Project, Sample } from '../lib/types'
 import { db, update, upsert } from './db'
 import { jobLockName, manager, newId, utcnow } from './jobs'
 import { estimate as priceEstimate, MAX_ELEMENTS, rates } from './pricing'
@@ -21,6 +21,7 @@ const SAMPLES: Record<string, Omit<Sample, 'id' | 'size_bytes'>> = {
   flange: { name: 'Pipe flange', file: 'flange.step', description: 'Thin-wall flange with a bolt circle: curvature capture', difficulty: 'medium' },
   housing: { name: 'Housing assembly', file: 'housing.step', description: 'Two bodies sharing a contact face: conformal multi-body mesh', difficulty: 'medium' },
   tiny_features: { name: 'Small features', file: 'tiny_features.step', description: 'Sliver faces, short edges and a 0.8 mm hole: small-feature detection', difficulty: 'hard' },
+  interference: { name: 'Overlaps and gaps', file: 'interference.step', description: 'Unfused blocks that overlap, touch and nearly touch: interface detection', difficulty: 'medium' },
   thin_plate: { name: 'Thin plate', file: 'thin_plate.step', description: '2 mm sheet with a hole and a slot: proximity capture', difficulty: 'medium' },
 }
 
@@ -235,6 +236,24 @@ export const localApi: Api = {
     const t = await db.get<ArrayBuffer>('blobs', K.geo(id, 'tess'))
     if (!p.geometry || p.geometry.status !== 'ready' || !t) throw new ApiError(404, 'Tessellation not available yet')
     return t
+  },
+
+  measure: async (id, a, b) => {
+    const p = await readyProject(id)
+    const topo = await topologyOf(id)
+    const source = await sourceBytes(id)
+    // an internal job like exports: filtered out of jobs() and dropped when it settles
+    const job = manager.newJob(id, 'export' as Job['kind'], 1)
+    try {
+      return await new Promise<Measurement>((resolve, reject) => {
+        manager.start(job, { kind: 'measure', filename: p.geometry!.filename, source, healing: healingWithDefaults(topo.healing_applied), a, b }, (j, result, status) => {
+          if (status === 'succeeded' && result?.kind === 'measure') resolve(result.measurement)
+          else reject(new ApiError(status === 'failed' && /No entity/.test(j.error ?? '') ? 400 : 500, `Measurement ${status === 'cancelled' ? 'was cancelled' : 'failed'}${j.error ? `: ${j.error}` : ''}`))
+        })
+      })
+    } finally {
+      manager.drop(job.id)
+    }
   },
 
   getSettings: async (id) => (await getProject(id)).mesh_settings,

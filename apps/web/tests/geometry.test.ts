@@ -3,12 +3,16 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { runGeometry } from '../src/engine/geometry.ts'
+import { runGeometry, writeSource } from '../src/engine/geometry.ts'
+import { initGmsh, loadGeometry } from '../src/engine/geometryIo.ts'
+import { bbox, entities } from '../src/engine/gmsh.ts'
+import { runMeasure } from '../src/engine/measure.ts'
+import type { EntityRef } from '../src/lib/types.ts'
 import { withDefaults } from '../src/engine/settings.ts'
 import { parseM0B } from '../src/lib/m0b.ts'
 import { PYTHON_SKIP, SAMPLES, diff, maxOf, newGmsh, quiet, runPythonWorker, sample } from './helpers.ts'
 
-const CASES: [string, number][] = [['bracket', 1], ['housing', 4], ['tiny_features', 1], ['flange', 1]]
+const CASES: [string, number][] = [['bracket', 1], ['housing', 4], ['tiny_features', 1], ['flange', 1], ['interference', 5]]
 
 for (const [name, bodies] of CASES) {
   test(`${name}: topology report and tessellation`, async () => {
@@ -41,6 +45,43 @@ for (const [name, bodies] of CASES) {
   })
 }
 
+test('interference: overlaps, contacts and gaps between bodies', async () => {
+  const { gmsh } = await newGmsh()
+  const topo = runGeometry(gmsh, { filename: 'interference.step', source: sample('interference.step'), healing: withDefaults().healing }, quiet).topology
+  const vol = new Map(topo.bodies.map((b) => [b.tag, Math.round(b.volume)]))
+  assert.deepEqual(topo.interfaces.map((i) => i.kind), ['overlap', 'contact'])
+  const [overlap, contact] = topo.interfaces
+  assert.ok(Math.abs(overlap.volume - 6000) < 1e-6 * 6000)
+  assert.deepEqual([vol.get(overlap.body_a), vol.get(overlap.body_b)], [18000, 18000])
+  assert.equal(overlap.overlap_bodies.length, 1)
+  assert.equal(vol.get(overlap.overlap_bodies[0]), 6000)
+  assert.ok(Math.abs(contact.area - 750) < 1e-6)
+  assert.deepEqual([vol.get(contact.body_a), vol.get(contact.body_b)].sort(), [18000, 7500].sort())
+  assert.equal(topo.gaps.length, 1)
+  assert.ok(Math.abs(topo.gaps[0].distance - 0.05) < 1e-9)
+  assert.equal(topo.stats.overlaps, 1)
+  // a tighter gap tolerance drops the gap
+  const { gmsh: g2 } = await newGmsh()
+  const tight = runGeometry(g2, { filename: 'interference.step', source: sample('interference.step'), healing: { ...withDefaults().healing, gap_tolerance: 0.01 } }, quiet).topology
+  assert.deepEqual(tight.gaps, [])
+})
+
+for (const name of ['interference', 'housing']) {
+  test(`${name}: interface detection leaves the model the mesh job sees unchanged`, async () => {
+    const snapshot = async (detect: boolean) => {
+      const { gmsh } = await newGmsh()
+      initGmsh(gmsh)
+      gmsh.model.add('m')
+      const path = writeSource(gmsh, `${name}.step`, sample(`${name}.step`))
+      loadGeometry(gmsh, path, withDefaults().healing, quiet, detect)
+      const out = [0, 1, 2, 3].map((d) => entities(gmsh, d).map(([dd, t]) => [t, ...bbox(gmsh, dd, t)]))
+      gmsh.finalize()
+      return out
+    }
+    assert.equal(diff(await snapshot(true), await snapshot(false), 1e-12), null)
+  })
+}
+
 test('STL input is classified into faces and closed into a volume', async () => {
   const { gmsh } = await newGmsh()
   // make an STL with gmsh itself
@@ -65,4 +106,33 @@ test('STL input is classified into faces and closed into a volume', async () => 
 test('unsupported formats are rejected with the service message', async () => {
   const { gmsh } = await newGmsh()
   assert.throws(() => runGeometry(gmsh, { filename: 'part.dwg', source: new Uint8Array(4), healing: withDefaults().healing }, quiet), /Unsupported geometry format '\.dwg'/)
+})
+
+test('measure: distance and angle between two entities, identical to the Python worker', async () => {
+  const { gmsh } = await newGmsh()
+  const topo = runGeometry(gmsh, { filename: 'interference.step', source: sample('interference.step'), healing: withDefaults().healing }, quiet).topology
+  const gap = topo.gaps[0]
+  const body = topo.bodies.find((b) => b.tag === gap.body_a)!
+  const faces = topo.faces.filter((f) => body.face_tags.includes(f.tag))
+  const top = faces.reduce((m, f) => (f.bbox[2] > m.bbox[2] ? f : m))
+  const side = faces.find((f) => Math.abs(f.bbox[0] - f.bbox[3]) < 1e-6)!
+  const edge = topo.edges.find((e) => top.edge_tags.includes(e.tag))!
+  const cases: [EntityRef, EntityRef, number, number | null][] = [
+    [{ dim: 3, tag: gap.body_a }, { dim: 3, tag: gap.body_b }, 0.05, null],
+    [{ dim: 2, tag: top.tag }, { dim: 2, tag: side.tag }, 0, 90],
+    [{ dim: 1, tag: edge.tag }, { dim: 2, tag: top.tag }, 0, 0],
+  ]
+  for (const [a, b, dist, angle] of cases) {
+    const { gmsh: g } = await newGmsh()
+    const m = runMeasure(g, { filename: 'interference.step', source: sample('interference.step'), healing: withDefaults().healing, a, b })
+    assert.ok(Math.abs(m.distance - dist) < 1e-9, `${JSON.stringify([a, b])}: ${m.distance}`)
+    if (angle === null) assert.equal(m.angle_deg, null)
+    else assert.ok(Math.abs(m.angle_deg! - angle) < 1e-6, `${JSON.stringify([a, b])}: ${m.angle_deg}`)
+    if (!PYTHON_SKIP) {
+      const py = runPythonWorker('measure_worker', { source_path: join(SAMPLES, 'interference.step'), filename: 'interference.step', healing: {}, a, b })
+      assert.equal(diff(m, (py.result as { measurement: unknown }).measurement, 1e-7), null)
+    }
+  }
+  const { gmsh: g } = await newGmsh()
+  assert.throws(() => runMeasure(g, { filename: 'interference.step', source: sample('interference.step'), healing: withDefaults().healing, a: { dim: 2, tag: 99999 }, b: { dim: 2, tag: top.tag } }), /No entity/)
 })

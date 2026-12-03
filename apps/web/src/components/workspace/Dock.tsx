@@ -6,12 +6,14 @@ import { cssGradient } from '../../lib/colormap'
 import { fmtCredits, fmtDuration, fmtInt, fmtNum } from '../../lib/format'
 import { activeJob, useWorkspace, type DockTab } from '../../store/workspace'
 import { Badge, EmptyState, Histogram, ProgressBar } from '../ui'
+import { gapsOf, interfacesOf } from '../../lib/interfaces'
+import { InterferenceIssues } from './Interfaces'
 
 export function Dock() {
   const open = useWorkspace((s) => s.dockOpen)
   const tab = useWorkspace((s) => s.dockTab)
   const setDock = useWorkspace((s) => s.setDock)
-  const small = useWorkspace((s) => s.topology?.small_features.length ?? 0)
+  const small = useWorkspace((s) => (s.topology?.small_features.length ?? 0) + interfacesOf(s.topology).filter((i) => i.kind === 'overlap').length + gapsOf(s.topology).length)
   const tabs: { id: DockTab; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: 'log', label: 'Log', icon: <Terminal size={12} /> },
     { id: 'statistics', label: 'Statistics', icon: <BarChart3 size={12} /> },
@@ -184,11 +186,13 @@ function IssuesTab() {
   const { select, focus, setSelectionMode, hover, inspect } = useWorkspace.getState()
   const small = topology?.small_features ?? []
   const warnings = [...(topology?.warnings ?? []), ...(m?.warnings ?? [])]
-  if (!small.length && !warnings.length) return <EmptyState title="No issues detected">Small edges, sliver faces, tiny bodies and meshing warnings are listed here.</EmptyState>
+  const interference = interfacesOf(topology).some((i) => i.kind === 'overlap') || gapsOf(topology).length > 0
+  if (!small.length && !warnings.length && !interference) return <EmptyState title="No issues detected">Small edges, sliver faces, tiny bodies, overlapping or nearly touching bodies and meshing warnings are listed here.</EmptyState>
   const kinds: Record<string, string> = { short_edge: 'Short edge', small_face: 'Small face', sliver_face: 'Sliver face', tiny_body: 'Tiny body' }
   return (
     <div className="h-full overflow-y-auto p-3 flex gap-4">
       <div className="flex-1 min-w-0">
+        {topology && <InterferenceIssues topology={topology} />}
         <div className="flex items-center justify-between mb-2">
           <span className="section-title">Small features · {small.length}</span>
           <button className="btn-ghost btn-sm" onClick={() => inspect({ kind: 'healing' })}>Adjust defeaturing</button>

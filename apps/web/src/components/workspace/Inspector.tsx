@@ -6,6 +6,7 @@ import type { EntityRef, GlobalMeshSettings, HealingSettings, InflationControl, 
 import { displayBodyName, useWorkspace } from '../../store/workspace'
 import { Collapsible, Field, NumberField, Row, Segmented, Select, Slider, Stat, TextField, Toggle } from '../ui'
 import { EntityList } from './EntityList'
+import { InterfacesSection, MeasurePanel } from './Interfaces'
 
 /** Mirror of services/mesher sizing.resolve_sizes so the UI quotes the sizes the backend will use. */
 export function effectiveSizes(gs: GlobalMeshSettings, diag: number): { max: number; min: number } {
@@ -118,6 +119,7 @@ function GeometryPanel() {
       )}
       {topology.warnings.map((w, i) => <div key={i} className="mt-2 text-[11.5px] text-warning">{w}</div>)}
       {project.geometry?.mapping && <MappingSummary />}
+      <InterfacesSection topology={topology} />
       <div className="mt-4">
         <div className="section-title mb-1.5">Suggested global sizing</div>
         <Row label="Max element size" value={`${fmtNum(topology.suggested.max_size)} ${topology.units}`} />
@@ -253,7 +255,8 @@ function EntityPanel() {
           {totalLen > 0 && <Row label="Total length" value={`${fmtNum(totalLen, 4)} ${topology.units}`} />}
         </>
       )}
-      <div className="mt-3 text-[11.5px] text-fg-4">Shift-click to extend the selection. Create a control from it:</div>
+      {selected.length === 2 && <MeasurePanel a={selected[0]} b={selected[1]} units={topology.units} />}
+      <div className="mt-3 text-[11.5px] text-fg-4">Shift-click to extend the selection{selected.length === 1 ? ' (select two entities to measure between them)' : ''}. Create a control from it:</div>
       <QuickActions dims={[...new Set(selected.map((e) => e.dim))]} />
     </div>
   )
@@ -354,6 +357,9 @@ function HealingPanel() {
       </div>
       <Field label="Small feature threshold" hint="Edges shorter / faces smaller than this fraction of the bounding-box diagonal are flagged" inline className="mt-2">
         <NumberField value={draft.small_feature_fraction * 100} onChange={(v) => set({ small_feature_fraction: v / 100 })} unit="%" step={0.1} min={0.01} max={10} width="w-28" />
+      </Field>
+      <Field label="Gap tolerance" hint="Bodies closer than this that do not touch are reported as gaps" inline className="mt-1">
+        <NumberField value={draft.gap_tolerance ?? 0.1} onChange={(v) => set({ gap_tolerance: v })} unit={topology?.units ?? 'mm'} step={0.01} min={0} width="w-28" />
       </Field>
       <Field label="Tolerance" inline className="mt-1"><NumberField value={draft.tolerance} onChange={(v) => set({ tolerance: v })} precision={2} width="w-28" /></Field>
       <button className="btn-primary w-full mt-4" disabled={!topology || !changed} onClick={() => { updateHealing(draft); void reprocess(draft) }}>

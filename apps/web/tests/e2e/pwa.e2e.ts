@@ -86,6 +86,26 @@ test('sample project: geometry, estimate, mesh and .inp export, all in the brows
   assert.ok(vtk.startsWith('# vtk DataFile'))
 })
 
+test('interfaces: overlaps, contacts and gaps are reported, and two bodies can be measured', async () => {
+  await page.goto(url)
+  await page.getByRole('button', { name: 'New project' }).first().click()
+  await page.getByRole('button', { name: /^Overlaps and gaps/ }).click()
+  await page.getByRole('button', { name: 'Create project' }).click()
+  await page.waitForURL(/\/p\/prj_/)
+  await waitForToast('Geometry ready')
+  await page.getByText('2 interfaces found · 1 gap').waitFor()
+  await page.screenshot({ path: resolve(SHOTS, 'pwa-interfaces.png') })
+  await page.getByRole('button', { name: /Issues/ }).click()
+  await page.getByText('Interference · 2').waitFor()
+  await page.screenshot({ path: resolve(SHOTS, 'pwa-interference-issues.png') })
+  // locate the gap: selects both bodies; measure between them
+  await page.getByTitle('Locate').last().click()
+  await page.getByRole('button', { name: /^Measure Body \d+ to Body \d+/ }).click()
+  await page.getByText('Closest points').waitFor({ timeout: 60_000 })
+  assert.equal(await page.getByText('Distance', { exact: true }).locator('xpath=..').innerText().then((t) => t.replace(/\s+/g, ' ').trim()), 'Distance 0.05 mm')
+  await page.screenshot({ path: resolve(SHOTS, 'pwa-measure.png') })
+})
+
 test('offline: projects persist and meshing still works without a network', async () => {
   await context.setOffline(true)
   await page.goto(url)

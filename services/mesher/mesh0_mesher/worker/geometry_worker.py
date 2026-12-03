@@ -152,6 +152,8 @@ def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: d
                     "hint": "Tiny body; probably a modelling artefact.",
                 })
 
+    interfaces, gaps = build_interfaces(notes, faces, bodies, diag)
+
     # ---- suggested sizing ------------------------------------------------------------
     # identical to the automatic sizing at the default fineness (see sizing.resolve_sizes)
     from ..models import GlobalMeshSettings
@@ -185,16 +187,83 @@ def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: d
         "edges": edges,
         "vertices": vertices,
         "small_features": small,
+        "interfaces": interfaces,
+        "gaps": gaps,
         "healing_applied": healing.model_dump(),
         "stats": {
             "bodies": len(bodies), "faces": len(faces), "edges": len(edges), "vertices": len(vertices),
             "volume": total_volume, "area": sum(b["area"] for b in bodies),
-            "small_features": len(small), "fragmented": bool(notes.get("fragmented", False)),
+            "small_features": len(small),
+            "interfaces": len(interfaces), "overlaps": sum(1 for i in interfaces if i["kind"] == "overlap"), "gaps": len(gaps),
+            "fragmented": bool(notes.get("fragmented", False)),
             "source_kind": notes.get("source_kind", "cad"),
         },
         "suggested": suggested,
         "warnings": list(notes.get("warnings", [])) + warnings_extra,
     }
+
+
+def build_interfaces(notes: dict, faces: list[dict], bodies: list[dict], diag: float) -> tuple[list[dict], list[dict]]:
+    """Interfaces and gaps between bodies, in the tags of the final (merged / fragmented) model.
+
+    Overlaps and gaps come from the checks before merging (geometry_io.detect_interference), whose bodies are found
+    again by fingerprint (volume + centre of mass). Contacts are the faces two final bodies share; an overlap region
+    that became its own body is reported with its overlap, not as two contacts."""
+    inter = notes.get("interference") or {"pairs": [], "bodies": {}}
+    area_of = {f["tag"]: f["area"] for f in faces}
+    faces_of = {b["tag"]: b["face_tags"] for b in bodies}
+    finals = [(b["tag"], [b["volume"], *b["centroid"]]) for b in bodies]
+
+    def match(fp: list[float]) -> int | None:
+        for tag, g in finals:
+            if abs(g[0] - fp[0]) <= 1e-5 * max(fp[0], 1e-30) and math.dist(g[1:], fp[1:]) <= 1e-5 * diag:
+                return tag
+        return None
+
+    def final(t: int) -> int:
+        info = inter["bodies"].get(t) or inter["bodies"].get(str(t)) or {}
+        for fp in info.get("pieces", []):
+            m = match(fp)
+            if m is not None:
+                return m
+        m = match(info["full"]) if info.get("full") else None
+        return m if m is not None else t
+
+    interfaces: list[dict] = []
+    gaps: list[dict] = []
+    overlap_bodies: set[int] = set()
+    for p in inter["pairs"]:
+        a, b = final(p["a"]), final(p["b"])
+        if p["kind"] == "overlap":
+            shared = sorted({m for m in (match(fp) for fp in p["region"]) if m is not None and m not in (a, b)})
+            overlap_bodies.update(shared)
+            ftags = sorted({f for s in shared for f in faces_of.get(s, [])})
+            interfaces.append({
+                "id": f"overlap-{min(a, b)}-{max(a, b)}", "kind": "overlap", "body_a": min(a, b), "body_b": max(a, b), "face_tags": ftags,
+                "area": sum(area_of.get(f, 0.0) for f in ftags), "volume": p["volume"], "overlap_bodies": shared,
+            })
+        elif p["kind"] == "gap":
+            pa, pb = (p["point_a"], p["point_b"]) if a <= b else (p["point_b"], p["point_a"])
+            gaps.append({"body_a": min(a, b), "body_b": max(a, b), "distance": p["distance"], "point_a": pa, "point_b": pb})
+        elif p["kind"] == "contact" and not notes.get("fragmented"):
+            # touching bodies that were not fragmented share no faces: their meshes will not be conformal there
+            interfaces.append({"id": f"contact-{min(a, b)}-{max(a, b)}", "kind": "contact", "body_a": min(a, b), "body_b": max(a, b),
+                               "face_tags": [], "area": 0.0, "volume": 0.0, "overlap_bodies": []})
+
+    contacts: dict[tuple[int, int], list[int]] = {}
+    for f in faces:
+        bt = f["body_tags"]
+        if len(bt) == 2 and not (overlap_bodies & set(bt)):
+            contacts.setdefault((min(bt), max(bt)), []).append(f["tag"])
+    seen = {i["id"] for i in interfaces}
+    for (a, b), ftags in sorted(contacts.items()):
+        if f"contact-{a}-{b}" in seen:
+            continue
+        interfaces.append({"id": f"contact-{a}-{b}", "kind": "contact", "body_a": a, "body_b": b, "face_tags": sorted(ftags),
+                           "area": sum(area_of.get(f, 0.0) for f in ftags), "volume": 0.0, "overlap_bodies": []})
+    interfaces.sort(key=lambda i: (i["kind"] != "overlap", i["body_a"], i["body_b"]))
+    gaps.sort(key=lambda g: (g["body_a"], g["body_b"]))
+    return interfaces, gaps
 
 
 def tessellate(diag: float) -> tuple[dict[str, np.ndarray], dict]:
@@ -323,7 +392,7 @@ def main(job_dir: str) -> None:
     try:
         gmsh.model.add("geometry")
         ipc.progress(5, "import", f"Importing {inp['filename']}")
-        notes = load_geometry(inp["source_path"], healing)
+        notes = load_geometry(inp["source_path"], healing, detect_interfaces=True)
         for w in notes.get("warnings", []):
             ipc.log(w, "warning")
         ipc.progress(35, "topology", "Analysing topology")
