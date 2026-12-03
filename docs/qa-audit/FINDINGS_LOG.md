@@ -105,3 +105,23 @@ Envelope: server 1.97 M elements in 86 s (3.1 GB RSS); PWA 895 k in 75 s (1.9 GB
 * Coverage: all 81 feature keys used by the lanes map onto the §5 matrix and every §5 row has at least one result
   (including both server and PWA modes for every engine feature, offline for the core set, UI for every UI row).
 * No uninvestigated harness crashes. One harness gap (H-1, `exportText` on binary `.msh`) was worked around inside lanes.
+
+## Wave 3 additions (root cause and capability)
+
+| # | Source | Finding | Severity |
+| --- | --- | --- | --- |
+| C-1 | 3C | Hex Jacobian metric constant 0.2327 (gmsh minSJ on subdivided hexes); hex Jacobian gates never fire | P1 |
+| C-2 | 3C | C3D8I on subdivided hexes 8–11 % too flexible and not converging; F-3 raised to **P0** | P0 |
+| C-3 | 3C | Body prism layers create pyramids that are dropped from the deck with only a warning | P0 |
+| C-4 | 3C | Every body-prism mesh FAILs from orphan/coincident nodes (same as N-1) | P1 |
+| C-5 | 3C | Body prisms fail with PLC errors on B02, B03, B05; 4 inverted on D01 | P1 |
+| C-6 | 3C | Near-degenerate elements only WARN (C02 hex SICN 4.7e-5; D04 aspect 5.3e6) | P1 |
+| C-7 | 3C | Edge-ratio gate flags every prism layer element | P3 |
+| C-8 | 3C → 3A | "B top" control has no faces at mesh time: body B is suppressed; misleading message, not a remap bug | P2 |
+| N-1 | 3A | Body prism layer seams give duplicate/free nodes → FAIL | P1 |
+| N-2 | 3A | Virtual topology leaves unused nodes (also written to the deck) → FAIL | P1 |
+| N-1 (3B) | 3B | gmsh-wasm with threads > 1 stalls in the browser (not reachable today) | P3 |
+| H-1 | 3B | Harness: `exportText` UTF-8-decodes binary `.msh` (harness bug, not product) | harness |
+
+Severity changes from Wave 3: F-3 P1→P0; F-15 triage→P2; F-16/F-40 P1→P0 (server hang); F-26 → oracle tolerance; F-32 P2→P3; C-8 → P2.
+Synthesised into `GAP_AND_PR_ROADMAP.md`.
