@@ -243,18 +243,35 @@ class JobManager:
                 job.status = "succeeded"
                 job.progress = 100.0
                 job.phase = "done"
-            self._bump(job)
             cb = self.callbacks.pop(job.id, None)
             self.procs.pop(job.id, None)
+            final = job.status
+            if cb and final == "succeeded":
+                # pollers must not see "succeeded" before the callback has published the job's output (topology,
+                # mesh record), or they read the previous state
+                job.status = "running"
+                job.phase = "finalizing"
+            else:
+                self._bump(job)
         if cb:
+            error = None
+            view = job.model_copy(update={"status": final, "phase": "done" if final == "succeeded" else job.phase})
             try:
-                cb(job)
+                cb(view)  # callbacks may rewrite result / credits on the job they get
             except Exception as e:  # pragma: no cover
-                with self.lock:
+                error = e
+            with self.lock:
+                for name in ("result", "error", "message", "estimate_credits", "cost_credits"):
+                    setattr(job, name, getattr(view, name))
+                if error is not None:
                     job.status = "failed"
-                    job.error = f"Post-processing failed: {e}"
+                    job.error = f"Post-processing failed: {error}"
                     self._log(job, job.error, "error")
-                    self._bump(job)
+                else:
+                    job.status = final
+                    if final == "succeeded":
+                        job.phase = "done"
+                self._bump(job)
         try:
             (job_dir / "job.json").write_text(job.model_dump_json())
         except Exception:
