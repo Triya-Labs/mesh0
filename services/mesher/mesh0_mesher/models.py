@@ -359,6 +359,8 @@ class QualityMetric(BaseModel):
     threshold: float
     below_threshold: int
     higher_is_better: bool
+    std: float = 0.0
+    tail: float | None = None  # 99.9th percentile (0.1st when higher is better)
 
 
 class MeshSummary(BaseModel):
@@ -372,6 +374,9 @@ class MeshSummary(BaseModel):
     element_counts: dict[str, int]  # e.g. {"C3D10": 12000, "C3D15": 300}
     per_body: list[dict[str, Any]]
     quality: list[QualityMetric]
+    # quality gates (spec 4.3): {"verdict": pass|warn|fail, "failed_elements", "warned_elements", "rules": [...]}
+    gates: dict[str, Any] | None = None
+    dof: int = 0  # structural degrees of freedom, 3 per node
     worst_elements: list[dict[str, Any]]
     wall_seconds: float
     cpu_cores: int

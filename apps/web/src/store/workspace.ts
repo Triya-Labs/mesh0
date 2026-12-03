@@ -532,6 +532,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
             await get().loadMeshes()
             if (mid) await get().openMesh(mid)
             get().toast({ kind: 'success', title: 'Mesh generated', detail: isLocal ? `${j.message} · ${fmtDuration(j.wall_seconds)} on this device` : `${j.message} · ${j.cost_credits?.toFixed(2)} credits` })
+            const g = get().meshes.find((m) => m.id === mid)?.gates
+            if (g?.verdict === 'fail') get().toast({ kind: 'warning', title: 'Mesh fails a quality gate', detail: `${g.failed_elements.toLocaleString()} elements must be fixed before solving. See the quality report.` })
             get().setDock(true, 'quality')
             await get().refreshProject()
             void api.account().then((a) => set({ account: a })).catch(() => undefined)
