@@ -1,0 +1,14 @@
+// Optional: deploy the PWA as a Cloudflare Worker with static assets (`npx wrangler deploy` from the repository root).
+// The default deployment is Cloudflare Pages via .github/workflows/deploy.yml.
+{
+  "name": "mesh0",
+  "compatibility_date": "2026-10-01",
+  // the PWA is static: no Worker script, only assets; apps/web/dist/_headers sets the cross-origin isolation headers
+  "assets": {
+    "directory": "./apps/web/dist",
+    "not_found_handling": "single-page-application"
+  },
+  "build": {
+    "command": "cd apps/web && npm ci && npm run build"
+  }
+}
