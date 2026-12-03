@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import os
 import re
+import tempfile
 from typing import Any
 
 import gmsh
@@ -34,10 +35,12 @@ def init_gmsh(threads: int = 2, verbosity: int = 4) -> None:
 
 
 def apply_healing_options(h: HealingSettings) -> None:
-    on = 1 if h.enabled else 0
-    gmsh.option.setNumber("Geometry.OCCFixDegenerated", on and int(h.fix_degenerated))
-    gmsh.option.setNumber("Geometry.OCCFixSmallEdges", on and int(h.fix_small_edges))
-    gmsh.option.setNumber("Geometry.OCCFixSmallFaces", on and int(h.fix_small_faces))
+    # No import-time ShapeFix: with OCCFix* on, gmsh runs ShapeFix inside importShapes even when the transfer is
+    # empty (an IGES with an invalid units flag), dereferences a null shape and kills the worker (F-6). The explicit
+    # healShapes pass in load_geometry applies the same fixes after a successful import.
+    gmsh.option.setNumber("Geometry.OCCFixDegenerated", 0)
+    gmsh.option.setNumber("Geometry.OCCFixSmallEdges", 0)
+    gmsh.option.setNumber("Geometry.OCCFixSmallFaces", 0)
     # Sewing at import time merges the faces of touching bodies into one shell and silently drops
     # the solids of multi-body files, so sewing / solid creation is only applied as a fallback
     # for surface-only input (see load_geometry).
@@ -107,8 +110,19 @@ def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_inter
         # Scale at import (a similarity transform, so planes, cylinders, ... stay analytic; occ.dilate would
         # convert every surface to a B-spline). Healing and the small-feature checks then work in model units.
         gmsh.option.setNumber("Geometry.OCCScaling", scale)
-        gmsh.model.occ.importShapes(path, highestDimOnly=False)
-        gmsh.model.occ.synchronize()
+        if ext in (".iges", ".igs"):
+            with open(path, "rb") as fh:
+                fixed, _, problem = iges_units(fh.read())
+            if problem:
+                if healing.source_unit == "auto":
+                    raise ValueError(f"The IGES file declares an invalid length unit ({problem}), so the size of the "
+                                     "model is unknown. Set the source unit to the unit its coordinates are in, or "
+                                     "export the file again (preferably as STEP).")
+                notes["warnings"].append(f"The IGES file declares an invalid length unit ({problem}); its coordinates "
+                                         f"were read as {healing.source_unit}, the source unit you set.")
+        else:
+            fixed = None
+        _import_cad(path, ext, fixed)
         if abs(scale - 1.0) > 1e-12:
             log(f"Scaled geometry by {scale:g} ({source_unit} -> {healing.target_unit})")
         nvol = len(gmsh.model.getEntities(3))
@@ -116,17 +130,19 @@ def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_inter
             # ShapeFix pass. Sewing + solid creation only when the file carries no solids
             # (IGES, surface-only STEP): on solid models it would merge touching bodies.
             surface_only = nvol == 0 and len(gmsh.model.getEntities(2)) > 0
-            gmsh.model.occ.healShapes(
-                tolerance=healing.tolerance if healing.tolerance > 0 else 1e-8,
-                fixDegenerated=healing.fix_degenerated,
-                fixSmallEdges=healing.fix_small_edges,
-                fixSmallFaces=healing.fix_small_faces,
-                sewFaces=healing.sew_faces and surface_only,
-                makeSolids=healing.make_solids and surface_only,
-            )
-            gmsh.model.occ.synchronize()
-            if surface_only and gmsh.model.getEntities(3):
-                notes["warnings"].append("Surfaces were sewn into solid bodies during healing.")
+            base = healing.tolerance if healing.tolerance > 0 else 1e-8
+            _heal(healing, base, surface_only)
+            if surface_only and healing.sew_faces and healing.make_solids and not gmsh.model.getEntities(3):
+                def restore() -> None:
+                    gmsh.clear()
+                    _import_cad(path, ext, fixed)
+                    _heal(healing, base, surface_only)
+
+                _sew_surfaces(base, healing.target_unit, notes, restore, log)
+            elif surface_only and gmsh.model.getEntities(3):
+                notes["warnings"].append(f"Surfaces were sewn into solid bodies during healing (sewing tolerance "
+                                         f"{base:g} {healing.target_unit}).")
+                notes["sew_tolerance"] = base
         if detect_interfaces and len(gmsh.model.getEntities(3)) > 1:
             # before removeAllDuplicates / fragment: both merge interfering bodies, which hides the overlap
             notes["interference"] = detect_interference([t for _, t in gmsh.model.getEntities(3)], healing, notes["warnings"])
@@ -191,6 +207,73 @@ def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_inter
         notes["operations"] = [{"id": o.get("id", ""), "status": "unsupported", "body_tag": None, "candidates": [], "pieces": [],
                                 "message": "Geometry operations need CAD input (STEP, IGES, BREP)."} for o in operations]
     return notes
+
+
+NO_GEOMETRY = ("No geometry could be read from this file: OpenCASCADE transferred no shapes. The file may be corrupt, "
+               "truncated or written in a variant mesh0 cannot read.")
+
+
+def sew_ladder(base: float, diag: float) -> list[float]:
+    """Sewing tolerances to try, in order, for surface-only input: the healing tolerance, then 1e-7, 1e-6 and 1e-5 of
+    the model diagonal. Trimmed-surface IGES (F-7) leaves gaps far wider than the 1e-8 default healing tolerance."""
+    out: list[float] = []
+    for t in (base, 1e-7 * diag, 1e-6 * diag, 1e-5 * diag):
+        t = max(t, base)
+        if not out or t > out[-1] * (1 + 1e-9):
+            out.append(t)
+    return out
+
+
+def _import_cad(path: str, ext: str, fixed: bytes | None) -> None:
+    """importShapes, from a rewritten copy when the IGES units had to be fixed (see iges_units). Raises when nothing
+    was transferred."""
+    import_path = path
+    if fixed is not None:
+        fd, import_path = tempfile.mkstemp(suffix=ext)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(fixed)
+    try:
+        gmsh.model.occ.importShapes(import_path, highestDimOnly=False)
+    finally:
+        if import_path != path:
+            os.unlink(import_path)
+    gmsh.model.occ.synchronize()
+    if not any(gmsh.model.getEntities(d) for d in range(4)):
+        raise ValueError(NO_GEOMETRY)
+
+
+def _heal(healing: HealingSettings, tolerance: float, surface_only: bool) -> None:
+    gmsh.model.occ.healShapes(
+        tolerance=tolerance,
+        fixDegenerated=healing.fix_degenerated,
+        fixSmallEdges=healing.fix_small_edges,
+        fixSmallFaces=healing.fix_small_faces,
+        sewFaces=healing.sew_faces and surface_only,
+        makeSolids=healing.make_solids and surface_only,
+    )
+    gmsh.model.occ.synchronize()
+
+
+def _sew_surfaces(base: float, units: str, notes: dict[str, Any], restore, log=ipc.log) -> None:
+    """Surface-only input that the healing tolerance did not close: sew and make solids with the larger tolerances of
+    sew_ladder until a solid forms. Records the tolerance in notes["sew_tolerance"] and a warning. When no tolerance
+    closes it (an open box), restore() re-imports the file so its faces stay exactly as the healing tolerance left
+    them."""
+    _, diag = model_bbox()
+    ladder = sew_ladder(base, diag)
+    for t in ladder[1:]:
+        gmsh.model.occ.healShapes(tolerance=t, fixDegenerated=False, fixSmallEdges=False, fixSmallFaces=False,
+                                  sewFaces=True, makeSolids=True)
+        gmsh.model.occ.synchronize()
+        if gmsh.model.getEntities(3):
+            notes["sew_tolerance"] = t
+            log(f"Sewed surfaces into solids at tolerance {t:g} {units}")
+            notes["warnings"].append(f"Surfaces were sewn into solid bodies during healing (sewing tolerance {t:g} {units}).")
+            return
+    if len(ladder) > 1:
+        restore()
+    notes["warnings"].append(f"Surfaces could not be sewn into a closed solid (tried sewing tolerances up to "
+                             f"{ladder[-1]:g} {units}).")
 
 
 MAX_INTERFERENCE_PAIRS = 2000
@@ -408,6 +491,102 @@ def entity_name(dim: int, tag: int, fallback: str) -> str:
     except Exception:
         name = ""
     name = name.split("/")[-1].strip()
-    if not name or name.lower().startswith("open cascade step translator"):
+    if not name or name.lower().startswith("open cascade step translator") or name in OCC_SHAPE_TYPES:
         return fallback
     return name
+
+
+# Labels OpenCASCADE gives unnamed shapes (the shape type). Not a name: an unnamed IGES compound's label even lands on
+# the solid that sewing creates later (F05).
+OCC_SHAPE_TYPES = {"COMPOUND", "COMPSOLID", "SOLID", "SHELL", "FACE", "WIRE", "EDGE", "VERTEX"}
+
+
+# IGES global section, parameters 14 (units flag) and 15 (units name). Flag 3 means "the name says".
+_IGES_UNIT_FLAGS = {1: "in", 2: "mm", 4: "ft", 5: "mi", 6: "m", 7: "km", 8: "mil", 9: "um", 10: "cm", 11: "uin"}
+_IGES_UNIT_NAMES = {"IN": "in", "INCH": "in", "MM": "mm", "FT": "ft", "MI": "mi", "M": "m", "KM": "km", "MIL": "mil",
+                    "UM": "um", "MICRON": "um", "CM": "cm", "UIN": "uin"}
+
+
+def _iges_params(g: str) -> list[tuple[str, int, int]] | None:
+    """(value, start, end) of each global-section parameter; Hollerith strings (nH...) are unwrapped. The
+    parameter and record delimiters are parameters 1 and 2 themselves (',' and ';' when empty)."""
+    pd, rd = ",", ";"
+    m = re.match(r"\s*1H(.)", g)
+    if m:
+        pd = m.group(1)
+    out: list[tuple[str, int, int]] = []
+    i, n = 0, len(g)
+    while i <= n:
+        start = i
+        h = re.match(r"\s*(\d+)H", g[i:])
+        if h:
+            j = i + h.end()
+            k = int(h.group(1))
+            if j + k > n:
+                return None
+            value = g[j:j + k]
+            i = j + k
+            while i < n and g[i] == " ":
+                i += 1
+        else:
+            j = i
+            while i < n and g[i] not in (pd, rd):
+                i += 1
+            value = g[j:i].strip()
+        out.append((value, start, i))
+        if len(out) == 2 and value:
+            rd = value
+        if i >= n or g[i] == rd:
+            break
+        if g[i] != pd:
+            return None  # not where a delimiter should be: not a global section we understand
+        i += 1
+    return out
+
+
+def iges_units(data: bytes) -> tuple[bytes | None, str | None, str | None]:
+    """Check the IGES global-section units flag. Returns (file rewritten with flag 2 / "MM", declared unit, problem):
+    (None, unit, None) for a valid flag, (bytes, None, "units flag ...") for an invalid one, (None, None, None) when
+    there is no global section to read.
+
+    OpenCASCADE transfers nothing from a file whose units flag is invalid, and (with import-time ShapeFix) used to
+    crash on that empty transfer (F-6). load_geometry rejects such a file unless source_unit names the unit, and
+    then imports the rewritten copy (read as mm) and scales it from that unit."""
+    text = data.decode("latin-1")
+    lines = re.findall(r"[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+$", text)
+    gidx = [k for k, ln in enumerate(lines) if len(ln.rstrip("\r\n")) >= 73 and ln[72] == "G"]
+    if not gidx:
+        return None, None, None
+    g = "".join(lines[k][:72] for k in gidx)
+    params = _iges_params(g)
+    if params is None or len(params) < 14:
+        return None, None, None
+    flag_text = params[13][0].strip()
+    name = (params[14][0].strip().upper() if len(params) > 14 else "")
+    unit: str | None
+    try:
+        flag = int(float(flag_text)) if flag_text else 1  # empty: the IGES default, inches
+    except (ValueError, OverflowError):
+        flag = None
+    if flag == 3:
+        unit = _IGES_UNIT_NAMES.get(name)
+    else:
+        unit = _IGES_UNIT_FLAGS.get(flag) if flag is not None else None
+    if unit is not None:
+        return None, unit, None
+    shown = flag_text + (f" ('{params[14][0].strip()}')" if name else "")
+    # replace parameters 14 and 15 and re-wrap the global section into 72-column records
+    end15 = params[14][2] if len(params) > 14 else params[13][2]
+    sep = g[params[13][2]] if len(params) > 14 else ""
+    g2 = g[:params[13][1]] + "2" + sep + "2HMM" + g[end15:]
+    g2 = g2.rstrip(" ")
+    recs = [g2[k:k + 72] for k in range(0, len(g2), 72)] or [""]
+    nl = "\r\n" if lines[gidx[0]].endswith("\r\n") else "\n"
+    new_g = [f"{r:<72}G{k + 1:07d}{nl}" for k, r in enumerate(recs)]
+    rest = lines[:gidx[0]] + new_g + lines[gidx[-1] + 1:]
+    for k in range(len(rest) - 1, -1, -1):
+        ln = rest[k]
+        if len(ln) >= 73 and ln[72] == "T":
+            rest[k] = re.sub(r"G\s*\d{7}", f"G{len(new_g):07d}", ln, count=1)
+            break
+    return "".join(rest).encode("latin-1"), None, f"units flag {shown}"

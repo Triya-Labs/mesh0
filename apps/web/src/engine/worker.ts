@@ -4,6 +4,7 @@
 import type { Gmsh } from './gmsh.ts'
 import type { EngineMessage, EngineRequest, EngineResult } from './protocol.ts'
 import { runGeometry } from './geometry.ts'
+import { crashMessage } from './geometryIo.ts'
 import { runMeasure } from './measure.ts'
 import { exportMesh, runMesh } from './mesh.ts'
 
@@ -77,6 +78,7 @@ self.onmessage = async ({ data: req }: MessageEvent<EngineRequest>) => {
     post({ type: 'result', result }, transfer)
   } catch (e) {
     const err = e as Error
-    post({ type: 'error', error: err?.message ?? String(e), stack: err?.stack })
+    post({ type: 'error', error: crashMessage(req.kind, e) ?? err?.message ?? String(e), stack: err?.stack })
   }
 }
+
