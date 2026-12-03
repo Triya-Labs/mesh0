@@ -5,6 +5,9 @@ import { fmtDuration } from '../lib/format'
 import { parseM0B, type MeshBuffers, type Tessellation } from '../lib/m0b'
 import { fingerprintOf, withFingerprints } from '../engine/remap'
 import { sectionPlane } from '../lib/plane'
+import type { PickedNode } from '../lib/nodes'
+import { togglePicked } from '../lib/nodes'
+import { entitiesBox, type Projection, type StandardView } from '../lib/views'
 import { expandSelection, invertSelection, selectOther, type ExpandKind } from '../lib/selectionTools'
 import {
   DEFAULT_SETTINGS, uid,
@@ -12,7 +15,8 @@ import {
   type MeshSettings, type MeshSummary, type NamedSelection, type SplitOperation, type PricingRates, type Account, type Project, type RefinementRegion, type SizingControl,
 } from '../lib/types'
 
-export type SelectionMode = 'body' | 'face' | 'edge' | 'vertex'
+/** 'node' picks mesh nodes (only with a mesh open); the others pick CAD entities */
+export type SelectionMode = 'body' | 'face' | 'edge' | 'vertex' | 'node'
 export type InspectorTarget =
   | { kind: 'project' }
   | { kind: 'geometry' }
@@ -43,6 +47,9 @@ export interface DisplayState {
   showWorst: boolean
   clip: { enabled: boolean; axis: ClipAxis; offset: number; flip: boolean; point?: number[] | null; normal?: number[] | null }
   hiddenBodies: number[]
+  /** wireframe render mode: faces / mesh fill are not drawn (feature edges or element edges only) */
+  wireframe: boolean
+  projection: Projection
 }
 
 export interface Toast { id: string; kind: 'info' | 'success' | 'error' | 'warning'; title: string; detail?: string }
@@ -63,8 +70,15 @@ interface WorkspaceState {
   hovered: EntityRef | null
   /** entities under the cursor, front to back (for "select other") */
   pickStack: EntityRef[]
+  /** a plain left-drag draws a selection box instead of orbiting */
+  boxMode: boolean
   inspector: InspectorTarget
   focusRequest: { bbox: number[] | null; nonce: number }
+  /** a standard view the camera should turn to (then fit everything) */
+  viewRequest: { view: StandardView; nonce: number }
+  shortcutsOpen: boolean
+  /** mesh nodes picked in node mode */
+  pickedNodes: PickedNode[]
 
   settings: MeshSettings
   settingsDirty: boolean
@@ -108,6 +122,9 @@ interface WorkspaceState {
   setSelected(list: EntityRef[]): void
   clearSelection(): void
   setPickStack(list: EntityRef[]): void
+  setBoxMode(on: boolean): void
+  /** the result of a box selection: added to the selection, or replacing it */
+  selectMany(list: EntityRef[], additive: boolean): void
   /** grow the selection: tangent chain, same radius, or same area/length (lib/selectionTools.ts) */
   expandSelection(kind: ExpandKind): void
   /** every visible entity of the current mode that is not selected */
@@ -116,6 +133,11 @@ interface WorkspaceState {
   selectOther(): void
   inspect(t: InspectorTarget): void
   focus(bbox: number[] | null): void
+  /** frame the given entities (or the selection, or everything when there is none) */
+  focusEntities(refs?: EntityRef[]): void
+  setView(view: StandardView): void
+  setShortcutsOpen(open: boolean): void
+  pickNode(n: PickedNode | null, additive?: boolean): void
   toggleBodyHidden(tag: number): void
 
   updateGlobal(p: Partial<GlobalMeshSettings>): void
@@ -167,7 +189,7 @@ const estimateRevisions: Record<string, number> = {}
 
 const defaultDisplay: DisplayState = {
   mode: 'geometry', shaded: true, showEdges: true, showMeshEdges: true, transparent: false, showGrid: true, qualityMetric: null, isolate: null, showWorst: false,
-  clip: { enabled: false, axis: 'z', offset: 0.5, flip: false }, hiddenBodies: [],
+  clip: { enabled: false, axis: 'z', offset: 0.5, flip: false }, hiddenBodies: [], wireframe: false, projection: 'perspective',
 }
 
 /** Replace the selection; the Inspector follows it unless a control is being edited. */
@@ -191,8 +213,12 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   selected: [],
   hovered: null,
   pickStack: [],
+  boxMode: false,
   inspector: { kind: 'project' },
   focusRequest: { bbox: null, nonce: 0 },
+  viewRequest: { view: 'home', nonce: 0 },
+  shortcutsOpen: false,
+  pickedNodes: [],
   settings: structuredClone(DEFAULT_SETTINGS),
   settingsDirty: false,
   settingsRevision: 0,
@@ -303,7 +329,15 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }
   },
 
-  setSelectionMode(m) { set({ selectionMode: m, hovered: null }) },
+  setSelectionMode(m) {
+    if (m === 'node') {
+      // node picking works on the mesh: show it, or stay in the current mode when there is none
+      if (!get().meshBuffers) return
+      set({ selectionMode: m, hovered: null, display: { ...get().display, mode: 'mesh' } })
+      return
+    }
+    set({ selectionMode: m, hovered: null })
+  },
   hover(e) { if (!sameEntity(e, get().hovered)) set({ hovered: e }) },
   select(e, additive = false) {
     if (!e) { if (!additive) set({ selected: [] }); return }
@@ -318,11 +352,18 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     if (!editing && next.length) set({ inspector: e.dim === 3 ? { kind: 'body', tag: e.tag } : { kind: 'entity', ref: next[next.length - 1] } })
   },
   setSelected(list) { set({ selected: list }) },
-  clearSelection() { set({ selected: [], hovered: null }) },
+  clearSelection() { set({ selected: [], hovered: null, pickedNodes: [] }) },
   setPickStack(list) {
     const cur = get().pickStack
     if (cur.length === list.length && cur.every((e, i) => sameEntity(e, list[i]))) return
     set({ pickStack: list })
+  },
+  setBoxMode(on) { set({ boxMode: on }) },
+  selectMany(list, additive) {
+    const cur = additive ? get().selected : []
+    const have = new Set(cur.map((e) => `${e.dim}:${e.tag}`))
+    const next = [...cur, ...list.filter((e) => !have.has(`${e.dim}:${e.tag}`))]
+    if (!additive || next.length !== cur.length) applySelection(set, get, next)
   },
   expandSelection(kind) {
     const { topology, tessellation, selected, display } = get()
@@ -340,7 +381,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
   invertSelection() {
     const { topology, selected, selectionMode, display } = get()
-    if (!topology) return
+    if (!topology || selectionMode === 'node') return
     applySelection(set, get, invertSelection(topology, selectionMode, selected, display.hiddenBodies))
   },
   selectOther() {
@@ -351,6 +392,18 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
   inspect(t) { set({ inspector: t }) },
   focus(bbox) { set((s) => ({ focusRequest: { bbox, nonce: s.focusRequest.nonce + 1 } })) },
+  focusEntities(refs) {
+    const { topology, selected, meshBuffers } = get()
+    const list = refs ?? selected
+    const all = meshBuffers?.meta.bbox ?? topology?.bbox ?? null
+    get().focus((topology && list.length ? entitiesBox(topology, list) : null) ?? all)
+  },
+  setView(view) { set((s) => ({ viewRequest: { view, nonce: s.viewRequest.nonce + 1 } })) },
+  setShortcutsOpen(open) { set({ shortcutsOpen: open }) },
+  pickNode(n, additive = false) {
+    if (!n) { if (!additive) set({ pickedNodes: [] }); return }
+    set({ pickedNodes: togglePicked(get().pickedNodes, n, additive) })
+  },
   toggleBodyHidden(tag) {
     set((s) => {
       const h = s.display.hiddenBodies.includes(tag) ? s.display.hiddenBodies.filter((t) => t !== tag) : [...s.display.hiddenBodies, tag]
@@ -362,7 +415,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   updateHealing(p) { mutateSettings(set, get, (s) => ({ ...s, healing: { ...s.healing, ...p } })) },
   addSizing(kind) {
     const { selected, selectionMode, topology } = get()
-    const k = kind ?? (selectionMode === 'body' ? 'body' : selectionMode)
+    const k = kind ?? (selectionMode === 'node' ? 'face' : selectionMode)
     const dim = { body: 3, face: 2, edge: 1, vertex: 0 }[k]
     const entities = selected.filter((e) => e.dim === dim)
     const n = get().settings.sizing_controls.length + 1
@@ -547,6 +600,11 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
             const m = p.geometry?.mapping
             if (m && m.job_id === j.id) set({ mappingReport: m })
           }
+          if (regenerateAfterGeometry) {
+            // a retry from the failure diagnostics changed the healing: mesh again once the geometry is rebuilt
+            regenerateAfterGeometry = false
+            if (j.status === 'succeeded') void get().generateMesh()
+          }
           if (j.status === 'succeeded') get().toast({ kind: 'success', title: 'Geometry ready', detail: `${(j.result as { stats?: { faces?: number } })?.stats?.faces ?? ''} faces analysed` })
           else if (j.status === 'failed') get().toast({ kind: 'error', title: 'Geometry processing failed', detail: j.error ?? undefined })
         } else if (j.kind === 'estimate') {
@@ -587,6 +645,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   async openMesh(id) {
     const pid = get().projectId
     if (!pid) return
+    // node ids belong to one mesh
+    set({ pickedNodes: [], ...(!id && get().selectionMode === 'node' ? { selectionMode: 'face' as const } : {}) })
     if (!id) { set({ activeMeshId: null, meshBuffers: null, display: { ...get().display, mode: 'geometry' } }); return }
     set({ activeMeshId: id, meshLoading: { loaded: 0, total: 0 }, inspector: { kind: 'mesh', id }, display: { ...get().display, isolate: null } })
     try {
@@ -650,6 +710,10 @@ function mutateSettings(
   if (saveTimer) clearTimeout(saveTimer)
   saveTimer = setTimeout(() => void get().saveSettings(), 800)
 }
+
+let regenerateAfterGeometry = false
+/** Generate a mesh as soon as the geometry job that is about to start (or running) succeeds. */
+export function regenerateAfterNextGeometry() { regenerateAfterGeometry = true }
 
 /** Save pending settings now (instead of after the autosave delay). */
 async function flushSettings(get: () => WorkspaceState) {

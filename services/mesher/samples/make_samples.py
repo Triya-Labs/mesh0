@@ -10,6 +10,8 @@ Each sample is chosen to exercise a different part of the mesher:
                    away from the other (overlap / contact / gap detection)
   thin_plate     - 2 mm sheet with a hole and a slot (proximity capture through the thickness)
   bracket_moved_hole - the bracket with one bolt hole moved (test-only: replace geometry and re-attach controls)
+  self_intersecting  - a block whose top corner is pulled through its bottom face (test-only: the 3D mesher fails,
+                       and the failure diagnostics must name the bottom face)
 """
 from __future__ import annotations
 
@@ -147,6 +149,22 @@ def thin_plate() -> str:
     return _finish("thin_plate")
 
 
+def self_intersecting() -> str:
+    _begin("self_intersecting")
+    occ = gmsh.model.occ
+    corners = [(0, 0, 0), (10, 0, 0), (10, 10, 0), (0, 10, 0), (0, 0, 5), (10, 0, 5), (10, 10, -3), (0, 10, 5)]
+    p = [occ.addPoint(*c) for c in corners]
+
+    def face(idx: list[int]) -> int:
+        loop = occ.addCurveLoop([occ.addLine(p[idx[i]], p[idx[(i + 1) % len(idx)]]) for i in range(len(idx))])
+        return occ.addSurfaceFilling(loop) if len(idx) > 3 else occ.addPlaneSurface([loop])
+
+    # the bottom face first (surface 1); corner 6 sits 3 mm below it, so the side faces pierce it
+    faces = [face(f) for f in ([0, 1, 2, 3], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7], [4, 5, 6], [4, 6, 7])]
+    occ.addVolume([occ.addSurfaceLoop(faces, sewing=True)])
+    return _finish("self_intersecting")
+
+
 SAMPLES = {
     "bracket": bracket,
     "flange": flange,
@@ -155,6 +173,7 @@ SAMPLES = {
     "interference": interference,
     "thin_plate": thin_plate,
     "bracket_moved_hole": bracket_moved_hole,
+    "self_intersecting": self_intersecting,
 }
 
 

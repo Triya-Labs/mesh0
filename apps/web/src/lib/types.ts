@@ -230,6 +230,16 @@ export interface Job {
   version?: number
 }
 
+/** Why a mesh job failed, read from gmsh's log (engine/diagnostics.ts, worker/diagnostics.py); on `job.result.diagnostics`. */
+export interface JobDiagnostics {
+  message: string
+  category: 'intersection' | 'boundary_recovery' | 'empty_volume' | 'slivers' | 'surface' | 'curve' | 'volume' | 'other'
+  entities: { dim: 0 | 1 | 2 | 3; tag: number }[]
+  /** where gmsh found the intersection, when it says */
+  point: number[] | null
+  hint: string
+}
+
 export interface QualityMetric {
   name: string
   label: string
