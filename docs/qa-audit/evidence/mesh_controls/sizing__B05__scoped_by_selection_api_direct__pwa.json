@@ -1,0 +1,31 @@
+{
+  "id": "mesh_controls/sizing/B05/scoped_by_selection_api_direct/pwa",
+  "expected": {
+    "every_set_face_refined": true
+  },
+  "actual": {
+    "per_face": [
+      {
+        "face": "hole10_0",
+        "median": 0.8051,
+        "refined": true
+      },
+      {
+        "face": "hole10_1",
+        "median": 2.939,
+        "refined": false
+      },
+      {
+        "face": "hole10_2",
+        "median": 2.939,
+        "refined": false
+      },
+      {
+        "face": "hole10_3",
+        "median": 2.939,
+        "refined": false
+      }
+    ]
+  },
+  "notes": "the backend (server and in-browser engine alike) ignores SizingControl.named_selection: scoping only works when the client resolves it (lib/scopedControls.ts) before sending; any other client of the API meshes the stale entity list"
+}

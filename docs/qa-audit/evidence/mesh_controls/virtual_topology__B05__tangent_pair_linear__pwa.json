@@ -1,0 +1,19 @@
+{
+  "id": "mesh_controls/virtual_topology/B05/tangent_pair_linear/pwa",
+  "expected": {
+    "nodes_on_internal_edge_with_vt": 0,
+    "nodes_on_internal_edge_default": "> 0",
+    "mesh_succeeds": true,
+    "element_order": 1
+  },
+  "actual": {
+    "edge_tag": 45,
+    "edge_type": "Line",
+    "edge_length": 20,
+    "nodes_on_edge_with_vt": 4,
+    "nodes_on_edge_default": 4,
+    "line_elements_on_edge_with_vt": 5,
+    "warnings": []
+  },
+  "notes": "the compound did not free the internal edge: it is still discretised (5 line elements, 4 interior nodes on it, as without virtual topology)"
+}

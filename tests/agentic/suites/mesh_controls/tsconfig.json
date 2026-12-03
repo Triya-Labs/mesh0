@@ -1,0 +1,4 @@
+{
+  "extends": "../../harness/tsconfig.json",
+  "include": ["./*.ts", "../../harness/*.ts"]
+}
