@@ -121,6 +121,33 @@ test('offline: projects persist and meshing still works without a network', asyn
   await context.setOffline(false)
 })
 
+test('replacing the geometry keeps controls attached and shows the mapping report', async () => {
+  await page.goto(url)
+  await page.getByRole('button', { name: 'New project' }).first().click()
+  await page.getByRole('button', { name: /^Bracket/ }).click()
+  await page.getByRole('button', { name: 'Create project' }).click()
+  await page.waitForURL(/\/p\/prj_/)
+  await waitForToast('Geometry ready')
+  // a named selection on the body, and the body renamed with F2
+  const body = page.locator('.tree-row').filter({ hasText: 'Body 1' }).first()
+  await body.click()
+  await page.getByRole('button', { name: 'Selection', exact: true }).click()
+  await body.click()
+  await page.keyboard.press('F2')
+  await page.getByLabel('Body name').fill('Bracket plate')
+  await page.keyboard.press('Enter')
+  await page.getByText('Bracket plate', { exact: true }).first().waitFor()
+  page.once('dialog', (d) => void d.accept())
+  await page.locator('.tree-row').filter({ hasText: 'bracket.step' }).first().click()
+  await page.getByTitle('Replace geometry (upload a new file)').waitFor()
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByTitle('Replace geometry (upload a new file)').click()])
+  await chooser.setFiles(resolve(WEB, '../../services/mesher/samples/bracket_moved_hole.step'))
+  await page.getByText('Controls after replacing bracket.step').waitFor({ timeout: 180_000 })
+  await page.screenshot({ path: resolve(SHOTS, 'pwa-mapping-report.png') })
+  await page.getByRole('button', { name: 'Done' }).click()
+  await page.getByText('Bracket plate', { exact: true }).first().waitFor()
+})
+
 test('no page errors', () => {
   assert.deepEqual(errors.filter((e) => !/favicon|Failed to load resource/.test(e)), [])
 })

@@ -3,9 +3,10 @@ import { create } from 'zustand'
 import { api, isLocal } from '../lib/api'
 import { fmtDuration } from '../lib/format'
 import { parseM0B, type MeshBuffers, type Tessellation } from '../lib/m0b'
+import { withFingerprints } from '../engine/remap'
 import {
   DEFAULT_SETTINGS, uid,
-  type EntityRef, type Estimate, type GeometryTopology, type GlobalMeshSettings, type HealingSettings, type InflationControl, type Job,
+  type EntityRef, type Estimate, type GeometryTopology, type GlobalMeshSettings, type HealingSettings, type InflationControl, type Job, type MappingReport,
   type MeshSettings, type MeshSummary, type NamedSelection, type PricingRates, type Account, type Project, type RefinementRegion, type SizingControl,
 } from '../lib/types'
 
@@ -83,6 +84,10 @@ interface WorkspaceState {
   leftOpen: boolean
   rightOpen: boolean
   toasts: Toast[]
+  /** shown in the mapping dialog after a Replace or re-heal */
+  mappingReport: MappingReport | null
+  /** body whose name is being edited in the outline (F2) */
+  renamingBody: number | null
 
   // actions
   openProject(id: string): Promise<void>
@@ -110,6 +115,11 @@ interface WorkspaceState {
   updateRegion(id: string, p: Partial<RefinementRegion>): void
   updateNamedSelection(id: string, p: Partial<NamedSelection>): void
   removeControl(kind: 'sizing' | 'inflation' | 'region' | 'selection', id: string): void
+  /** forget the references a geometry change could not match and clear the outdated flag */
+  dismissUnresolved(kind: 'sizing' | 'inflation' | 'selection', id: string): void
+  renameBody(tag: number, name: string): void
+  setRenamingBody(tag: number | null): void
+  showMapping(r: MappingReport | null): void
   assignSelectionTo(kind: 'sizing' | 'inflation' | 'selection', id: string, replace?: boolean): void
   saveSettings(): Promise<void>
 
@@ -171,6 +181,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   leftOpen: true,
   rightOpen: true,
   toasts: [],
+  mappingReport: null,
+  renamingBody: null,
 
   async openProject(id) {
     // tear down previous watchers and any pending autosave of the previous project
@@ -179,7 +191,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set({
       projectId: id, project: null, topology: null, tessellation: null, geometryError: null, selected: [], hovered: null, inspector: { kind: 'project' },
       jobs: {}, activeJobId: null, watchers: {}, estimate: null, estimateStale: true, meshes: [], activeMeshId: null, meshBuffers: null,
-      display: { ...defaultDisplay }, settingsDirty: false,
+      display: { ...defaultDisplay }, settingsDirty: false, mappingReport: null,
     })
     const project = await api.project(id)
     if (get().projectId !== id) return // the user moved on to another project meanwhile
@@ -228,6 +240,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   async reprocess(h) {
     const id = get().projectId
     if (!id) return
+    await flushSettings(get) // the service re-attaches the saved controls to the new geometry
     try {
       const job = await api.reprocessGeometry(id, h)
       set((s) => ({ settings: { ...s.settings, healing: h }, project: s.project ? { ...s.project, geometry: s.project.geometry ? { ...s.project.geometry, status: 'processing', job_id: job.id } : null } : null }))
@@ -241,6 +254,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   async uploadGeometry(file) {
     const id = get().projectId
     if (!id) return
+    await flushSettings(get)
     try {
       const job = await api.uploadGeometry(id, file)
       set({ topology: null, tessellation: null, meshBuffers: null, activeMeshId: null, selected: [], display: { ...get().display, mode: 'geometry' } })
@@ -356,6 +370,26 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       get().updateNamedSelection(id, { entities: merge(c.entities) })
     }
   },
+  dismissUnresolved(kind, id) {
+    const clear = <T extends { id: string; outdated?: boolean; unresolved?: EntityRef[] }>(list: T[]) => list.map((c) => (c.id === id ? { ...c, outdated: false, unresolved: [] } : c))
+    mutateSettings(set, get, (s) => ({
+      ...s,
+      sizing_controls: kind === 'sizing' ? clear(s.sizing_controls) : s.sizing_controls,
+      inflation_controls: kind === 'inflation' ? clear(s.inflation_controls) : s.inflation_controls,
+      named_selections: kind === 'selection' ? clear(s.named_selections) : s.named_selections,
+    }))
+  },
+  renameBody(tag, name) {
+    const original = get().topology?.bodies.find((b) => b.tag === tag)?.name
+    const n = name.trim()
+    mutateSettings(set, get, (s) => {
+      const rest = (s.body_names ?? []).filter((b) => b.outdated || b.entity.tag !== tag)
+      // renaming back to the CAD name (or to nothing) removes the override
+      return { ...s, body_names: !n || n === original ? rest : [...rest, { entity: { dim: 3, tag }, name: n }] }
+    })
+  },
+  showMapping(r) { set({ mappingReport: r }) },
+  setRenamingBody(tag) { set({ renamingBody: tag }) },
   async saveSettings() {
     const { projectId, settings } = get()
     if (!projectId) return
@@ -410,6 +444,13 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         })
         if (j.kind === 'geometry') {
           await get().refreshProject()
+          const p = get().project
+          if (j.status === 'succeeded' && p && !get().settingsDirty) {
+            // the controls were re-attached to the new entity tags by the service: take its settings
+            set({ settings: p.mesh_settings, settingsRevision: get().settingsRevision + 1, estimateStale: true })
+            const m = p.geometry?.mapping
+            if (m && m.job_id === j.id) set({ mappingReport: m })
+          }
           if (j.status === 'succeeded') get().toast({ kind: 'success', title: 'Geometry ready', detail: `${(j.result as { stats?: { faces?: number } })?.stats?.faces ?? ''} faces analysed` })
           else if (j.status === 'failed') get().toast({ kind: 'error', title: 'Geometry processing failed', detail: j.error ?? undefined })
         } else if (j.kind === 'estimate') {
@@ -496,10 +537,23 @@ function mutateSettings(
   get: () => WorkspaceState,
   fn: (s: MeshSettings) => MeshSettings,
 ) {
-  const next = fn(get().settings)
+  // every new entity reference gets its fingerprint, so it can be found again after a geometry change
+  const next = withFingerprints(fn(get().settings), get().topology)
   set({ settings: next, settingsDirty: true, estimateStale: true, settingsRevision: get().settingsRevision + 1 })
   if (saveTimer) clearTimeout(saveTimer)
   saveTimer = setTimeout(() => void get().saveSettings(), 800)
+}
+
+/** Save pending settings now (instead of after the autosave delay). */
+async function flushSettings(get: () => WorkspaceState) {
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null }
+  if (get().settingsDirty) await get().saveSettings()
+}
+
+/** Body name with the user's rename (F2) on top of the CAD name. */
+export function displayBodyName(s: Pick<WorkspaceState, 'settings'>, tag: number, fallback: string): string {
+  const o = (s.settings.body_names ?? []).find((b) => !b.outdated && b.entity.tag === tag)
+  return o?.name || fallback
 }
 
 /** Entities highlighted by the control currently open in the inspector (rendered with a tint). */

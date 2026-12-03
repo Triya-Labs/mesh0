@@ -5,6 +5,7 @@ import { useParams } from 'react-router'
 import { Dock } from '../components/workspace/Dock'
 import { GenerateCard } from '../components/workspace/GenerateCard'
 import { Inspector } from '../components/workspace/Inspector'
+import { MappingDialog } from '../components/workspace/MappingDialog'
 import { OutlineTree } from '../components/workspace/OutlineTree'
 import { StatusBar } from '../components/workspace/StatusBar'
 import { Toasts } from '../components/workspace/Toasts'
@@ -48,6 +49,7 @@ export function Workspace() {
       </div>
       <StatusBar />
       <Toasts />
+      <MappingDialog />
     </div>
   )
 }
@@ -81,6 +83,13 @@ function useShortcuts() {
       if (e.ctrlKey || e.metaKey || e.altKey) return // leave browser shortcuts alone
       const s = useWorkspace.getState()
       switch (e.key.toLowerCase()) {
+        case 'f2': {
+          // rename the selected body in the outline
+          const tag = s.inspector.kind === 'body' ? s.inspector.tag : s.selected.find((x) => x.dim === 3)?.tag
+          if (tag === undefined || !s.topology?.bodies.some((b) => b.tag === tag)) return
+          s.setRenamingBody(tag)
+          break
+        }
         case 'f': s.focus(s.topology?.bbox ?? null); break
         case 'x': s.setClip({ enabled: !s.display.clip.enabled }); break
         case 'g': {

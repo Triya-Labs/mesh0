@@ -9,6 +9,7 @@ Each sample is chosen to exercise a different part of the mesher:
   interference   - unfused assembly: two overlapping blocks, a block resting on one of them, and a block 0.05 mm
                    away from the other (overlap / contact / gap detection)
   thin_plate     - 2 mm sheet with a hole and a slot (proximity capture through the thickness)
+  bracket_moved_hole - the bracket with one bolt hole moved (test-only: replace geometry and re-attach controls)
 """
 from __future__ import annotations
 
@@ -35,13 +36,16 @@ def _finish(name: str) -> str:
     return path
 
 
-def bracket() -> str:
-    _begin("bracket")
+BRACKET_HOLES = [(15, 15), (105, 15), (15, 55), (105, 55)]
+
+
+def bracket(name: str = "bracket", holes_xy: list[tuple[float, float]] = BRACKET_HOLES) -> str:
+    _begin(name)
     occ = gmsh.model.occ
     plate = occ.addBox(0, 0, 0, 120, 70, 10)
     boss = occ.addCylinder(60, 35, 10, 0, 0, 22, 18)
     bore = occ.addCylinder(60, 35, -1, 0, 0, 40, 9)
-    holes = [occ.addCylinder(x, y, -1, 0, 0, 12, 5.5) for x, y in [(15, 15), (105, 15), (15, 55), (105, 55)]]
+    holes = [occ.addCylinder(x, y, -1, 0, 0, 12, 5.5) for x, y in holes_xy]
     out, _ = occ.fuse([(3, plate)], [(3, boss)])
     out, _ = occ.cut(out, [(3, bore)] + [(3, h) for h in holes])
     occ.synchronize()
@@ -58,7 +62,13 @@ def bracket() -> str:
             out = occ.fillet([v[1] for v in out], curves, [3.0], removeVolume=True)
     except Exception:  # fillet failures are not fatal for a sample
         pass
-    return _finish("bracket")
+    return _finish(name)
+
+
+def bracket_moved_hole() -> str:
+    """The bracket with one bolt hole moved 10 mm and cut last, so most entity tags shift as well: a design change
+    for the Replace geometry tests."""
+    return bracket("bracket_moved_hole", BRACKET_HOLES[1:] + [(25, 15)])
 
 
 def flange() -> str:
@@ -144,6 +154,7 @@ SAMPLES = {
     "tiny_features": tiny_features,
     "interference": interference,
     "thin_plate": thin_plate,
+    "bracket_moved_hole": bracket_moved_hole,
 }
 
 

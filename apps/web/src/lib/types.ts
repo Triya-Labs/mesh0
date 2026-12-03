@@ -1,6 +1,8 @@
 /** TypeScript mirror of services/mesher/mesh0_mesher/models.py */
 
-export interface EntityRef { dim: 0 | 1 | 2 | 3; tag: number }
+/** What an entity looked like when a control referenced it (see engine/remap.ts). */
+export interface Fingerprint { type: string; centroid: number[]; size: number; bbox: number[] }
+export interface EntityRef { dim: 0 | 1 | 2 | 3; tag: number; fingerprint?: Fingerprint | null }
 
 export interface HealingSettings {
   enabled: boolean
@@ -40,8 +42,8 @@ export interface BodyInfo {
   inertia?: number[]
   face_tags: number[]; edge_tags: number[]
 }
-export interface FaceInfo { tag: number; type: string; area: number; body_tags: number[]; edge_tags: number[]; bbox: number[] }
-export interface EdgeInfo { tag: number; type: string; length: number; face_tags: number[]; vertex_tags: number[] }
+export interface FaceInfo { tag: number; type: string; area: number; body_tags: number[]; edge_tags: number[]; bbox: number[]; centroid?: number[] }
+export interface EdgeInfo { tag: number; type: string; length: number; face_tags: number[]; vertex_tags: number[]; bbox?: number[]; centroid?: number[] }
 export interface VertexInfo { tag: number; xyz: number[]; edge_tags: number[] }
 
 /** Where two bodies meet. contact: shared faces (after conformal fragmenting) or touching; overlap: interfering volumes. */
@@ -128,6 +130,9 @@ export interface SizingControl {
   growth_rate: number
   influence_distance: number | null
   num_divisions: number | null
+  /** set when a geometry change left references that could not be matched; they are kept in `unresolved` */
+  outdated?: boolean
+  unresolved?: EntityRef[]
 }
 
 export interface InflationControl {
@@ -140,6 +145,8 @@ export interface InflationControl {
   growth_rate: number
   num_layers: number
   method: 'prism_layers' | 'graded_refinement'
+  outdated?: boolean
+  unresolved?: EntityRef[]
 }
 
 export interface RefinementRegion {
@@ -154,8 +161,10 @@ export interface RefinementRegion {
   transition_thickness: number | null
 }
 
-export interface NamedSelection { id: string; name: string; entities: EntityRef[]; color: string | null }
-export interface VirtualTopology { id: string; name: string; dim: 1 | 2; tags: number[] }
+export interface NamedSelection { id: string; name: string; entities: EntityRef[]; color: string | null; outdated?: boolean; unresolved?: EntityRef[] }
+export interface VirtualTopology { id: string; name: string; dim: 1 | 2; tags: number[]; outdated?: boolean; unresolved?: number[] }
+/** A body renamed by the user (F2 in the outline); follows the body across geometry changes. */
+export interface BodyName { entity: EntityRef; name: string; outdated?: boolean }
 
 export interface MeshSettings {
   global_settings: GlobalMeshSettings
@@ -166,6 +175,7 @@ export interface MeshSettings {
   named_selections: NamedSelection[]
   virtual_topology: VirtualTopology[]
   bodies: number[]
+  body_names?: BodyName[]
 }
 
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
@@ -230,6 +240,8 @@ export interface MeshSummary {
   skin_triangles?: number
   mesh_seconds?: number
   metered_credits?: number
+  /** sha256 of the source file + healing settings the mesh was made from */
+  geometry_hash?: string | null
 }
 
 export interface GeometryState {
@@ -241,6 +253,30 @@ export interface GeometryState {
   job_id: string | null
   error: string | null
   stats: Record<string, number | string | boolean>
+  hash?: string | null
+  /** how the controls were re-attached after the last Replace / re-heal */
+  mapping?: MappingReport | null
+}
+
+export type MappingStatus = 'kept' | 'remapped' | 'unmatched' | 'ambiguous'
+export interface MappingItem {
+  owner_kind: 'sizing' | 'inflation' | 'selection' | 'virtual' | 'bodies' | 'body_name'
+  owner_id: string
+  owner_name: string
+  dim: number
+  old_tag: number
+  new_tag: number | null
+  status: MappingStatus
+  candidates: number[]
+}
+export interface MappingReport {
+  job_id: string | null
+  reason: 'replace' | 'reheal'
+  previous_filename: string
+  filename: string
+  created_at: string
+  counts: Record<MappingStatus, number>
+  items: MappingItem[]
 }
 
 export interface Project {
@@ -359,6 +395,7 @@ export const DEFAULT_SETTINGS: MeshSettings = {
   named_selections: [],
   virtual_topology: [],
   bodies: [],
+  body_names: [],
 }
 
 export function uid(prefix: string): string {

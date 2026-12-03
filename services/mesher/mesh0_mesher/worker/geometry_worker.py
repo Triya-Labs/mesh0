@@ -40,6 +40,25 @@ def _center(dim: int, tag: int) -> list[float]:
         return [(bb[0] + bb[3]) / 2, (bb[1] + bb[4]) / 2, (bb[2] + bb[5]) / 2]
 
 
+def _bbox_center(bb: list[float]) -> list[float]:
+    return [(bb[0] + bb[3]) / 2, (bb[1] + bb[4]) / 2, (bb[2] + bb[5]) / 2]
+
+
+def unique_body_names(bodies: list[dict]) -> None:
+    """Bodies sharing a name (patterned parts, unnamed STEP solids) get ' (2)', ' (3)' ... suffixes."""
+    seen: dict[str, int] = {}
+    taken = {b["name"] for b in bodies}
+    for b in bodies:
+        n = seen.get(b["name"], 0) + 1
+        seen[b["name"]] = n
+        if n > 1:
+            k = n
+            while f"{b['name']} ({k})" in taken:
+                k += 1
+            b["name"] = f"{b['name']} ({k})"
+            taken.add(b["name"])
+
+
 def _inertia(dim: int, tag: int) -> list[float]:
     """Inertia tensor about the centre of mass for unit density (OCC GProp), row-major 3x3."""
     try:
@@ -79,26 +98,32 @@ def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: d
             "face_tags": ftags,
             "edge_tags": etags,
         })
+    unique_body_names(bodies)
 
     for d, t in gmsh.model.getEntities(2):
         down = gmsh.model.getBoundary([(d, t)], combined=False, oriented=False, recursive=False)
+        fbb = [float(v) for v in gmsh.model.getBoundingBox(d, t)]
         faces.append({
             "tag": t,
             "type": gmsh.model.getType(d, t),
             "area": _mass(2, t) if is_cad else 0.0,
             "body_tags": body_of_face.get(t, []),
             "edge_tags": sorted({abs(x[1]) for x in down}),
-            "bbox": [float(v) for v in gmsh.model.getBoundingBox(d, t)],
+            "bbox": fbb,
+            "centroid": _center(d, t) if is_cad else _bbox_center(fbb),
         })
 
     for d, t in gmsh.model.getEntities(1):
         up, down = gmsh.model.getAdjacencies(d, t)
+        ebb = [float(v) for v in gmsh.model.getBoundingBox(d, t)]
         edges.append({
             "tag": t,
             "type": gmsh.model.getType(d, t),
             "length": _mass(1, t) if is_cad else 0.0,
             "face_tags": [int(x) for x in up],
             "vertex_tags": [int(x) for x in down],
+            "bbox": ebb,
+            "centroid": _center(d, t) if is_cad else _bbox_center(ebb),
         })
 
     for d, t in gmsh.model.getEntities(0):

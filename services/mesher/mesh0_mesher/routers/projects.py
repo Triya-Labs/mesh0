@@ -18,7 +18,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from .. import store
 from ..config import settings
 from ..jobs import manager
-from ..models import GeometryState, HealingSettings, Job, MeasureRequest, Measurement, MeshSettings, Project, ProjectCreate, ProjectUpdate, utcnow
+from ..models import GeometryState, HealingSettings, Job, MappingReport, MeasureRequest, Measurement, MeshSettings, Project, ProjectCreate, ProjectUpdate, utcnow
+from ..remap import geometry_hash, remap_settings
 from ..worker.geometry_io import SUPPORTED, detect_format
 
 router = APIRouter(prefix="/api", tags=["projects"])
@@ -110,7 +111,7 @@ def delete_project(pid: str) -> None:
 
 
 # ---- geometry -------------------------------------------------------------------------------
-def _ingest_geometry(p: Project, src: Path, filename: str, healing: HealingSettings) -> Job:
+def _ingest_geometry(p: Project, src: Path, filename: str, healing: HealingSettings, reason: str = "replace") -> Job:
     try:
         fmt = detect_format(filename)
     except ValueError as e:
@@ -118,11 +119,19 @@ def _ingest_geometry(p: Project, src: Path, filename: str, healing: HealingSetti
     for old in manager.running(p.id, "geometry"):  # a newer upload supersedes a running import
         manager.cancel(old.id)
     gdir = store.geometry_dir(p.id)
+    # the topology the current references were made against, to re-attach them once the new geometry is ready
+    old_topo = None
+    previous_filename = p.geometry.filename if p.geometry else ""
+    try:
+        old_topo = json.loads((gdir / "topology.json").read_text())
+    except (OSError, ValueError):
+        pass
     if gdir.exists():
         shutil.rmtree(gdir, ignore_errors=True)
     gdir.mkdir(parents=True, exist_ok=True)
     dest = gdir / f"source{fmt}"
     shutil.copyfile(src, dest)
+    ghash = geometry_hash(dest.read_bytes(), healing.model_dump())
     job = Job(project_id=p.id, kind="geometry", cpu_cores=2)
     manager.create(job)
     work_dir = store.jobs_dir(p.id) / job.id / "out"
@@ -144,6 +153,8 @@ def _ingest_geometry(p: Project, src: Path, filename: str, healing: HealingSetti
                 proj.geometry.status = "ready"
                 proj.geometry.stats = j.result.get("stats", {})
                 proj.geometry.error = None
+                proj.geometry.hash = ghash
+                _reattach(proj, old_topo, gdir / "topology.json", j.id, reason, previous_filename)
             else:
                 proj.geometry.status = "failed"
                 proj.geometry.error = j.error or "Geometry processing failed"
@@ -156,6 +167,20 @@ def _ingest_geometry(p: Project, src: Path, filename: str, healing: HealingSetti
     manager.start(job, "mesh0_mesher.worker.geometry_worker", store.jobs_dir(p.id) / job.id,
                   {"source_path": str(dest), "filename": filename, "healing": healing.model_dump(), "out_dir": str(work_dir), "threads": 2}, done)
     return job
+
+
+def _reattach(proj: Project, old_topo: dict | None, topo_path: Path, job_id: str, reason: str, previous_filename: str) -> None:
+    """Match every control's entity references against the new topology (remap.py) and record the report."""
+    try:
+        new_topo = json.loads(topo_path.read_text())
+    except (OSError, ValueError):
+        return
+    settings, report = remap_settings(proj.mesh_settings.model_dump(), old_topo, new_topo)
+    proj.mesh_settings = MeshSettings.model_validate(settings)
+    if old_topo is None:
+        proj.geometry.mapping = None  # first import: nothing to re-attach
+        return
+    proj.geometry.mapping = MappingReport(job_id=job_id, reason=reason, previous_filename=previous_filename, filename=proj.geometry.filename, **report)
 
 
 @router.post("/projects/{pid}/geometry", status_code=202)
@@ -206,7 +231,7 @@ def reprocess_geometry(pid: str, healing: HealingSettings) -> Job:
     tmp = store.project_dir(pid) / "reprocess.tmp"
     shutil.copyfile(src, tmp)
     try:
-        return _ingest_geometry(p, tmp, p.geometry.filename, healing)
+        return _ingest_geometry(p, tmp, p.geometry.filename, healing, reason="reheal")
     finally:
         tmp.unlink(missing_ok=True)
 

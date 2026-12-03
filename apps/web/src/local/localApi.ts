@@ -3,6 +3,7 @@
 import type { EngineRequest, EngineResult } from '../engine/protocol.ts'
 import { detectFormat, SUPPORTED } from '../engine/geometryIo.ts'
 import { EXPORTS } from '../engine/mesh.ts'
+import { bodyNames, geometryHash, remapSettings } from '../engine/remap.ts'
 import { healingWithDefaults, withDefaults } from '../engine/settings.ts'
 import type { Api, BackendMode, Health } from '../lib/api'
 import { ApiError } from '../lib/apiError'
@@ -90,10 +91,14 @@ async function sourceBytes(pid: string): Promise<Uint8Array> {
 }
 
 // ---- geometry -------------------------------------------------------------------------------------
-async function ingestGeometry(p: Project, bytes: Uint8Array, filename: string, healing: HealingSettings): Promise<Job> {
+async function ingestGeometry(p: Project, bytes: Uint8Array, filename: string, healing: HealingSettings, reason: 'replace' | 'reheal' = 'replace'): Promise<Job> {
   let fmt: string
   try { fmt = detectFormat(filename) } catch (e) { throw new ApiError(400, (e as Error).message) }
   for (const old of manager.running(p.id, 'geometry')) manager.cancel(old.id) // a newer upload supersedes a running import
+  // the topology the current references were made against, to re-attach them once the new geometry is ready
+  const oldTopo = (await db.get<GeometryTopology>('blobs', K.geo(p.id, 'topology'))) ?? null
+  const previousFilename = p.geometry?.filename ?? ''
+  const hash = await geometryHash(bytes, healing)
   const job = manager.newJob(p.id, 'geometry', 1)
   // mark the geometry as processing first: from here on no mesh or estimate can start on the outputs deleted below
   await updateProject(p.id, (proj) => {
@@ -111,12 +116,22 @@ async function ingestGeometry(p: Project, bytes: Uint8Array, filename: string, h
       await db.put('blobs', K.geo(p.id, 'tess'), result.output.tessellation)
       j.result = { stats: result.output.stats, units: result.output.units, seconds: result.seconds, triangles: result.output.triangles }
     }
+    const newTopo = status === 'succeeded' && result?.kind === 'geometry' ? result.output.topology as GeometryTopology : null
     await updateProject(p.id, (proj) => {
       if (!proj.geometry || proj.geometry.job_id !== j.id) return
       if (status === 'succeeded' && result) {
         proj.geometry.status = 'ready'
         proj.geometry.stats = (j.result?.stats ?? {}) as GeometryState['stats']
         proj.geometry.error = null
+        proj.geometry.hash = hash
+        if (newTopo) {
+          // match every control's entity references against the new topology (engine/remap.ts) and record the report
+          const { settings, report } = remapSettings(withDefaults(proj.mesh_settings), oldTopo, newTopo)
+          proj.mesh_settings = settings
+          proj.geometry.mapping = oldTopo
+            ? { job_id: j.id, reason, previous_filename: previousFilename, filename: proj.geometry.filename, created_at: utcnow(), ...report }
+            : null
+        }
       } else {
         proj.geometry.status = 'failed'
         proj.geometry.error = j.error ?? (status === 'cancelled' ? 'Geometry processing was cancelled' : 'Geometry processing failed')
@@ -145,7 +160,7 @@ async function meshRequest(p: Project, settings: MeshSettings, kind: 'mesh' | 'e
   const s = { ...settings, global_settings: { ...settings.global_settings, threads: 1 } }
   return {
     kind, filename: p.geometry!.filename, source: await sourceBytes(p.id), settings: s, meshName: name, units: topo.units ?? 'mm',
-    bodyNames: Object.fromEntries(topo.bodies.map((b) => [b.tag, b.name])),
+    bodyNames: bodyNames(topo, settings),
   }
 }
 
@@ -213,7 +228,7 @@ export const localApi: Api = {
   reprocessGeometry: async (id, healing) => {
     const p = await getProject(id)
     if (!p.geometry) throw new ApiError(400, 'No geometry uploaded')
-    return ingestGeometry(p, await sourceBytes(id), p.geometry.filename, healingWithDefaults(healing))
+    return ingestGeometry(p, await sourceBytes(id), p.geometry.filename, healingWithDefaults(healing), 'reheal')
   },
   topology: (id) => topologyOf(id),
   tessellation: async (id) => {
@@ -274,6 +289,7 @@ export const localApi: Api = {
     const mid = newId('msh')
     const meshName = name || `Mesh ${p.mesh_ids.length + 1}`
     const req = await meshRequest(p, settings, 'mesh', meshName) // before the job exists: a failure here leaves no zombie job
+    const geometryHash = p.geometry?.hash ?? null // the geometry this mesh is made from
     const job = manager.newJob(id, 'mesh', 1)
     manager.start(job, req, async (j, result: EngineResult | null, status) => {
       if (status !== 'succeeded' || result?.kind !== 'mesh') return
@@ -286,7 +302,7 @@ export const localApi: Api = {
         id: mid, project_id: id, name: meshName, created_at: utcnow(), settings,
         num_nodes: s.num_nodes, num_elements: s.num_elements, element_counts: s.element_counts, per_body: s.per_body, quality: s.quality,
         worst_elements: s.worst_elements, wall_seconds: j.wall_seconds, cpu_cores: j.cpu_cores, cost_credits: 0, exports: s.exports, warnings: s.warnings,
-        bbox: s.bbox, skin_triangles: s.skin_triangles, mesh_seconds: s.mesh_seconds, metered_credits: 0,
+        bbox: s.bbox, skin_triangles: s.skin_triangles, mesh_seconds: s.mesh_seconds, metered_credits: 0, geometry_hash: geometryHash,
       }
       await db.put('docs', K.mesh(id, mid), summary)
       if (!(await updateProject(id, (proj) => { proj.mesh_ids.push(mid) }))) {

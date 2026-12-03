@@ -1,10 +1,10 @@
-import { Download, Layers, Loader2, Ruler, Tag, Trash2, Crosshair, RefreshCw, Hexagon, AlertTriangle, Sparkles, Upload } from 'lucide-react'
+import { Download, Layers, Loader2, Ruler, Tag, Trash2, Crosshair, RefreshCw, Hexagon, AlertTriangle, Sparkles, Upload, Pencil, GitCompareArrows } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { api, isLocal } from '../../lib/api'
 import { ENTITY_LABEL, ENTITY_PLURAL, fmtBytes, fmtCredits, fmtDuration, fmtInt, fmtNum, timeAgo } from '../../lib/format'
-import type { GlobalMeshSettings, GeometryTopology, HealingSettings, InflationControl, LengthUnit, NamedSelection, RefinementRegion, SizingControl } from '../../lib/types'
+import type { EntityRef, GlobalMeshSettings, GeometryTopology, HealingSettings, InflationControl, LengthUnit, NamedSelection, RefinementRegion, SizingControl } from '../../lib/types'
 import { DEFAULT_HEALING } from '../../lib/types'
-import { useWorkspace } from '../../store/workspace'
+import { displayBodyName, useWorkspace } from '../../store/workspace'
 import { Collapsible, Field, NumberField, Row, Segmented, Select, Slider, Stat, TextField, Toggle } from '../ui'
 import { EntityList } from './EntityList'
 import { InterfacesSection, MeasurePanel } from './Interfaces'
@@ -120,6 +120,7 @@ function GeometryPanel() {
         <div className="mt-3 flex items-center gap-2 p-2.5 rounded-md bg-success-soft border border-success/30 text-[12px]"><Sparkles size={14} className="text-success" /> Clean topology: no small features below {(topology.healing_applied.small_feature_fraction * 100).toFixed(1)}% of the diagonal.</div>
       )}
       {topology.warnings.map((w, i) => <div key={i} className="mt-2 text-[11.5px] text-warning">{w}</div>)}
+      {project.geometry?.mapping && <MappingSummary />}
       <InterfacesSection topology={topology} />
       <div className="mt-4">
         <div className="section-title mb-1.5">Suggested global sizing</div>
@@ -128,6 +129,35 @@ function GeometryPanel() {
         <Row label="Curvature normal angle" value={`${topology.suggested.curvature_normal_angle}°`} />
         <button className="btn-secondary btn-sm mt-2 w-full" onClick={() => inspect({ kind: 'global' })}>Open mesh settings</button>
       </div>
+    </div>
+  )
+}
+
+/** The outcome of the last Replace / re-heal, with a link to the full report. */
+function MappingSummary() {
+  const m = useWorkspace((s) => s.project?.geometry?.mapping)
+  const show = useWorkspace((s) => s.showMapping)
+  if (!m) return null
+  const lost = m.counts.unmatched + m.counts.ambiguous
+  return (
+    <button className={`mt-3 w-full flex items-center gap-2 p-2.5 rounded-md border text-left text-[12px] ${lost ? 'bg-warning-soft border-warning/30 hover:bg-warning/20' : 'bg-bg-1 border-line-1 hover:bg-bg-3'}`} onClick={() => show(m)}>
+      <GitCompareArrows size={14} className={lost ? 'text-warning shrink-0' : 'text-fg-3 shrink-0'} />
+      <span>Controls after the last {m.reason === 'reheal' ? 're-heal' : 'replace'}: {m.counts.kept} kept, {m.counts.remapped} remapped{lost ? <b>, {lost} not matched</b> : ''}. View report</span>
+    </button>
+  )
+}
+
+/** Shown on a control whose references a geometry change could not all re-attach. */
+function OutdatedBanner({ kind, id, unresolved }: { kind: 'sizing' | 'inflation' | 'selection'; id: string; unresolved?: EntityRef[] }) {
+  const dismiss = useWorkspace((s) => s.dismissUnresolved)
+  if (!unresolved?.length) return null
+  return (
+    <div className="flex flex-col gap-1.5 p-2.5 rounded-md bg-warning-soft border border-warning/30 text-[12px]">
+      <div className="flex items-start gap-2">
+        <AlertTriangle size={14} className="text-warning shrink-0 mt-0.5" />
+        <span><b>Outdated.</b> {unresolved.length} {unresolved.length === 1 ? 'entity' : 'entities'} from the previous geometry could not be found ({unresolved.map((e) => `${ENTITY_LABEL[e.dim]} ${e.tag}`).slice(0, 6).join(', ')}{unresolved.length > 6 ? ', …' : ''}). Pick the replacements and add them, then dismiss.</span>
+      </div>
+      <button className="btn-secondary btn-sm self-end" onClick={() => dismiss(kind, id)}>Dismiss</button>
     </div>
   )
 }
@@ -170,9 +200,18 @@ function BodyPanel({ tag }: { tag: number }) {
     void useWorkspace.getState().saveSettings()
   }
   const dims = [b.bbox[3] - b.bbox[0], b.bbox[4] - b.bbox[1], b.bbox[5] - b.bbox[2]]
+  const name = useWorkspace((s) => displayBodyName(s, tag, b.name))
+  const [renaming, setRenaming] = useState(false)
+  const [draft, setDraft] = useState(name)
+  const commit = () => { useWorkspace.getState().renameBody(tag, draft); setRenaming(false) }
   return (
     <div>
-      <Header title={b.name} subtitle={`Body ${b.tag}`} icon={<Hexagon size={15} />} actions={<button className="icon-btn" title="Zoom to body" onClick={() => focus(b.bbox)}><Crosshair size={13} /></button>} />
+      <Header title={name} subtitle={name !== b.name ? `Body ${b.tag} · CAD name ${b.name}` : `Body ${b.tag}`} icon={<Hexagon size={15} />}
+        actions={<span className="flex items-center gap-1">
+          <button className="icon-btn" title="Rename body (F2)" onClick={() => { setDraft(name); setRenaming(true) }}><Pencil size={13} /></button>
+          <button className="icon-btn" title="Zoom to body" onClick={() => focus(b.bbox)}><Crosshair size={13} /></button>
+        </span>} />
+      {renaming && <Field label="Body name" hint="Used in the outline and as the element set name in exports" className="mb-3"><TextField value={draft} onChange={setDraft} autoFocus onEnter={commit} onBlur={commit} /></Field>}
       <div className="grid grid-cols-2 gap-3 mb-3">
         <Stat label="Volume" value={fmtNum(b.volume, 4)} sub={`${topology.units}³`} />
         <Stat label="Area" value={fmtNum(b.area, 4)} sub={`${topology.units}²`} />
@@ -261,7 +300,7 @@ function EntityPanel() {
           <Row label="Surface type" value={face.type} />
           <Row label="Area" value={`${fmtNum(face.area, 4)} ${topology.units}²`} />
           <Row label="Bounding edges" value={face.edge_tags.length} />
-          <Row label="Body" value={face.body_tags.map((t) => topology.bodies.find((b) => b.tag === t)?.name ?? t).join(', ') || '–'} />
+          <Row label="Body" value={face.body_tags.map((t) => displayBodyName(useWorkspace.getState(), t, topology.bodies.find((b) => b.tag === t)?.name ?? String(t))).join(', ') || '–'} />
         </>
       )}
       {edge && (
@@ -427,6 +466,7 @@ function SizingPanel({ c }: { c: SizingControl }) {
         actions={<button className="icon-btn hover:text-danger" title="Delete control" onClick={() => remove('sizing', c.id)}><Trash2 size={13} /></button>} />
       <div className="flex flex-col gap-3">
         <Field label="Name"><TextField value={c.name} onChange={(v) => update(c.id, { name: v })} /></Field>
+        <OutdatedBanner kind="sizing" id={c.id} unresolved={c.unresolved} />
         <EntityList entities={c.entities} onChange={(e) => update(c.id, { entities: e })} accept={[dim]} hint={`Select ${ENTITY_PLURAL[dim]} in the viewport, then click Add.`} />
         <Field label="Element size" inline><NumberField value={c.element_size} onChange={(v) => update(c.id, { element_size: v })} unit={units} min={1e-9} width="w-32" /></Field>
         <Field label="Growth rate" inline><NumberField value={c.growth_rate} onChange={(v) => update(c.id, { growth_rate: v })} step={0.05} min={1.05} max={3} width="w-32" /></Field>
@@ -452,6 +492,7 @@ function InflationPanel({ c }: { c: InflationControl }) {
       <div className="flex flex-col gap-3">
         <Field label="Name"><TextField value={c.name} onChange={(v) => update(c.id, { name: v })} /></Field>
         <Field label="Scope"><Segmented value={c.scope} onChange={(v) => update(c.id, { scope: v, entities: [] })} options={[{ value: 'faces', label: 'Selected faces' }, { value: 'body', label: 'Whole body' }]} className="w-full" /></Field>
+        <OutdatedBanner kind="inflation" id={c.id} unresolved={c.unresolved} />
         <EntityList entities={c.entities} onChange={(e) => update(c.id, { entities: e })} accept={c.scope === 'body' ? [3] : [2]} hint={c.scope === 'body' ? 'Select a body: prism layers are grown on all of its faces.' : 'Select faces; layers on a subset of faces are tetrahedral.'} />
         <Field label="Method">
           <Select value={c.method} onChange={(v) => update(c.id, { method: v })} options={[{ value: 'prism_layers', label: 'Extruded layers (prisms on whole bodies)' }, { value: 'graded_refinement', label: 'Graded near-wall refinement' }]} />
@@ -517,6 +558,7 @@ function SelectionPanel({ c }: { c: NamedSelection }) {
       <Header title={c.name} subtitle="Named selection · exported as node/element sets and surfaces" icon={<Tag size={15} />} actions={<button className="icon-btn hover:text-danger" onClick={() => remove('selection', c.id)}><Trash2 size={13} /></button>} />
       <div className="flex flex-col gap-3">
         <Field label="Name" hint="Becomes the *NSET / *ELSET / *SURFACE name in the CalculiX deck"><TextField value={c.name} onChange={(v) => update(c.id, { name: v })} /></Field>
+        <OutdatedBanner kind="selection" id={c.id} unresolved={c.unresolved} />
         <EntityList entities={c.entities} onChange={(e) => update(c.id, { entities: e })} accept={[0, 1, 2, 3]} hint="Select faces (loads, supports, contact), edges, vertices or bodies." />
         <div className="text-[11.5px] text-fg-3 bg-bg-1 border border-line-1 rounded-md p-2 flex flex-col gap-0.5">
           <div className="font-medium text-fg-2">Will export</div>
@@ -550,6 +592,7 @@ function MeshPanel({ id }: { id: string }) {
   const activeMeshId = useWorkspace((s) => s.activeMeshId)
   const { openMesh, deleteMesh, renameMesh, setDock, setDisplay } = useWorkspace.getState()
   const display = useWorkspace((s) => s.display)
+  const currentHash = useWorkspace((s) => s.project?.geometry?.hash)
   const [name, setName] = useState(m?.name ?? '')
   useEffect(() => setName(m?.name ?? ''), [m?.name])
   if (!m || !projectId) return <GlobalPanel />
@@ -561,6 +604,9 @@ function MeshPanel({ id }: { id: string }) {
         actions={<button className="icon-btn hover:text-danger" title="Delete mesh" onClick={() => { if (confirm(`Delete mesh "${m.name}"?`)) void deleteMesh(m.id) }}><Trash2 size={13} /></button>} />
       <div className="flex flex-col gap-3">
         {activeMeshId !== m.id && <button className="btn-primary w-full" onClick={() => openMesh(m.id)}>Show in viewport</button>}
+        {m.geometry_hash && currentHash && m.geometry_hash !== currentHash && (
+          <div className="flex items-center gap-2 p-2 rounded-md bg-warning-soft border border-warning/30 text-[12px]"><AlertTriangle size={13} className="text-warning shrink-0" />Made from an earlier version of the geometry (it was replaced or re-healed since).</div>
+        )}
         <Field label="Name"><TextField value={name} onChange={setName} onEnter={() => name.trim() && renameMesh(m.id, name.trim())} onBlur={() => name.trim() && name.trim() !== m.name && renameMesh(m.id, name.trim())} /></Field>
         <div className="grid grid-cols-2 gap-3">
           <Stat label="Elements" value={fmtInt(m.num_elements)} sub={Object.entries(m.element_counts).map(([k, v]) => `${k} ${fmtInt(v)}`).join(' · ')} />
