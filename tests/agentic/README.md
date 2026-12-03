@@ -46,10 +46,22 @@ Change this file only from the coordinating thread (integration branch `claude/p
 { "dim": 3, "point": [x, y, z] }                            // body containing the point (or closest centroid)
 ```
 
-Points are in the file's model units **after** import scaling to mm. Resolution against a `GeometryTopology` is done by
-`oracles/locate.py` (Python) and `harness/locate.ts` (TypeScript); both must give the same tags (1B and 1C each test
-theirs on the corpus once Gate 1 is reached). A locator that resolves to zero or more than one entity within
-1e-3 × diagonal is an error, never a guess.
+Points are in the file's model units **after** import scaling to mm. Resolution against a `GeometryTopology` (plus
+its viewport tessellation where available) is done by `oracles/locate.py` (Python) and `harness/locate.ts`
+(TypeScript, the reference implementation). Both implement this **one rule** and must give the same tags:
+
+With `tol = 1e-3 × topology.diagonal`:
+* dim 0: the vertex within `tol` of the point.
+* dim 1 / dim 2: the edge / face closest to the point, measured on the viewport tessellation (edge polylines, face
+  triangles). With `normal` (faces), drop faces whose normal at the closest point has dot < 0.9 with it; if that leaves
+  none, ignore the sign (OCC parametric normals are not always outward). The closest must lie within `snap` (default
+  2 % of the diagonal, covers chord error), and every other candidate must be farther by more than `tol`, else ambiguous.
+* dim 3: the body whose closed tessellated boundary contains the point (ray parity); if none contains it, the body with
+  the closest centroid, unambiguous by `tol`.
+* No tessellation: dims 1/2 fall back to bbox containment inflated by `tol`, which must be unique.
+
+Zero or several matches are an error (`LocateError` / `status: fail`), never a guess. Corpus authors (1A) place
+locator points on the entity (face interiors away from edges by more than 2 × `tol`) so both resolvers agree trivially.
 
 ## Oracles (`tests/agentic/oracles/`, Python 3.11+, numpy, gmsh)
 
@@ -88,10 +100,16 @@ export interface Driver {
   exportText(pid: string, mid: string, fmt: 'inp' | 'msh' | 'vtk'): Promise<string>
   waitJob(jobId: string, budgetMs: number): Promise<Job>  // resolves on done/failed; on budget: cancels, returns status 'timeout'
   close(): Promise<void>
+  // added by 1C (PR #21): tessellation, job, cancelJob, importGeometry, meshAndWait, target, page, watcher;
+  // a timed-out DriverJob also carries budget_ms and status_after_cancel. See harness/drivers.ts.
 }
 export function serverDriver(): Promise<Driver>          // uvicorn on a free port, MESH0_DATA_DIR=<tmp>
 export function pwaDriver(opts?: { offline?: boolean }): Promise<Driver>  // Chromium on Vite dev, localApi in page
 ```
+
+Offline mode cannot import `/src` from a production build, so `harness/build_pwa.ts` builds a copy into
+`tests/agentic/harness/.cache/dist-pwa` with one extra inline module setting `window.__mesh0QA = { api }`;
+`apps/web/dist` and `vite.config.ts` are untouched.
 
 Also: `servers.ts` (boot/teardown uvicorn, vite dev local, vite dev `VITE_BACKEND=server`, vite preview of the build,
 isolated free ports, readiness probes), `browser.ts` (console/pageerror/WebGL context lost/worker error watchers,
