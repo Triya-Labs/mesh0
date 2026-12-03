@@ -28,7 +28,12 @@ export const VERDICT_TONE = { pass: 'success', warn: 'warning', fail: 'danger' }
 export const VERDICT_LABEL = { pass: 'Pass', warn: 'Warn', fail: 'Fail' } as const
 
 export function verdictText(g: MeshGates): string {
-  if (g.verdict === 'pass') return 'All quality gates pass'
+  if (g.verdict === 'pass') {
+    if (!g.warned_elements) return 'All quality gates pass'
+    // below the relative WARN threshold (PR-10): still listed, but too few to need review
+    const pct = (g.warn_fraction ?? 0) * 100
+    return `${g.warned_elements.toLocaleString()} element${g.warned_elements === 1 ? '' : 's'} warn, below the ${pct.toLocaleString()} % review threshold`
+  }
   if (g.verdict === 'fail') return `${g.failed_elements.toLocaleString()} element${g.failed_elements === 1 ? '' : 's'} fail a gate: fix before solving`
   return `${g.warned_elements.toLocaleString()} element${g.warned_elements === 1 ? '' : 's'} need review`
 }

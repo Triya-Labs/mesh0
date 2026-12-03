@@ -211,11 +211,11 @@ function GatesCard({ gates, active, onShow, isolated, onIsolate }: { gates: Mesh
         {(hit.length ? hit : gates.rules).map((r) => (
           <div key={r.id} className="flex items-center justify-between gap-2 text-[11px] py-[1px]">
             <span className={clsx('truncate', r.count ? 'text-fg-2' : 'text-fg-4')}>{r.label}</span>
-            <span className={clsx('mono shrink-0', !r.count ? 'text-fg-4' : r.level === 'fail' ? 'text-danger' : 'text-warning')}>{r.count ? `${fmtInt(r.count)} ${r.unit === 'nodes' ? 'nodes' : 'el'}` : 'ok'}</span>
+            <span className={clsx('mono shrink-0', !r.count ? 'text-fg-4' : r.level === 'fail' ? 'text-danger' : r.level === 'info' ? 'text-fg-3' : 'text-warning')}>{r.count ? `${fmtInt(r.count)} ${r.unit === 'nodes' ? 'nodes' : 'el'}` : 'ok'}</span>
           </div>
         ))}
       </div>
-      {gates.verdict !== 'pass' && <div className="text-[10px] text-fg-4">Exported decks carry ELSET {gates.failed_elements ? 'QUALITY_FAIL' : ''}{gates.failed_elements && gates.warned_elements ? ' and ' : ''}{gates.warned_elements ? 'QUALITY_WARN' : ''}.</div>}
+      {gates.failed_elements + gates.warned_elements > 0 && <div className="text-[10px] text-fg-4">Exported decks carry ELSET {gates.failed_elements ? 'QUALITY_FAIL' : ''}{gates.failed_elements && gates.warned_elements ? ' and ' : ''}{gates.warned_elements ? 'QUALITY_WARN' : ''}.</div>}
       <div className="flex gap-1.5">
         <button className={clsx('btn-sm flex-1', active ? 'btn-primary' : 'btn-secondary')} onClick={onShow}>{active ? 'Hide gate colours' : 'Show in viewport'}</button>
         {gates.failed_elements + gates.warned_elements > 0 && <button className={clsx('btn-sm flex-1', isolated ? 'btn-primary' : 'btn-secondary')} onClick={onIsolate}>{isolated ? 'Show all' : 'Isolate flagged'}</button>}
