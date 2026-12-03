@@ -3,7 +3,7 @@
  * gmsh-wasm's HXT 3D mesher can hit a WebAssembly "memory access out of bounds" trap. In Node that error is catchable
  * and the engine's HXT -> Delaunay retry recovers, but in Chromium the trap kills the renderer and the whole tab dies
  * before the retry runs (QA audit F-30, PR-07). So in the browser every 3D mesh uses Delaunay, on one thread. */
-import type { MeshSettings } from '../lib/types'
+import type { MeshSettings } from '../lib/types.ts'
 
 export const BROWSER_DELAUNAY_WARNING =
   'On this device the 3D mesh uses the Delaunay algorithm instead of HXT: HXT can crash the browser tab. Use the server for HXT.'
