@@ -1,11 +1,12 @@
 import { CameraControls, GizmoHelper, GizmoViewport, Grid } from '@react-three/drei'
 import { Canvas, useThree } from '@react-three/fiber'
-import { Component, useEffect, useRef, type ReactNode } from 'react'
+import { Component, useEffect, useRef, useState, type ReactNode } from 'react'
 import * as THREE from 'three'
 import { useWorkspace } from '../../store/workspace'
 import { CadModel } from './CadModel'
 import { MeshSkin } from './MeshSkin'
 import { ClipPlaneGizmo, RegionGizmos, WorstElements } from './Overlays'
+import { SelectionMenu } from './SelectionMenu'
 
 function CameraRig() {
   const controls = useRef<CameraControls>(null)
@@ -108,15 +109,35 @@ class ViewportBoundary extends Component<{ children: ReactNode }, { error: Error
   }
 }
 
+/** Right-click menu over the viewport: expand, invert, select other, clear. A right-drag pans the camera, so the menu
+ * opens only when the pointer did not move between press and release. */
+function useSelectionMenu() {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null)
+  const down = useRef<{ x: number; y: number } | null>(null)
+  const handlers = {
+    onPointerDownCapture: (e: React.PointerEvent) => { if (e.button === 2) down.current = { x: e.clientX, y: e.clientY } },
+    onContextMenu: (e: React.MouseEvent) => {
+      e.preventDefault()
+      const d = down.current
+      if (d && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) return
+      const box = (e.currentTarget as HTMLElement).getBoundingClientRect()
+      setAt({ x: e.clientX - box.left, y: e.clientY - box.top })
+    },
+  }
+  return { at, close: () => setAt(null), handlers }
+}
+
 export function Viewport() {
+  const menu = useSelectionMenu()
   return (
-    <div className="absolute inset-0 viewport-bg">
+    <div className="absolute inset-0 viewport-bg" {...menu.handlers}>
       <ViewportBoundary>
       <Canvas dpr={[1, 2]} gl={{ antialias: true, alpha: true, powerPreference: 'high-performance', logarithmicDepthBuffer: false }} camera={{ fov: 35, near: 0.1, far: 10000, position: [120, -140, 100], up: [0, 0, 1] }}
         onCreated={({ gl }) => { gl.setClearColor(0x000000, 0); gl.toneMapping = THREE.NoToneMapping }} frameloop="always">
         <Scene />
       </Canvas>
       </ViewportBoundary>
+      {menu.at && <SelectionMenu at={menu.at} onClose={menu.close} />}
     </div>
   )
 }

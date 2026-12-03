@@ -123,6 +123,34 @@ test('interfaces: overlaps, contacts and gaps are reported, and two bodies can b
   await page.screenshot({ path: resolve(SHOTS, 'pwa-measure.png') })
 })
 
+test('selection tools: tangent chain from the boss and select other behind a face', async () => {
+  await page.goto(url)
+  await page.getByRole('button', { name: 'New project' }).first().click()
+  await page.getByRole('button', { name: /^Bracket/ }).click()
+  await page.getByRole('button', { name: 'Create project' }).click()
+  await page.waitForURL(/\/p\/prj_/)
+  await waitForToast('Geometry ready')
+  await page.waitForTimeout(1000)
+  // the boss's outer cylinder sits at the middle of the canvas in the initial view
+  const box = (await page.locator('canvas').first().boundingBox())!
+  const x = box.x + box.width * 0.495, y = box.y + box.height * 0.5
+  await page.mouse.move(x, y)
+  await page.mouse.click(x, y)
+  await page.getByText('Cylinder', { exact: true }).waitFor()
+  await page.mouse.click(x, y, { button: 'right' })
+  await page.getByRole('menuitem', { name: 'Tangent chain' }).click()
+  await waitForToast('Added 2 tangent faces', 10_000)
+  await page.getByText('3 selected').waitFor()
+  await page.screenshot({ path: resolve(SHOTS, 'pwa-tangent-chain.png') })
+  // the boss's top face hides the bore behind it
+  const xTop = box.x + box.width * 0.5, yTop = box.y + box.height * 0.45
+  await page.mouse.move(xTop, yTop)
+  await page.mouse.click(xTop, yTop)
+  await page.getByText('Plane', { exact: true }).waitFor()
+  await page.keyboard.press('n')
+  await page.getByText('Cylinder', { exact: true }).waitFor()
+})
+
 test('offline: projects persist and meshing still works without a network', async () => {
   await context.setOffline(true)
   await page.goto(url)

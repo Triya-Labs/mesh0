@@ -33,7 +33,22 @@ FACES = {
     "pyr": [(0, 1, 2, 3), (0, 4, 1), (1, 4, 2), (2, 4, 3), (3, 4, 0)],
 }
 FAMILY = {4: "tet", 11: "tet", 5: "hex", 17: "hex", 12: "hex", 6: "wedge", 18: "wedge", 13: "wedge", 7: "pyr", 19: "pyr", 14: "pyr"}
-CCX_SUPPORTED = {"C3D4", "C3D10", "C3D8", "C3D20", "C3D6", "C3D15", "S3", "S4", "S6", "S8", "T3D2", "T3D3"}
+CCX_SUPPORTED = {"C3D4", "C3D10", "C3D8", "C3D8I", "C3D8R", "C3D20", "C3D20R", "C3D6", "C3D15", "S3", "S4", "S6", "S8", "T3D2", "T3D3"}
+
+# Hex integration / formulation -> CalculiX element name. "default" is C3D20R for quadratic hexes (reduced
+# integration, no locking, the usual structural choice) and C3D8I for linear hexes (incompatible modes, no
+# shear locking in bending). "incompatible" has no 20-node variant, so it falls back to C3D20R.
+# Wedges (C3D6 / C3D15) and tets have a single full-integration formulation in CalculiX and are unchanged.
+HEX_FORMULATIONS = {
+    "C3D8": {"default": "C3D8I", "incompatible": "C3D8I", "full": "C3D8", "reduced": "C3D8R"},
+    "C3D20": {"default": "C3D20R", "reduced": "C3D20R", "incompatible": "C3D20R", "full": "C3D20"},
+}
+
+
+def solver_type(ccx: str, hex_formulation: str = "default") -> str:
+    """CalculiX element name for a base element name under the chosen hex formulation."""
+    table = HEX_FORMULATIONS.get(ccx)
+    return table.get(hex_formulation, table["default"]) if table else ccx
 
 
 def to_abaqus(conn: np.ndarray, gmsh_type: int) -> np.ndarray:

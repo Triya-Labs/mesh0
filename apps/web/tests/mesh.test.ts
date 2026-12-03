@@ -78,7 +78,8 @@ test('quadratic tets with face sizing and named selections', async () => {
 
 test('hexahedra by subdivision and quad shells', async () => {
   const h = await mesh('bracket', { global_settings: { element_type: 'hexahedral', element_order: 1, fineness: 0.2 } })
-  assert.deepEqual(Object.keys(h.summary.element_counts), ['C3D8'])
+  assert.deepEqual(Object.keys(h.summary.element_counts), ['C3D8I']) // incompatible modes by default for linear hexes
+  assert.ok(inp(h).includes('*ELEMENT, TYPE=C3D8I'))
   const s = await mesh('bracket', { global_settings: { element_type: 'surface_quad', element_order: 1, fineness: 0.2 } })
   assert.ok('S4' in s.summary.element_counts)
 })
@@ -133,7 +134,8 @@ test('local sizing below the global minimum is honoured', async () => {
 
 test('C3D20 element lines fit CalculiX', async () => {
   const r = await mesh('bracket', { global_settings: { element_type: 'hexahedral', element_order: 2, fineness: 0.15 } })
-  assert.ok('C3D20' in r.summary.element_counts)
+  assert.deepEqual(Object.keys(r.summary.element_counts), ['C3D20R']) // reduced integration by default for quadratic hexes
+  assert.ok(inp(r).includes('*ELEMENT, TYPE=C3D20R'))
   for (const line of inp(r).split('\n')) {
     if (line && !line.startsWith('*')) assert.ok(line.split(',').filter((x) => x.trim()).length <= 16, line)
   }

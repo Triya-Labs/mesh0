@@ -18,7 +18,7 @@ import numpy as np
 from ..models import MeshSettings
 from . import ipc
 from .binary import pack
-from .elements import CCX_SUPPORTED, FAMILY, GMSH_TYPES, face_keys, hash_keys, to_abaqus
+from .elements import CCX_SUPPORTED, FAMILY, GMSH_TYPES, face_keys, hash_keys, solver_type, to_abaqus
 from .geometry_io import init_gmsh, load_geometry, model_bbox
 from .inp_writer import write_inp
 from .quality import compute_metrics, evaluate_gates, gate_summary, node_checks, simplex_mask, summarize, worst_elements
@@ -455,6 +455,8 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     ipc.progress(72, "quality", "Computing quality metrics")
 
     coords, ntags_sorted, blocks, dim = _collect_mesh(order)
+    for b in blocks:  # solver formulation (C3D20R / C3D8I ...) names the block everywhere: deck, counts, viewer
+        b["ccx"] = solver_type(b["ccx"], gs.hex_formulation)
     if not blocks:
         raise RuntimeError("Mesher produced no elements")
     if want_volume:

@@ -20,10 +20,29 @@ Selection filter in the floating toolbar or keys `1` body · `2` face · `3` edg
 Shift/Ctrl-click to extend, `Esc` to clear, `F` to fit, click empty space to deselect. Hover shows the entity
 id top-right. `E` toggles feature edges, `X` toggles the section cut, `Q` toggles quality colouring.
 
+**Expand, invert and select other.** Right-click the viewport (without dragging) or use the buttons in the
+Inspector's selection panel:
+- *Tangent chain* adds every face that meets the selected faces tangentially (normals within 1° along the shared
+  edge), repeatedly, e.g. a boss, its fillet and the face the fillet runs into.
+- *Same radius* adds cylinders, cones, spheres or tori of the same type whose radius matches a selected face's
+  (relative 1e-4; for a torus the tube radius, so all fillets of one radius). Radii are measured on the display
+  tessellation.
+- *Same area* (faces, within 0.5 %) or *Same length* (edges, within 0.5 %).
+- *Invert* selects every visible entity of the current selection mode that was not selected.
+- *Select other* (`N`, with the cursor over the model) swaps the picked entity for the next one behind it along
+  the view ray, wrapping round, so a face hidden behind another can be picked without hiding bodies.
+Entities on hidden bodies are never added.
+
 ## 4. Set up the mesh
 **Global settings**: physics presets (Mechanical / Nonlinear / CFD-grade), element shape (Tet, Hex, Tri, Quad),
 order (linear / quadratic), automatic fineness or manual min/max sizes, growth rate, curvature capture with the
 normal angle, algorithms and optimisation under *Advanced*.
+
+**Hex formulation** (shown when the shape is Hex) picks the CalculiX element written to the `.inp`. Quadratic
+hexes default to `C3D20R` (reduced integration, no volumetric or shear locking) with `C3D20` (full integration)
+as the alternative. Linear hexes default to `C3D8I` (incompatible modes, accurate in bending) with `C3D8` (full
+integration, locks in bending) and `C3D8R` (reduced integration, needs fine meshes to avoid hourglassing).
+Tets (`C3D4` / `C3D10`) and prism-layer wedges (`C3D6` / `C3D15`) have a single formulation in CalculiX.
 
 **Local controls** (outline → Mesh → `+`, or the quick-action buttons in the inspector when something is
 selected):
