@@ -1,0 +1,415 @@
+{
+  "id": "E01",
+  "version": 1,
+  "v1": "E/E01_bracket_hole_moved.v1.step",
+  "v2": "E/E01_bracket_hole_moved.v2.step",
+  "resolve": "Every {name, locator} becomes an EntityRef (tag + fingerprint) on the v1 topology. operations[].body resolves on v1 imported without operations; every other reference resolves on v1 with these healing settings and operations applied. virtual_topology[].entities become VirtualTopology.tags; bodies (bodies to mesh) become tags; anything left out is suppressed.",
+  "settings": {
+    "global_settings": {
+      "element_type": "tetrahedral",
+      "element_order": 2
+    },
+    "healing": {
+      "body_groups": [
+        {
+          "id": "grp_spacer",
+          "name": "Spacer",
+          "bodies": [
+            {
+              "name": "spacer",
+              "locator": {
+                "dim": 3,
+                "point": [
+                  150.0,
+                  10.0,
+                  5.0
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "sizing_controls": [
+      {
+        "id": "siz_body",
+        "name": "Plate left body",
+        "kind": "body",
+        "entities": [
+          {
+            "name": "plate_left",
+            "locator": {
+              "dim": 3,
+              "point": [
+                30.0,
+                35.0,
+                5.0
+              ]
+            }
+          }
+        ],
+        "element_size": 6.0
+      },
+      {
+        "id": "siz_top",
+        "name": "Top left face",
+        "kind": "face",
+        "entities": [
+          {
+            "name": "top_left",
+            "locator": {
+              "dim": 2,
+              "point": [
+                30.0,
+                35.0,
+                10.0
+              ],
+              "normal": [
+                0.0,
+                0.0,
+                1.0
+              ]
+            }
+          }
+        ],
+        "element_size": 3.0
+      },
+      {
+        "id": "siz_hole_moved",
+        "name": "Moved hole",
+        "kind": "face",
+        "entities": [
+          {
+            "name": "hole_moved",
+            "locator": {
+              "dim": 2,
+              "point": [
+                110.5,
+                55.0,
+                5.0
+              ],
+              "normal": [
+                -1.0,
+                0.0,
+                0.0
+              ]
+            }
+          }
+        ],
+        "element_size": 1.0
+      },
+      {
+        "id": "siz_hole_fixed",
+        "name": "Fixed hole",
+        "kind": "face",
+        "entities": [
+          {
+            "name": "hole_fixed",
+            "locator": {
+              "dim": 2,
+              "point": [
+                20.5,
+                15.0,
+                5.0
+              ],
+              "normal": [
+                -1.0,
+                0.0,
+                0.0
+              ]
+            }
+          }
+        ],
+        "element_size": 1.0
+      },
+      {
+        "id": "siz_edge",
+        "name": "Front edge",
+        "kind": "edge",
+        "entities": [
+          {
+            "name": "edge_front_left",
+            "locator": {
+              "dim": 1,
+              "point": [
+                30.0,
+                0.0,
+                0.0
+              ]
+            }
+          }
+        ],
+        "element_size": 2.0
+      },
+      {
+        "id": "siz_vertex",
+        "name": "Origin vertex",
+        "kind": "vertex",
+        "entities": [
+          {
+            "name": "vertex_origin",
+            "locator": {
+              "dim": 0,
+              "point": [
+                0.0,
+                0.0,
+                0.0
+              ]
+            }
+          }
+        ],
+        "element_size": 0.8
+      }
+    ],
+    "inflation_controls": [
+      {
+        "id": "inf_hole",
+        "name": "Hole layers",
+        "scope": "faces",
+        "entities": [
+          {
+            "name": "hole_inflation",
+            "locator": {
+              "dim": 2,
+              "point": [
+                20.5,
+                55.0,
+                5.0
+              ],
+              "normal": [
+                -1.0,
+                0.0,
+                0.0
+              ]
+            }
+          }
+        ],
+        "first_layer_thickness": 0.2,
+        "num_layers": 3
+      }
+    ],
+    "named_selections": [
+      {
+        "id": "sel_bottom_right",
+        "name": "BOTTOM_RIGHT",
+        "entities": [
+          {
+            "name": "bottom_right",
+            "locator": {
+              "dim": 2,
+              "point": [
+                90.0,
+                35.0,
+                0.0
+              ],
+              "normal": [
+                0.0,
+                0.0,
+                -1.0
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "virtual_topology": [
+      {
+        "id": "vt_corner",
+        "name": "Corner faces",
+        "dim": 2,
+        "entities": [
+          {
+            "name": "face_xmin",
+            "locator": {
+              "dim": 2,
+              "point": [
+                0.0,
+                35.0,
+                5.0
+              ],
+              "normal": [
+                -1.0,
+                0.0,
+                0.0
+              ]
+            }
+          },
+          {
+            "name": "face_front_left",
+            "locator": {
+              "dim": 2,
+              "point": [
+                30.0,
+                0.0,
+                5.0
+              ],
+              "normal": [
+                0.0,
+                -1.0,
+                0.0
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "bodies": [
+      {
+        "name": "plate_left",
+        "locator": {
+          "dim": 3,
+          "point": [
+            30.0,
+            35.0,
+            5.0
+          ]
+        }
+      },
+      {
+        "name": "plate_right",
+        "locator": {
+          "dim": 3,
+          "point": [
+            90.0,
+            35.0,
+            5.0
+          ]
+        }
+      }
+    ],
+    "operations": [
+      {
+        "id": "op_split",
+        "name": "Split at x=60",
+        "kind": "split",
+        "body": {
+          "name": "plate",
+          "locator": {
+            "dim": 3,
+            "point": [
+              30.0,
+              35.0,
+              5.0
+            ]
+          }
+        },
+        "point": [
+          60,
+          35,
+          5
+        ],
+        "normal": [
+          1,
+          0,
+          0
+        ],
+        "keep": "both"
+      }
+    ]
+  },
+  "expect": [
+    {
+      "owner_kind": "sizing",
+      "owner_id": "siz_body",
+      "ref": "plate_left",
+      "expect": "found",
+      "why": ""
+    },
+    {
+      "owner_kind": "sizing",
+      "owner_id": "siz_top",
+      "ref": "top_left",
+      "expect": "found",
+      "why": ""
+    },
+    {
+      "owner_kind": "sizing",
+      "owner_id": "siz_hole_moved",
+      "ref": "hole_moved",
+      "expect": "unmatched",
+      "why": "the hole moved 5 mm >> 0.1 % of the 174.9 mm diagonal"
+    },
+    {
+      "owner_kind": "sizing",
+      "owner_id": "siz_hole_fixed",
+      "ref": "hole_fixed",
+      "expect": "found",
+      "why": ""
+    },
+    {
+      "owner_kind": "sizing",
+      "owner_id": "siz_edge",
+      "ref": "edge_front_left",
+      "expect": "found",
+      "why": ""
+    },
+    {
+      "owner_kind": "sizing",
+      "owner_id": "siz_vertex",
+      "ref": "vertex_origin",
+      "expect": "found",
+      "why": ""
+    },
+    {
+      "owner_kind": "inflation",
+      "owner_id": "inf_hole",
+      "ref": "hole_inflation",
+      "expect": "found",
+      "why": ""
+    },
+    {
+      "owner_kind": "selection",
+      "owner_id": "sel_bottom_right",
+      "ref": "bottom_right",
+      "expect": "found",
+      "why": "area unchanged, centroid moves 0.118 mm < 0.175 mm (inside the limit)"
+    },
+    {
+      "owner_kind": "virtual",
+      "owner_id": "vt_corner",
+      "ref": "face_xmin",
+      "expect": "found",
+      "why": ""
+    },
+    {
+      "owner_kind": "virtual",
+      "owner_id": "vt_corner",
+      "ref": "face_front_left",
+      "expect": "found",
+      "why": ""
+    },
+    {
+      "owner_kind": "bodies",
+      "owner_id": "bodies",
+      "ref": "plate_left",
+      "expect": "found",
+      "why": ""
+    },
+    {
+      "owner_kind": "bodies",
+      "owner_id": "bodies",
+      "ref": "plate_right",
+      "expect": "found",
+      "why": "volume unchanged, centroid moves 0.118 mm < 0.175 mm (inside the limit)"
+    },
+    {
+      "owner_kind": "operation",
+      "owner_id": "op_split",
+      "ref": "plate",
+      "expect": "found",
+      "why": ""
+    },
+    {
+      "owner_kind": "body_group",
+      "owner_id": "grp_spacer",
+      "ref": "spacer",
+      "expect": "found",
+      "why": ""
+    }
+  ],
+  "expect_legend": {
+    "found": "kept or remapped (tags may or may not change)",
+    "unmatched": "reported unmatched, kept in unresolved, control outdated",
+    "ambiguous": "reported ambiguous"
+  }
+}
