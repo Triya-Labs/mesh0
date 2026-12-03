@@ -1,0 +1,3998 @@
+{
+  "lane": "ui",
+  "commit": "de4a985e9786b72ffcbfede9670f1ce7133ff1d1",
+  "started": "2026-12-03T15:36:25.851Z",
+  "finished": "2026-12-03T15:36:26.043Z",
+  "env": {
+    "gmsh_py": "4.15.2",
+    "gmsh_wasm": "5.0.0 (WebAssembly)",
+    "gmsh_wasm_pkg": "0.4.0",
+    "ccx": "2.21",
+    "node": "v22.23.5",
+    "python": "3.13.18",
+    "playwright_chromium": "153.0.8010.12"
+  },
+  "rows": [
+    {
+      "mode": "ui",
+      "id": "ui/mass/aluminium/A01",
+      "feature": "mass",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/mass/aluminium/A01\"",
+      "status": "pass",
+      "expected": {
+        "mass_kg": 2.7,
+        "Ixx_Iyy_Izz_t_mm2": [
+          4.500000000009,
+          4.500000000009,
+          4.500000000009
+        ],
+        "tolerance": {
+          "mass_rel": 0.0001,
+          "inertia_rel": 0.001
+        }
+      },
+      "actual": {
+        "mass_kg": 2.7,
+        "Ixx_Iyy_Izz": [
+          4.5,
+          4.5,
+          4.5
+        ],
+        "rel_mass": 0,
+        "rel_inertia": [
+          1.9999804281785267e-12,
+          1.9999804281785267e-12,
+          1.9999804281785267e-12
+        ],
+        "panel_text": "MASS PROPERTIES\nSteel\nStainless steel\nAluminium\nTitanium\nCopper\nCustom\nkg/m³\nMass\n0.0027 t (2.7 kg)\nIxx · Iyy · Izz\n4.5 4.5 4.5\nIxy · Ixz · Iyz\n0 0 0\nInertia about the centroid in t·mm², the deck's consistent unit set.",
+        "localStorage": "{\"material\":\"aluminium\",\"kgm3\":2700}"
+      },
+      "metrics": {
+        "seconds": 3.8044810880000006
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/A01-mass-aluminium.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/mass/aluminium/A02",
+      "feature": "mass",
+      "geometry": "A02",
+      "command": "tests/agentic/run.sh ui --grep \"ui/mass/aluminium/A02\"",
+      "status": "pass",
+      "expected": {
+        "mass_kg": 0.530143760293,
+        "Ixx_Iyy_Izz_t_mm2": [
+          0.5246214294564,
+          0.5246214294564,
+          0.16566992509158
+        ],
+        "tolerance": {
+          "mass_rel": 0.0001,
+          "inertia_rel": 0.001
+        }
+      },
+      "actual": {
+        "mass_kg": 0.53014,
+        "Ixx_Iyy_Izz": [
+          0.5246,
+          0.5246,
+          0.1657
+        ],
+        "rel_mass": 0.000007092968514822687,
+        "rel_inertia": [
+          0.00004084746675760234,
+          0.00004084746675760234,
+          0.0001815351120812782
+        ],
+        "panel_text": "MASS PROPERTIES\nSteel\nStainless steel\nAluminium\nTitanium\nCopper\nCustom\nkg/m³\nMass\n5.3014e-4 t (0.53014 kg)\nIxx · Iyy · Izz\n0.5246 0.5246 0.1657\nIxy · Ixz · Iyz\n0 0 0\nInertia about the centroid in t·mm², the deck's consistent unit set.",
+        "localStorage": "{\"material\":\"aluminium\",\"kgm3\":2700}"
+      },
+      "metrics": {
+        "seconds": 3.0119399810000034
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/A02-mass-aluminium.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/mass/aluminium/A03",
+      "feature": "mass",
+      "geometry": "A03",
+      "command": "tests/agentic/run.sh ui --grep \"ui/mass/aluminium/A03\"",
+      "status": "fail",
+      "expected": "geometry imports",
+      "actual": "A03 failed to import: failed: gmshModelMeshGenerate: Impossible to mesh periodic surface 1",
+      "metrics": {
+        "seconds": 0.0011015020000049844
+      },
+      "evidence": [],
+      "notes": "blocked_by: import of A03"
+    },
+    {
+      "mode": "ui",
+      "id": "ui/mass/steel/A01",
+      "feature": "mass",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/mass/steel/A01\"",
+      "status": "pass",
+      "expected": {
+        "mass_kg": 7.85,
+        "Ixx_Iyy_Izz_t_mm2": [
+          13.0833333333595,
+          13.0833333333595,
+          13.0833333333595
+        ],
+        "tolerance": {
+          "mass_rel": 0.0001,
+          "inertia_rel": 0.001
+        }
+      },
+      "actual": {
+        "mass_kg": 7.85,
+        "Ixx_Iyy_Izz": [
+          13.08,
+          13.08,
+          13.08
+        ],
+        "rel_mass": 0,
+        "rel_inertia": [
+          0.00025477707206315344,
+          0.00025477707206315344,
+          0.00025477707206315344
+        ],
+        "panel_text": "MASS PROPERTIES\nSteel\nStainless steel\nAluminium\nTitanium\nCopper\nCustom\nkg/m³\nMass\n0.00785 t (7.85 kg)\nIxx · Iyy · Izz\n13.08 13.08 13.08\nIxy · Ixz · Iyz\n0 0 0\nInertia about the centroid in t·mm², the deck's consistent unit set.",
+        "localStorage": "{\"material\":\"steel\",\"kgm3\":7850}"
+      },
+      "metrics": {
+        "seconds": 3.630587478000001
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/A01-mass-steel.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/mass/steel/A02",
+      "feature": "mass",
+      "geometry": "A02",
+      "command": "tests/agentic/run.sh ui --grep \"ui/mass/steel/A02\"",
+      "status": "pass",
+      "expected": {
+        "mass_kg": 1.54134389567,
+        "Ixx_Iyy_Izz_t_mm2": [
+          1.5252882300861998,
+          1.5252882300861998,
+          0.48166996739588996
+        ],
+        "tolerance": {
+          "mass_rel": 0.0001,
+          "inertia_rel": 0.001
+        }
+      },
+      "actual": {
+        "mass_kg": 1.5413,
+        "Ixx_Iyy_Izz": [
+          1.525,
+          1.525,
+          0.4817
+        ],
+        "rel_mass": 0.00002847882949645163,
+        "rel_inertia": [
+          0.00018896761970270203,
+          0.00018896761970270203,
+          0.00006235099994384494
+        ],
+        "panel_text": "MASS PROPERTIES\nSteel\nStainless steel\nAluminium\nTitanium\nCopper\nCustom\nkg/m³\nMass\n0.0015413 t (1.5413 kg)\nIxx · Iyy · Izz\n1.525 1.525 0.4817\nIxy · Ixz · Iyz\n0 0 0\nInertia about the centroid in t·mm², the deck's consistent unit set.",
+        "localStorage": "{\"material\":\"steel\",\"kgm3\":7850}"
+      },
+      "metrics": {
+        "seconds": 3.091637232000008
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/A02-mass-steel.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/mass/steel/A03",
+      "feature": "mass",
+      "geometry": "A03",
+      "command": "tests/agentic/run.sh ui --grep \"ui/mass/steel/A03\"",
+      "status": "fail",
+      "expected": "geometry imports",
+      "actual": "A03 failed to import: failed: gmshModelMeshGenerate: Impossible to mesh periodic surface 1",
+      "metrics": {
+        "seconds": 0.00003648099998827092
+      },
+      "evidence": [],
+      "notes": "blocked_by: import of A03"
+    },
+    {
+      "mode": "ui",
+      "id": "ui/presets/cfd-grade/A06",
+      "feature": "ui.presets",
+      "geometry": "A06",
+      "command": "tests/agentic/run.sh ui --grep \"ui/presets/cfd-grade/A06\"",
+      "status": "pass",
+      "expected": {
+        "fields": {
+          "element_type": "tetrahedral",
+          "element_order": 1,
+          "growth_rate": 1.2,
+          "curvature_normal_angle": 18,
+          "capture_curvature": true
+        },
+        "other_fields_unchanged": true,
+        "saved": true
+      },
+      "actual": {
+        "fields": {
+          "element_type": "tetrahedral",
+          "element_order": 1,
+          "growth_rate": 1.2,
+          "curvature_normal_angle": 18,
+          "capture_curvature": true
+        },
+        "other_fields_changed": [],
+        "saved": {
+          "element_type": "tetrahedral",
+          "element_order": 1,
+          "growth_rate": 1.2,
+          "curvature_normal_angle": 18,
+          "capture_curvature": true
+        }
+      },
+      "metrics": {
+        "seconds": 1.7093539820000005
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/A06-preset-CFD-grade.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/presets/mechanical/A06",
+      "feature": "ui.presets",
+      "geometry": "A06",
+      "command": "tests/agentic/run.sh ui --grep \"ui/presets/mechanical/A06\"",
+      "status": "pass",
+      "expected": {
+        "fields": {
+          "element_type": "tetrahedral",
+          "element_order": 2,
+          "growth_rate": 1.5,
+          "curvature_normal_angle": 36,
+          "capture_curvature": true
+        },
+        "other_fields_unchanged": true,
+        "saved": true
+      },
+      "actual": {
+        "fields": {
+          "element_type": "tetrahedral",
+          "element_order": 2,
+          "growth_rate": 1.5,
+          "curvature_normal_angle": 36,
+          "capture_curvature": true
+        },
+        "other_fields_changed": [],
+        "saved": {
+          "element_type": "tetrahedral",
+          "element_order": 2,
+          "growth_rate": 1.5,
+          "curvature_normal_angle": 36,
+          "capture_curvature": true
+        }
+      },
+      "metrics": {
+        "seconds": 1.7498259859999816
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/A06-preset-Mechanical.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/presets/nonlinear/A06",
+      "feature": "ui.presets",
+      "geometry": "A06",
+      "command": "tests/agentic/run.sh ui --grep \"ui/presets/nonlinear/A06\"",
+      "status": "pass",
+      "expected": {
+        "fields": {
+          "element_type": "tetrahedral",
+          "element_order": 2,
+          "growth_rate": 1.5,
+          "curvature_normal_angle": 60,
+          "capture_curvature": true
+        },
+        "other_fields_unchanged": true,
+        "saved": true
+      },
+      "actual": {
+        "fields": {
+          "element_type": "tetrahedral",
+          "element_order": 2,
+          "growth_rate": 1.5,
+          "curvature_normal_angle": 60,
+          "capture_curvature": true
+        },
+        "other_fields_changed": [],
+        "saved": {
+          "element_type": "tetrahedral",
+          "element_order": 2,
+          "growth_rate": 1.5,
+          "curvature_normal_angle": 60,
+          "capture_curvature": true
+        }
+      },
+      "metrics": {
+        "seconds": 1.7518268279999902
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/A06-preset-Nonlinear.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/quality/diagnostics/F01",
+      "feature": "ui.diagnostics",
+      "geometry": "F01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/quality/diagnostics/F01\"",
+      "status": "pass",
+      "expected": {
+        "mesh": "failed",
+        "card": 1,
+        "diagnostics_faces_include": 1,
+        "locate_selects_failing_faces": [
+          1
+        ],
+        "retry_options": ">= 4"
+      },
+      "actual": {
+        "mesh": "failed",
+        "error": "Volume meshing failed: gmshModelMeshGenerate: PLC Error:  A segment and a facet intersect at point",
+        "card": 1,
+        "card_text": "The surface mesh intersects itself, so the volume between the faces cannot be filled. Failing entities: surface 1.\nUsually a thin region or a near-overlapping face is meshed too coarsely, or the face itself is self-intersecting. Try another 3D algorithm, a local size on the faces, a higher defeature threshold, or healing.\nSurface 1\nLocate\nRetry",
+        "diagnostics": {
+          "message": "The surface mesh intersects itself, so the volume between the faces cannot be filled. Failing entities: surface 1.",
+          "category": "intersection",
+          "entities": [
+            {
+              "dim": 2,
+              "tag": 1
+            }
+          ],
+          "point": [
+            6.25,
+            9.41162,
+            5.55112e-17
+          ],
+          "hint": "Usually a thin region or a near-overlapping face is meshed too coarsely, or the face itself is self-intersecting. Try another 3D algorithm, a local size on the faces, a higher defeature threshold, or healing."
+        },
+        "locate": {
+          "mode": "face",
+          "selected": [
+            1
+          ]
+        },
+        "retry_options": [
+          "Retry with Delaunay",
+          "Retry with Frontal",
+          "Coarsen the failing faces",
+          "Raise the defeature threshold",
+          "Retry with stronger healing"
+        ]
+      },
+      "metrics": {
+        "seconds": 7.6115537469999985
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/F01-diagnostics-locate.png",
+        "docs/qa-audit/evidence/ui/F01-diagnostics-retry-menu.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/quality/histogram/A01",
+      "feature": "ui.histogram",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/quality/histogram/A01\"",
+      "status": "fail",
+      "expected": "for each metric and bin clicked: elements with values in the bin range (recounted from the mesh buffer) = bin count = count in the label; second click clears",
+      "actual": {
+        "bins": [
+          {
+            "metric": "element_quality",
+            "bin": 15,
+            "bin_count": 4562,
+            "recount_in_range": 4562,
+            "label_count": 4562,
+            "range": [
+              0.75,
+              0.8
+            ],
+            "chip": "Isolated\nElement quality (Ansys) 0.75–0.8 · 4,562 elements\nShow all",
+            "pass": true
+          },
+          {
+            "metric": "element_quality",
+            "bin": 5,
+            "bin_count": 6,
+            "recount_in_range": 6,
+            "label_count": 6,
+            "range": [
+              0.25,
+              0.30000000000000004
+            ],
+            "chip": "Isolated\nElement quality (Ansys) 0.25–0.3 · 6 elements\nShow all",
+            "pass": true
+          },
+          {
+            "metric": "element_quality",
+            "bin": 19,
+            "bin_count": 541,
+            "recount_in_range": 541,
+            "label_count": 541,
+            "range": [
+              0.9500000000000001,
+              "Infinity"
+            ],
+            "chip": "Isolated\nElement quality (Ansys) ≥ 0.95 · 541 elements\nShow all",
+            "pass": true
+          },
+          {
+            "metric": "sicn",
+            "bin": 17,
+            "bin_count": 6225,
+            "recount_in_range": 6225,
+            "label_count": 6225,
+            "range": [
+              0.8500000000000001,
+              0.9
+            ],
+            "chip": "Isolated\nSICN (gmsh) 0.85–0.9 · 6,225 elements\nShow all",
+            "pass": true
+          },
+          {
+            "metric": "sicn",
+            "bin": 7,
+            "bin_count": 197,
+            "recount_in_range": 197,
+            "label_count": 197,
+            "range": [
+              0.35000000000000003,
+              0.4
+            ],
+            "chip": "Isolated\nSICN (gmsh) 0.35–0.4 · 197 elements\nShow all",
+            "pass": true
+          },
+          {
+            "metric": "sicn",
+            "bin": 19,
+            "bin_count": 1405,
+            "recount_in_range": 1405,
+            "label_count": 1405,
+            "range": [
+              0.9500000000000001,
+              "Infinity"
+            ],
+            "chip": "Isolated\nSICN (gmsh) ≥ 0.95 · 1,405 elements\nShow all",
+            "pass": true
+          },
+          {
+            "metric": "gamma",
+            "bin": 16,
+            "bin_count": 5293,
+            "recount_in_range": 5293,
+            "label_count": 5293,
+            "range": [
+              0.8,
+              0.8500000000000001
+            ],
+            "chip": "Isolated\nGamma (radius ratio) 0.8–0.85 · 5,293 elements\nShow all",
+            "pass": true
+          },
+          {
+            "metric": "gamma",
+            "bin": 5,
+            "bin_count": 1,
+            "recount_in_range": 1,
+            "label_count": 1,
+            "range": [
+              0.25,
+              0.30000000000000004
+            ],
+            "chip": "Isolated\nGamma (radius ratio) 0.25–0.3 · 1 elements\nShow all",
+            "pass": true
+          },
+          {
+            "metric": "gamma",
+            "bin": 19,
+            "bin_count": 922,
+            "recount_in_range": 922,
+            "label_count": 922,
+            "range": [
+              0.9500000000000001,
+              "Infinity"
+            ],
+            "chip": "Isolated\nGamma (radius ratio) ≥ 0.95 · 922 elements\nShow all",
+            "pass": true
+          },
+          {
+            "metric": "aspect",
+            "bin": 0,
+            "bin_count": 28382,
+            "recount_in_range": 28382,
+            "label_count": 28382,
+            "range": [
+              "-Infinity",
+              2.45
+            ],
+            "chip": "Isolated\nEdge ratio (max/min edge) < 2.5 · 28,382 elements\nShow all",
+            "pass": true
+          },
+          {
+            "metric": "aspect",
+            "bin": 1,
+            "bin_count": 21,
+            "recount_in_range": 21,
+            "label_count": 21,
+            "range": [
+              2.45,
+              3.9
+            ],
+            "chip": "Isolated\nEdge ratio (max/min edge) 2.5–3.9 · 21 elements\nShow all",
+            "pass": true
+          },
+          {
+            "metric": "skewness",
+            "bin": 6,
+            "bin_count": 3282,
+            "recount_in_range": 3282,
+            "label_count": 3282,
+            "range": [
+              0.30000000000000004,
+              0.35000000000000003
+            ],
+            "chip": "Isolated\nSkewness 0.3–0.35 · 3,282 elements\nShow all",
+            "pass": true
+          },
+          {
+            "metric": "skewness",
+            "bin": 0,
+            "bin_count": 195,
+            "recount_in_range": 195,
+            "label_count": 195,
+            "range": [
+              "-Infinity",
+              0.05
+            ],
+            "chip": "Isolated\nSkewness < 0.05 · 195 elements\nShow all",
+            "pass": true
+          },
+          {
+            "metric": "skewness",
+            "bin": 17,
+            "bin_count": 8,
+            "recount_in_range": 8,
+            "label_count": 8,
+            "range": [
+              0.8500000000000001,
+              0.9
+            ],
+            "chip": "Isolated\nSkewness 0.85–0.9 · 8 elements\nShow all",
+            "pass": true
+          },
+          {
+            "metric": "jacobian",
+            "bin": 19,
+            "bin_count": 28403,
+            "recount_in_range": 28403,
+            "label_count": 28403,
+            "range": [
+              0.9500000000000001,
+              "Infinity"
+            ],
+            "chip": "Isolated\nJacobian (min/max det J) ≥ 0.95 · 28,403 elements\nShow all",
+            "pass": true
+          },
+          {
+            "metric": "min_angle",
+            "bin": 10,
+            "bin_count": 4770,
+            "recount_in_range": 4773,
+            "label_count": 4770,
+            "range": [
+              45,
+              49.5
+            ],
+            "chip": "Isolated\nMin angle (dihedral / corner) 45–50 · 4,770 elements\nShow all",
+            "pass": false
+          },
+          {
+            "metric": "min_angle",
+            "bin": 3,
+            "bin_count": 60,
+            "recount_in_range": 60,
+            "label_count": 60,
+            "range": [
+              13.5,
+              18
+            ],
+            "chip": "Isolated\nMin angle (dihedral / corner) 14–18 · 60 elements\nShow all",
+            "pass": true
+          },
+          {
+            "metric": "min_angle",
+            "bin": 15,
+            "bin_count": 16,
+            "recount_in_range": 16,
+            "label_count": 16,
+            "range": [
+              67.5,
+              72
+            ],
+            "chip": "Isolated\nMin angle (dihedral / corner) 68–72 · 16 elements\nShow all",
+            "pass": true
+          },
+          {
+            "metric": "max_angle",
+            "bin": 5,
+            "bin_count": 5294,
+            "recount_in_range": 5294,
+            "label_count": 5294,
+            "range": [
+              90,
+              96
+            ],
+            "chip": "Isolated\nMax angle (dihedral / corner) 90–96 · 5,294 elements\nShow all",
+            "pass": true
+          },
+          {
+            "metric": "max_angle",
+            "bin": 1,
+            "bin_count": 8,
+            "recount_in_range": 8,
+            "label_count": 8,
+            "range": [
+              66,
+              72
+            ],
+            "chip": "Isolated\nMax angle (dihedral / corner) 66–72 · 8 elements\nShow all",
+            "pass": true
+          },
+          {
+            "metric": "max_angle",
+            "bin": 15,
+            "bin_count": 35,
+            "recount_in_range": 35,
+            "label_count": 35,
+            "range": [
+              150,
+              156
+            ],
+            "chip": "Isolated\nMax angle (dihedral / corner) 150–156 · 35 elements\nShow all",
+            "pass": true
+          },
+          {
+            "metric": "shape_factor",
+            "bin": 13,
+            "bin_count": 3282,
+            "recount_in_range": 3282,
+            "label_count": 3282,
+            "range": [
+              0.65,
+              0.7000000000000001
+            ],
+            "chip": "Isolated\nTet shape factor (Abaqus) 0.65–0.7 · 3,282 elements\nShow all",
+            "pass": true
+          },
+          {
+            "metric": "shape_factor",
+            "bin": 2,
+            "bin_count": 8,
+            "recount_in_range": 8,
+            "label_count": 8,
+            "range": [
+              0.1,
+              0.15000000000000002
+            ],
+            "chip": "Isolated\nTet shape factor (Abaqus) 0.1–0.15 · 8 elements\nShow all",
+            "pass": true
+          },
+          {
+            "metric": "shape_factor",
+            "bin": 19,
+            "bin_count": 195,
+            "recount_in_range": 195,
+            "label_count": 195,
+            "range": [
+              0.9500000000000001,
+              "Infinity"
+            ],
+            "chip": "Isolated\nTet shape factor (Abaqus) ≥ 0.95 · 195 elements\nShow all",
+            "pass": true
+          }
+        ],
+        "isolate_after_second_click": null
+      },
+      "metrics": {
+        "seconds": 35.392129193,
+        "metrics_checked": 9
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/A01-histogram-element_quality-bin15.png",
+        "docs/qa-audit/evidence/ui/A01-histogram-sicn-bin17.png",
+        "docs/qa-audit/evidence/ui/A01-histogram-gamma-bin16.png",
+        "docs/qa-audit/evidence/ui/A01-histogram-aspect-bin0.png",
+        "docs/qa-audit/evidence/ui/A01-histogram-skewness-bin6.png",
+        "docs/qa-audit/evidence/ui/A01-histogram-jacobian-bin19.png",
+        "docs/qa-audit/evidence/ui/A01-histogram-min_angle-bin10.png",
+        "docs/qa-audit/evidence/ui/A01-histogram-max_angle-bin5.png",
+        "docs/qa-audit/evidence/ui/A01-histogram-shape_factor-bin13.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/quality/retry-coarsen-the-failing-faces/F01",
+      "feature": "mesh.failure_retry",
+      "geometry": "F01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/quality/retry-coarsen-the-failing-faces/F01\"",
+      "status": "pass",
+      "expected": {
+        "setting": {
+          "new_face_sizing_on": [
+            1
+          ]
+        },
+        "new_job": true
+      },
+      "actual": {
+        "setting_after": {
+          "algorithm_3d": "hxt",
+          "small_feature_fraction": 0.004,
+          "healing": {
+            "enabled": true,
+            "tolerance": 1e-8,
+            "fix_degenerated": true,
+            "fix_small_edges": true,
+            "fix_small_faces": true,
+            "sew_faces": true,
+            "make_solids": true,
+            "remove_duplicates": true,
+            "conformal_assembly": true,
+            "body_groups": [],
+            "small_feature_fraction": 0.004,
+            "source_unit": "auto",
+            "target_unit": "mm",
+            "scale_factor": 1,
+            "gap_tolerance": 0.1
+          },
+          "sizing": [
+            {
+              "name": "Coarsen failing faces",
+              "entities": [
+                1
+              ],
+              "element_size": 0.706
+            }
+          ]
+        },
+        "jobs_before": 2,
+        "jobs_after": 3,
+        "retried_mesh": {
+          "status": "failed",
+          "error": "Volume meshing failed: gmshModelMeshGenerate: PLC Error:  A segment and a facet intersect at point",
+          "seconds": 4.288
+        }
+      },
+      "metrics": {
+        "seconds": 9.348145296000002
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/F01-retry-coarsen-the-failing-faces.png"
+      ],
+      "notes": "retried mesh failed: Volume meshing failed: gmshModelMeshGenerate: PLC Error:  A segment and a facet intersect at point"
+    },
+    {
+      "mode": "ui",
+      "id": "ui/quality/retry-raise-the-defeature-threshold/F01",
+      "feature": "mesh.failure_retry",
+      "geometry": "F01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/quality/retry-raise-the-defeature-threshold/F01\"",
+      "status": "pass",
+      "expected": {
+        "setting": {
+          "small_feature_fraction": 0.01
+        },
+        "new_job": true
+      },
+      "actual": {
+        "setting_after": {
+          "algorithm_3d": "hxt",
+          "small_feature_fraction": 0.01,
+          "healing": {
+            "enabled": true,
+            "tolerance": 1e-8,
+            "fix_degenerated": true,
+            "fix_small_edges": true,
+            "fix_small_faces": true,
+            "sew_faces": true,
+            "make_solids": true,
+            "remove_duplicates": true,
+            "conformal_assembly": true,
+            "body_groups": [],
+            "small_feature_fraction": 0.01,
+            "source_unit": "auto",
+            "target_unit": "mm",
+            "scale_factor": 1,
+            "gap_tolerance": 0.1
+          },
+          "sizing": []
+        },
+        "jobs_before": 2,
+        "jobs_after": 4,
+        "retried_mesh": {
+          "status": "failed",
+          "error": "Volume meshing failed: gmshModelMeshGenerate: PLC Error:  A segment and a facet intersect at point",
+          "seconds": 3.475
+        }
+      },
+      "metrics": {
+        "seconds": 8.231150600000008
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/F01-retry-raise-the-defeature-threshold.png"
+      ],
+      "notes": "retried mesh failed: Volume meshing failed: gmshModelMeshGenerate: PLC Error:  A segment and a facet intersect at point"
+    },
+    {
+      "mode": "ui",
+      "id": "ui/quality/retry-retry-with-delaunay/F01",
+      "feature": "mesh.failure_retry",
+      "geometry": "F01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/quality/retry-retry-with-delaunay/F01\"",
+      "status": "pass",
+      "expected": {
+        "setting": {
+          "algorithm_3d": "delaunay"
+        },
+        "new_job": true
+      },
+      "actual": {
+        "setting_after": {
+          "algorithm_3d": "delaunay",
+          "small_feature_fraction": 0.004,
+          "healing": {
+            "enabled": true,
+            "tolerance": 1e-8,
+            "fix_degenerated": true,
+            "fix_small_edges": true,
+            "fix_small_faces": true,
+            "sew_faces": true,
+            "make_solids": true,
+            "remove_duplicates": true,
+            "conformal_assembly": true,
+            "body_groups": [],
+            "small_feature_fraction": 0.004,
+            "source_unit": "auto",
+            "target_unit": "mm",
+            "scale_factor": 1,
+            "gap_tolerance": 0.1
+          },
+          "sizing": []
+        },
+        "jobs_before": 2,
+        "jobs_after": 3,
+        "retried_mesh": {
+          "status": "failed",
+          "error": "Volume meshing failed: gmshModelMeshGenerate: PLC Error:  A segment and a facet intersect at point",
+          "seconds": 3.252
+        }
+      },
+      "metrics": {
+        "seconds": 8.094455909000011
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/F01-retry-retry-with-delaunay.png"
+      ],
+      "notes": "retried mesh failed: Volume meshing failed: gmshModelMeshGenerate: PLC Error:  A segment and a facet intersect at point"
+    },
+    {
+      "mode": "ui",
+      "id": "ui/quality/retry-retry-with-frontal/F01",
+      "feature": "mesh.failure_retry",
+      "geometry": "F01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/quality/retry-retry-with-frontal/F01\"",
+      "status": "pass",
+      "expected": {
+        "setting": {
+          "algorithm_3d": "frontal"
+        },
+        "new_job": true
+      },
+      "actual": {
+        "setting_after": {
+          "algorithm_3d": "frontal",
+          "small_feature_fraction": 0.004,
+          "healing": {
+            "enabled": true,
+            "tolerance": 1e-8,
+            "fix_degenerated": true,
+            "fix_small_edges": true,
+            "fix_small_faces": true,
+            "sew_faces": true,
+            "make_solids": true,
+            "remove_duplicates": true,
+            "conformal_assembly": true,
+            "body_groups": [],
+            "small_feature_fraction": 0.004,
+            "source_unit": "auto",
+            "target_unit": "mm",
+            "scale_factor": 1,
+            "gap_tolerance": 0.1
+          },
+          "sizing": []
+        },
+        "jobs_before": 2,
+        "jobs_after": 4,
+        "retried_mesh": {
+          "status": "succeeded",
+          "error": null,
+          "seconds": 4.398
+        }
+      },
+      "metrics": {
+        "seconds": 8.979173662000001
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/F01-retry-retry-with-frontal.png"
+      ],
+      "notes": "retried mesh succeeded"
+    },
+    {
+      "mode": "ui",
+      "id": "ui/quality/retry-retry-with-stronger-healing/F01",
+      "feature": "mesh.failure_retry",
+      "geometry": "F01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/quality/retry-retry-with-stronger-healing/F01\"",
+      "status": "pass",
+      "expected": {
+        "setting": {
+          "healing": "every step on (or tolerance x10 when already on)"
+        },
+        "new_job": true
+      },
+      "actual": {
+        "setting_after": {
+          "algorithm_3d": "hxt",
+          "small_feature_fraction": 0.004,
+          "healing": {
+            "enabled": true,
+            "tolerance": 1e-7,
+            "fix_degenerated": true,
+            "fix_small_edges": true,
+            "fix_small_faces": true,
+            "sew_faces": true,
+            "make_solids": true,
+            "remove_duplicates": true,
+            "conformal_assembly": true,
+            "body_groups": [],
+            "small_feature_fraction": 0.004,
+            "source_unit": "auto",
+            "target_unit": "mm",
+            "scale_factor": 1,
+            "gap_tolerance": 0.1
+          },
+          "sizing": []
+        },
+        "jobs_before": 2,
+        "jobs_after": 4,
+        "retried_mesh": {
+          "status": "failed",
+          "error": "Volume meshing failed: gmshModelMeshGenerate: PLC Error:  A segment and a facet intersect at point",
+          "seconds": 3.527
+        }
+      },
+      "metrics": {
+        "seconds": 7.644582246000005
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/F01-retry-retry-with-stronger-healing.png"
+      ],
+      "notes": "retried mesh failed: Volume meshing failed: gmshModelMeshGenerate: PLC Error:  A segment and a facet intersect at point"
+    },
+    {
+      "mode": "ui",
+      "id": "ui/quality/stale-replace/E01",
+      "feature": "ui.stale",
+      "geometry": "E01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/quality/stale-replace/E01\"",
+      "status": "pass",
+      "expected": {
+        "after_mesh": 0,
+        "old_mesh_inspector_mark": 1,
+        "reason": "Geometry changed …",
+        "after_remesh": 0
+      },
+      "actual": {
+        "mesh_v1": "succeeded",
+        "after_mesh": 0,
+        "active_mesh_after_replace": null,
+        "after_replace": 0,
+        "mapping_dialog": 1,
+        "inspector_mark": 1,
+        "reason": "Out of date\nGeometry changed (replaced, re-healed or split) since this mesh was made\nRegenerate",
+        "outline_flag": 1,
+        "remesh": "succeeded",
+        "after_remesh": 0,
+        "old_mesh": null
+      },
+      "metrics": {
+        "seconds": 15.084875774
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/E01-stale-after-replace.png",
+        "docs/qa-audit/evidence/ui/E01-stale-cleared.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/quality/stale-settings/A01",
+      "feature": "ui.stale",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/quality/stale-settings/A01\"",
+      "status": "pass",
+      "expected": {
+        "after_mesh": 0,
+        "after_cfd_preset": 1,
+        "reason": "Global mesh settings changed",
+        "after_revert": 0,
+        "after_remesh": 0
+      },
+      "actual": {
+        "after_mesh": 0,
+        "after_cfd_preset": 1,
+        "reason": "Global mesh settings changed",
+        "after_revert": 0,
+        "reverted_exactly": true,
+        "after_remesh": 0,
+        "remesh": "succeeded"
+      },
+      "metrics": {
+        "seconds": 9.062682951999996
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/A01-stale-after-settings-change.png",
+        "docs/qa-audit/evidence/ui/A01-stale-cleared-after-remesh.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/select/behind/B05",
+      "feature": "ui.select.behind",
+      "geometry": "B05",
+      "command": "tests/agentic/run.sh ui --grep \"ui/select/behind/B05\"",
+      "status": "fail",
+      "expected": {
+        "stack_head": [
+          2,
+          5
+        ],
+        "click": 2,
+        "n1": 5,
+        "n2": 2,
+        "menu_changes_pick": true
+      },
+      "actual": {
+        "stack": [
+          2,
+          5
+        ],
+        "click": [
+          {
+            "dim": 2,
+            "tag": 2
+          }
+        ],
+        "n1": [
+          {
+            "dim": 2,
+            "tag": 5
+          }
+        ],
+        "n2": [
+          {
+            "dim": 2,
+            "tag": 2
+          }
+        ],
+        "menu": [
+          {
+            "dim": 2,
+            "tag": 2
+          }
+        ],
+        "menu_item_disabled": false,
+        "stack_when_menu_open": [
+          2,
+          5
+        ],
+        "stack_after_menu_click": [],
+        "toasts_after_menu": []
+      },
+      "metrics": {
+        "seconds": 9.172033791999988
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/B05-select-behind-menu.png",
+        "docs/qa-audit/evidence/ui/B05-select-behind.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/select/box-crossing-boxmode/B05",
+      "feature": "ui.select.box",
+      "geometry": "B05",
+      "command": "tests/agentic/run.sh ui --grep \"ui/select/box-crossing-boxmode/B05\"",
+      "status": "pass",
+      "expected": {
+        "box_mode": true,
+        "faces": [
+          2,
+          5,
+          11
+        ]
+      },
+      "actual": {
+        "box_mode": true,
+        "faces": [
+          2,
+          5,
+          11
+        ]
+      },
+      "metrics": {
+        "seconds": 13.315437758000014
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/B05-box-crossing.png"
+      ],
+      "notes": "ortho top view; crossing selects through (no occlusion test), so the hidden bottom face counts"
+    },
+    {
+      "mode": "ui",
+      "id": "ui/select/box-window-shift-drag/B05",
+      "feature": "ui.select.box",
+      "geometry": "B05",
+      "command": "tests/agentic/run.sh ui --grep \"ui/select/box-window-shift-drag/B05\"",
+      "status": "pass",
+      "expected": {
+        "faces": [
+          11
+        ]
+      },
+      "actual": {
+        "faces": [
+          11
+        ]
+      },
+      "metrics": {
+        "seconds": 12.743684731999995
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/B05-box-window.png"
+      ],
+      "notes": "ortho top view, rectangle = hole10_0 bbox ± 2 mm, drawn left to right with Shift held"
+    },
+    {
+      "mode": "ui",
+      "id": "ui/select/invert_of_holes10/B05",
+      "feature": "ui.select.invert",
+      "geometry": "B05",
+      "command": "tests/agentic/run.sh ui --grep \"ui/select/invert_of_holes10/B05\"",
+      "status": "pass",
+      "expected": {
+        "count": 27,
+        "excludes": [
+          11,
+          13,
+          18,
+          28
+        ]
+      },
+      "actual": {
+        "count": 27,
+        "tags": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          12,
+          14,
+          15,
+          16,
+          17,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          29,
+          30,
+          31
+        ]
+      },
+      "metrics": {
+        "seconds": 40.961256148000004,
+        "faces": 31
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/B05-invert_of_holes10.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/select/invert-bodies/C04",
+      "feature": "ui.select.invert",
+      "geometry": "C04",
+      "command": "tests/agentic/run.sh ui --grep \"ui/select/invert-bodies/C04\"",
+      "status": "pass",
+      "expected": {
+        "picked": 2,
+        "inverted": [
+          1,
+          3
+        ]
+      },
+      "actual": {
+        "picked": [
+          {
+            "dim": 3,
+            "tag": 2
+          }
+        ],
+        "inverted": [
+          1,
+          3
+        ]
+      },
+      "metrics": {
+        "seconds": 2.970980150000003
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/C04-invert-bodies.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/select/same_radius_from_fillet_00/B05",
+      "feature": "ui.select.same_radius",
+      "geometry": "B05",
+      "command": "tests/agentic/run.sh ui --grep \"ui/select/same_radius_from_fillet_00/B05\"",
+      "status": "pass",
+      "expected": {
+        "faces": [
+          3,
+          4,
+          8,
+          9
+        ],
+        "names": [
+          "fillet_00",
+          "fillet_x0",
+          "fillet_0y",
+          "fillet_xy"
+        ]
+      },
+      "actual": {
+        "faces": [
+          3,
+          4,
+          8,
+          9
+        ]
+      },
+      "metrics": {
+        "seconds": 9.468960030999995
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/B05-same_radius_from_fillet_00.png"
+      ],
+      "notes": "seed picked in view home\npick anomalies (hover reported the entity, the click did not select it; retried on another pixel): [{\"want\":{\"dim\":2,\"tag\":3},\"view\":\"home\",\"x\":460.3790457070567,\"y\":314.22621004608067,\"hovered\":{\"dim\":2,\"tag\":3},\"before\":[],\"after\":[]}]"
+    },
+    {
+      "mode": "ui",
+      "id": "ui/select/same_radius_from_hole10_0/B05",
+      "feature": "ui.select.same_radius",
+      "geometry": "B05",
+      "command": "tests/agentic/run.sh ui --grep \"ui/select/same_radius_from_hole10_0/B05\"",
+      "status": "pass",
+      "expected": {
+        "faces": [
+          11,
+          13,
+          18,
+          28
+        ],
+        "names": [
+          "hole10_0",
+          "hole10_1",
+          "hole10_2",
+          "hole10_3"
+        ]
+      },
+      "actual": {
+        "faces": [
+          11,
+          13,
+          18,
+          28
+        ]
+      },
+      "metrics": {
+        "seconds": 9.330252899000001
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/B05-same_radius_from_hole10_0.png"
+      ],
+      "notes": "seed picked in view home"
+    },
+    {
+      "mode": "ui",
+      "id": "ui/select/same_radius_from_hole6_0/B05",
+      "feature": "ui.select.same_radius",
+      "geometry": "B05",
+      "command": "tests/agentic/run.sh ui --grep \"ui/select/same_radius_from_hole6_0/B05\"",
+      "status": "pass",
+      "expected": {
+        "faces": [
+          12,
+          27
+        ],
+        "names": [
+          "hole6_0",
+          "hole6_1"
+        ]
+      },
+      "actual": {
+        "faces": [
+          12,
+          27
+        ]
+      },
+      "metrics": {
+        "seconds": 28.436219419000004
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/B05-same_radius_from_hole6_0.png"
+      ],
+      "notes": "seed picked in view top"
+    },
+    {
+      "mode": "ui",
+      "id": "ui/select/same_size_from_pad_top_0/B05",
+      "feature": "ui.select.same_size",
+      "geometry": "B05",
+      "command": "tests/agentic/run.sh ui --grep \"ui/select/same_size_from_pad_top_0/B05\"",
+      "status": "pass",
+      "expected": {
+        "faces": [
+          29,
+          30,
+          31
+        ],
+        "names": [
+          "pad_top_0",
+          "pad_top_1",
+          "pad_top_2"
+        ]
+      },
+      "actual": {
+        "faces": [
+          29,
+          30,
+          31
+        ]
+      },
+      "metrics": {
+        "seconds": 6.253617036999996
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/B05-same_size_from_pad_top_0.png"
+      ],
+      "notes": "seed picked in view home"
+    },
+    {
+      "mode": "ui",
+      "id": "ui/select/saved-selection-sizing/B05",
+      "feature": "ui.saved_selection",
+      "geometry": "B05",
+      "command": "tests/agentic/run.sh ui --grep \"ui/select/saved-selection-sizing/B05\"",
+      "status": "pass",
+      "expected": {
+        "set": [
+          11,
+          13,
+          18,
+          28
+        ],
+        "control_kind": "face",
+        "bound_entities": [
+          11,
+          13,
+          18,
+          28
+        ],
+        "after_adding_hole6": [
+          11,
+          12,
+          13,
+          18,
+          27,
+          28
+        ],
+        "saved": {
+          "named_selection": "sel_cpa2rcy4",
+          "entities": [
+            11,
+            12,
+            13,
+            18,
+            27,
+            28
+          ]
+        }
+      },
+      "actual": {
+        "set": [
+          11,
+          13,
+          18,
+          28
+        ],
+        "control_kind": "face",
+        "bound": {
+          "named_selection": "sel_cpa2rcy4",
+          "entities": [
+            11,
+            13,
+            18,
+            28
+          ]
+        },
+        "after": [
+          11,
+          12,
+          13,
+          18,
+          27,
+          28
+        ],
+        "saved": {
+          "named_selection": "sel_cpa2rcy4",
+          "entities": [
+            11,
+            12,
+            13,
+            18,
+            27,
+            28
+          ]
+        }
+      },
+      "metrics": {
+        "seconds": 91.95503524600001
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/B05-saved-selection-before-add.png",
+        "docs/qa-audit/evidence/ui/B05-saved-selection-sizing.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/select/tangent_chain_from_side_ymin/B05",
+      "feature": "ui.select.tangent",
+      "geometry": "B05",
+      "command": "tests/agentic/run.sh ui --grep \"ui/select/tangent_chain_from_side_ymin/B05\"",
+      "status": "pass",
+      "expected": {
+        "faces": [
+          1,
+          3,
+          4,
+          6,
+          7,
+          8,
+          9,
+          10
+        ],
+        "names": [
+          "side_ymin",
+          "fillet_x0",
+          "side_xmax",
+          "fillet_xy",
+          "side_ymax",
+          "fillet_0y",
+          "side_xmin",
+          "fillet_00"
+        ]
+      },
+      "actual": {
+        "faces": [
+          1,
+          3,
+          4,
+          6,
+          7,
+          8,
+          9,
+          10
+        ]
+      },
+      "metrics": {
+        "seconds": 5.765259262000002
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/B05-tangent_chain_from_side_ymin.png"
+      ],
+      "notes": "seed picked in view home"
+    },
+    {
+      "mode": "ui",
+      "id": "ui/server/api-mode",
+      "feature": "ui.server_mode",
+      "geometry": "n/a",
+      "command": "tests/agentic/run.sh ui --grep \"ui/server/api-mode\"",
+      "status": "pass",
+      "expected": {
+        "isLocal": false
+      },
+      "actual": {
+        "mode": "server",
+        "isLocal": false
+      },
+      "metrics": {
+        "seconds": 0.015461643000000094
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/server/histogram/A01",
+      "feature": "ui.histogram",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/server/histogram/A01\"",
+      "status": "pass",
+      "expected": {
+        "metric": "element_quality",
+        "bin": 15,
+        "count": 4556
+      },
+      "actual": {
+        "recount": 4556
+      },
+      "metrics": {
+        "seconds": 1.5878910990000004
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/server-A01-histogram.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/server/node-mode/A01",
+      "feature": "ui.node_mode",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/server/node-mode/A01\"",
+      "status": "fail",
+      "expected": {
+        "deck_line": [
+          0,
+          86.7824571,
+          3.514752095
+        ],
+        "clicked_world_point": [
+          37,
+          0,
+          61
+        ],
+        "distance_to_click": "< 10.4 mm"
+      },
+      "actual": {
+        "picked": [
+          {
+            "id": 825,
+            "xyz": [
+              0,
+              86.78245544433594,
+              3.514752149581909
+            ]
+          }
+        ],
+        "distance_to_click": 110.47510259498358
+      },
+      "metrics": {
+        "seconds": 3.1997163470000016
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/server-A01-node-mode.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/server/select-tangent/B05",
+      "feature": "ui.select.tangent",
+      "geometry": "B05",
+      "command": "tests/agentic/run.sh ui --grep \"ui/server/select-tangent/B05\"",
+      "status": "pass",
+      "expected": [
+        1,
+        3,
+        4,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "actual": [
+        1,
+        3,
+        4,
+        6,
+        7,
+        8,
+        9,
+        10
+      ],
+      "metrics": {
+        "seconds": 6.473026325000001
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/server-B05-tangent.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/server/views/A01",
+      "feature": "ui.views",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/server/views/A01\"",
+      "status": "pass",
+      "expected": {
+        "front_forward": [
+          0,
+          1,
+          0
+        ],
+        "ortho_after_numpad5": true
+      },
+      "actual": {
+        "forward": [
+          0,
+          1,
+          2.220446049250313e-16
+        ],
+        "ortho": [
+          false,
+          true
+        ]
+      },
+      "metrics": {
+        "seconds": 3.4019444570000013
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/server-A01-front-ortho.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/shortcut/box-mode/A01",
+      "feature": "ui.shortcuts",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/box-mode/A01\"",
+      "status": "pass",
+      "expected": "Box select mode on or off: each key triggers box-mode",
+      "actual": {
+        "b": {
+          "pass": true,
+          "before": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "top",
+            "viewN": 23,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "face",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          },
+          "after": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "top",
+            "viewN": 23,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "face",
+            "box": true,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          }
+        }
+      },
+      "metrics": {
+        "seconds": 0.7006478070000012
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/shortcut/clear-selection/A01",
+      "feature": "ui.shortcuts",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/clear-selection/A01\"",
+      "status": "pass",
+      "expected": "Clear selection: each key triggers clear-selection",
+      "actual": {
+        "Escape": {
+          "pass": true,
+          "before": {
+            "shortcutsOpen": false,
+            "selected": 1,
+            "renaming": null,
+            "focus": 2,
+            "view": "home",
+            "viewN": 11,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": [
+              1
+            ]
+          },
+          "after": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 2,
+            "view": "home",
+            "viewN": 11,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          }
+        }
+      },
+      "metrics": {
+        "seconds": 4.662516002999997
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/shortcut/cycle-render-mode/A01",
+      "feature": "ui.shortcuts",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/cycle-render-mode/A01\"",
+      "status": "pass",
+      "expected": "Cycle shaded with edges, shaded, wireframe: each key triggers cycle-render-mode",
+      "actual": {
+        "F6": {
+          "pass": true,
+          "before": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "bottom",
+            "viewN": 22,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          },
+          "after": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "bottom",
+            "viewN": 22,
+            "projection": "perspective",
+            "edges": true,
+            "wire": true,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          }
+        },
+        "w": {
+          "pass": true,
+          "before": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "bottom",
+            "viewN": 22,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          },
+          "after": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "bottom",
+            "viewN": 22,
+            "projection": "perspective",
+            "edges": true,
+            "wire": true,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          }
+        }
+      },
+      "metrics": {
+        "seconds": 1.0676488979999994
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/shortcut/fit-all/A01",
+      "feature": "ui.shortcuts",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/fit-all/A01\"",
+      "status": "pass",
+      "expected": "Fit everything: each key triggers fit-all",
+      "actual": {
+        "a": {
+          "pass": true,
+          "before": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 3,
+            "view": "home",
+            "viewN": 12,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          },
+          "after": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "home",
+            "viewN": 12,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          }
+        }
+      },
+      "metrics": {
+        "seconds": 0.7182098269999988
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/shortcut/fit/A01",
+      "feature": "ui.shortcuts",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/fit/A01\"",
+      "status": "pass",
+      "expected": "Fit the selection (or everything): each key triggers fit",
+      "actual": {
+        "f": {
+          "pass": true,
+          "before": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 2,
+            "view": "home",
+            "viewN": 12,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          },
+          "after": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 3,
+            "view": "home",
+            "viewN": 12,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          }
+        }
+      },
+      "metrics": {
+        "seconds": 0.6734954709999874
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/shortcut/generate/A01",
+      "feature": "ui.shortcuts",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/generate/A01\"",
+      "status": "pass",
+      "expected": "Generate the mesh: each key triggers generate",
+      "actual": {
+        "Shift+G": {
+          "pass": true,
+          "before": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 2,
+            "view": "home",
+            "viewN": 10,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "face",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 0,
+            "selTags": []
+          },
+          "after": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 2,
+            "view": "home",
+            "viewN": 10,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "face",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          }
+        }
+      },
+      "metrics": {
+        "seconds": 6.316030746000004
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/shortcut/help/A01",
+      "feature": "ui.shortcuts",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/help/A01\"",
+      "status": "pass",
+      "expected": "Show keyboard shortcuts: each key triggers help",
+      "actual": {
+        "?": {
+          "pass": true,
+          "before": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 2,
+            "view": "home",
+            "viewN": 10,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "face",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          },
+          "after": {
+            "shortcutsOpen": true,
+            "selected": 0,
+            "renaming": null,
+            "focus": 2,
+            "view": "home",
+            "viewN": 10,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "face",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          }
+        }
+      },
+      "metrics": {
+        "seconds": 0.5310791470000112
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/shortcut/hide-bodies/A01",
+      "feature": "ui.shortcuts",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/hide-bodies/A01\"",
+      "status": "pass",
+      "expected": "Hide the bodies of the selection: each key triggers hide-bodies",
+      "actual": {
+        "h": {
+          "pass": true,
+          "before": {
+            "shortcutsOpen": false,
+            "selected": 1,
+            "renaming": null,
+            "focus": 4,
+            "view": "home",
+            "viewN": 24,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": [
+              1
+            ]
+          },
+          "after": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "home",
+            "viewN": 24,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 1,
+            "meshJobs": 1,
+            "selTags": []
+          }
+        }
+      },
+      "metrics": {
+        "seconds": 5.223545750000005
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/shortcut/isolate-bodies/A01",
+      "feature": "ui.shortcuts",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/isolate-bodies/A01\"",
+      "status": "pass",
+      "expected": "Isolate the bodies of the selection: each key triggers isolate-bodies",
+      "actual": {
+        "i": {
+          "pass": true,
+          "before": {
+            "shortcutsOpen": false,
+            "selected": 1,
+            "renaming": null,
+            "focus": 4,
+            "view": "home",
+            "viewN": 25,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": [
+              1
+            ]
+          },
+          "after": {
+            "shortcutsOpen": false,
+            "selected": 1,
+            "renaming": null,
+            "focus": 4,
+            "view": "home",
+            "viewN": 25,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": [
+              1
+            ]
+          }
+        }
+      },
+      "metrics": {
+        "seconds": 3.9961180989999994
+      },
+      "evidence": [],
+      "notes": "single-body model: only checks the key is handled; isolation itself is checked on C04"
+    },
+    {
+      "mode": "ui",
+      "id": "ui/shortcut/mode-body/A01",
+      "feature": "ui.shortcuts",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/mode-body/A01\"",
+      "status": "pass",
+      "expected": "Select bodies: each key triggers mode-body",
+      "actual": {
+        "1": {
+          "pass": true,
+          "before": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "bottom",
+            "viewN": 22,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          },
+          "after": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "bottom",
+            "viewN": 22,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          }
+        }
+      },
+      "metrics": {
+        "seconds": 0.4908698929999955
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/shortcut/mode-edge/A01",
+      "feature": "ui.shortcuts",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/mode-edge/A01\"",
+      "status": "pass",
+      "expected": "Select edges: each key triggers mode-edge",
+      "actual": {
+        "3": {
+          "pass": true,
+          "before": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "bottom",
+            "viewN": 22,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "face",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          },
+          "after": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "bottom",
+            "viewN": 22,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "edge",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          }
+        }
+      },
+      "metrics": {
+        "seconds": 0.4141432579999964
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/shortcut/mode-face/A01",
+      "feature": "ui.shortcuts",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/mode-face/A01\"",
+      "status": "pass",
+      "expected": "Select faces: each key triggers mode-face",
+      "actual": {
+        "2": {
+          "pass": true,
+          "before": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "bottom",
+            "viewN": 22,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          },
+          "after": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "bottom",
+            "viewN": 22,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "face",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          }
+        }
+      },
+      "metrics": {
+        "seconds": 0.38994166500000577
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/shortcut/mode-node/A01",
+      "feature": "ui.shortcuts",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/mode-node/A01\"",
+      "status": "pass",
+      "expected": "Pick mesh nodes (id and coordinates): each key triggers mode-node",
+      "actual": {
+        "5": {
+          "pass": true,
+          "before": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "bottom",
+            "viewN": 22,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "vertex",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          },
+          "after": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "bottom",
+            "viewN": 22,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "node",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          }
+        }
+      },
+      "metrics": {
+        "seconds": 0.3796492970000108
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/shortcut/mode-vertex/A01",
+      "feature": "ui.shortcuts",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/mode-vertex/A01\"",
+      "status": "pass",
+      "expected": "Select vertices: each key triggers mode-vertex",
+      "actual": {
+        "4": {
+          "pass": true,
+          "before": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "bottom",
+            "viewN": 22,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "edge",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          },
+          "after": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "bottom",
+            "viewN": 22,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "vertex",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          }
+        }
+      },
+      "metrics": {
+        "seconds": 0.40926853999999
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/shortcut/rename-body/A01",
+      "feature": "ui.shortcuts",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/rename-body/A01\"",
+      "status": "pass",
+      "expected": "Rename the selected body: each key triggers rename-body",
+      "actual": {
+        "F2": {
+          "pass": true,
+          "before": {
+            "shortcutsOpen": false,
+            "selected": 1,
+            "renaming": null,
+            "focus": 2,
+            "view": "home",
+            "viewN": 12,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": [
+              1
+            ]
+          },
+          "after": {
+            "shortcutsOpen": false,
+            "selected": 1,
+            "renaming": 1,
+            "focus": 2,
+            "view": "home",
+            "viewN": 12,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": [
+              1
+            ]
+          }
+        }
+      },
+      "metrics": {
+        "seconds": 4.437121832000004
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/shortcut/select-other/A01",
+      "feature": "ui.shortcuts",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/select-other/A01\"",
+      "status": "pass",
+      "expected": "Select other (next entity under the cursor): each key triggers select-other",
+      "actual": {
+        "n": {
+          "pass": true,
+          "before": {
+            "shortcutsOpen": false,
+            "selected": 1,
+            "renaming": null,
+            "focus": 4,
+            "view": "top",
+            "viewN": 23,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "face",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": [
+              6
+            ]
+          },
+          "after": {
+            "shortcutsOpen": false,
+            "selected": 1,
+            "renaming": null,
+            "focus": 4,
+            "view": "top",
+            "viewN": 23,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "face",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": [
+              5
+            ]
+          }
+        }
+      },
+      "metrics": {
+        "seconds": 4.341275234999994
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/shortcut/show-all-bodies/A01",
+      "feature": "ui.shortcuts",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/show-all-bodies/A01\"",
+      "status": "pass",
+      "expected": "Show all bodies: each key triggers show-all-bodies",
+      "actual": {
+        "Shift+A": {
+          "pass": true,
+          "before": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "home",
+            "viewN": 26,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 1,
+            "meshJobs": 1,
+            "selTags": []
+          },
+          "after": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "home",
+            "viewN": 26,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          }
+        }
+      },
+      "metrics": {
+        "seconds": 4.311767009000003
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/shortcut/toggle-clip/A01",
+      "feature": "ui.shortcuts",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/toggle-clip/A01\"",
+      "status": "pass",
+      "expected": "Section cut: each key triggers toggle-clip",
+      "actual": {
+        "x": {
+          "pass": true,
+          "before": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "bottom",
+            "viewN": 22,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          },
+          "after": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "bottom",
+            "viewN": 22,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": true,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          }
+        }
+      },
+      "metrics": {
+        "seconds": 0.47420112399999925
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/shortcut/toggle-edges/A01",
+      "feature": "ui.shortcuts",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/toggle-edges/A01\"",
+      "status": "pass",
+      "expected": "Feature edges on or off: each key triggers toggle-edges",
+      "actual": {
+        "e": {
+          "pass": true,
+          "before": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "bottom",
+            "viewN": 22,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          },
+          "after": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "bottom",
+            "viewN": 22,
+            "projection": "perspective",
+            "edges": true,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          }
+        }
+      },
+      "metrics": {
+        "seconds": 0.46103686899998864
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/shortcut/toggle-projection/A01",
+      "feature": "ui.shortcuts",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/toggle-projection/A01\"",
+      "status": "pass",
+      "expected": "Perspective / orthographic: each key triggers toggle-projection",
+      "actual": {
+        "Numpad5": {
+          "pass": true,
+          "before": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "bottom",
+            "viewN": 22,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          },
+          "after": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "bottom",
+            "viewN": 22,
+            "projection": "orthographic",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          }
+        }
+      },
+      "metrics": {
+        "seconds": 0.4278159469999955
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/shortcut/toggle-quality/A01",
+      "feature": "ui.shortcuts",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/toggle-quality/A01\"",
+      "status": "pass",
+      "expected": "Colour the mesh by quality: each key triggers toggle-quality",
+      "actual": {
+        "q": {
+          "pass": true,
+          "before": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "bottom",
+            "viewN": 22,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          },
+          "after": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "bottom",
+            "viewN": 22,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": "element_quality",
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          }
+        }
+      },
+      "metrics": {
+        "seconds": 0.5347983890000032
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/shortcut/view-back/A01",
+      "feature": "ui.shortcuts",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/view-back/A01\"",
+      "status": "pass",
+      "expected": "Back view (+Y): each key triggers view-back",
+      "actual": {
+        "Control+Numpad1": {
+          "pass": true,
+          "before": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "front",
+            "viewN": 17,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          },
+          "after": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "back",
+            "viewN": 18,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          }
+        }
+      },
+      "metrics": {
+        "seconds": 0.5652448129999975
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/shortcut/view-bottom/A01",
+      "feature": "ui.shortcuts",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/view-bottom/A01\"",
+      "status": "pass",
+      "expected": "Bottom view (-Z): each key triggers view-bottom",
+      "actual": {
+        "Control+Numpad7": {
+          "pass": true,
+          "before": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "top",
+            "viewN": 21,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          },
+          "after": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "bottom",
+            "viewN": 22,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          }
+        }
+      },
+      "metrics": {
+        "seconds": 0.6231082450000104
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/shortcut/view-front/A01",
+      "feature": "ui.shortcuts",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/view-front/A01\"",
+      "status": "pass",
+      "expected": "Front view (-Y): each key triggers view-front",
+      "actual": {
+        "Numpad1": {
+          "pass": true,
+          "before": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "home",
+            "viewN": 16,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          },
+          "after": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "front",
+            "viewN": 17,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          }
+        }
+      },
+      "metrics": {
+        "seconds": 0.6039436810000043
+      },
+      "evidence": [],
+      "notes": "Numpad keys sent with their code (Playwright Numpad1 etc.)"
+    },
+    {
+      "mode": "ui",
+      "id": "ui/shortcut/view-home/A01",
+      "feature": "ui.shortcuts",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/view-home/A01\"",
+      "status": "pass",
+      "expected": "Home (isometric) view: each key triggers view-home",
+      "actual": {
+        "Home": {
+          "pass": true,
+          "before": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "front",
+            "viewN": 13,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          },
+          "after": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "home",
+            "viewN": 14,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          }
+        },
+        "Numpad0": {
+          "pass": true,
+          "before": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "front",
+            "viewN": 15,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          },
+          "after": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "home",
+            "viewN": 16,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          }
+        }
+      },
+      "metrics": {
+        "seconds": 6.686462637999997
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/shortcut/view-left/A01",
+      "feature": "ui.shortcuts",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/view-left/A01\"",
+      "status": "pass",
+      "expected": "Left view (-X): each key triggers view-left",
+      "actual": {
+        "Control+Numpad3": {
+          "pass": true,
+          "before": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "right",
+            "viewN": 19,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          },
+          "after": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "left",
+            "viewN": 20,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          }
+        }
+      },
+      "metrics": {
+        "seconds": 0.6104579930000036
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/shortcut/view-right/A01",
+      "feature": "ui.shortcuts",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/view-right/A01\"",
+      "status": "pass",
+      "expected": "Right view (+X): each key triggers view-right",
+      "actual": {
+        "Numpad3": {
+          "pass": true,
+          "before": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "back",
+            "viewN": 18,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          },
+          "after": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "right",
+            "viewN": 19,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          }
+        }
+      },
+      "metrics": {
+        "seconds": 0.5611913869999989
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/shortcut/view-top/A01",
+      "feature": "ui.shortcuts",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/view-top/A01\"",
+      "status": "pass",
+      "expected": "Top view (+Z): each key triggers view-top",
+      "actual": {
+        "Numpad7": {
+          "pass": true,
+          "before": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "left",
+            "viewN": 20,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          },
+          "after": {
+            "shortcutsOpen": false,
+            "selected": 0,
+            "renaming": null,
+            "focus": 4,
+            "view": "top",
+            "viewN": 21,
+            "projection": "perspective",
+            "edges": false,
+            "wire": false,
+            "clip": false,
+            "quality": null,
+            "mode": "body",
+            "box": false,
+            "hidden": 0,
+            "meshJobs": 1,
+            "selTags": []
+          }
+        }
+      },
+      "metrics": {
+        "seconds": 0.5426525339999935
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/view/body-colour/C04",
+      "feature": "ui.body_color",
+      "geometry": "C04",
+      "command": "tests/agentic/run.sh ui --grep \"ui/view/body-colour/C04\"",
+      "status": "fail",
+      "expected": {
+        "style": {
+          "color": "#ff0000",
+          "opacity": 0.5
+        },
+        "pixel_reddish": true,
+        "after_hide_show": {
+          "color": "#ff0000",
+          "opacity": 0.5
+        },
+        "after_reload": {
+          "color": "#ff0000",
+          "opacity": 0.5
+        }
+      },
+      "actual": {
+        "style": {
+          "color": "#ff0000",
+          "opacity": 0.5
+        },
+        "pixel_before": [
+          152,
+          167,
+          185
+        ],
+        "pixel_after": [
+          218,
+          64,
+          68
+        ],
+        "after_hide_show": {
+          "color": "#ff0000",
+          "opacity": 0.5
+        },
+        "after_reload": null
+      },
+      "metrics": {
+        "seconds": 16.014748211999997
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/C04-colour-before.png",
+        "docs/qa-audit/evidence/ui/C04-colour-red-50pct.png"
+      ],
+      "notes": "body colour / transparency are display-only store state (store/workspace.ts DisplayState.bodyStyles), reset by openProject: not persisted with the project or in localStorage"
+    },
+    {
+      "mode": "ui",
+      "id": "ui/view/hide-isolate-show/C04",
+      "feature": "ui.hide_isolate",
+      "geometry": "C04",
+      "command": "tests/agentic/run.sh ui --grep \"ui/view/hide-isolate-show/C04\"",
+      "status": "pass",
+      "expected": {
+        "h": {
+          "hidden": [
+            2
+          ],
+          "selected": []
+        },
+        "hover_after_hide": "not body 2",
+        "chip": {
+          "hidden": []
+        },
+        "i": {
+          "hidden": [
+            1,
+            2
+          ]
+        },
+        "i_again": {
+          "hidden": []
+        },
+        "outline_hide": "one body hidden",
+        "shift_a": {
+          "hidden": []
+        }
+      },
+      "actual": {
+        "h": {
+          "hidden": [
+            2
+          ],
+          "selected": []
+        },
+        "hover_after_hide": {
+          "dim": 3,
+          "tag": 1
+        },
+        "chip": {
+          "hidden": []
+        },
+        "i": {
+          "hidden": [
+            1,
+            2
+          ]
+        },
+        "i_again": {
+          "hidden": []
+        },
+        "outline_hide": {
+          "hidden": [
+            1
+          ]
+        },
+        "shift_a": {
+          "hidden": []
+        }
+      },
+      "metrics": {
+        "seconds": 10.760259647000002
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/C04-hide-block1.png",
+        "docs/qa-audit/evidence/ui/C04-isolate-block2.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/view/node-mode-ortho/A01",
+      "feature": "ui.node_mode",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/view/node-mode-ortho/A01\"",
+      "status": "fail",
+      "expected": {
+        "deck_node_lines_match": true,
+        "first_on_front_face_near_cursor": true,
+        "panel_lists_ids": true,
+        "distance_matches_deck": 25.045313751679718
+      },
+      "actual": {
+        "picked": [
+          {
+            "id": 820,
+            "picked": [
+              0,
+              91.53105926513672,
+              32.300193786621094
+            ],
+            "deck": [
+              0,
+              91.53105711,
+              32.30019504
+            ],
+            "clicked_world_point": [
+              37,
+              0,
+              61
+            ],
+            "distance_to_click": 102.81348980986625
+          },
+          {
+            "id": 5568,
+            "picked": [
+              9.097077369689941,
+              100,
+              10.55650806427002
+            ],
+            "deck": [
+              9.097076899,
+              100,
+              10.5565077
+            ],
+            "clicked_world_point": [
+              70,
+              0,
+              22
+            ],
+            "distance_to_click": 117.64403721649752
+          }
+        ],
+        "panel_text": "Nodes\n820\n0.0000, 91.5311, 32.3002\n5568\n9.0971, 100.0000, 10.5565\ndistance 25.0453 mm\nNode ids match the exported .inp deck; coordinates in mm.",
+        "distance_shown": "25.0453"
+      },
+      "metrics": {
+        "seconds": 7.645172671000007
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/A01-node-mode-ortho.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/view/node-mode/A01",
+      "feature": "ui.node_mode",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/view/node-mode/A01\"",
+      "status": "fail",
+      "expected": {
+        "deck_node_lines_match": true,
+        "first_on_front_face_near_cursor": true,
+        "panel_lists_ids": true,
+        "distance_matches_deck": 25.045313751679718
+      },
+      "actual": {
+        "picked": [
+          {
+            "id": 820,
+            "picked": [
+              0,
+              91.53105926513672,
+              32.300193786621094
+            ],
+            "deck": [
+              0,
+              91.53105711,
+              32.30019504
+            ],
+            "clicked_world_point": [
+              37,
+              0,
+              61
+            ],
+            "distance_to_click": 102.81348980986625
+          },
+          {
+            "id": 5568,
+            "picked": [
+              9.097077369689941,
+              100,
+              10.55650806427002
+            ],
+            "deck": [
+              9.097076899,
+              100,
+              10.5565077
+            ],
+            "clicked_world_point": [
+              70,
+              0,
+              22
+            ],
+            "distance_to_click": 117.64403721649752
+          }
+        ],
+        "panel_text": "Nodes\n820\n0.0000, 91.5311, 32.3002\n5568\n9.0971, 100.0000, 10.5565\ndistance 25.0453 mm\nNode ids match the exported .inp deck; coordinates in mm.",
+        "distance_shown": "25.0453"
+      },
+      "metrics": {
+        "seconds": 41.336766131999994
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/A01-node-mode-perspective.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/view/ortho-toggle/A01",
+      "feature": "ui.views",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/view/ortho-toggle/A01\"",
+      "status": "pass",
+      "expected": {
+        "ortho_after_menu": true,
+        "ortho_after_numpad5": false,
+        "direction_kept": true,
+        "apparent_size_ratio": "0.8..1.25"
+      },
+      "actual": {
+        "ortho": [
+          false,
+          true,
+          false
+        ],
+        "direction": [
+          [
+            -0.5887448094094637,
+            0.6770565308208834,
+            -0.4415586070570977
+          ],
+          [
+            -0.5887448094094638,
+            0.6770565308208834,
+            -0.4415586070570978
+          ],
+          [
+            -0.588744809409464,
+            0.6770565308208831,
+            -0.4415586070570977
+          ]
+        ],
+        "apparent_size_ratio": 0.9288014677567222
+      },
+      "metrics": {
+        "seconds": 8.665325117
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/A01-ortho-home.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/view/render-modes/A01",
+      "feature": "ui.render_modes",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/view/render-modes/A01\"",
+      "status": "pass",
+      "expected": {
+        "cycle": [
+          "shaded_edges",
+          "shaded",
+          "wireframe",
+          "shaded_edges"
+        ],
+        "face_centre_vs_hidden_reference": {
+          "shaded": "> 30",
+          "wireframe": "< 15"
+        },
+        "edge_pixels_vs_shaded": "> 20"
+      },
+      "actual": {
+        "cycle": [
+          "shaded_edges",
+          "shaded",
+          "wireframe",
+          "shaded_edges"
+        ],
+        "samples": [
+          {
+            "mode": "shaded_edges",
+            "centre_dist": 260,
+            "edge_dist": -1
+          },
+          {
+            "mode": "shaded",
+            "centre_dist": 260,
+            "edge_dist": -1
+          },
+          {
+            "mode": "wireframe",
+            "centre_dist": 0,
+            "edge_dist": 257
+          },
+          {
+            "mode": "shaded_edges",
+            "centre_dist": 260,
+            "edge_dist": 51
+          }
+        ]
+      },
+      "metrics": {
+        "seconds": 9.528229254999998
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/A01-render-reference-hidden.png",
+        "docs/qa-audit/evidence/ui/A01-render-0-shaded_edges.png",
+        "docs/qa-audit/evidence/ui/A01-render-1-shaded.png",
+        "docs/qa-audit/evidence/ui/A01-render-2-wireframe.png",
+        "docs/qa-audit/evidence/ui/A01-render-3-shaded_edges.png"
+      ],
+      "notes": "front view, orthographic; the reference frame hides the body (click + H) to sample the background behind the face centre"
+    },
+    {
+      "mode": "ui",
+      "id": "ui/view/standard-back/A01",
+      "feature": "ui.views",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/view/standard-back/A01\"",
+      "status": "pass",
+      "expected": {
+        "forward": [
+          0,
+          -1,
+          0
+        ],
+        "up": [
+          0,
+          0,
+          1
+        ]
+      },
+      "actual": {
+        "forward": [
+          -1.1422143819641728e-16,
+          -1,
+          -2.220446049250313e-16
+        ],
+        "up": [
+          -2.465190328815662e-32,
+          -2.220446049250313e-16,
+          1
+        ],
+        "ortho": false
+      },
+      "metrics": {
+        "seconds": 3.1775115989999994
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/A01-view-back.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/view/standard-bottom/A01",
+      "feature": "ui.views",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/view/standard-bottom/A01\"",
+      "status": "pass",
+      "expected": {
+        "forward": [
+          0,
+          0,
+          1
+        ],
+        "up": [
+          0,
+          -1,
+          0
+        ]
+      },
+      "actual": {
+        "forward": [
+          0,
+          0.0000999999995713268,
+          0.999999995
+        ],
+        "up": [
+          0,
+          -0.999999995,
+          0.0000999999995713268
+        ],
+        "ortho": false
+      },
+      "metrics": {
+        "seconds": 3.1810947620000007
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/A01-view-bottom.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/view/standard-front/A01",
+      "feature": "ui.views",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/view/standard-front/A01\"",
+      "status": "pass",
+      "expected": {
+        "forward": [
+          0,
+          1,
+          0
+        ],
+        "up": [
+          0,
+          0,
+          1
+        ]
+      },
+      "actual": {
+        "forward": [
+          0,
+          1,
+          2.220446049250313e-16
+        ],
+        "up": [
+          0,
+          -2.220446049250313e-16,
+          1
+        ],
+        "ortho": false
+      },
+      "metrics": {
+        "seconds": 3.0556698590000013
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/A01-view-front.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/view/standard-home/A01",
+      "feature": "ui.views",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/view/standard-home/A01\"",
+      "status": "pass",
+      "expected": {
+        "forward": [
+          -0.5887448094094638,
+          0.6770565308208834,
+          -0.4415586070570979
+        ],
+        "up": []
+      },
+      "actual": {
+        "forward": [
+          -0.5887448094094637,
+          0.6770565308208834,
+          -0.4415586070570977
+        ],
+        "up": [
+          -0.28974135934270534,
+          0.3332025632441111,
+          0.8972324094312442
+        ],
+        "ortho": false
+      },
+      "metrics": {
+        "seconds": 2.1151570679999994
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/A01-view-home.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/view/standard-left/A01",
+      "feature": "ui.views",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/view/standard-left/A01\"",
+      "status": "pass",
+      "expected": {
+        "forward": [
+          1,
+          0,
+          0
+        ],
+        "up": [
+          0,
+          0,
+          1
+        ]
+      },
+      "actual": {
+        "forward": [
+          1,
+          0,
+          0
+        ],
+        "up": [
+          0,
+          0,
+          1
+        ],
+        "ortho": false
+      },
+      "metrics": {
+        "seconds": 3.1612991729999993
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/A01-view-left.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/view/standard-right/A01",
+      "feature": "ui.views",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/view/standard-right/A01\"",
+      "status": "pass",
+      "expected": {
+        "forward": [
+          -1,
+          0,
+          0
+        ],
+        "up": [
+          0,
+          0,
+          1
+        ]
+      },
+      "actual": {
+        "forward": [
+          -1,
+          0,
+          0
+        ],
+        "up": [
+          0,
+          0,
+          1
+        ],
+        "ortho": false
+      },
+      "metrics": {
+        "seconds": 3.3276168979999983
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/A01-view-right.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "id": "ui/view/standard-top/A01",
+      "feature": "ui.views",
+      "geometry": "A01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/view/standard-top/A01\"",
+      "status": "pass",
+      "expected": {
+        "forward": [
+          0,
+          0,
+          -1
+        ],
+        "up": [
+          0,
+          1,
+          0
+        ]
+      },
+      "actual": {
+        "forward": [
+          0,
+          0.0000999999995709613,
+          -0.999999995
+        ],
+        "up": [
+          0,
+          0.999999995,
+          0.0000999999995709613
+        ],
+        "ortho": false
+      },
+      "metrics": {
+        "seconds": 3.1016628649999984
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/A01-view-top.png"
+      ],
+      "notes": ""
+    }
+  ]
+}
