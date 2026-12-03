@@ -96,7 +96,7 @@ def test_type_table_consistent():
 
 
 def test_hex_formulation_names():
-    assert solver_type("C3D20") == "C3D20R" and solver_type("C3D8") == "C3D8I"
+    assert solver_type("C3D20") == "C3D20R" and solver_type("C3D8") == "C3D8" and solver_type("C3D8", "incompatible") == "C3D8I"
     assert solver_type("C3D20", "full") == "C3D20" and solver_type("C3D20", "incompatible") == "C3D20R"
     assert solver_type("C3D8", "full") == "C3D8" and solver_type("C3D8", "reduced") == "C3D8R"
     assert solver_type("C3D15", "reduced") == "C3D15" and solver_type("C3D10", "full") == "C3D10"

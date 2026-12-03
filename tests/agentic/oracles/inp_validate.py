@@ -26,9 +26,10 @@ from . import elements as E
 from .common import CCX_TYPES, ELEMENTS, MIDSIDE, Report, cli, load_json_arg, point_triangle_distance
 from .inp_parse import Deck, parse
 
-# hex element name for (order, hex_formulation): CalculiX has no 20-node incompatible-mode brick, so it maps to C3D20R
+# hex element name for (order, hex_formulation): CalculiX has no 20-node incompatible-mode brick, so it maps to C3D20R.
+# Linear subdivision hexes default to C3D8: C3D8I is 8-11 % too flexible on them (F-3), so it is only written on request.
 HEX_TYPES = {
-    (1, "default"): "C3D8I", (1, "incompatible"): "C3D8I", (1, "full"): "C3D8", (1, "reduced"): "C3D8R",
+    (1, "default"): "C3D8", (1, "incompatible"): "C3D8I", (1, "full"): "C3D8", (1, "reduced"): "C3D8R",
     (2, "default"): "C3D20R", (2, "incompatible"): "C3D20R", (2, "full"): "C3D20", (2, "reduced"): "C3D20R",
 }
 LIST_MAX = 20

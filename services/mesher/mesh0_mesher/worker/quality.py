@@ -8,6 +8,8 @@ from typing import Any
 import gmsh
 import numpy as np
 
+from .elements import HEX_CORNER_STENCIL
+
 # metric name -> (label, higher_is_better, histogram range, threshold drawn on the histogram = the gate's WARN level)
 METRICS: dict[str, tuple[str, bool, tuple[float, float], float]] = {
     "element_quality": ("Element quality (Ansys)", True, (0.0, 1.0), 0.05),
@@ -119,6 +121,23 @@ def element_angles(gmsh_type: int, corners: np.ndarray, coords: np.ndarray) -> t
         return np.nanmin(A, axis=0), np.nanmax(A, axis=0)
 
 
+def hex_corner_scaled_jacobian(corners: np.ndarray, coords: np.ndarray) -> np.ndarray:
+    """Min over the 8 corners of the scaled Jacobian: the triple product of the three edges leaving each corner divided
+    by their lengths (1 = right angles, <= 0 = folded or inverted). (E, 8) gmsh-ordered corner indices; 0 for an element
+    with a zero-length edge. gmsh's minSJ is a constant 0.2327 on subdivision hexes (C-1), so it is not used."""
+    if len(corners) == 0:
+        return np.zeros(0)
+    out = np.full(len(corners), np.inf)
+    for c, a, b, d in HEX_CORNER_STENCIL:
+        p = coords[corners[:, c]]
+        u, v, w = coords[corners[:, a]] - p, coords[corners[:, b]] - p, coords[corners[:, d]] - p
+        det = np.einsum("ij,ij->i", np.cross(u, v), w)
+        scale = np.linalg.norm(u, axis=1) * np.linalg.norm(v, axis=1) * np.linalg.norm(w, axis=1)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            out = np.minimum(out, np.where(scale > 0, det / scale, 0.0))
+    return out
+
+
 def compute_metrics(type_blocks: list[dict[str, Any]], order: int, coords: np.ndarray | None = None) -> tuple[dict[str, np.ndarray], list[str]]:
     """type_blocks: [{gmsh_type, tags(np.ndarray), dim, corners?}]. Returns per-element arrays in global order."""
     warnings: list[str] = []
@@ -163,8 +182,10 @@ def compute_metrics(type_blocks: list[dict[str, Any]], order: int, coords: np.nd
                 jac = np.where(dmax > 0, dmin / dmax, 0.0)
         elif is_tet or is_tri:
             jac = np.full(len(tags), np.nan)  # identically 1 for straight-sided simplices: not informative
+        elif _FAMILY.get(blk["gmsh_type"]) == "hex" and coords is not None and "corners" in blk:
+            jac = hex_corner_scaled_jacobian(blk["corners"], coords)  # min corner scaled Jacobian (C-1)
         else:
-            jac = sj  # scaled Jacobian of hexes / prisms / quads
+            jac = sj  # scaled Jacobian of prisms / quads
         out["element_quality"].append(eq)
         out["sicn"].append(sicn)
         out["gamma"].append(gamma)
