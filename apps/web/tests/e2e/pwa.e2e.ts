@@ -151,6 +151,31 @@ test('selection tools: tangent chain from the boss and select other behind a fac
   await page.getByText('Cylinder', { exact: true }).waitFor()
 })
 
+test('box select: a window round the part selects every face, Escape clears', async () => {
+  await page.keyboard.press('Escape')
+  const box = (await page.locator('canvas').first().boundingBox())!
+  const at = (fx: number, fy: number) => [box.x + box.width * fx, box.y + box.height * fy] as const
+  await page.keyboard.down('Shift')
+  await page.mouse.move(...at(0.15, 0.25))
+  await page.mouse.down()
+  await page.mouse.move(...at(0.5, 0.6), { steps: 4 })
+  await page.mouse.move(...at(0.9, 0.9), { steps: 4 })
+  await page.getByText('Window: entirely inside').waitFor()
+  await page.mouse.up()
+  await page.keyboard.up('Shift')
+  await page.getByText('14 selected').waitFor()
+  await page.keyboard.press('Escape')
+  // right to left over the bore: a crossing box picks faces through the part as well
+  await page.getByRole('button', { name: 'Box select' }).click()
+  await page.mouse.move(...at(0.62, 0.52))
+  await page.mouse.down()
+  await page.mouse.move(...at(0.5, 0.42), { steps: 4 })
+  await page.getByText('Crossing: touches').waitFor()
+  await page.mouse.up()
+  await page.getByText(/^\d+ selected/).waitFor()
+  await page.getByRole('button', { name: 'Box select' }).click()
+})
+
 test('offline: projects persist and meshing still works without a network', async () => {
   await context.setOffline(true)
   await page.goto(url)
