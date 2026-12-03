@@ -5,6 +5,7 @@ import { fmtDuration } from '../lib/format'
 import { parseM0B, type MeshBuffers, type Tessellation } from '../lib/m0b'
 import { fingerprintOf, withFingerprints } from '../engine/remap'
 import { sectionPlane } from '../lib/plane'
+import { entitiesBox, type Projection, type StandardView } from '../lib/views'
 import { expandSelection, invertSelection, selectOther, type ExpandKind } from '../lib/selectionTools'
 import {
   DEFAULT_SETTINGS, uid,
@@ -43,6 +44,9 @@ export interface DisplayState {
   showWorst: boolean
   clip: { enabled: boolean; axis: ClipAxis; offset: number; flip: boolean; point?: number[] | null; normal?: number[] | null }
   hiddenBodies: number[]
+  /** wireframe render mode: faces / mesh fill are not drawn (feature edges or element edges only) */
+  wireframe: boolean
+  projection: Projection
 }
 
 export interface Toast { id: string; kind: 'info' | 'success' | 'error' | 'warning'; title: string; detail?: string }
@@ -67,6 +71,9 @@ interface WorkspaceState {
   boxMode: boolean
   inspector: InspectorTarget
   focusRequest: { bbox: number[] | null; nonce: number }
+  /** a standard view the camera should turn to (then fit everything) */
+  viewRequest: { view: StandardView; nonce: number }
+  shortcutsOpen: boolean
 
   settings: MeshSettings
   settingsDirty: boolean
@@ -121,6 +128,10 @@ interface WorkspaceState {
   selectOther(): void
   inspect(t: InspectorTarget): void
   focus(bbox: number[] | null): void
+  /** frame the given entities (or the selection, or everything when there is none) */
+  focusEntities(refs?: EntityRef[]): void
+  setView(view: StandardView): void
+  setShortcutsOpen(open: boolean): void
   toggleBodyHidden(tag: number): void
 
   updateGlobal(p: Partial<GlobalMeshSettings>): void
@@ -172,7 +183,7 @@ const estimateRevisions: Record<string, number> = {}
 
 const defaultDisplay: DisplayState = {
   mode: 'geometry', shaded: true, showEdges: true, showMeshEdges: true, transparent: false, showGrid: true, qualityMetric: null, isolate: null, showWorst: false,
-  clip: { enabled: false, axis: 'z', offset: 0.5, flip: false }, hiddenBodies: [],
+  clip: { enabled: false, axis: 'z', offset: 0.5, flip: false }, hiddenBodies: [], wireframe: false, projection: 'perspective',
 }
 
 /** Replace the selection; the Inspector follows it unless a control is being edited. */
@@ -199,6 +210,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   boxMode: false,
   inspector: { kind: 'project' },
   focusRequest: { bbox: null, nonce: 0 },
+  viewRequest: { view: 'home', nonce: 0 },
+  shortcutsOpen: false,
   settings: structuredClone(DEFAULT_SETTINGS),
   settingsDirty: false,
   settingsRevision: 0,
@@ -364,6 +377,14 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
   inspect(t) { set({ inspector: t }) },
   focus(bbox) { set((s) => ({ focusRequest: { bbox, nonce: s.focusRequest.nonce + 1 } })) },
+  focusEntities(refs) {
+    const { topology, selected, meshBuffers } = get()
+    const list = refs ?? selected
+    const all = meshBuffers?.meta.bbox ?? topology?.bbox ?? null
+    get().focus((topology && list.length ? entitiesBox(topology, list) : null) ?? all)
+  },
+  setView(view) { set((s) => ({ viewRequest: { view, nonce: s.viewRequest.nonce + 1 } })) },
+  setShortcutsOpen(open) { set({ shortcutsOpen: open }) },
   toggleBodyHidden(tag) {
     set((s) => {
       const h = s.display.hiddenBodies.includes(tag) ? s.display.hiddenBodies.filter((t) => t !== tag) : [...s.display.hiddenBodies, tag]
