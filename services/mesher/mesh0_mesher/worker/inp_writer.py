@@ -61,13 +61,16 @@ def _rows(f, ids: Iterable[int], per_line: int = 16) -> None:
 def write_inp(path: str, *, heading: str, nodes: np.ndarray, blocks: list[dict[str, Any]],
               node_sets: dict[str, np.ndarray], element_sets: dict[str, np.ndarray],
               surfaces: dict[str, list[tuple[int, int]]], units: str = "mm",
-              ties: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+              ties: list[dict[str, Any]] | None = None,
+              equations: list[list[tuple[int, float]]] | None = None) -> dict[str, Any]:
     """
     nodes: (N,3) float, node id = row index + 1
     blocks: [{ccx: 'C3D10', conn: (E,n) int 1-based node ids in Abaqus order, elset: str, first_id: int}]
     node_sets / element_sets: name -> 1-based ids
     surfaces: name -> [(element id, local face 1-based)]
     ties: [{name, slave, master, comment}] with slave / master naming entries of `surfaces`
+    equations: [[(node id, coefficient), ...]] linear constraints, the first node is the dependent one; written for
+        each of the 3 translational dofs
 
     Returns the element types left out, the element count and `names`: {kind: {name given: name written}}.
     """
@@ -133,5 +136,12 @@ def write_inp(path: str, *, heading: str, nodes: np.ndarray, blocks: list[dict[s
             if t.get("comment"):
                 f.write(f"** {t['comment']}\n")
             f.write(f"*TIE, NAME={safe_name(t['name'], used_t)}\n{slave}, {master}\n")
+        if equations:
+            f.write(f"** {len(equations)} node(s) added on split pyramid bases, tied to the neighbouring prism face\n")
+            for terms in equations:
+                for dof in (1, 2, 3):
+                    f.write(f"*EQUATION\n{len(terms)}\n")
+                    cells = [f"{int(n)}, {dof}, {c:.17g}" for n, c in terms]
+                    f.writelines(", ".join(cells[i:i + 4]) + "\n" for i in range(0, len(cells), 4))
         f.write("** End of mesh. Material, steps and boundary conditions are appended by the solver setup.\n")
     return {"skipped_types": sorted(set(skipped)), "elements_written": total, "names": names}

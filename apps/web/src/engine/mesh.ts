@@ -2,7 +2,7 @@
  * (twin of worker/mesh_worker.py). */
 import type { MeshGates, MeshSettings, QualityMetric, WorstElement } from '../lib/types.ts'
 import { pack, type PackBuffer } from './binary.ts'
-import { CCX_SUPPORTED, FACES, FAMILY, FaceTable, GMSH_TYPES, PYRAMID_TYPES, solverType, sortedKey, splitPyramids, toAbaqus, unsupportedTypes } from './elements.ts'
+import { CCX_SUPPORTED, FACES, FAMILY, FaceTable, GMSH_TYPES, PYRAMID_TYPES, WEDGE_QUADS, bilinearCentreEquation, diagonalRotation, faceCentreEquation, solverType, sortedKey, splitPyramidsCentre, splitPyramidsQuadratic, toAbaqus, unsupportedTypes } from './elements.ts'
 import { bbox, boundary, entities, flatten, mass, tagsOf, uniqueAbsTags, type DimTag, type Emitter, type Gmsh } from './gmsh.ts'
 import { errorText, initGmsh, loadGeometry, modelBbox } from './geometryIo.ts'
 import { writeSource } from './geometry.ts'
@@ -28,33 +28,86 @@ export function emptyVolumes(gmsh: Gmsh): number[] {
   return tagsOf(gmsh, 3).filter((v) => gmsh.model.mesh.getElements(3, v).elementTypes.length === 0)
 }
 
-/** Replace every pyramid in the gmsh mesh by two tets (twin of mesh_worker._split_pyramids_in_model). CalculiX has no
+/** Replace every pyramid in the gmsh mesh by tets (twin of mesh_worker._split_pyramids_in_model). CalculiX has no
  * pyramid; a deck without them has holes. Works on the model itself so that quality, viewer buffers, per-body sets and
- * the .msh all see the same elements. Quadratic pyramids are split on the linear mesh and the second-order nodes rebuilt. */
-export function splitPyramidsInModel(gmsh: Gmsh, order: number, warnings: string[], emit: Emitter): number {
+ * the .msh all see the same elements. Linear: 4 tets around a new node on the base centre; quadratic: 2 tet10s cut along
+ * one diagonal, with a mid-node on it (new, or the PYR14 base centre). New nodes are shared by the pyramids on the same
+ * base. Where the base is a prism's quad face, the new node is tied to that face by an *EQUATION (bilinear / serendipity
+ * centre value), so the deck stays conforming and passes the patch test. Returns the count and the equations (gmsh tags). */
+export function splitPyramidsInModel(gmsh: Gmsh, order: number, warnings: string[], emit: Emitter): { count: number; equations: [number, number][][] } {
   const all = gmsh.model.mesh.getElements(3, -1)
   let count = 0
   all.elementTypes.forEach((et, k) => { if (PYRAMID_TYPES.has(et)) count += all.elementTags[k].length })
-  if (!count) return 0
-  if (order === 2) gmsh.model.mesh.setOrder(1)
+  const equations: [number, number][][] = []
+  if (!count) return { count, equations }
+  const key = (ids: ArrayLike<number>) => Array.from(ids).sort((x, y) => x - y).join(',')
+  const prismQuads = new Set<string>()
+  for (const [wt, nn] of [[6, 6], [18, 15], [13, 18]]) {
+    const w = gmsh.model.mesh.getElementsByType(wt, -1).nodeTags
+    for (let e = 0; e * nn < w.length; e++) for (const q of WEDGE_QUADS) prismQuads.add(key(q.map((k) => w[e * nn + k])))
+  }
+  const { nodeTags, coord } = gmsh.model.mesh.getNodes(-1, -1, false, false)
+  const pos = new Map<number, number>()
+  nodeTags.forEach((t, i) => pos.set(t, i * 3))
+  const at = (n: number, d: number) => coord[pos.get(n)! + d]
   let next = gmsh.model.mesh.getMaxElementTag().maxTag + 1
+  let nextNode = gmsh.model.mesh.getMaxNodeTag().maxTag + 1
+  const newNodes = new Map<string, number>() // sorted base corners -> node added on that base
+  const tied = new Set<number>()
   for (const v of tagsOf(gmsh, 3)) {
     const els = gmsh.model.mesh.getElements(3, v)
     els.elementTypes.forEach((et, k) => {
-      if (et !== 7) return
-      const tets = splitPyramids(els.nodeTags[k])
+      if (!PYRAMID_TYPES.has(et)) return
+      const nn = GMSH_TYPES[et][2]
+      const conn = els.nodeTags[k]
+      const E = conn.length / nn
+      const extra: number[] = new Array(E)
+      const addTags: number[] = []
+      const addXyz: number[] = []
+      for (let e = 0; e < E; e++) {
+        const s = e * nn
+        if (et === 14) { extra[e] = conn[s + 13]; continue } // PYR14: the base centre is the diagonal mid-node
+        const kb = key([conn[s], conn[s + 1], conn[s + 2], conn[s + 3]])
+        if (!newNodes.has(kb)) {
+          newNodes.set(kb, nextNode)
+          addTags.push(nextNode++)
+          if (et === 7) for (let d = 0; d < 3; d++) addXyz.push((at(conn[s], d) + at(conn[s + 1], d) + at(conn[s + 2], d) + at(conn[s + 3], d)) / 4)
+          else {
+            const r = diagonalRotation(conn, s)
+            for (let d = 0; d < 3; d++) addXyz.push((at(conn[s + r], d) + at(conn[s + r + 2], d)) / 2)
+          }
+        }
+        extra[e] = newNodes.get(kb)!
+      }
+      if (addTags.length) gmsh.model.mesh.addNodes(3, v, addTags, addXyz)
+      let tets: number[]
+      let tetType = 4
+      if (et === 7) {
+        tets = splitPyramidsCentre(conn, extra)
+        for (let e = 0; e < E; e++) {
+          const b = Array.from(conn.slice(e * 5, e * 5 + 4))
+          if (prismQuads.has(key(b)) && !tied.has(extra[e])) { tied.add(extra[e]); equations.push(bilinearCentreEquation(extra[e], b)) }
+        }
+      } else {
+        tetType = 11
+        const sp = splitPyramidsQuadratic(conn, nn, extra)
+        tets = sp.tets
+        sp.base.forEach((b, e) => {
+          if (prismQuads.has(key(b)) && !tied.has(extra[e])) { tied.add(extra[e]); equations.push(faceCentreEquation(extra[e], b, sp.mids[e])) }
+        })
+      }
       gmsh.model.mesh.removeElements(3, v, Array.from(els.elementTags[k]))
-      const n = tets.length / 4
+      const n = tets.length / (tetType === 4 ? 4 : 10)
       const tags = Array.from({ length: n }, (_, i) => next + i)
       next += n
-      gmsh.model.mesh.addElementsByType(v, 4, tags, tets)
+      gmsh.model.mesh.addElementsByType(v, tetType, tags, tets)
     })
   }
-  if (order === 2) gmsh.model.mesh.setOrder(2)
-  warnings.push(`${count} pyramid element(s) from the inflation layers were split into two tetrahedra each (CalculiX has no pyramid element). ` +
-    'Each split pyramid meets a prism on a quad face, so the mesh is non-conforming along those diagonals.')
-  emit.log(`Split ${count} pyramid(s) into ${2 * count} tetrahedra for CalculiX`)
-  return count
+  const per = order === 1 ? 4 : 2
+  warnings.push(`${count} pyramid element(s) from the inflation layers were split into ${per} tetrahedra each (CalculiX has no pyramid element).` +
+    (equations.length ? ` ${equations.length} node(s) added on pyramid bases are tied to the neighbouring prism faces (*EQUATION) to keep the mesh conforming.` : ''))
+  emit.log(`Split ${count} pyramid(s) into ${per * count} tetrahedra for CalculiX`)
+  return { count, equations }
 }
 
 export interface MeshInput {
@@ -526,13 +579,14 @@ function run(gmsh: Gmsh, input: MeshInput, settingsIn: MeshSettings, warnings: s
     if (wantVolume) throw new VolumeMeshError(errorText(e))
     throw e
   }
+  let pyramidEquations: [number, number][][] = []
   if (wantVolume) {
     // a volume without elements is a failed volume mesh, never a surface-only "success" (F-27)
     const empty = emptyVolumes(gmsh)
     if (empty.length) {
       throw new VolumeMeshError(`Volume${empty.length > 1 ? 's' : ''} ${empty.join(', ')} produced no elements (open shell or failed boundary recovery); check the geometry for gaps.`)
     }
-    splitPyramidsInModel(gmsh, order, warnings, emit)
+    pyramidEquations = splitPyramidsInModel(gmsh, order, warnings, emit).equations
   }
   const meshSeconds = (performance.now() - tMesh) / 1000
   emit.progress(72, 'quality', 'Computing quality metrics')
@@ -653,6 +707,7 @@ function run(gmsh: Gmsh, input: MeshInput, settingsIn: MeshSettings, warnings: s
   for (const [k, v] of surfaces) surfaces.set(k, v.filter(([e]) => written[e]))
   const deck = writeInp({
     heading: `mesh0 - ${input.meshName || 'mesh'} - ${input.filename}`, nodes: coords, blocks: inpBlocks, nodeSets, elementSets: elsets, surfaces, units: settings.healing.target_unit ?? input.units ?? 'mm', ties,
+    equations: pyramidEquations.map((eq) => eq.map(([n, c]) => [lut[n] + 1, c] as [number, number])),
   })
   exports.push('inp')
   warnings.push(...solverNameWarnings(deck.names, groups))

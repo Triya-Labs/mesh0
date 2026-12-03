@@ -1,12 +1,13 @@
 /** PR-03 (F-27, C-3): a mesh with missing elements is never a success (twin of
  * services/mesher/tests/test_m1_pr03_missing_elements.py).
  * - A volume that produced no elements fails the job instead of falling back to a surface-only "success".
- * - Pyramids from body inflation layers are split into two tets each; a deck that would still skip a type fails. */
+ * - Pyramids from body inflation layers are split into tets (4 around a tied base-centre node when linear, 2 with a tied
+ *   diagonal mid-node when quadratic); a deck that would still skip a type fails. */
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { splitPyramids, unsupportedTypes } from '../src/engine/elements.ts'
+import { bilinearCentreEquation, diagonalRotation, faceCentreEquation, splitPyramidsCentre, unsupportedTypes } from '../src/engine/elements.ts'
 import { runMesh, splitPyramidsInModel, type MeshOutput } from '../src/engine/mesh.ts'
 import { withDefaults, type MeshSettingsInput } from '../src/engine/settings.ts'
 import { parseM0B, type MeshMeta } from '../src/lib/m0b.ts'
@@ -29,31 +30,35 @@ function permutations(a: number[]): number[][] {
   return a.flatMap((x, i) => permutations([...a.slice(0, i), ...a.slice(i + 1)]).map((r) => [x, ...r]))
 }
 
-test('splitPyramids: two positive tets, volume preserved, diagonal through the smallest id', () => {
-  const base = [[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0], [0, 0, 1]]
-  for (const perm of permutations([0, 1, 2, 3])) {
-    const ids = [...perm, 4]
-    const coords: number[][] = []
-    ids.forEach((id, k) => { coords[id] = base[k] }) // node id perm[k] sits at base corner k
-    const t = splitPyramids(ids)
-    assert.equal(t.length, 8)
-    const v1 = tetVol(t.slice(0, 4).map((i) => coords[i]))
-    const v2 = tetVol(t.slice(4, 8).map((i) => coords[i]))
-    assert.ok(v1 > 0 && v2 > 0, `orientation ${perm}`)
-    assert.ok(Math.abs(v1 + v2 - 4 / 3) < 1e-12)
-    const diag = t.slice(0, 4).filter((n) => t.slice(4, 8).includes(n) && n !== 4)
-    assert.ok(diag.includes(Math.min(...perm)))
+test('splitPyramidsCentre: four positive tets around the base centre, volume preserved', () => {
+  const coords = [[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0], [0, 0, 1], [0, 0, 0]]
+  const t = splitPyramidsCentre([0, 1, 2, 3, 4], [5])
+  assert.equal(t.length, 16)
+  let total = 0
+  for (let i = 0; i < 4; i++) {
+    const v = tetVol(t.slice(i * 4, i * 4 + 4).map((n) => coords[n]))
+    assert.ok(v > 0)
+    total += v
   }
+  assert.ok(Math.abs(total - 4 / 3) < 1e-12)
 })
 
-test('splitPyramids: back-to-back pyramids pick the same diagonal; rows follow elements', () => {
-  const shared = (c: number[], apex: number) => { const t = splitPyramids(c); return t.slice(0, 4).filter((n) => t.slice(4).includes(n) && n !== apex).sort((a, b) => a - b) }
-  assert.deepEqual(shared([5, 9, 2, 7, 11], 11), [2, 5])
-  assert.deepEqual(shared([5, 7, 2, 9, 12], 12), [2, 5])
-  const conn = Array.from({ length: 20 }, (_, i) => i)
-  const out = splitPyramids(conn)
-  assert.equal(out.length, 32)
-  for (let e = 0; e < 4; e++) assert.deepEqual([...new Set(out.slice(e * 8, e * 8 + 8))].sort((a, b) => a - b), conn.slice(e * 5, e * 5 + 5))
+test('diagonalRotation: through the smallest id; back-to-back pyramids cut the same diagonal', () => {
+  for (const perm of permutations([0, 1, 2, 3])) {
+    const r = diagonalRotation([...perm, 9])
+    assert.ok([perm[r], perm[r + 2]].includes(Math.min(...perm)))
+  }
+  const a = [5, 9, 2, 7, 11], b = [5, 7, 2, 9, 12]
+  const ra = diagonalRotation(a), rb = diagonalRotation(b)
+  assert.deepEqual([a[ra], a[ra + 2]].sort(), [2, 5])
+  assert.deepEqual([b[rb], b[rb + 2]].sort(), [2, 5])
+})
+
+test('centre equations: a constant field satisfies them', () => {
+  for (const eq of [bilinearCentreEquation(99, [1, 2, 3, 4]), faceCentreEquation(99, [1, 2, 3, 4], [5, 6, 7, 8])]) {
+    assert.deepEqual(eq[0], [99, 1])
+    assert.equal(eq.reduce((a, [, c]) => a + c, 0), 0)
+  }
 })
 
 test('unsupportedTypes', () => {
@@ -97,7 +102,7 @@ for (const order of [1, 2] as const) {
     assert.ok(!Object.keys(counts).some((k) => k.startsWith('PYR')), JSON.stringify(counts))
     assert.ok('C3D6' in counts || 'C3D15' in counts)
     // gmsh-wasm 5.0 closes these layers without pyramids (native gmsh 4.15 makes ~100); when it does, they are split
-    if (r.summary.warnings.some((w) => w.includes('split into two tetrahedra'))) assert.ok(counts.C3D4 > 0 || counts.C3D10 > 0)
+    if (r.summary.warnings.some((w) => w.includes('*EQUATION'))) assert.ok(r.inp.join('').includes('*EQUATION'))
     assert.ok(!r.inp.join('').includes('PYR'))
     assert.ok(Math.abs(meshVolume(r) - 1e6) / 1e6 < 1e-6, `volume ${meshVolume(r)}`)
   })
@@ -107,29 +112,64 @@ test('F01 with Frontal: an empty volume fails the job instead of a shell-only su
   await assert.rejects(meshFile(F01, { global_settings: { algorithm_3d: 'frontal' } }), /Volume meshing failed: Volume 1 produced no elements/)
 })
 
-for (const order of [1, 2] as const) {
-  test(`splitPyramidsInModel (order ${order}): a pyramid in the gmsh model becomes two tets`, async () => {
+for (const [order, incomplete] of [[1, false], [2, false], [2, true]] as const) {
+  test(`splitPyramidsInModel (order ${order}${incomplete ? ', incomplete' : ''}): positive tets, volume kept, prism tie`, async () => {
     const { gmsh } = await newGmsh()
     gmsh.initialize()
     gmsh.option.setNumber('General.Terminal', 0)
     gmsh.model.add('pyr')
     const v = gmsh.model.addDiscreteEntity(3, -1, [])
-    // two pyramids sharing the base (apexes above and below), plus one tet that must be left alone
-    gmsh.model.mesh.addNodes(3, v, [1, 2, 3, 4, 5, 6, 7], [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0, 0, 0, 1, 0, 0, -1, 3, 3, 3])
-    gmsh.model.mesh.addElementsByType(v, 7, [1, 2], [1, 2, 3, 4, 5, 1, 4, 3, 2, 6])
-    gmsh.model.mesh.addElementsByType(v, 4, [3], [2, 3, 5, 7])
-    if (order === 2) gmsh.model.mesh.setOrder(2)
+    // two pyramids back to back on the base 1-2-3-4, a tet, and a prism whose quad face is a third pyramid's base
+    const xyz: Record<number, number[]> = { 1: [-1, -1, 0], 2: [1, -1, 0], 3: [1, 1, 0], 4: [-1, 1, 0], 5: [0, 0, 1], 6: [0, 0, -1], 7: [3, 3, 3],
+      11: [5, -1, 0], 12: [5, 1, 0], 13: [7, 1, 0], 14: [7, -1, 0], 15: [6, 0, 1], 16: [6, -1, -1], 17: [6, 1, -1] }
+    gmsh.model.mesh.addNodes(3, v, Object.keys(xyz).map(Number), Object.values(xyz).flat())
+    gmsh.model.mesh.addElementsByType(v, 7, [1, 2, 3], [1, 2, 3, 4, 5, 1, 4, 3, 2, 6, 11, 14, 13, 12, 15])
+    gmsh.model.mesh.addElementsByType(v, 4, [4], [2, 3, 5, 7])
+    gmsh.model.mesh.addElementsByType(v, 6, [5], [11, 16, 14, 12, 17, 13])
+    if (order === 2) {
+      gmsh.option.setNumber('Mesh.SecondOrderIncomplete', incomplete ? 1 : 0)
+      gmsh.model.mesh.setOrder(2)
+    }
+    const volume = () => gmsh.model.mesh.getElements(3, -1).elementTags.reduce((a, t) => a + gmsh.model.mesh.getElementQualities(Array.from(t), 'volume').elementsQuality.reduce((x, y) => x + y, 0), 0)
+    const before = volume()
     const warnings: string[] = []
-    assert.equal(splitPyramidsInModel(gmsh, order, warnings, quiet), 2)
-    assert.ok(warnings[0].startsWith('2 pyramid element(s)'))
+    const { count, equations } = splitPyramidsInModel(gmsh, order, warnings, quiet)
+    assert.equal(count, 3)
+    assert.ok(warnings[0].startsWith('3 pyramid element(s)'))
     const els = gmsh.model.mesh.getElements(3, -1)
-    const tetType = order === 2 ? 11 : 4
-    assert.deepEqual(els.elementTypes, [tetType])
-    assert.equal(els.elementTags[0].length, 5)
-    const vols = gmsh.model.mesh.getElementQualities(els.elementTags[0], 'volume').elementsQuality
-    const pyr = vols.slice(0, vols.length).reduce((a, b) => a + b, 0)
-    assert.ok(vols.every((x) => x > 0), `volumes ${vols}`)
-    assert.ok(Math.abs(pyr - (2 * 4) / 3 - tetVol([[1, -1, 0], [1, 1, 0], [0, 0, 1], [3, 3, 3]])) < 1e-9, `total ${pyr}`)
+    const tet = order === 2 ? 11 : 4
+    assert.deepEqual([...els.elementTypes].sort((a, b) => a - b), [tet, order === 1 ? 6 : incomplete ? 18 : 13].sort((a, b) => a - b))
+    const k = els.elementTypes.indexOf(tet)
+    assert.equal(els.elementTags[k].length, order === 2 ? 7 : 13)
+    assert.ok(gmsh.model.mesh.getElementQualities(Array.from(els.elementTags[k]), 'volume').elementsQuality.every((x) => x > 0))
+    assert.ok(Math.abs(volume() - before) < 1e-9 * before)
+    const { nodeTags, coord } = gmsh.model.mesh.getNodes(-1, -1, false, false)
+    const pos = new Map<number, number[]>()
+    nodeTags.forEach((t, i) => pos.set(t, [coord[3 * i], coord[3 * i + 1], coord[3 * i + 2]]))
+    if (order === 2) {
+      const nd = els.nodeTags[k]
+      const edges = [[0, 1], [1, 2], [0, 2], [0, 3], [2, 3], [1, 3]] // gmsh tet10 mid-node order
+      for (let e = 0; e * 10 < nd.length; e++) {
+        edges.forEach(([i, j], m) => {
+          const a = pos.get(nd[e * 10 + i])!, b = pos.get(nd[e * 10 + j])!, c = pos.get(nd[e * 10 + 4 + m])!
+          for (let d = 0; d < 3; d++) assert.ok(Math.abs(c[d] - (a[d] + b[d]) / 2) < 1e-12)
+        })
+      }
+      assert.equal(equations.length, 1) // only the pyramid sitting on the prism
+      const [[dep, c], ...rest] = equations[0]
+      assert.equal(c, 1)
+      assert.deepEqual(rest.filter(([, w]) => w === 0.25).map(([n]) => pos.get(n)!.slice(0, 2).join(',')).sort(), ['5,-1', '5,1', '7,-1', '7,1'])
+      assert.ok(Math.abs(equations[0].reduce((a, [, w]) => a + w, 0)) < 1e-12)
+      assert.deepEqual(pos.get(dep), [6, 0, 0])
+    } else {
+      assert.equal(equations.length, 1)
+      const [[dep, c], ...rest] = equations[0]
+      assert.equal(c, 1)
+      assert.deepEqual(rest.map(([n]) => n).sort((x, y) => x - y), [11, 12, 13, 14])
+      assert.ok(rest.every(([, w]) => w === -0.25))
+      assert.deepEqual(pos.get(dep), [6, 0, 0])
+      assert.equal(nodeTags.length, 14 + 2) // one centre node per base: the back-to-back pair shares theirs
+    }
     gmsh.finalize()
   })
 }

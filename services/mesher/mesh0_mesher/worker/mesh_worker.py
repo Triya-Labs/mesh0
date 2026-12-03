@@ -18,7 +18,7 @@ import numpy as np
 from ..models import MeshSettings
 from . import ipc
 from .binary import pack
-from .elements import CCX_SUPPORTED, FAMILY, GMSH_TYPES, PYRAMID_TYPES, face_keys, hash_keys, solver_type, split_pyramids, to_abaqus, unsupported_types
+from .elements import CCX_SUPPORTED, FAMILY, GMSH_TYPES, PYRAMID_TYPES, WEDGE_QUADS, bilinear_centre_equation, diagonal_rotation, face_centre_equation, face_keys, hash_keys, solver_type, split_pyramids_centre, split_pyramids_quadratic, to_abaqus, unsupported_types
 from .geometry_io import init_gmsh, load_geometry, model_bbox
 from .inp_writer import renamed, write_inp
 from .quality import compute_metrics, evaluate_gates, gate_summary, node_checks, simplex_mask, summarize, worst_elements
@@ -420,36 +420,83 @@ def _empty_volumes() -> list[int]:
     return [v for _, v in gmsh.model.getEntities(3) if len(gmsh.model.mesh.getElements(3, v)[0]) == 0]
 
 
-def _split_pyramids_in_model(order: int, warnings: list[str]) -> int:
-    """Replace every pyramid in the gmsh mesh by two tets (CalculiX has no pyramid; a deck without them has holes).
+def _split_pyramids_in_model(order: int, warnings: list[str]) -> tuple[int, list[list[tuple[int, float]]]]:
+    """Replace every pyramid in the gmsh mesh by tets (CalculiX has no pyramid; a deck without them has holes).
 
     Works on the model itself so that quality, viewer buffers, per-body sets and the .msh all see the same elements.
-    Quadratic pyramids are split on the linear mesh and the second-order nodes rebuilt. Returns the pyramid count."""
+    * linear: 4 tets around a new node on the base centre (split_pyramids_centre);
+    * quadratic: 2 tet10s cut along one diagonal, with a mid-node on it (new, or the PYR14 base centre).
+    New nodes are shared by the pyramids on the same base. Where the base is a prism's quad face, the new node is tied
+    to that face by an *EQUATION (bilinear / serendipity centre value), so the deck stays conforming and passes the
+    patch test. Returns (pyramid count, equations in gmsh node tags)."""
     import gmsh
 
     count = sum(len(t) for et, t in zip(*gmsh.model.mesh.getElements(3)[:2]) if int(et) in PYRAMID_TYPES)
     if not count:
-        return 0
-    if order == 2:
-        gmsh.model.mesh.setOrder(1)
+        return 0, []
+    prism_quads: set = set()
+    for wt, nn in ((6, 6), (18, 15), (13, 18)):
+        w = np.asarray(gmsh.model.mesh.getElementsByType(wt)[1], dtype=np.int64).reshape(-1, nn)[:, :6]
+        for q in WEDGE_QUADS:
+            prism_quads.update(map(tuple, np.sort(w[:, list(q)], axis=1).tolist()))
+    ntags, coords, _ = gmsh.model.mesh.getNodes()
+    pos = dict(zip(np.asarray(ntags, dtype=np.int64).tolist(), np.asarray(coords, dtype=np.float64).reshape(-1, 3)))
     next_tag = int(gmsh.model.mesh.getMaxElementTag()) + 1
+    next_node = int(gmsh.model.mesh.getMaxNodeTag()) + 1
+    new_nodes: dict[tuple, int] = {}  # sorted base corners -> node added on that base
+    equations: list[list[tuple[int, float]]] = []
+    tied: set[int] = set()
     for _, v in gmsh.model.getEntities(3):
         et_v, tg_v, nd_v = gmsh.model.mesh.getElements(3, v)
         for et, tg, nd in zip(et_v, tg_v, nd_v):
-            if int(et) != 7:
+            et = int(et)
+            if et not in PYRAMID_TYPES:
                 continue
-            tets = split_pyramids(np.asarray(nd, dtype=np.int64).reshape(-1, 5))
+            nn = GMSH_TYPES[et][2]
+            conn = np.asarray(nd, dtype=np.int64).reshape(-1, nn)
+            add_tags, add_xyz, extra = [], [], np.zeros(len(conn), dtype=np.int64)
+            for e, row in enumerate(conn):
+                key = tuple(sorted(row[:4].tolist()))
+                if et == 14:
+                    extra[e] = row[13]  # PYR14: the base centre is the diagonal mid-node
+                    continue
+                if key not in new_nodes:
+                    new_nodes[key] = next_node
+                    if et == 7:
+                        p = np.mean([pos[int(n)] for n in row[:4]], axis=0)
+                    else:
+                        r = int(diagonal_rotation(row[None])[0])
+                        p = (pos[int(row[r])] + pos[int(row[r + 2])]) / 2
+                    add_tags.append(next_node)
+                    add_xyz.extend(p.tolist())
+                    next_node += 1
+                extra[e] = new_nodes[key]
+            if add_tags:
+                gmsh.model.mesh.addNodes(3, v, add_tags, add_xyz)
+            if et == 7:
+                tets, tet_type = split_pyramids_centre(conn, extra), 4
+                for e, row in enumerate(conn):
+                    if tuple(sorted(row[:4].tolist())) in prism_quads and int(extra[e]) not in tied:
+                        tied.add(int(extra[e]))
+                        equations.append(bilinear_centre_equation(extra[e], row[:4]))
+            else:
+                tets, base, mids = split_pyramids_quadratic(conn, extra)
+                tet_type = 11
+                for e in range(len(conn)):
+                    if tuple(sorted(base[e].tolist())) in prism_quads and int(extra[e]) not in tied:
+                        tied.add(int(extra[e]))
+                        equations.append(face_centre_equation(extra[e], base[e], mids[e]))
             gmsh.model.mesh.removeElements(3, v, [int(t) for t in tg])
             new_tags = list(range(next_tag, next_tag + len(tets)))
             next_tag += len(tets)
-            gmsh.model.mesh.addElementsByType(v, 4, new_tags, tets.ravel().tolist())
-    if order == 2:
-        gmsh.model.mesh.setOrder(2)
+            gmsh.model.mesh.addElementsByType(v, tet_type, new_tags, tets.ravel().tolist())
+    per = 4 if order == 1 else 2
     warnings.append(
-        f"{count} pyramid element(s) from the inflation layers were split into two tetrahedra each (CalculiX has no pyramid "
-        "element). Each split pyramid meets a prism on a quad face, so the mesh is non-conforming along those diagonals.")
-    ipc.log(f"Split {count} pyramid(s) into {2 * count} tetrahedra for CalculiX")
-    return count
+        f"{count} pyramid element(s) from the inflation layers were split into {per} tetrahedra each (CalculiX has no pyramid element)."
+        + (f" {len(equations)} node(s) added on pyramid bases are tied to the neighbouring prism faces (*EQUATION) to keep the mesh conforming."
+           if equations else ""))
+    ipc.log(f"Split {count} pyramid(s) into {per * count} tetrahedra for CalculiX")
+    return count, equations
 
 
 def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, body_names: dict[int, str], warnings: list[str], t_start: float) -> None:
@@ -561,7 +608,9 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
             raise VolumeMeshError(
                 f"Volume{'s' if len(empty) > 1 else ''} {', '.join(map(str, empty))} produced no elements "
                 "(open shell or failed boundary recovery); check the geometry for gaps.")
-        _split_pyramids_in_model(order, warnings)
+        _, pyramid_equations = _split_pyramids_in_model(order, warnings)
+    else:
+        pyramid_equations = []
     mesh_seconds = time.time() - t_mesh
     ipc.progress(72, "quality", "Computing quality metrics")
 
@@ -661,7 +710,8 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     surfaces = {k: [(e, l) for e, l in v if written[e]] for k, v in surfaces.items()}
     info = write_inp(str(out_dir / EXPORTS["inp"]), heading=f"mesh0 - {inp.get('mesh_name', 'mesh')} - {inp['filename']}",
                      nodes=coords, blocks=inp_blocks, node_sets=node_sets, element_sets=elsets, surfaces=surfaces,
-                     units=settings.healing.target_unit, ties=ties)
+                     units=settings.healing.target_unit, ties=ties,
+                     equations=[[(int(np.searchsorted(ntags_sorted, n)) + 1, c) for n, c in eq] for eq in pyramid_equations])
     exports.append("inp")
     warnings += solver_name_warnings(info["names"], groups)
     if info["skipped_types"]:

@@ -54,23 +54,73 @@ def solver_type(ccx: str, hex_formulation: str = "default") -> str:
 PYRAMID_TYPES = (7, 19, 14)  # gmsh PYR5 / PYR13 / PYR14
 
 
-def split_pyramids(conn: np.ndarray) -> np.ndarray:
-    """Split (E, 5) linear pyramids (gmsh order: base 0-3, apex 4) into (2E, 4) positively oriented tets.
-
-    CalculiX has no pyramid element, so pyramids from inflation layers are written as two tets each. The base is cut
-    along the diagonal through its smallest node id, so two pyramids sharing a base pick the same diagonal.
-    Element i becomes rows 2i and 2i + 1."""
+def split_pyramids_centre(conn: np.ndarray, centre: np.ndarray) -> np.ndarray:
+    """Split (E, 5) linear gmsh pyramids (base 0-3, apex 4) into (4E, 4) positively oriented tets around a node on the
+    base centre: rows 4i..4i+3 are (b_k, b_k+1, centre, apex). centre: (E,) node ids (shared by pyramids with the same
+    base). Unlike a cut along one diagonal, this passes the constant-strain patch test against a prism's bilinear quad
+    face once the centre is tied to the mean of the 4 corners (bilinear_centre_equation)."""
     conn = np.asarray(conn)
-    r = np.where(np.isin(np.argmin(conn[:, :4], axis=1), (0, 2)), 0, 1)  # diagonal 0-2 or 1-3
-    idx = np.arange(len(conn))
-    b = [conn[idx, (r + k) % 4] for k in range(4)]
+    centre = np.asarray(centre, dtype=conn.dtype)
+    out = np.empty((4 * len(conn), 4), dtype=conn.dtype)
+    for k in range(4):
+        out[k::4] = np.stack([conn[:, k], conn[:, (k + 1) % 4], centre, conn[:, 4]], axis=1)
+    return out
+
+
+def bilinear_centre_equation(dep: int, base) -> list[tuple[int, float]]:
+    """Linear constraint tying `dep` to the centre value of a 4-node (bilinear) quad face: u_dep = 1/4 sum(corners)."""
+    return [(int(dep), 1.0)] + [(int(n), -0.25) for n in base]
+
+
+def diagonal_rotation(conn: np.ndarray) -> np.ndarray:
+    """0 to cut a pyramid base along 0-2, 1 along 1-3: the diagonal through the smallest node id, so two pyramids
+    sharing a base cut it the same way."""
+    return np.where(np.isin(np.argmin(np.asarray(conn)[:, :4], axis=1), (0, 2)), 0, 1)
+
+
+# gmsh PYR13 / PYR14 mid-edge node positions (corners 0-3 base, 4 apex); PYR14 adds the base centre as node 13
+PYR_EDGE_MID = {(0, 1): 5, (0, 3): 6, (0, 4): 7, (1, 2): 8, (1, 4): 9, (2, 3): 10, (2, 4): 11, (3, 4): 12}
+WEDGE_QUADS = ((0, 1, 4, 3), (1, 2, 5, 4), (2, 0, 3, 5))
+
+
+def split_pyramids_quadratic(conn: np.ndarray, diag: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Split (E, 13+) quadratic gmsh pyramids into (2E, 10) gmsh-ordered tet10s, cutting the base along the
+    diagonal of diagonal_rotation.
+
+    diag: (E,) node id to use as the mid-node of each cut diagonal. Returns (tets, base, base_mids): base (E, 4) the
+    corners b0..b3 with the cut along b0-b2, base_mids (E, 4) the mid-nodes of b0b1, b1b2, b2b3, b3b0."""
+    conn = np.asarray(conn)
+    E = len(conn)
+    r = diagonal_rotation(conn)
+    idx = np.arange(E)
+    c = [(r + k) % 4 for k in range(4)]  # local corner index of b0..b3, per element
+
+    def node(i):
+        return conn[idx, i]
+
+    def mid(i, j):  # per-element mid-node of the edge between local nodes i and j (arrays or ints)
+        i, j = np.broadcast_to(i, (E,)), np.broadcast_to(j, (E,))
+        col = np.array([PYR_EDGE_MID[(min(a, b), max(a, b))] for a, b in zip(i.tolist(), j.tolist())], dtype=np.int64)
+        return conn[idx, col]
+
+    b = [node(ci) for ci in c]
     apex = conn[:, 4]
-    t1 = np.stack([b[0], b[1], b[2], apex], axis=1)
-    t2 = np.stack([b[0], b[2], b[3], apex], axis=1)
-    out = np.empty((2 * len(conn), 4), dtype=conn.dtype)
+    m01, m12, m23, m30 = mid(c[0], c[1]), mid(c[1], c[2]), mid(c[2], c[3]), mid(c[3], c[0])
+    ma = [mid(ci, 4) for ci in c]
+    diag = np.asarray(diag, dtype=conn.dtype)
+    # gmsh tet10: corners 0-3, then edges 01, 12, 02, 03, 23, 13
+    t1 = np.stack([b[0], b[1], b[2], apex, m01, m12, diag, ma[0], ma[2], ma[1]], axis=1)
+    t2 = np.stack([b[0], b[2], b[3], apex, diag, m23, m30, ma[0], ma[3], ma[2]], axis=1)
+    out = np.empty((2 * E, 10), dtype=conn.dtype)
     out[0::2] = t1
     out[1::2] = t2
-    return out
+    return out, np.stack(b, axis=1), np.stack([m01, m12, m23, m30], axis=1)
+
+
+def face_centre_equation(dep: int, base: np.ndarray, mids: np.ndarray) -> list[tuple[int, float]]:
+    """Linear constraint tying `dep` to the centre value of an 8-node (serendipity) quad face: the prism's C3D15 face
+    has no node on the diagonal a split pyramid cuts. u_dep = -1/4 sum(corners) + 1/2 sum(edge mid-nodes)."""
+    return [(int(dep), 1.0)] + [(int(n), 0.25) for n in base] + [(int(n), -0.5) for n in mids]
 
 
 def unsupported_types(names) -> list[str]:
