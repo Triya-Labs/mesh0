@@ -163,7 +163,8 @@ def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: d
                     "hint": "Tiny body; probably a modelling artefact.",
                 })
 
-    interfaces, gaps = build_interfaces(notes, faces, bodies, diag)
+    line_warnings: list[str] = []
+    interfaces, gaps = build_interfaces(notes, faces, bodies, diag, max(healing.tolerance, 1e-7 * diag), line_warnings)
 
     # ---- suggested sizing ------------------------------------------------------------
     # identical to the automatic sizing at the default fineness (see sizing.resolve_sizes)
@@ -184,7 +185,7 @@ def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: d
     declared = notes.get("declared_units")
     units = notes.get("units") or healing.target_unit
     scale = float(notes.get("scale", 1.0))
-    warnings_extra = []
+    warnings_extra = list(line_warnings)
     if fmt in (".step", ".stp") and declared is None and healing.source_unit == "auto":
         warnings_extra.append("No length unit declared in the file; assuming millimetres. Set the source unit in Healing & units if that is wrong.")
     elif fmt not in (".step", ".stp", ".iges", ".igs") and healing.source_unit == "auto":
@@ -219,12 +220,20 @@ def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: d
     }
 
 
-def build_interfaces(notes: dict, faces: list[dict], bodies: list[dict], diag: float) -> tuple[list[dict], list[dict]]:
+def build_interfaces(notes: dict, faces: list[dict], bodies: list[dict], diag: float, touch: float | None = None,
+                     warnings: list[str] | None = None) -> tuple[list[dict], list[dict]]:
     """Interfaces and gaps between bodies, in the tags of the final (merged / fragmented) model.
 
     Overlaps and gaps come from the checks before merging (geometry_io.detect_interference), whose bodies are found
     again by fingerprint (volume + centre of mass). Contacts are the faces two final bodies share; an overlap region
-    that became its own body is reported with its overlap, not as two contacts."""
+    that became its own body is reported with its overlap, not as two contacts.
+
+    Touching bodies that were not fragmented get the area of their coincident faces from the live gmsh model; touching
+    bodies with no common area that meet along an edge are a line contact (non-manifold edge): no interface, one
+    warning in `warnings`. touch defaults to 1e-7 of the diagonal."""
+    from .groups import body_contact_area, common_edge_length
+
+    touch = max(touch or 0.0, 1e-7 * diag)
     inter = notes.get("interference") or {"pairs": [], "bodies": {}}
     area_of = {f["tag"]: f["area"] for f in faces}
     faces_of = {b["tag"]: b["face_tags"] for b in bodies}
@@ -248,6 +257,7 @@ def build_interfaces(notes: dict, faces: list[dict], bodies: list[dict], diag: f
     interfaces: list[dict] = []
     gaps: list[dict] = []
     overlap_bodies: set[int] = set()
+    touching: list[tuple[int, int]] = []
     for p in inter["pairs"]:
         a, b = final(p["a"]), final(p["b"])
         if p["kind"] == "overlap":
@@ -261,10 +271,16 @@ def build_interfaces(notes: dict, faces: list[dict], bodies: list[dict], diag: f
         elif p["kind"] == "gap":
             pa, pb = (p["point_a"], p["point_b"]) if a <= b else (p["point_b"], p["point_a"])
             gaps.append({"body_a": min(a, b), "body_b": max(a, b), "distance": p["distance"], "point_a": pa, "point_b": pb})
-        elif p["kind"] == "contact" and not notes.get("fragmented"):
-            # touching bodies that were not fragmented share no faces: their meshes will not be conformal there
-            interfaces.append({"id": f"contact-{min(a, b)}-{max(a, b)}", "kind": "contact", "body_a": min(a, b), "body_b": max(a, b),
-                               "face_tags": [], "area": 0.0, "volume": 0.0, "overlap_bodies": []})
+        elif p["kind"] == "contact":
+            touching.append((min(a, b), max(a, b)))
+            if notes.get("fragmented") or a == b:
+                continue
+            # touching bodies that were not fragmented share no faces: their meshes will not be conformal there.
+            # Their coincident faces give the contact area (faces_a / faces_b are each body's own faces).
+            fa, fb, area = body_contact_area(min(a, b), max(a, b), touch, diag)
+            if area > 0:
+                interfaces.append({"id": f"contact-{min(a, b)}-{max(a, b)}", "kind": "contact", "body_a": min(a, b), "body_b": max(a, b),
+                                   "face_tags": sorted(set(fa + fb)), "area": area, "volume": 0.0, "overlap_bodies": [], "faces_a": fa, "faces_b": fb})
 
     contacts: dict[tuple[int, int], list[int]] = {}
     for f in faces:
@@ -284,6 +300,16 @@ def build_interfaces(notes: dict, faces: list[dict], bodies: list[dict], diag: f
         interfaces.append({"id": f"contact-{t['a']}-{t['b']}", "kind": "contact", "body_a": t["a"], "body_b": t["b"],
                            "face_tags": sorted(t["faces_a"] + t["faces_b"]), "area": t["area"], "volume": 0.0, "overlap_bodies": [],
                            "tied": True, "faces_a": t["faces_a"], "faces_b": t["faces_b"]})
+    seen = {i["id"] for i in interfaces}
+    for a, b in sorted(set(touching)):
+        if f"contact-{a}-{b}" in seen or a in overlap_bodies or b in overlap_bodies:
+            continue
+        # touching without a common area: an edge (line contact, non-manifold) or a point
+        length, _ = common_edge_length(a, b, touch, 1e-7 * diag)
+        if length > 0 and warnings is not None:
+            warnings.append(f"Line contact (non-manifold edge): bodies {a} and {b} touch only along an edge "
+                            f"({length:.6g} long). No contact face: a conformal mesh shares the edge's nodes, a tie "
+                            f"or contact between them transfers no load there.")
     interfaces.sort(key=lambda i: (i["kind"] != "overlap", i["body_a"], i["body_b"]))
     gaps.sort(key=lambda g: (g["body_a"], g["body_b"]))
     return interfaces, gaps

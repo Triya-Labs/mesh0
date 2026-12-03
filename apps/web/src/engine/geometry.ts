@@ -6,6 +6,7 @@ import { pack, type PackBuffer } from './binary.ts'
 import { bbox, boundary, entities, mass, uniqueAbsTags, type Emitter, type Gmsh } from './gmsh.ts'
 import { entityName, initGmsh, loadGeometry, modelBbox, type Fingerprint, type ImportNotes } from './geometryIo.ts'
 import { resolveSizes } from './sizing.ts'
+import { bodyContactArea, commonEdgeLength } from './groups.ts'
 
 /** Inertia tensor about the centre of mass for unit density (OCC GProp), row-major 3x3. */
 function inertia(gmsh: Gmsh, dim: number, tag: number): number[] {
@@ -127,7 +128,8 @@ export function analyzeTopology(gmsh: Gmsh, filename: string, fmt: string, heali
     }
   }
 
-  const { interfaces, gaps } = buildInterfaces(notes, faces, bodies, diag)
+  const lineWarnings: string[] = []
+  const { interfaces, gaps } = buildInterfaces(gmsh, notes, faces, bodies, diag, Math.max(healing.tolerance, 1e-7 * diag), lineWarnings)
 
   // ---- suggested sizing: identical to the automatic sizing at the default fineness ----
   const [suggMax, suggMin] = resolveSizes(DEFAULT_GLOBAL, diag)
@@ -142,7 +144,7 @@ export function analyzeTopology(gmsh: Gmsh, filename: string, fmt: string, heali
 
   const isStep = fmt === '.step' || fmt === '.stp'
   const auto = (healing.source_unit ?? 'auto') === 'auto'
-  const warningsExtra: string[] = []
+  const warningsExtra: string[] = [...lineWarnings]
   if (isStep && notes.declared_units === null && auto) {
     warningsExtra.push('No length unit declared in the file; assuming millimetres. Set the source unit in Healing & units if that is wrong.')
   } else if (!isStep && !['.iges', '.igs'].includes(fmt) && auto) {
@@ -168,8 +170,13 @@ export function analyzeTopology(gmsh: Gmsh, filename: string, fmt: string, heali
 /** Interfaces and gaps between bodies, in the tags of the final (merged / fragmented) model (twin of
  * geometry_worker.build_interfaces). Overlaps and gaps come from the checks before merging, whose bodies are found again
  * by fingerprint (volume + centre of mass). Contacts are the faces two final bodies share; an overlap region that became
- * its own body is reported with its overlap, not as two contacts. */
-export function buildInterfaces(notes: ImportNotes, faces: FaceInfo[], bodies: BodyInfo[], diag: number): { interfaces: Interface[]; gaps: Gap[] } {
+ * its own body is reported with its overlap, not as two contacts.
+ *
+ * Touching bodies that were not fragmented get the area of their coincident faces from the live gmsh model; touching
+ * bodies with no common area that meet along an edge are a line contact (non-manifold edge): no interface, one warning
+ * in `warnings`. touch is at least 1e-7 of the diagonal. */
+export function buildInterfaces(gmsh: Gmsh, notes: ImportNotes, faces: FaceInfo[], bodies: BodyInfo[], diag: number, touch = 0, warnings?: string[]): { interfaces: Interface[]; gaps: Gap[] } {
+  touch = Math.max(touch, 1e-7 * diag)
   const inter = notes.interference ?? { pairs: [], bodies: {} }
   const areaOf = new Map(faces.map((f) => [f.tag, f.area]))
   const facesOf = new Map(bodies.map((b) => [b.tag, b.face_tags]))
@@ -193,6 +200,7 @@ export function buildInterfaces(notes: ImportNotes, faces: FaceInfo[], bodies: B
   const interfaces: Interface[] = []
   const gaps: Gap[] = []
   const overlapBodies = new Set<number>()
+  const touching = new Map<string, [number, number]>()
   for (const p of inter.pairs) {
     const a = final(p.a), b = final(p.b)
     const [lo, hi] = [Math.min(a, b), Math.max(a, b)]
@@ -204,9 +212,16 @@ export function buildInterfaces(notes: ImportNotes, faces: FaceInfo[], bodies: B
     } else if (p.kind === 'gap') {
       const [pa, pb] = a <= b ? [p.point_a, p.point_b] : [p.point_b, p.point_a]
       gaps.push({ body_a: lo, body_b: hi, distance: p.distance, point_a: pa, point_b: pb })
-    } else if (!notes.fragmented) {
-      // touching bodies that were not fragmented share no faces: their meshes will not be conformal there
-      interfaces.push({ id: `contact-${lo}-${hi}`, kind: 'contact', body_a: lo, body_b: hi, face_tags: [], area: 0, volume: 0, overlap_bodies: [] })
+    } else {
+      touching.set(`${lo}-${hi}`, [lo, hi])
+      if (notes.fragmented || a === b) continue
+      // touching bodies that were not fragmented share no faces: their meshes will not be conformal there.
+      // Their coincident faces give the contact area (faces_a / faces_b are each body's own faces).
+      const c = bodyContactArea(gmsh, lo, hi, touch, diag)
+      if (c.area > 0) {
+        interfaces.push({ id: `contact-${lo}-${hi}`, kind: 'contact', body_a: lo, body_b: hi, face_tags: [...new Set([...c.faces_a, ...c.faces_b])].sort((x, y) => x - y),
+          area: c.area, volume: 0, overlap_bodies: [], faces_a: c.faces_a, faces_b: c.faces_b })
+      }
     }
   }
 
@@ -231,9 +246,24 @@ export function buildInterfaces(notes: ImportNotes, faces: FaceInfo[], bodies: B
     interfaces.push({ id: `contact-${t.a}-${t.b}`, kind: 'contact', body_a: t.a, body_b: t.b, face_tags: [...t.faces_a, ...t.faces_b].sort((x, y) => x - y),
       area: t.area, volume: 0, overlap_bodies: [], tied: true, faces_a: t.faces_a, faces_b: t.faces_b })
   }
+  const known = new Set(interfaces.map((i) => i.id))
+  for (const [a, b] of [...touching.values()].sort((x, y) => x[0] - y[0] || x[1] - y[1])) {
+    if (known.has(`contact-${a}-${b}`) || overlapBodies.has(a) || overlapBodies.has(b)) continue
+    // touching without a common area: an edge (line contact, non-manifold) or a point
+    const { length } = commonEdgeLength(gmsh, a, b, touch, 1e-7 * diag)
+    if (length > 0 && warnings) {
+      warnings.push(`Line contact (non-manifold edge): bodies ${a} and ${b} touch only along an edge (${fmtG(length)} long). No contact face: a conformal mesh shares the edge's nodes, a tie or contact between them transfers no load there.`)
+    }
+  }
   interfaces.sort((x, y) => Number(x.kind !== 'overlap') - Number(y.kind !== 'overlap') || x.body_a - y.body_a || x.body_b - y.body_b)
   gaps.sort((x, y) => x.body_a - y.body_a || x.body_b - y.body_b)
   return { interfaces, gaps }
+}
+
+/** Python's f"{x:.6g}" for the lengths in messages. */
+function fmtG(x: number): string {
+  const p = Number(x.toPrecision(6))
+  return Math.abs(p) >= 1e-4 && Math.abs(p) < 1e6 ? String(p) : p.toExponential().replace(/e([+-])(\d)$/, 'e$10$2')
 }
 
 /** Python's round(x, n) for display values (half-even differences are irrelevant at 4 decimals). */
