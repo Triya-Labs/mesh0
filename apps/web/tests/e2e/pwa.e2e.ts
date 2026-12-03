@@ -78,6 +78,13 @@ test('sample project: geometry, estimate, mesh and .inp export, all in the brows
   await waitForToast('Mesh generated')
   await page.getByText(/C3D10 \d/).first().waitFor()
   await page.screenshot({ path: resolve(SHOTS, 'pwa-mesh.png') })
+  // quality gates verdict, and clicking a histogram bin isolates those elements in the viewport
+  await page.getByText('Quality gates', { exact: true }).first().waitFor()
+  await page.locator('svg rect.cursor-pointer').last().click()
+  await page.getByText('Isolated', { exact: true }).waitFor()
+  await page.screenshot({ path: resolve(SHOTS, 'pwa-quality-isolate.png') })
+  await page.getByRole('button', { name: 'Show all', exact: true }).click()
+  await page.getByText('Isolated', { exact: true }).waitFor({ state: 'detached' })
   const deck = await download('inp')
   assert.ok(deck.startsWith('*HEADING\nmesh0 - Mesh 1 - bracket.step'))
   assert.ok(deck.includes('*ELEMENT, TYPE=C3D10, ELSET=ALL_C3D10'))

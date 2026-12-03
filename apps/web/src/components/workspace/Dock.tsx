@@ -8,8 +8,8 @@ import { activeJob, useWorkspace, type DockTab } from '../../store/workspace'
 import { Badge, EmptyState, Histogram, ProgressBar } from '../ui'
 import { gapsOf, interfacesOf } from '../../lib/interfaces'
 import { InterferenceIssues } from './Interfaces'
-import { metricFor, VERDICT_LABEL, VERDICT_TONE, verdictText } from '../../lib/gates'
-import type { MeshGates } from '../../lib/types'
+import { binRange, metricFor, VERDICT_LABEL, VERDICT_TONE, verdictText } from '../../lib/gates'
+import type { MeshGates, QualityMetric } from '../../lib/types'
 
 export function Dock() {
   const open = useWorkspace((s) => s.dockOpen)
@@ -134,12 +134,20 @@ function Line({ k, v }: { k: React.ReactNode; v: React.ReactNode }) {
 function QualityTab() {
   const m = useWorkspace((s) => s.meshes.find((x) => x.id === s.activeMeshId))
   const metric = useWorkspace((s) => s.display.qualityMetric)
+  const isolate = useWorkspace((s) => s.display.isolate)
   const { setDisplay, focus } = useWorkspace.getState()
+  const pickBin = (q: QualityMetric, i: number) => {
+    const [lo, hi] = binRange(q, i)
+    if (isolate?.metric === q.name && isolate.lo === lo && isolate.hi === hi) { setDisplay({ isolate: null }); return }
+    const fmt = (v: number) => fmtNum(v, 2)
+    const range = lo === -Infinity ? `< ${fmt(hi)}` : hi === Infinity ? `≥ ${fmt(lo)}` : `${fmt(lo)}–${fmt(hi)}`
+    setDisplay({ qualityMetric: q.name, mode: 'mesh', isolate: { metric: q.name, lo, hi, label: `${q.label} ${range} · ${fmtInt(q.counts[i])} elements` } })
+  }
   const [hoverBin, setHoverBin] = useState<{ name: string; i: number } | null>(null)
   if (!m) return <EmptyState title="No mesh selected">Quality histograms (SICN, aspect ratio, skewness, Jacobian) appear here after meshing.</EmptyState>
   return (
     <div className="h-full overflow-y-auto p-3 flex gap-4">
-      <div className="grid grid-cols-3 xl:grid-cols-6 gap-3 flex-1 min-w-0">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] content-start gap-3 flex-1 min-w-0">
         {m.quality.map((q) => {
           const active = metric === q.name
           const binW = (q.range_max - q.range_min) / q.counts.length
@@ -150,7 +158,8 @@ function QualityTab() {
                 <span className="text-[11.5px] font-medium leading-tight">{q.label}</span>
                 {q.below_threshold > 0 ? <Badge tone="danger">{fmtInt(q.below_threshold)}</Badge> : <Badge tone="success">ok</Badge>}
               </div>
-              <Histogram counts={q.counts} rangeMin={q.range_min} rangeMax={q.range_max} threshold={q.threshold} higherIsBetter={q.higher_is_better} height={56} onHover={(i) => setHoverBin(i == null ? null : { name: q.name, i })} />
+              <Histogram counts={q.counts} rangeMin={q.range_min} rangeMax={q.range_max} threshold={q.threshold} higherIsBetter={q.higher_is_better} height={56} onHover={(i) => setHoverBin(i == null ? null : { name: q.name, i })}
+                onPick={(i) => pickBin(q, i)} picked={isolate?.metric === q.name ? q.counts.findIndex((_, i) => { const [lo, hi] = binRange(q, i); return lo === isolate.lo && hi === isolate.hi }) : null} />
               <div className="flex justify-between text-[10px] text-fg-4 mono"><span>{q.range_min}</span>{hb != null ? <span className="text-fg-2">{fmtNum(q.range_min + hb * binW, 2)}–{fmtNum(q.range_min + (hb + 1) * binW, 2)}: {fmtInt(q.counts[hb])}</span> : <span>{q.higher_is_better ? '↑ better' : '↓ better'}</span>}<span>{q.range_max}</span></div>
               <div className="grid grid-cols-3 text-[10.5px] mono text-fg-3"><span>min {fmtNum(q.min, 2)}</span><span className="text-center">mean {fmtNum(q.mean, 2)}</span><span className="text-right">max {fmtNum(q.max, 2)}</span></div>
               {(q.std != null || q.tail != null) && <div className="grid grid-cols-2 text-[10.5px] mono text-fg-4"><span>σ {fmtNum(q.std ?? 0, 3)}</span>{q.tail != null && <span className="text-right" title={q.higher_is_better ? '0.1st percentile: the worst 0.1% of elements are below this' : '99.9th percentile: the worst 0.1% of elements are above this'}>{q.higher_is_better ? 'p0.1' : 'p99.9'} {fmtNum(q.tail, 2)}</span>}</div>}
@@ -161,7 +170,8 @@ function QualityTab() {
         })}
       </div>
       <div className="w-64 shrink-0 flex flex-col gap-2">
-        {m.gates && <GatesCard gates={m.gates} active={metric === 'gate'} onShow={() => setDisplay({ qualityMetric: metric === 'gate' ? null : 'gate' })} />}
+        {m.gates && <GatesCard gates={m.gates} active={metric === 'gate'} onShow={() => setDisplay({ qualityMetric: metric === 'gate' ? null : 'gate' })}
+          isolated={isolate?.metric === 'gate'} onIsolate={() => setDisplay(isolate?.metric === 'gate' ? { isolate: null } : { qualityMetric: 'gate', mode: 'mesh', isolate: { metric: 'gate', lo: -Infinity, hi: 0.75, label: `Elements failing or warning a gate · ${fmtInt(m.gates!.failed_elements + m.gates!.warned_elements)}` } })} />}
         {metric && (
           <div className="rounded-md border border-line-1 bg-bg-1 p-2">
             <div className="text-[11px] text-fg-3 mb-1">Color scale · {metricFor(m, metric)?.label}</div>
@@ -186,7 +196,7 @@ function QualityTab() {
 }
 
 /** Spec 4.3 gates: FAIL blocks a solver run, WARN needs review. Failed and warned elements are ELSETs in the .inp deck. */
-function GatesCard({ gates, active, onShow }: { gates: MeshGates; active: boolean; onShow: () => void }) {
+function GatesCard({ gates, active, onShow, isolated, onIsolate }: { gates: MeshGates; active: boolean; onShow: () => void; isolated: boolean; onIsolate: () => void }) {
   const hit = gates.rules.filter((r) => r.count > 0)
   return (
     <div className={clsx('rounded-md border p-2 flex flex-col gap-1.5', gates.verdict === 'fail' ? 'border-danger/40 bg-danger-soft/30' : gates.verdict === 'warn' ? 'border-warning/40 bg-warning-soft/30' : 'border-line-1 bg-bg-1')}>
@@ -204,7 +214,10 @@ function GatesCard({ gates, active, onShow }: { gates: MeshGates; active: boolea
         ))}
       </div>
       {gates.verdict !== 'pass' && <div className="text-[10px] text-fg-4">Exported decks carry ELSET {gates.failed_elements ? 'QUALITY_FAIL' : ''}{gates.failed_elements && gates.warned_elements ? ' and ' : ''}{gates.warned_elements ? 'QUALITY_WARN' : ''}.</div>}
-      <button className={clsx('btn-sm w-full', active ? 'btn-primary' : 'btn-secondary')} onClick={onShow}>{active ? 'Hide gate colours' : 'Show in viewport'}</button>
+      <div className="flex gap-1.5">
+        <button className={clsx('btn-sm flex-1', active ? 'btn-primary' : 'btn-secondary')} onClick={onShow}>{active ? 'Hide gate colours' : 'Show in viewport'}</button>
+        {gates.failed_elements + gates.warned_elements > 0 && <button className={clsx('btn-sm flex-1', isolated ? 'btn-primary' : 'btn-secondary')} onClick={onIsolate}>{isolated ? 'Show all' : 'Isolate flagged'}</button>}
+      </div>
     </div>
   )
 }

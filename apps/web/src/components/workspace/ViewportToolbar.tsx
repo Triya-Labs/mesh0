@@ -76,6 +76,12 @@ export function ViewportToolbar() {
       )}
 
       <ViewsMenu />
+      {display.isolate && display.mode === 'mesh' && (
+        <div className="absolute left-1/2 -translate-x-1/2 top-14 glass rounded-lg border border-accent/40 px-3 py-1.5 flex items-center gap-2 text-[11.5px] shadow-lg">
+          <span className="text-fg-3">Isolated</span><span className="text-fg-1">{display.isolate.label}</span>
+          <button className="btn-ghost btn-sm" onClick={() => setDisplay({ isolate: null })}>Show all</button>
+        </div>
+      )}
 
       <div className="absolute right-3 top-3 flex flex-col items-end gap-1 pointer-events-none">
         {meshLoading && <div className="glass rounded-md border border-line-2 px-2.5 py-1 text-[11px] text-fg-2">Loading mesh… {meshLoading.total ? `${Math.round((meshLoading.loaded / meshLoading.total) * 100)}%` : ''}</div>}
