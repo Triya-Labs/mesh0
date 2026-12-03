@@ -1,0 +1,10 @@
+{
+  "//": "Type-check only: apps/web/node_modules/.bin/tsc -p tests/agentic/suites/pwa_parity",
+  "extends": "../../harness/tsconfig.json",
+  "compilerOptions": {
+    "types": ["node", "vite/client"],
+    "typeRoots": ["../../../../apps/web/node_modules/@types", "../../../../apps/web/node_modules"],
+    "paths": { "playwright": ["../../../../apps/web/node_modules/playwright"], "vite": ["../../../../apps/web/node_modules/vite"], "*": ["../../../../apps/web/node_modules/*"] }
+  },
+  "include": ["*.ts"]
+}
