@@ -105,7 +105,7 @@ function QuickActions({ dims }: { dims: number[] }) {
     <div className="grid grid-cols-3 gap-1.5 mt-3">
       <button className="btn-secondary btn-sm" onClick={() => addSizing(dims.includes(3) ? 'body' : dims.includes(2) ? 'face' : dims.includes(1) ? 'edge' : 'vertex')}><Ruler size={12} /> Sizing</button>
       <button className="btn-secondary btn-sm" disabled={!dims.some((d) => d === 2 || d === 3)} onClick={() => addInflation()}><Layers size={12} /> Inflation</button>
-      <button className="btn-secondary btn-sm" onClick={() => addNamedSelection()}><Tag size={12} /> Selection</button>
+      <button className="btn-secondary btn-sm" data-testid="quick-named-selection" onClick={() => addNamedSelection()}><Tag size={12} /> Selection</button>
     </div>
   )
 }
@@ -282,7 +282,7 @@ function ReplaceGeometryButton() {
   const ref = useRef<HTMLInputElement>(null)
   return (
     <>
-      <input ref={ref} type="file" className="hidden" accept=".step,.stp,.iges,.igs,.brep,.brp,.stl,.obj" onChange={(e) => { const f = e.target.files?.[0]; if (f && confirm('Replace the geometry? Entity references in existing controls may change.')) void upload(f); e.target.value = '' }} />
+      <input ref={ref} type="file" className="hidden" data-testid="replace-geometry-input" accept=".step,.stp,.iges,.igs,.brep,.brp,.stl,.obj" onChange={(e) => { const f = e.target.files?.[0]; if (f && confirm('Replace the geometry? Entity references in existing controls may change.')) void upload(f); e.target.value = '' }} />
       <button className="icon-btn" title="Replace geometry (upload a new file)" onClick={() => ref.current?.click()}><Upload size={13} /></button>
     </>
   )
@@ -347,10 +347,10 @@ function BodyDisplay({ tag }: { tag: number }) {
     <div className="mt-3 flex flex-col gap-2">
       <div className="field-label">Display</div>
       <div className="flex items-center gap-2">
-        <input type="color" aria-label="Body colour" className="h-7 w-9 rounded border border-line-2 bg-bg-1 cursor-pointer" value={style?.color ?? '#9fb0c3'} onChange={(e) => setBodyStyle(tag, { color: e.target.value })} />
+        <input type="color" aria-label="Body colour" data-testid="body-colour" className="h-7 w-9 rounded border border-line-2 bg-bg-1 cursor-pointer" value={style?.color ?? '#9fb0c3'} onChange={(e) => setBodyStyle(tag, { color: e.target.value })} />
         <span className="text-[11.5px] text-fg-3 w-20">Transparency</span>
-        <Slider className="flex-1" value={1 - opacity} onChange={(v) => setBodyStyle(tag, { opacity: 1 - v })} min={0} max={0.9} step={0.05} />
-        <span className="mono text-[11px] text-fg-3 w-9 text-right">{Math.round((1 - opacity) * 100)}%</span>
+        <Slider className="flex-1" ariaLabel="Body transparency" testId="body-transparency" value={1 - opacity} onChange={(v) => setBodyStyle(tag, { opacity: 1 - v })} min={0} max={0.9} step={0.05} />
+        <span className="mono text-[11px] text-fg-3 w-9 text-right" data-testid="body-transparency-value">{Math.round((1 - opacity) * 100)}%</span>
       </div>
       <div className="flex gap-1.5">
         <button className="btn-secondary btn-sm" title="Show only this body (I)" onClick={() => isolateBodies([tag])}>Isolate</button>
@@ -395,15 +395,15 @@ function MassProperties({ volume, inertia, units }: { volume: number; inertia?: 
   const big = inertia && inertia.length === 9 ? Math.max(...inertia.map(Math.abs)) : 0
   const I = inertia && inertia.length === 9 ? inertia.map((v) => (Math.abs(v) < big * 1e-9 ? 0 : v * rho)) : null
   return (
-    <div className="mt-3">
+    <div className="mt-3" data-testid="mass-panel">
       <div className="section-title mb-1.5">Mass properties</div>
       <div className="grid grid-cols-2 gap-1.5 mb-1.5">
-        <Select value={d.material} onChange={(m) => save({ material: m, kgm3: m === 'custom' ? d.kgm3 : MATERIALS.find((x) => x.value === m)!.kgm3 })} options={MATERIALS.map(({ value, label }) => ({ value, label }))} />
+        <Select ariaLabel="Material" testId="mass-material" value={d.material} onChange={(m) => save({ material: m, kgm3: m === 'custom' ? d.kgm3 : MATERIALS.find((x) => x.value === m)!.kgm3 })} options={MATERIALS.map(({ value, label }) => ({ value, label }))} />
         <NumberField value={d.kgm3} onChange={(v) => save({ material: 'custom', kgm3: v })} unit="kg/m³" min={1} precision={5} />
       </div>
-      <Row label="Mass" value={`${fmtNum(mass, 5)} ${massUnit}${units === 'mm' ? ` (${fmtNum(mass * 1000, 5)} kg)` : ''}`} />
-      {I && <Row label="Ixx · Iyy · Izz" value={[I[0], I[4], I[8]].map((v) => fmtNum(v, 4)).join('  ')} />}
-      {I && <Row label="Ixy · Ixz · Iyz" value={[I[1], I[2], I[5]].map((v) => fmtNum(v, 4)).join('  ')} />}
+      <Row label="Mass" testId="mass-mass" dataValue={mass} value={`${fmtNum(mass, 5)} ${massUnit}${units === 'mm' ? ` (${fmtNum(mass * 1000, 5)} kg)` : ''}`} />
+      {I && <Row label="Ixx · Iyy · Izz" testId="mass-inertia-diag" dataValue={JSON.stringify([I[0], I[4], I[8]])} value={[I[0], I[4], I[8]].map((v) => fmtNum(v, 4)).join('  ')} />}
+      {I && <Row label="Ixy · Ixz · Iyz" testId="mass-inertia-offdiag" dataValue={JSON.stringify([I[1], I[2], I[5]])} value={[I[1], I[2], I[5]].map((v) => fmtNum(v, 4)).join('  ')} />}
       {I && <div className="text-[11px] text-fg-4 mt-1">Inertia about the centroid in {massUnit}·{units}², the deck&apos;s consistent unit set.</div>}
     </div>
   )
@@ -463,10 +463,10 @@ function SelectionTools({ hasFace, hasEdge }: { hasFace: boolean; hasEdge: boole
     <div className="mt-3">
       <div className="text-[11.5px] text-fg-4 mb-1">Expand selection</div>
       <div className="flex flex-wrap gap-1.5">
-        <button className="btn-secondary btn-sm" disabled={!hasFace} title="Add faces that meet the selected faces tangentially (within 1°), repeatedly" onClick={() => expandSelection('tangent')}>Tangent chain</button>
-        <button className="btn-secondary btn-sm" disabled={!hasFace} title="Add cylinders, cones, spheres or tori with the same radius" onClick={() => expandSelection('radius')}>Same radius</button>
-        <button className="btn-secondary btn-sm" disabled={!hasFace && !hasEdge} title="Add faces with the same area or edges with the same length (within 0.5%)" onClick={() => expandSelection('size')}>{hasFace ? 'Same area' : 'Same length'}</button>
-        <button className="btn-secondary btn-sm" title="Select every visible entity of the current mode that is not selected" onClick={() => invertSelection()}>Invert</button>
+        <button className="btn-secondary btn-sm" disabled={!hasFace} title="Add faces that meet the selected faces tangentially (within 1°), repeatedly" data-testid="select-tangent" onClick={() => expandSelection('tangent')}>Tangent chain</button>
+        <button className="btn-secondary btn-sm" disabled={!hasFace} title="Add cylinders, cones, spheres or tori with the same radius" data-testid="select-same-radius" onClick={() => expandSelection('radius')}>Same radius</button>
+        <button className="btn-secondary btn-sm" disabled={!hasFace && !hasEdge} title="Add faces with the same area or edges with the same length (within 0.5%)" data-testid="select-same-size" onClick={() => expandSelection('size')}>{hasFace ? 'Same area' : 'Same length'}</button>
+        <button className="btn-secondary btn-sm" title="Select every visible entity of the current mode that is not selected" data-testid="select-invert" onClick={() => invertSelection()}>Invert</button>
       </div>
     </div>
   )
@@ -519,7 +519,7 @@ function GlobalPanel() {
       <Header title="Global mesh settings" subtitle="Apply to every body unless a local control overrides them" icon={<Hexagon size={15} />} />
       <Collapsible title="Elements">
         <Field label="Physics preference" hint="Presets set element order, growth rate and curvature angle; everything stays editable">
-          <div className="flex gap-1.5">{presets.map((pr) => <button key={pr.label} title={pr.title} className="btn-secondary btn-sm flex-1" onClick={() => updateGlobal(pr.p)}>{pr.label}</button>)}</div>
+          <div className="flex gap-1.5">{presets.map((pr) => <button key={pr.label} title={pr.title} data-testid={`preset-${pr.label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`} className="btn-secondary btn-sm flex-1" onClick={() => updateGlobal(pr.p)}>{pr.label}</button>)}</div>
         </Field>
         <Field label="Element shape"><Segmented value={gs.element_type} onChange={(v) => updateGlobal({ element_type: v })} options={ELEMENT_TYPES} className="w-full" /></Field>
         <Field label="Element order" hint="Quadratic elements (C3D10 / C3D20) capture bending and stress gradients far better; linear tets are stiff.">
@@ -742,7 +742,7 @@ function ScopeSource({ value, dim, onChange }: { value: string | null; dim: numb
   if (!sets.length && !value) return null
   return (
     <Field label="Scope from" hint="A named selection keeps this control in step with later edits to the set">
-      <Select value={value ?? ''} onChange={(v) => onChange(v || null)} options={options} />
+      <Select ariaLabel="Scope from" testId="scope-from" value={value ?? ''} onChange={(v) => onChange(v || null)} options={options} />
     </Field>
   )
 }

@@ -68,38 +68,6 @@ after(async () => {
   lockRelease = null
 })
 
-// ---- product access the Driver contract does not cover --------------------------------------------------
-
-/** Raw bytes of an export (the .msh export is binary, which exportText cannot carry). */
-export async function exportBytes(d: Driver, pid: string, mid: string, fmt: 'msh' | 'inp' | 'vtk'): Promise<Buffer> {
-  if (d.mode === 'server') {
-    const r = await fetch(`${d.target.url}/api/projects/${pid}/meshes/${mid}/export/${fmt}`)
-    if (!r.ok) throw new Error(`export ${fmt}: HTTP ${r.status} ${await r.text()}`)
-    return Buffer.from(await r.arrayBuffer())
-  }
-  const r = await d.page!.evaluate(async ({ pid, mid, fmt }) => {
-    const w = window as unknown as { __mesh0QA?: { api: { download(p: string, m: string, f: string): Promise<void> } } }
-    const src = '/src/lib/api.ts'
-    const api = w.__mesh0QA?.api ?? (await import(/* @vite-ignore */ src)).api
-    const create = URL.createObjectURL
-    const click = HTMLAnchorElement.prototype.click
-    let blob: Blob | null = null
-    URL.createObjectURL = (b: Blob | MediaSource) => { if (b instanceof Blob) blob = b; return create.call(URL, b) }
-    HTMLAnchorElement.prototype.click = function () { /* no file dialog */ }
-    try { await api.download(pid, mid, fmt) } catch (e) { return { ok: false as const, detail: String((e as Error)?.message ?? e) } } finally {
-      URL.createObjectURL = create
-      HTMLAnchorElement.prototype.click = click
-    }
-    if (!blob) return { ok: false as const, detail: 'download() produced no Blob' }
-    const u = new Uint8Array(await (blob as Blob).arrayBuffer())
-    let s = ''
-    for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000))
-    return { ok: true as const, v: btoa(s) }
-  }, { pid, mid, fmt })
-  if (!r.ok) throw new Error(`export ${fmt} (pwa): ${r.detail}`)
-  return Buffer.from(r.v, 'base64')
-}
-
 /** metric_stats.py (this lane's helper), JSON in / out like the oracles. */
 export function runMetricStats(input: unknown, timeoutMs = 180_000): Promise<OracleResult> {
   return new Promise((done) => {
@@ -158,7 +126,7 @@ export async function validateMesh(d: Driver, pid: string, mesh: MeshSummary, id
   const inpText = await d.exportText(pid, mesh.id, 'inp')
   const files = { inp: join(dir, 'mesh.inp'), msh: join(dir, 'mesh.msh'), summary: join(dir, 'summary.json') }
   writeFileSync(files.inp, inpText)
-  writeFileSync(files.msh, await exportBytes(d, pid, mesh.id, 'msh'))
+  writeFileSync(files.msh, await d.exportBytes(pid, mesh.id, 'msh'))
   writeFileSync(files.summary, JSON.stringify(mesh, null, 1))
   const [inp, stats] = await Promise.all([
     runOracle('inp_validate', { inp: files.inp, summary: files.summary, expect, ...extra }, { timeoutMs: 300_000 + 2 * mesh.num_elements }),

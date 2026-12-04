@@ -92,10 +92,10 @@ export function TextField({ value, onChange, placeholder, className, autoFocus, 
   return <input className={clsx('input', className)} value={value} placeholder={placeholder} autoFocus={autoFocus} onChange={(e) => onChange(e.target.value)} onBlur={onBlur} onKeyDown={(e) => { if (e.key === 'Enter') { (e.target as HTMLInputElement).blur(); onEnter?.() } }} />
 }
 
-export function Select<T extends string | number>({ value, onChange, options, className, disabled }: { value: T; onChange: (v: T) => void; options: { value: T; label: string; hint?: string }[]; className?: string; disabled?: boolean }) {
+export function Select<T extends string | number>({ value, onChange, options, className, disabled, ariaLabel, testId }: { value: T; onChange: (v: T) => void; options: { value: T; label: string; hint?: string }[]; className?: string; disabled?: boolean; ariaLabel?: string; testId?: string }) {
   return (
     <div className={clsx('relative', className)}>
-      <select className="input appearance-none pr-7" value={String(value)} disabled={disabled} onChange={(e) => { const o = options.find((x) => String(x.value) === e.target.value); if (o) onChange(o.value) }}>
+      <select className="input appearance-none pr-7" aria-label={ariaLabel} data-testid={testId} value={String(value)} disabled={disabled} onChange={(e) => { const o = options.find((x) => String(x.value) === e.target.value); if (o) onChange(o.value) }}>
         {options.map((o) => <option key={String(o.value)} value={String(o.value)} title={o.hint}>{o.label}</option>)}
       </select>
       <ChevronDown size={12} className="absolute right-2 top-1/2 -translate-y-1/2 text-fg-4 pointer-events-none" />
@@ -117,11 +117,11 @@ export function Segmented<T extends string | number>({ value, onChange, options,
   )
 }
 
-export function Slider({ value, onChange, min = 0, max = 1, step = 0.01, className, marks }: { value: number; onChange: (v: number) => void; min?: number; max?: number; step?: number; className?: string; marks?: string[] }) {
+export function Slider({ value, onChange, min = 0, max = 1, step = 0.01, className, marks, ariaLabel, testId }: { value: number; onChange: (v: number) => void; min?: number; max?: number; step?: number; className?: string; marks?: string[]; ariaLabel?: string; testId?: string }) {
   const pct = ((value - min) / (max - min)) * 100
   return (
     <div className={clsx('flex flex-col gap-1', className)}>
-      <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(parseFloat(e.target.value))}
+      <input type="range" aria-label={ariaLabel} data-testid={testId} min={min} max={max} step={step} value={value} onChange={(e) => onChange(parseFloat(e.target.value))}
         className="w-full h-1.5 appearance-none rounded-full cursor-pointer accent-accent"
         style={{ background: `linear-gradient(90deg, var(--color-accent) ${pct}%, var(--color-bg-5) ${pct}%)` }} />
       {marks && <div className="flex justify-between text-[10px] text-fg-4">{marks.map((m) => <span key={m}>{m}</span>)}</div>}
@@ -197,9 +197,9 @@ export function Stat({ label, value, sub, className, mono = true }: { label: Rea
   )
 }
 
-export function Row({ label, value, className }: { label: ReactNode; value: ReactNode; className?: string }) {
+export function Row({ label, value, className, testId, dataValue }: { label: ReactNode; value: ReactNode; className?: string; testId?: string; dataValue?: string | number }) {
   return (
-    <div className={clsx('flex items-baseline justify-between gap-3 py-[3px] text-[12.5px]', className)}>
+    <div className={clsx('flex items-baseline justify-between gap-3 py-[3px] text-[12.5px]', className)} data-testid={testId} data-value={dataValue}>
       <span className="text-fg-3 truncate">{label}</span>
       <span className="text-fg-1 mono text-right truncate">{value}</span>
     </div>
@@ -207,8 +207,10 @@ export function Row({ label, value, className }: { label: ReactNode; value: Reac
 }
 
 /** Simple SVG histogram with an acceptance threshold marker. */
-export function Histogram({ counts, rangeMin, rangeMax, threshold, higherIsBetter, height = 64, onHover, onPick, picked, className }: {
+export function Histogram({ counts, rangeMin, rangeMax, threshold, higherIsBetter, height = 64, onHover, onPick, picked, className, metric }: {
   counts: number[]; rangeMin: number; rangeMax: number; threshold?: number; higherIsBetter?: boolean; height?: number; onHover?: (i: number | null) => void
+  /** metric name, written on each bin as data-metric (stable selector for tests) */
+  metric?: string
   /** click on a bin; `picked` outlines the chosen one */
   onPick?: (i: number) => void; picked?: number | null; className?: string
 }) {
@@ -224,6 +226,7 @@ export function Histogram({ counts, rangeMin, rangeMax, threshold, higherIsBette
         const x0 = rangeMin + (i / n) * (rangeMax - rangeMin)
         const bad = threshold != null && (higherIsBetter ? x0 + (rangeMax - rangeMin) / n <= threshold : x0 >= threshold)
         return <rect key={i} x={i * bw + 0.3} y={height - h} width={bw - 0.6} height={h} rx={0.4} fill={bad ? 'var(--color-danger)' : 'var(--color-accent)'} opacity={picked == null || picked === i ? (bad ? 0.85 : 0.75) : 0.25}
+          data-testid="hist-bin" data-metric={metric} data-bin={i} data-count={c} data-picked={picked === i ? 'true' : undefined}
           className={onPick && c > 0 ? 'cursor-pointer' : undefined}
           onClick={onPick && c > 0 ? (e) => { e.stopPropagation(); onPick(i) } : undefined}
           onMouseEnter={() => onHover?.(i)} onMouseLeave={() => onHover?.(null)} />

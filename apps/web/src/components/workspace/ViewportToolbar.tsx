@@ -86,8 +86,8 @@ export function ViewportToolbar() {
 
       <ViewsMenu />
       {display.isolate && display.mode === 'mesh' && (
-        <div className="absolute left-1/2 -translate-x-1/2 top-14 glass rounded-lg border border-accent/40 px-3 py-1.5 flex items-center gap-2 text-[11.5px] shadow-lg">
-          <span className="text-fg-3">Isolated</span><span className="text-fg-1">{display.isolate.label}</span>
+        <div data-testid="isolate-chip" data-metric={display.isolate.metric} className="absolute left-1/2 -translate-x-1/2 top-14 glass rounded-lg border border-accent/40 px-3 py-1.5 flex items-center gap-2 text-[11.5px] shadow-lg">
+          <span className="text-fg-3">Isolated</span><span className="text-fg-1" data-testid="isolate-label">{display.isolate.label}</span>
           <button className="btn-ghost btn-sm" onClick={() => setDisplay({ isolate: null })}>Show all</button>
         </div>
       )}
@@ -96,7 +96,7 @@ export function ViewportToolbar() {
       <div className="absolute right-3 top-3 flex flex-col items-end gap-1 pointer-events-none">
         {meshLoading && <div className="glass rounded-md border border-line-2 px-2.5 py-1 text-[11px] text-fg-2">Loading mesh… {meshLoading.total ? `${Math.round((meshLoading.loaded / meshLoading.total) * 100)}%` : ''}</div>}
         {hovered && <div className="glass rounded-md border border-line-2 px-2.5 py-1 text-[11px] text-fg-2 mono">{['Vertex', 'Edge', 'Face', 'Body'][hovered.dim]} {hovered.tag}{topology && hoverSize(topology, hovered)}</div>}
-        {hiddenCount > 0 && <button className="glass rounded-md border border-line-2 px-2.5 py-1 text-[11px] text-fg-2 pointer-events-auto hover:text-fg-1" title="Show all bodies (Shift+A)" onClick={() => useWorkspace.getState().showAllBodies()}>{hiddenCount} hidden · Show all</button>}
+        {hiddenCount > 0 && <button className="glass rounded-md border border-line-2 px-2.5 py-1 text-[11px] text-fg-2 pointer-events-auto hover:text-fg-1" title="Show all bodies (Shift+A)" data-testid="hidden-bodies-chip" data-count={hiddenCount} onClick={() => useWorkspace.getState().showAllBodies()}>{hiddenCount} hidden · Show all</button>}
         {selected.length > 0 && <div className="glass rounded-md border border-accent/40 px-2.5 py-1 text-[11px] text-fg-1">{selected.length} selected <span className="text-fg-4">· Esc to clear</span></div>}
         {meshBuffers && display.mode === 'mesh' && <div className="glass rounded-md border border-line-2 px-2.5 py-1 text-[11px] text-fg-3 mono">{fmtInt(meshBuffers.meta.num_elements)} elements · {fmtInt(meshBuffers.meta.num_nodes)} nodes</div>}
       </div>

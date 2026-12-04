@@ -1,11 +1,12 @@
-/** Lane 2D, selection tools in the PWA UI (local engine, Vite dev) on B05 (selection fixture) and C04 (3 bodies).
+/** Lane 2D, selection tools in the UI (server backend by default, MESH0_QA_MODES=pwa for the frozen local engine;
+ * Vite dev) on B05 (selection fixture) and C04 (3 bodies).
  * Seeds are picked with real clicks on the canvas; tools are run with the Inspector buttons, the right-click menu and
  * the keyboard; results are read from the live store and compared with the manifest's selection_sets (by locator). */
 import { after, test } from 'node:test'
 import { entry, type Locator } from '../../harness/index.ts'
 import {
   ImportFailed, blockedRows, clearSelection, dragBox, loadCorpus, openUi, pickFace, row, selected, setView, shot, sorted, store, toScreen, uiResults,
-  type Loaded, type UiSession,
+  type Loaded, type UiSession, tid,
 } from './ui_lib.ts'
 import { withBrowserLock } from '../../harness/index.ts'
 
@@ -20,14 +21,14 @@ async function init() {
   await new Promise<void>((resolveLock) => {
     void withBrowserLock(() => new Promise<void>((r) => { release = r; resolveLock() }))
   })
-  s = await openUi('local')
+  s = await openUi()
   try { B05 = await loadCorpus(s, 'B05') } catch (e) { if (e instanceof ImportFailed) B05err = e; else throw e }
 }
 const T = (name: string, fn: () => Promise<void>) => test(name, async () => { await init(); await fn() })
 after(async () => { await s?.close(); release?.(); uiResults().flush() })
 
 const sets = (entry('B05') as unknown as { truth: { selection_sets: Record<string, { seed: string | string[]; expand: string; expect?: string[]; expect_count_minus?: number }> } }).truth.selection_sets
-const BUTTON: Record<string, string> = { tangent: 'Tangent chain', same_radius: 'Same radius', same_size: 'Same area' }
+const BUTTON: Record<string, string> = { tangent: 'select-tangent', same_radius: 'select-same-radius', same_size: 'select-same-size' }
 const FEATURE: Record<string, string> = { tangent: 'ui.select.tangent', same_radius: 'ui.select.same_radius', same_size: 'ui.select.same_size', invert: 'ui.select.invert' }
 
 for (const [name, spec] of Object.entries(sets)) {
@@ -45,7 +46,7 @@ for (const [name, spec] of Object.entries(sets)) {
       const before = (await selected(s.page)).map((e) => e.tag)
       if (sorted(before).join() !== sorted(seedTags).join()) return { status: 'fail', expected: { seed: seedTags }, actual: { selected_after_clicks: before, picks }, evidence: [await shot(s.page, `B05-${name}-seed`)], notes: 'real clicks did not select the seed faces' }
       if (spec.expand === 'invert') {
-        await s.page.getByRole('button', { name: 'Invert', exact: true }).click()
+        await s.page.locator(tid('select-invert')).click()
         const after = (await selected(s.page))
         const total = L.topo.faces.length
         const tags = after.map((e) => e.tag)
@@ -53,7 +54,7 @@ for (const [name, spec] of Object.entries(sets)) {
         const evidence = [await shot(s.page, `B05-${name}`)]
         return { status: ok ? 'pass' : 'fail', expected: { count: total - seedTags.length, excludes: seedTags }, actual: { count: tags.length, tags: sorted(tags) }, evidence, metrics: { faces: total } }
       }
-      await s.page.getByRole('button', { name: BUTTON[spec.expand], exact: true }).click()
+      await s.page.locator(tid(BUTTON[spec.expand])).click()
       await s.page.waitForTimeout(100)
       const got = sorted((await selected(s.page)).filter((e) => e.dim === 2).map((e) => e.tag))
       const want = sorted(spec.expect!.map((n) => L.tag(n)))
@@ -78,7 +79,7 @@ T('ui/select/invert-bodies/C04', async () => {
     const sel = await selected(s.page)
     // the body Inspector has no selection tools: use the viewport's right-click menu
     await s.page.mouse.click(at.x, at.y, { button: 'right' })
-    await s.page.getByRole('menuitem', { name: /^Invert/ }).click()
+    await s.page.locator(tid('selection-menu-invert')).click()
     const after = await selected(s.page)
     const want = sorted([L.tag('base'), L.tag('block2')])
     const got = sorted(after.filter((e) => e.dim === 3).map((e) => e.tag))
@@ -110,7 +111,7 @@ T('ui/select/behind/B05', async () => {
     const third = await selected(s.page)
     // the same through the right-click menu ("Select other")
     await s.page.mouse.click(q.x, q.y, { button: 'right' })
-    const menuItem = s.page.getByRole('menuitem', { name: /Select other/ })
+    const menuItem = s.page.locator(tid('selection-menu-select-other'))
     const hasMenu = await menuItem.count() > 0
     const menuDisabled = hasMenu ? await menuItem.first().isDisabled() : null
     const stackAtMenu = await store<{ dim: number; tag: number }[]>(s.page, `(s) => s.pickStack`)
@@ -196,26 +197,26 @@ T('ui/select/saved-selection-sizing/B05', async () => {
     const holes = ['hole10_0', 'hole10_1', 'hole10_2', 'hole10_3'].map((n) => L.tag(n))
     for (const [i, t] of holes.entries()) await pickFace(s, L, t, { additive: i > 0 })
     // Inspector quick action "Selection" creates a named selection from the current selection
-    await s.page.getByRole('button', { name: 'Selection', exact: true }).click()
+    await s.page.locator(tid('quick-named-selection')).click()
     const ns = await store<{ id: string; name: string; entities: { dim: number; tag: number }[] }[]>(s.page, `(s) => s.settings.named_selections`)
     const set = ns[ns.length - 1]
     // a face sizing control from the outline's "+" next to "Sizing controls" (empty selection first)
     await clearSelection(s.page)
-    await s.page.getByTitle('Add sizing controls').click()
+    await s.page.locator(tid('outline-add-sizing-controls')).click()
     const ctl0 = await store<{ id: string; kind: string }[]>(s.page, `(s) => s.settings.sizing_controls`)
     const ctl = ctl0[ctl0.length - 1]
     // bind it to the set: the "Scope from" select
-    const sel = s.page.locator('select').filter({ has: s.page.locator(`option[value="${set.id}"]`) })
+    const sel = s.page.locator(tid('scope-from'))
     await sel.selectOption(set.id)
     const bound = await store<{ id: string; kind: string; named_selection: string | null; entities: { dim: number; tag: number }[] }>(s.page, `(s, m, id) => s.settings.sizing_controls.find((c) => c.id === id)`, ctl.id)
     // grow the set by the two 6 mm holes (pick, open the set, "Add") and check the control follows
     const extra = ['hole6_0', 'hole6_1'].map((n) => L.tag(n))
     // open the set first (the outline row shows its entities in the viewport), then pick, then "+ Add"
-    await s.page.getByText(set.name, { exact: true }).first().click()
+    await s.page.locator(tid('outline-named-selection', { id: set.id })).click()
     await clearSelection(s.page)
     for (const [i, t] of extra.entries()) await pickFace(s, L, t, { additive: i > 0 })
     const shotSet = await shot(s.page, 'B05-saved-selection-before-add')
-    await s.page.getByRole('button', { name: /\+ Add/ }).first().click()
+    await s.page.locator(tid('entities-add')).first().click()
     await s.page.waitForTimeout(1200) // autosave (800 ms)
     const follow = await store<{ entities: { dim: number; tag: number }[]; named_selection: string | null }>(s.page, `(s, m, id) => s.settings.sizing_controls.find((c) => c.id === id)`, ctl.id)
     const saved = await s.driver.getSettings(L.pid)

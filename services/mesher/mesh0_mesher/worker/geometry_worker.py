@@ -74,6 +74,32 @@ def cad_named_selections(bodies: list[dict]) -> list[dict]:
     return [{"name": k, "dim": 3, "tags": v} for k, v in out.items()]
 
 
+def tight_model_bbox(fallback: list[float]) -> list[float]:
+    """Model box for the topology report from OCC's triangulation-based bounds (F-9).
+
+    OCC's default bounding box of a doubly curved face (A05's torus) is padded by its control polygon, 5.8 mm on a
+    R60/r10 torus. With Geometry.OCCBoundsUseStl the box comes from the face triangulation and is tight. Only the
+    report uses it: sizing keeps model_bbox()'s diagonal. Setting the option triangulates the shapes, which changes
+    later loose boxes too, so call this after every other box of the report has been read; the option is restored.
+    """
+    import gmsh
+
+    try:
+        old = gmsh.option.getNumber("Geometry.OCCBoundsUseStl")
+    except Exception:
+        return fallback
+    try:
+        gmsh.option.setNumber("Geometry.OCCBoundsUseStl", 1)
+        bb = [float(v) for v in gmsh.model.getBoundingBox(-1, -1)]
+        if len(bb) != 6 or not all(math.isfinite(v) for v in bb) or any(bb[i] > bb[i + 3] for i in range(3)):
+            return fallback
+        return bb
+    except Exception:
+        return fallback
+    finally:
+        gmsh.option.setNumber("Geometry.OCCBoundsUseStl", old)
+
+
 def _inertia(dim: int, tag: int) -> list[float]:
     """Inertia tensor about the centre of mass for unit density (OCC GProp), row-major 3x3."""
     try:
@@ -150,6 +176,11 @@ def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: d
         up, _ = gmsh.model.getAdjacencies(d, t)
         bb = gmsh.model.getBoundingBox(d, t)
         vertices.append({"tag": t, "xyz": [float(bb[0]), float(bb[1]), float(bb[2])], "edge_tags": [int(x) for x in up]})
+
+    # F-9: the reported model box is tight (triangulation bounds); `diag` (sizing, thresholds) stays the loose OCC
+    # box read above. Last, because it triangulates the model (see tight_model_bbox).
+    if is_cad:
+        bbox = tight_model_bbox(bbox)
 
     # ---- small feature detection -------------------------------------------------------
     thr = healing.small_feature_fraction * diag

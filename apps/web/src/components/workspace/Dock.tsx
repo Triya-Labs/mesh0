@@ -27,7 +27,7 @@ export function Dock() {
     <div className={clsx('shrink-0 border-t border-line-1 bg-bg-2 flex flex-col transition-[height]', open ? 'h-[var(--dock-height)]' : 'h-8')}>
       <div className="h-8 flex items-center px-2 gap-1 border-b border-line-1 shrink-0">
         {tabs.map((t) => (
-          <button key={t.id} className={clsx('tab flex items-center gap-1.5', open && tab === t.id && 'active')} onClick={() => setDock(open && tab === t.id ? false : true, t.id)}>
+          <button key={t.id} data-testid={`dock-tab-${t.id}`} className={clsx('tab flex items-center gap-1.5', open && tab === t.id && 'active')} onClick={() => setDock(open && tab === t.id ? false : true, t.id)}>
             {t.icon}{t.label}{t.badge ? <Badge tone="warning">{t.badge}</Badge> : null}
           </button>
         ))}
@@ -155,12 +155,12 @@ function QualityTab() {
           const binW = (q.range_max - q.range_min) / q.counts.length
           const hb = hoverBin?.name === q.name ? hoverBin.i : null
           return (
-            <button key={q.name} className={clsx('text-left rounded-lg border p-2.5 flex flex-col gap-1 transition-colors min-w-0', active ? 'border-accent/50 bg-accent-soft/40' : 'border-line-1 bg-bg-1 hover:border-line-3')} onClick={() => setDisplay({ qualityMetric: active ? null : q.name })}>
+            <button key={q.name} data-testid="quality-metric-card" data-metric={q.name} className={clsx('text-left rounded-lg border p-2.5 flex flex-col gap-1 transition-colors min-w-0', active ? 'border-accent/50 bg-accent-soft/40' : 'border-line-1 bg-bg-1 hover:border-line-3')} onClick={() => setDisplay({ qualityMetric: active ? null : q.name })}>
               <div className="flex items-start justify-between gap-1">
                 <span className="text-[11.5px] font-medium leading-tight">{q.label}</span>
                 {q.below_threshold > 0 ? <Badge tone="danger">{fmtInt(q.below_threshold)}</Badge> : <Badge tone="success">ok</Badge>}
               </div>
-              <Histogram counts={q.counts} rangeMin={q.range_min} rangeMax={q.range_max} threshold={q.threshold} higherIsBetter={q.higher_is_better} height={56} onHover={(i) => setHoverBin(i == null ? null : { name: q.name, i })}
+              <Histogram counts={q.counts} rangeMin={q.range_min} rangeMax={q.range_max} threshold={q.threshold} higherIsBetter={q.higher_is_better} height={56} metric={q.name} onHover={(i) => setHoverBin(i == null ? null : { name: q.name, i })}
                 onPick={(i) => pickBin(q, i)} picked={isolate?.metric === q.name ? q.counts.findIndex((_, i) => { const [lo, hi] = binRange(q, i); return lo === isolate.lo && hi === isolate.hi }) : null} />
               <div className="flex justify-between text-[10px] text-fg-4 mono"><span>{q.range_min}</span>{hb != null ? <span className="text-fg-2">{fmtNum(q.range_min + hb * binW, 2)}–{fmtNum(q.range_min + (hb + 1) * binW, 2)}: {fmtInt(q.counts[hb])}</span> : <span>{q.higher_is_better ? '↑ better' : '↓ better'}</span>}<span>{q.range_max}</span></div>
               <div className="grid grid-cols-3 text-[10.5px] mono text-fg-3"><span>min {fmtNum(q.min, 2)}</span><span className="text-center">mean {fmtNum(q.mean, 2)}</span><span className="text-right">max {fmtNum(q.max, 2)}</span></div>

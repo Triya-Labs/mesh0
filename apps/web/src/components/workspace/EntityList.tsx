@@ -35,7 +35,7 @@ export function EntityList({ entities, onChange, accept, hint }: { entities: Ent
         <span className="field-label">Scope · {entities.length} {entities.length === 1 ? 'entity' : 'entities'}{missing > 0 && <span className="text-danger"> · {missing} missing</span>}</span>
         <div className="flex items-center gap-1">
           <button className="btn-ghost btn-sm" title={`Set selection mode to ${modeFor}`} onClick={() => setSelectionMode(modeFor)}><MousePointer2 size={12} /> Pick</button>
-          <button className="btn-secondary btn-sm" disabled={!usable.length} title="Add the current viewport selection" onClick={() => add(false)}>+ Add {usable.length ? `(${usable.length})` : ''}</button>
+          <button className="btn-secondary btn-sm" disabled={!usable.length} title="Add the current viewport selection" data-testid="entities-add" onClick={() => add(false)}>+ Add {usable.length ? `(${usable.length})` : ''}</button>
           <button className="icon-btn" disabled={!usable.length} title="Replace with current selection" onClick={() => add(true)}><Replace size={13} /></button>
         </div>
       </div>
