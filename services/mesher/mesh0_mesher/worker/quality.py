@@ -264,6 +264,46 @@ def compute_metrics(type_blocks: list[dict[str, Any]], order: int, coords: np.nd
     return arrays, warnings
 
 
+def _bin_index(v: np.ndarray, lo: float, hi: float, bins: int) -> np.ndarray:
+    """Bin of each value under the UI's isolation rule (apps/web/src/lib/gates.ts binRange / inRange): bin i is
+    [lo + i*w, lo + (i+1)*w) on float64 edges, the first and last bins are open-ended. NaN gets -1 (in no bin)."""
+    v = np.asarray(v, dtype=np.float64)
+    w = (hi - lo) / bins
+    inner = np.array([lo + i * w for i in range(1, bins)], dtype=np.float64)  # the expression binRange evaluates
+    idx = np.searchsorted(inner, v, side="right")  # v >= edge -> next bin
+    return np.where(np.isnan(v), -1, idx)
+
+
+def bin_counts(values: np.ndarray, lo: float, hi: float, bins: int = BINS) -> list[int]:
+    """Histogram counts under the UI's isolation rule; NaN is in no bin."""
+    idx = _bin_index(values, lo, hi, bins)
+    return [int(c) for c in np.bincount(idx[idx >= 0], minlength=bins)]
+
+
+def viewer_values(key: str, a: np.ndarray) -> np.ndarray:
+    """The per-element q_* buffer the viewer colours and isolates on (F-35).
+
+    float32, with every value kept in the same histogram bin as its float64 metric: a value that float32 rounding
+    carries across a bin edge (e.g. a 44.99999999 degree angle that rounds to 45.0) is moved one float32 step back
+    toward the true value, so clicking a bin isolates exactly the elements the float64 histogram counts in it.
+    NaN stays NaN (inRange excludes it, the histogram does not count it, the viewer draws it in the base colour);
+    +-inf is written as +-1e6."""
+    a64 = np.asarray(a, dtype=np.float64)
+    buf = np.nan_to_num(a64, nan=np.nan, posinf=1e6, neginf=-1e6).astype(np.float32)
+    spec = METRICS.get(key)
+    if spec is None or buf.size == 0:
+        return buf
+    lo, hi = spec[2]
+    want = _bin_index(a64, lo, hi, BINS)
+    for _ in range(2):  # one step always suffices (the float64 value lies between the edge and the next float32)
+        off = np.isfinite(a64) & (_bin_index(buf, lo, hi, BINS) != want)
+        if not off.any():
+            break
+        toward = np.where(a64[off] < buf[off], -np.inf, np.inf).astype(np.float32)
+        buf[off] = np.nextafter(buf[off], toward)
+    return buf
+
+
 def summarize(arrays: dict[str, np.ndarray]) -> list[dict[str, Any]]:
     result = []
     for key, (label, hib, (lo, hi), thr) in METRICS.items():
@@ -273,8 +313,8 @@ def summarize(arrays: dict[str, np.ndarray]) -> list[dict[str, Any]]:
         finite = a[np.isfinite(a)]
         if finite.size == 0:
             continue
-        clipped = np.clip(finite, lo, hi)
-        counts, _ = np.histogram(clipped, bins=BINS, range=(lo, hi))
+        # float64 bins under the UI's isolation rule; viewer_values keeps the float32 buffer in the same bins (F-35)
+        counts = bin_counts(finite, lo, hi)
         below = int(np.sum(finite < thr)) if hib else int(np.sum(finite > thr))
         tail = float(np.percentile(finite, 0.1 if hib else 99.9))
         entry = {
