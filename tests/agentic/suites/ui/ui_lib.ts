@@ -196,7 +196,28 @@ export async function setView(page: Page, v: string, ortho?: boolean): Promise<v
   }
   await page.locator(`[data-view="${v}"]`).click()
   await page.waitForTimeout(100)
+  // On a slow runner the camera can still sit at the old view for the first still-polls, so wait for the target
+  // direction first (standard views have a fixed forward and up), then for a still camera.
+  const want = VIEW_DIRS[v]
+  if (want) {
+    const t0 = Date.now()
+    while (Date.now() - t0 < 10_000) {
+      const c = await camera(page)
+      if (c.direction.every((x, i) => Math.abs(x - want.forward[i]) < 2e-3) && c.up.every((x, i) => Math.abs(x - want.up[i]) < 2e-3)) break
+      await page.waitForTimeout(100)
+    }
+  }
   await waitCameraStill(page)
+}
+
+/** Camera forward and up of the fixed standard views (the home view is a free iso direction, not listed). */
+export const VIEW_DIRS: Record<string, { forward: number[]; up: number[] }> = {
+  front: { forward: [0, 1, 0], up: [0, 0, 1] },
+  back: { forward: [0, -1, 0], up: [0, 0, 1] },
+  right: { forward: [-1, 0, 0], up: [0, 0, 1] },
+  left: { forward: [1, 0, 0], up: [0, 0, 1] },
+  top: { forward: [0, 0, -1], up: [0, 1, 0] },
+  bottom: { forward: [0, 0, 1], up: [0, -1, 0] },
 }
 
 /** Show the CAD model (not the mesh) so faces and bodies can be picked: the CAD / Mesh toggle in the toolbar. */
