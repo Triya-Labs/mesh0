@@ -150,6 +150,8 @@ export interface GlobalMeshSettings {
   growth_rate: number
   capture_curvature: boolean
   curvature_normal_angle: number
+  /** automatic curvature angle: 18° linear / 36° quadratic scaled by 2^(1 − 2·fineness), with the automatic minimum size (server only, PR-20) */
+  curvature_auto?: boolean
   capture_proximity: boolean
   proximity_cells_across: number
   algorithm_2d: Algorithm2D
@@ -456,6 +458,7 @@ export const DEFAULT_GLOBAL: GlobalMeshSettings = {
   growth_rate: 1.5,
   capture_curvature: true,
   curvature_normal_angle: 36,
+  curvature_auto: true,
   capture_proximity: false,
   proximity_cells_across: 3,
   algorithm_2d: 'frontal_delaunay',

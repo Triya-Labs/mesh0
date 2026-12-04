@@ -317,9 +317,9 @@ for (const id of ['A01', 'A02', 'A03']) {
 
 /** The preset table as documented by the buttons' tooltips and docs/DECISIONS.md ("presets Mechanical / Nonlinear / CFD-grade"). */
 const PRESETS: Record<string, Record<string, unknown>> = {
-  'Mechanical': { element_type: 'tetrahedral', element_order: 2, growth_rate: 1.5, curvature_normal_angle: 36, capture_curvature: true },
-  'Nonlinear': { element_type: 'tetrahedral', element_order: 2, growth_rate: 1.5, curvature_normal_angle: 60, capture_curvature: true },
-  'CFD-grade': { element_type: 'tetrahedral', element_order: 1, growth_rate: 1.2, curvature_normal_angle: 18, capture_curvature: true },
+  'Mechanical': { element_type: 'tetrahedral', element_order: 2, growth_rate: 1.5, curvature_normal_angle: 36, curvature_auto: true, capture_curvature: true },
+  'Nonlinear': { element_type: 'tetrahedral', element_order: 2, growth_rate: 1.5, curvature_normal_angle: 60, curvature_auto: false, capture_curvature: true },
+  'CFD-grade': { element_type: 'tetrahedral', element_order: 1, growth_rate: 1.2, curvature_normal_angle: 18, curvature_auto: true, capture_curvature: true },
 }
 
 T('ui/presets/A06', async () => {

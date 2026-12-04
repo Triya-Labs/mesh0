@@ -92,7 +92,9 @@ def test_mesh_hex_and_surface(tmp_path):
     assert set(r["summary"]["element_counts"]) == {"C3D8"}  # full integration by default for subdivision hexes (F-3)
     deck = (out / "mesh.inp").read_text()
     assert "*ELEMENT, TYPE=C3D8" in deck and "TYPE=C3D8I" not in deck
-    r, _ = _mesh(tmp_path / "s", "bracket", {"global_settings": {"element_type": "surface_quad", "element_order": 1, "fineness": 0.2}})
+    # the set 36 deg angle: gmsh 4.15.2 segfaults in Blossom recombination (Frontal-Delaunay for quads) on the bracket's
+    # cylinder face 14 at 25-33 deg, which the automatic angle gives at fineness 0.2 (PR-20, reported as a finding)
+    r, _ = _mesh(tmp_path / "s", "bracket", {"global_settings": {"element_type": "surface_quad", "element_order": 1, "fineness": 0.2, "curvature_auto": False}})
     assert "S4" in r["summary"]["element_counts"]
 
 

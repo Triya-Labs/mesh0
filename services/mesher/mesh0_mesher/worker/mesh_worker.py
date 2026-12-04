@@ -16,15 +16,15 @@ from typing import Any
 
 import numpy as np
 
-from ..models import MeshSettings
+from ..models import GlobalMeshSettings, MeshSettings
 from . import intersect, ipc
 from .binary import pack
 from .elements import CCX_SUPPORTED, FAMILY, GMSH_TYPES, PYRAMID_TYPES, WEDGE_QUADS, bilinear_centre_equation, diagonal_rotation, face_centre_equation, face_keys, hash_keys, hex_formulation_warning, solver_type, split_pyramids_centre, split_pyramids_quadratic, to_abaqus, unsupported_types
 from .geometry_io import init_gmsh, load_geometry, model_bbox
 from .inp_writer import renamed, write_inp
-from .quality import compute_metrics, evaluate_gates, gate_masks, gate_summary, node_checks, summarize, worst_elements
+from .quality import compute_metrics, evaluate_gates, gate_masks, gate_summary, node_checks, summarize, viewer_values, worst_elements
 from .scoped_controls import resolve_scoped_controls
-from .sizing import PROXIMITY_PARALLEL, _face_normal, algorithm_3d_for, apply_global, build_fields, find_proximity, layer_heights, proximity_floor_notes, proximity_limit, resolve_sizes, runs_deterministic, size_floor, threads_for
+from .sizing import PROXIMITY_PARALLEL, _face_normal, algorithm_3d_for, apply_global, build_fields, find_proximity, layer_heights, proximity_floor_notes, PRISM_CURVATURE_LOG, PRISM_DETERMINISTIC_LOG, for_prism_layers, proximity_limit, resolve_sizes, runs_deterministic, size_floor, threads_for
 
 EXPORTS = {"inp": "mesh.inp", "msh": "mesh.msh", "vtk": "mesh.vtk", "unv": "mesh.unv", "bdf": "mesh.bdf"}
 
@@ -838,15 +838,20 @@ def _purge_unused_gmsh_nodes() -> int:
 
     all_nodes = np.asarray(gmsh.model.mesh.getNodes()[0], dtype=np.int64)
     used_parts = [np.asarray(nd, dtype=np.int64) for _, _, ndl in [gmsh.model.mesh.getElements()] for nd in ndl]
-    used = np.unique(np.concatenate(used_parts)) if used_parts else np.zeros(0, dtype=np.int64)
-    unused = np.setdiff1d(all_nodes, used)
+    # a mask indexed by node tag instead of np.unique / setdiff1d / isin: those sorted and hashed 10-20 M tags and took
+    # ~19 s of a 105 s F03 x0.15 job (PR-20 profiling); the mask is linear and gives the same sets
+    top = max([int(all_nodes.max()) if len(all_nodes) else 0] + [int(p.max()) for p in used_parts if len(p)])
+    used = np.zeros(top + 1, dtype=bool)
+    for part in used_parts:
+        used[part] = True
+    unused = np.unique(all_nodes[~used[all_nodes]])
     if not len(unused):
         return 0
     nodes, elements = [], []
     for d, t in gmsh.model.getEntities():
         nt, xyz, par = gmsh.model.mesh.getNodes(d, t, includeBoundary=False, returnParametricCoord=True)
         nt = np.asarray(nt, dtype=np.int64)
-        keep = np.isin(nt, used)
+        keep = used[nt]
         xyz = np.asarray(xyz, dtype=float).reshape(-1, 3)[keep]
         par = np.asarray(par, dtype=float)
         par = par.reshape(len(nt), -1)[keep] if d in (1, 2) and len(nt) and len(par) == len(nt) * d else np.zeros((0, 0))
@@ -1026,6 +1031,11 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
             plan, fallbacks = _plan_inflation(settings, diag, hmin0, warnings)
             if fallbacks:
                 settings = with_graded(settings, fallbacks)
+            if plan:  # face-scoped controls that cover a whole body extrude too (main() handled body-scoped ones)
+                layered = for_prism_layers(settings, force=True)
+                if layered is not settings:
+                    _log_prism_settings(settings.global_settings, layered.global_settings)
+                    settings, gs = layered, layered.global_settings
 
     sizes = apply_global(gs, diag, want_volume, settings, compounds=len(compounds), mesh_source=notes.get("source_kind") == "mesh")
     if compounds and gs.element_order == 2:
@@ -1034,7 +1044,8 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     if gs.quad_recombine_surface and want_volume:
         warnings.append("Quad surface recombination is ignored for volume meshes: it would create pyramid elements that CalculiX cannot read.")
     face_tags, edge_tags, vol_tags, vertex_tags = _entity_sets()
-    ipc.log(f"Global size: max {sizes['hmax']:.4g}, min {sizes['hmin']:.4g} (model diagonal {diag:.4g})")
+    ipc.log(f"Global size: max {sizes['hmax']:.4g}, min {sizes['hmin']:.4g} (model diagonal {diag:.4g})"
+            + (f", curvature angle {sizes['curvature_angle']:.3g} deg{' (auto)' if gs.curvature_auto else ''}" if sizes.get("curvature_angle") else ""))
     if sizes["floor"] is not None and abs(sizes["hmin"] - sizes["floor"]) <= sizes["floor"] * 1e-9:
         ipc.log(f"Minimum size raised to the small-feature threshold {sizes['floor']:.4g}: features below it are not resolved")
     if sizes["effective_min"] < sizes["hmin"]:
@@ -1264,7 +1275,7 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         type_meta.append({"gmsh_type": b["gmsh_type"], "ccx": b["ccx"], "count": int(len(b["tags"])), "corners": int(b["corners"]),
                           "nodes_per_element": int(b["nodes"]), "offset": int(b["offset"]), "buffer": name, "dim": b["dim"]})
     for k, a in arrays.items():
-        buffers[f"q_{k}"] = np.nan_to_num(a, nan=0.0, posinf=1e6, neginf=-1e6).astype(np.float32)
+        buffers[f"q_{k}"] = viewer_values(k, a)  # same bins as the summary histogram; NaN stays NaN (F-35)
     # gate status as a colour-by value: 1 pass, 0.5 warn, 0 fail (higher is better)
     buffers["q_gate"] = np.choose(gate_status, [1.0, 0.5, 0.0]).astype(np.float32)
     buffers["elemBody"] = elem_body
@@ -1296,6 +1307,13 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     ipc.result(summary=summary, seconds=round(wall, 3))
 
 
+def _log_prism_settings(before: GlobalMeshSettings, after: GlobalMeshSettings) -> None:
+    if after.deterministic and not before.deterministic:
+        ipc.log(PRISM_DETERMINISTIC_LOG)
+    if before.curvature_auto and not after.curvature_auto:
+        ipc.log(PRISM_CURVATURE_LOG.format(angle=after.curvature_normal_angle))
+
+
 def main(job_dir: str) -> None:
     import gmsh
 
@@ -1312,6 +1330,12 @@ def main(job_dir: str) -> None:
     # mesh with inflation layers (the retry has no layers on any body, PR-11 / D7), for an HXT volume failure (HXT is
     # fastest but strict) or for nodes with non-finite coordinates (M1-N1). Without layers, a deterministic run would
     # give the same result again, so it is not retried.
+    # prism layers mesh deterministically (one thread, Delaunay; M2-N3) with the set curvature angle (sizing.for_prism_layers).
+    # The retry policy below is unchanged (the layer-removal retry still applies)
+    layered = for_prism_layers(settings)
+    if layered is not settings:
+        _log_prism_settings(settings.global_settings, layered.global_settings)
+        settings = layered
     current = settings
     retries: list[str] = []
     drop_layers = False
