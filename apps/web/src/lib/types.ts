@@ -164,6 +164,8 @@ export interface GlobalMeshSettings {
   /** min size = max(min size, defeaturing threshold); local controls may still go below it */
   size_floor_from_defeature?: boolean
   quad_recombine_surface: boolean
+  /** reproducible meshing (parity, audits): one thread for 1D/2D/3D and Delaunay for 3D tets (F-37, D6) */
+  deterministic?: boolean
 }
 
 export interface SizingControl {
@@ -317,6 +319,14 @@ export interface MeshSummary {
   metered_credits?: number
   /** sha256 of the source file + healing settings the mesh was made from */
   geometry_hash?: string | null
+  /** what the mesher actually ran with (parity metadata, F-37 / D6); absent on older meshes */
+  deterministic?: boolean | null
+  threads_used?: number | null
+  /** gmsh 3D algorithm of the attempt that succeeded (null for surface meshes) */
+  algorithm_3d_used?: string | null
+  gmsh_version?: string | null
+  /** reason of the (at most one) automatic retry */
+  retries?: string[]
 }
 
 export interface GeometryState {
@@ -365,7 +375,22 @@ export interface Project {
   mesh_ids: string[]
   credits_spent: number
   tags: string[]
+  /** display state saved with the project (absent on projects made before it existed) */
+  display?: ProjectDisplay
 }
+
+/** Colour and opacity of one body, saved with the project. Never part of MeshSettings, so a colour change never marks a
+ * mesh out of date. The body is found again by its fingerprint after a re-heal or a replace (lib/bodyStyles.ts). */
+export interface SavedBodyStyle {
+  entity: EntityRef
+  color: string | null
+  opacity: number
+  /** scale_applied of the geometry the fingerprint was taken on (it follows unit changes) */
+  scale?: number | null
+}
+
+/** Per-project display state that persists across reloads. Hidden bodies stay session-only on purpose. */
+export interface ProjectDisplay { body_styles: SavedBodyStyle[] }
 
 export interface LedgerEntry {
   id: string
@@ -443,6 +468,7 @@ export const DEFAULT_GLOBAL: GlobalMeshSettings = {
   threads: 4,
   extend_size_from_boundary: true,
   size_floor_from_defeature: true,
+  deterministic: false,
   quad_recombine_surface: false,
 }
 

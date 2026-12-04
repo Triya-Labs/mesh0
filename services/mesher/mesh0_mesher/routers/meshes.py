@@ -47,7 +47,7 @@ def _topology(pid: str) -> dict[str, Any]:
 def _clamp_threads(ms: MeshSettings) -> int:
     """Threads are capped to what the host can deliver BEFORE the job (and its bill) is created."""
     ms.global_settings.threads = max(1, min(ms.global_settings.threads, settings.max_threads))
-    return ms.global_settings.threads
+    return 1 if ms.global_settings.deterministic else ms.global_settings.threads  # deterministic mode meshes on one thread
 
 
 def _payload(p, ms: MeshSettings, out_dir: Path, mode: str, name: str) -> dict[str, Any]:
@@ -141,7 +141,8 @@ def create_mesh(pid: str, body: MeshRequest) -> Job:
                 quality=s["quality"], gates=s.get("gates"), dof=s.get("dof", 0), worst_elements=s["worst_elements"], wall_seconds=j.wall_seconds, cpu_cores=j.cpu_cores,
                 cost_credits=credits, exports=s["exports"], warnings=s.get("warnings", []), bbox=s.get("bbox", []),
                 skin_triangles=s.get("skin_triangles", 0), mesh_seconds=s.get("mesh_seconds", 0.0), metered_credits=metered,
-                geometry_hash=ghash,
+                geometry_hash=ghash, deterministic=s.get("deterministic"), threads_used=s.get("threads_used"),
+                algorithm_3d_used=s.get("algorithm_3d_used"), gmsh_version=s.get("gmsh_version"), retries=s.get("retries", []),
             )
             store.save_mesh_summary(summary)
             store.update_project(pid, lambda proj: proj.mesh_ids.append(mid))

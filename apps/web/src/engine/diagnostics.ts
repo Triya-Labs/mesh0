@@ -6,6 +6,7 @@ const DIMS: Record<string, 0 | 1 | 2 | 3> = { point: 0, curve: 1, surface: 2, vo
 const ENTITY = /\b(point|curve|surface|volume)s?\s+(\d+)\b/gi
 const FACET = /^\s*Facet:\s*\[[^\]]*\]\s*#(\d+)/
 const POINT = /intersects? at point\s*\(\s*([-+0-9.eE]+)\s*,\s*([-+0-9.eE]+)\s*,\s*([-+0-9.eE]+)\s*\)/
+const SELF = /^Self-intersection: surface (\d+) and surface (\d+) at \(\s*([-+0-9.eE]+),\s*([-+0-9.eE]+),\s*([-+0-9.eE]+)\s*\)/
 const MESHING = /Meshing (curve|surface|volume) (\d+)\b/
 const PHASE = /^(Done meshing|Meshing) ([123])D\b/
 const FAILURE = /invalid boundary mesh|unable to recover|could not recover|no elements in|PLC Error|intersect|overlapping|self-intersect|degenerate|mesh failed|meshing failed|impossible to mesh|failed to mesh/i
@@ -39,7 +40,7 @@ const HINTS: Record<DiagnosticCategory, string> = {
 
 function category(text: string, phase: number): DiagnosticCategory {
   const t = text.toLowerCase()
-  if (t.includes('no elements in')) return 'empty_volume'
+  if (t.includes('no elements in') || t.includes('is not closed')) return 'empty_volume'
   if (t.includes('unable to recover') || t.includes('could not recover') || t.includes('boundary recovery')) return 'boundary_recovery'
   if (t.includes('plc error') || t.includes('intersect') || t.includes('invalid boundary mesh') || t.includes('overlapping')) return 'intersection'
   if (t.includes('degenerate')) return 'slivers'
@@ -70,6 +71,15 @@ export function diagnose(error: string | null, log: Pick<JobLogLine, 'level' | '
     if (m && (level === 'info' || level === 'debug')) { current = [DIMS[m[1].toLowerCase()], Number(m[2])]; continue }
     m = FACET.exec(text)
     if (m) { add(2, Number(m[1])); continue }
+    m = SELF.exec(text)
+    if (m) {
+      // the faces of crossing triangles found by engine/intersect.ts after a failed volume mesh
+      add(2, Number(m[1]))
+      add(2, Number(m[2]))
+      if (point === null) point = [Number(m[3]), Number(m[4]), Number(m[5])]
+      failures.push(text)
+      continue
+    }
     m = POINT.exec(text)
     if (m && point === null) point = [Number(m[1]), Number(m[2]), Number(m[3])]
     if ((level === 'error' || level === 'warning' || text.startsWith('PLC Error')) && FAILURE.test(text)) {

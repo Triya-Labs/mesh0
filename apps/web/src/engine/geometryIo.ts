@@ -297,9 +297,10 @@ export function loadGeometry(gmsh: Gmsh, path: string, healing: HealingSettings,
       notes.interference = detectInterference(gmsh, entities(gmsh, 3).map(([, t]) => t), healing, notes.warnings)
     }
     const groups = nvol > 0 ? activeGroups(healing) : []
-    if (healing.remove_duplicates && !groups.length) {
-      // (removeAllDuplicates fragments everything, which would share faces across groups; each group's own fragment
-      // removes the duplicates within it)
+    if (healing.remove_duplicates && healing.enabled && healing.conformal_assembly && !groups.length) {
+      // removeAllDuplicates fragments everything: it would share faces across groups (each group's own fragment removes
+      // the duplicates within it), share faces with conformal assembly off (F-14) and change the topology with healing
+      // off (F-15)
       gmsh.model.occ.removeAllDuplicates()
       gmsh.model.occ.synchronize()
     }

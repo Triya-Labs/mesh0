@@ -1,4 +1,4 @@
-/** 2B: inflation layers (A06, A04, A01 prism_body from PR-03), regions of influence (A01) and body suppression (C04).
+/** 2B: inflation layers (A06, A04, A01 prism_body from PR-03, B02/B03/B05/D01 prism_body from PR-11), regions of influence (A01) and body suppression (C04).
  *
  * Inflation oracle: element runs along a ray from the inflated face into the body (probe.py ray): the number of leading
  * prism runs is the layer count and the first run's length is the first-layer thickness (10 % tolerance, the ray is
@@ -156,6 +156,48 @@ test('inflation/A01/prism_body', { timeout: 30 * 60_000 }, async () => {
     })
   })
 })
+
+// PR-11 (C-5): body prism layers on the parts where lane 3C's sweep failed with a PLC error (B02, B03, B05) or inverted
+// elements (D01). Recipe: rootcause/capability.md appendix 4 (body scope, 5 × 0.2 mm, growth 1.2, default order); B03
+// uses lane 3C's run (3 layers, 0.05 mm first). Pass: the job meshes with all layers (prism count a whole multiple of
+// the layer count, no layer warning), or meshes without prisms and warns why the layers were left out (local thickness
+// cap: "graded near-wall refinement was used instead", or the no-layers retry: "inflation layers removed"); either way
+// the deck has only CalculiX types, positive Jacobians (no inverted element) and no free node. A PLC failure, a
+// timeout or layers that disappear without a warning fail the row.
+const LAYER_WARNING = /graded near-wall refinement was used instead|inflation layers removed/i
+for (const [id, o] of [
+  ['B02', { first: 0.2, growth: 1.2, layers: 5 }],
+  ['B03', { first: 0.05, growth: 1.2, layers: 3 }],
+  ['B05', { first: 0.2, growth: 1.2, layers: 5 }],
+  ['D01', { first: 0.2, growth: 1.2, layers: 5 }],
+] as const) {
+  test(`inflation/${id}/prism_body`, { timeout: 30 * 60_000 }, async () => {
+    await eachMode(async (d) => {
+      const g = await geometry(d, id)
+      const expected = { recipe: { scope: 'body', ...o }, outcome: 'all layers (prisms = k × layers, no layer warning) or no prisms with a warning naming why', deck: 'CalculiX types only, positive Jacobians, no free nodes', fail: 'PLC error, timeout or a silent skip' }
+      await row('inflation', id, 'prism_body', d, 'mesh.inflation.prism', async (): Promise<Outcome> => {
+        if (!g.ok) return blocked(g, expected)
+        const s = await defaults(d, g)
+        s.inflation_controls = [inflation('body', [ref(g, 'body')], { ...o, method: 'prism_layers' })]
+        const m = await meshFiles(d, g, 'prism_body', s, { msh: false })
+        if (!m.mesh) return { status: m.job.status === 'timeout' ? 'timeout' : 'fail', expected, actual: { status: m.job.status, error: m.error }, notes: `no mesh: ${m.error}` }
+        const prisms = Object.entries(m.mesh.element_counts).filter(([t]) => /^C3D(6|15)$/.test(t)).reduce((a, [, n]) => a + n, 0)
+        const why = m.mesh.warnings.filter((w) => LAYER_WARNING.test(w))
+        const vd = await validateDeck(m.inp!, { mesh_only: true }, ['syntax', 'node_count_per_type', 'ccx_element_types', 'winding_positive_jacobian', 'free_nodes'])
+        const withLayers = prisms > 0 && prisms % o.layers === 0 && why.length === 0
+        const withoutLayers = prisms === 0 && why.length > 0
+        const ok = (withLayers || withoutLayers) && vd.ok
+        const outcome = withLayers ? 'all layers' : withoutLayers ? 'layers left out with a warning' : prisms ? 'partial layers' : 'layers silently skipped'
+        return {
+          status: ok ? 'pass' : 'fail', expected,
+          actual: { outcome, prisms, deck_types: m.mesh.element_counts, layer_warnings: why, retries: (m.mesh as { retries?: string[] }).retries ?? [], deck_failed: vd.failed.map((c) => ({ name: c.name, actual: c.actual })) },
+          metrics: { elements: m.mesh.num_elements, prisms, seconds_mesh: r4(m.seconds) },
+          notes: ok ? outcome : [outcome, !vd.ok && `deck checks failed: ${vd.failed.map((c) => c.name).join(', ')}`].filter(Boolean).join('; '),
+        }
+      })
+    })
+  })
+}
 
 // ---- regions of influence ------------------------------------------------------------------------------
 

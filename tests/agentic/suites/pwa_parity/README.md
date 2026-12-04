@@ -10,6 +10,7 @@ Type-check: `apps/web/node_modules/.bin/tsc -p tests/agentic/suites/pwa_parity`.
 | `offline.test.ts` | `offline service worker`, `offline <case>`, `offline reload …` | `offline/service-worker/pwa-offline`, `offline/<case>/pwa-preview-online`, `offline/<case>/pwa-offline`, `offline/reload/pwa-offline` |
 | `perf.test.ts` | `perf F03`, `perf F04`, `perf largest within budget` | `perf/<G>/<rung>/<mode>`, `perf/largest/<mode>` |
 | `remap.test.ts` | `remap E01` … `remap E04` | `remap/<E>/<mode>`, `remap-parity/<E>/pwa` |
+| `determinism.test.ts` | `determinism B05`, `determinism C02`, `determinism D01-step`, `determinism F03` | `determinism/<case>/server` (three deterministic server runs: same counts and verdict) |
 
 A *case* is one file of the corpus: `A02`, or `A01-step` / `A01-brep`, `D01-iges`, `D05-stl_leaky`, `F05-zero_byte`,
 `E01-v1` … for geometries with several files.

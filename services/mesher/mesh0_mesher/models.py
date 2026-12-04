@@ -10,7 +10,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 def new_id(prefix: str) -> str:
@@ -229,6 +229,9 @@ class GlobalMeshSettings(BaseModel):
     # not resolve features below the defeaturing threshold (explicit local controls still go below it)
     size_floor_from_defeature: bool = True
     quad_recombine_surface: bool = False  # recombine surface triangles into quads (for surface meshes / hex)
+    # reproducible meshing (parity checks, audits): one thread for 1D/2D/3D and Delaunay for 3D tets, so the same
+    # input gives the same mesh on every run. Off by default: HXT on `threads` threads is faster (F-37, D6)
+    deterministic: bool = False
 
 
 class SizingControl(BaseModel):
@@ -247,7 +250,8 @@ class SizingControl(BaseModel):
     # set when a geometry change left references that could not be matched (kept in `unresolved`, see remap.py)
     outdated: bool = False
     unresolved: list[EntityRef] = []
-    # id of a named selection whose entities replace `entities` when a job is sent (frontend, lib/scopedControls.ts)
+    # id of a named selection whose current entities replace `entities` in every job (resolved by the engines:
+    # worker/scoped_controls.py, apps/web/src/engine/scopedControls.ts); a deleted set leaves the last entities
     named_selection: str | None = None
 
 
@@ -265,7 +269,8 @@ class InflationControl(BaseModel):
     method: Literal["prism_layers", "graded_refinement"] = "prism_layers"
     outdated: bool = False
     unresolved: list[EntityRef] = []
-    # id of a named selection whose entities replace `entities` when a job is sent (frontend, lib/scopedControls.ts)
+    # id of a named selection whose current entities replace `entities` in every job (resolved by the engines:
+    # worker/scoped_controls.py, apps/web/src/engine/scopedControls.ts); a deleted set leaves the last entities
     named_selection: str | None = None
 
 
@@ -417,6 +422,12 @@ class MeshSummary(BaseModel):
     metered_credits: float = 0.0  # before the per-job minimum
     # sha256 of the source file + healing settings the mesh was made from (see remap.geometry_hash)
     geometry_hash: str | None = None
+    # what the mesher actually ran with (optional, so older summaries still load): parity metadata (F-37, D6)
+    deterministic: bool | None = None
+    threads_used: int | None = None
+    algorithm_3d_used: str | None = None  # gmsh 3D algorithm of the attempt that succeeded (None for surface meshes)
+    gmsh_version: str | None = None
+    retries: list[str] = []  # reason of the (at most one) automatic retry
 
 
 # --------------------------------------------------------------------------------------
@@ -456,6 +467,28 @@ class MappingReport(BaseModel):
     items: list[MappingItem] = []
 
 
+class BodyStyle(BaseModel):
+    """Display colour and opacity of one body, saved with the project (never part of MeshSettings, so a colour change
+    never marks a mesh out of date). The body is found again by its fingerprint after a re-heal or replace."""
+    entity: EntityRef
+    color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    opacity: float = Field(default=1.0, ge=0.0, le=1.0)
+    # scale_applied of the geometry the fingerprint was taken on (it follows unit changes)
+    scale: float | None = None
+
+    @field_validator("entity")
+    @classmethod
+    def _body(cls, v: EntityRef) -> EntityRef:
+        if v.dim != 3:
+            raise ValueError("body_styles: entity must be a body reference")
+        return v
+
+
+class ProjectDisplay(BaseModel):
+    """Per-project display state that persists across reloads. Hidden bodies stay session-only on purpose."""
+    body_styles: list[BodyStyle] = []
+
+
 class Project(BaseModel):
     id: str = Field(default_factory=lambda: new_id("prj"))
     name: str
@@ -467,12 +500,14 @@ class Project(BaseModel):
     mesh_ids: list[str] = []
     credits_spent: float = 0.0
     tags: list[str] = []
+    display: ProjectDisplay = ProjectDisplay()
 
 
 class ProjectUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     description: str | None = Field(default=None, max_length=2000)
     tags: list[str] | None = None
+    display: ProjectDisplay | None = None
 
 
 class ProjectCreate(BaseModel):

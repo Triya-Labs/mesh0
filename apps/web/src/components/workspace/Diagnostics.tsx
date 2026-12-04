@@ -49,6 +49,9 @@ export function locate(d: JobDiagnostics) {
   if (bb) s.focus(bb)
 }
 
+/** The "Refine the failing faces" retry sizes the named faces at the global size divided by this. */
+const LOCAL_SIZE_DIVISOR = 10
+
 type Retry = { key: string; label: string; detail: string; disabled?: boolean; run: () => Promise<void> | void }
 
 function retries(d: JobDiagnostics): Retry[] {
@@ -73,14 +76,19 @@ function retries(d: JobDiagnostics): Retry[] {
       await useWorkspace.getState().generateMesh()
     },
   }
-  const frac = Math.min(0.1, h.small_feature_fraction * 2.5)
-  const defeature: Retry = {
-    key: 'defeature', label: 'Raise the defeature threshold', disabled: frac <= h.small_feature_fraction,
-    detail: `Small-feature threshold ${(h.small_feature_fraction * 100).toFixed(2)}% → ${(frac * 100).toFixed(2)}% of the diagonal; rebuilds the geometry, then meshes`,
+  // D2: no "Raise the defeature threshold" retry. It only raised the size floor (nothing is removed from the geometry)
+  // and turned working meshes into failures (F-28, B04). Intersections and overlapping facets get a finer local size
+  // on the named faces instead, so the faces that clash are resolved by smaller triangles.
+  const fine = size ? Number((size / LOCAL_SIZE_DIVISOR).toPrecision(3)) : null
+  const local: Retry = {
+    key: 'local_size', label: 'Refine the failing faces', disabled: !faces.length || !fine,
+    detail: faces.length ? `Add a face sizing control at ${fine ?? '?'} on ${faces.length} face${faces.length > 1 ? 's' : ''}` : 'No failing faces were named',
     run: async () => {
-      const next = { ...h, small_feature_fraction: frac }
-      regenerateAfterNextGeometry()
-      await s.reprocess(next)
+      s.setSelectionMode('face')
+      s.setSelected(faces)
+      const id = s.addSizing('face')
+      s.updateSizing(id, { name: 'Refine failing faces', element_size: fine!, growth_rate: 1.2 })
+      await useWorkspace.getState().generateMesh()
     },
   }
   const allOn = h.enabled && h.fix_degenerated && h.fix_small_edges && h.fix_small_faces && h.sew_faces && h.make_solids
@@ -97,16 +105,16 @@ function retries(d: JobDiagnostics): Retry[] {
   }
   // the most likely fix first
   const order: Record<JobDiagnostics['category'], string[]> = {
-    intersection: ['algo', 'coarsen', 'defeature', 'heal'],
-    boundary_recovery: ['algo', 'coarsen', 'heal', 'defeature'],
-    empty_volume: ['heal', 'defeature', 'algo', 'coarsen'],
-    slivers: ['algo', 'coarsen', 'defeature', 'heal'],
-    surface: ['coarsen', 'defeature', 'heal', 'algo'],
-    curve: ['defeature', 'heal', 'coarsen', 'algo'],
-    volume: ['algo', 'heal', 'coarsen', 'defeature'],
-    other: ['algo', 'heal', 'defeature', 'coarsen'],
+    intersection: ['algo', 'local', 'coarsen', 'heal'],
+    boundary_recovery: ['algo', 'coarsen', 'heal'],
+    empty_volume: ['heal', 'algo', 'coarsen'],
+    slivers: ['algo', 'coarsen', 'heal'],
+    surface: ['coarsen', 'heal', 'algo'],
+    curve: ['heal', 'coarsen', 'algo'],
+    volume: ['algo', 'heal', 'coarsen'],
+    other: ['algo', 'heal', 'coarsen'],
   }
-  const groups: Record<string, Retry[]> = { algo: algos, coarsen: [coarsen], defeature: [defeature], heal: [heal] }
+  const groups: Record<string, Retry[]> = { algo: algos, local: [local], coarsen: [coarsen], heal: [heal] }
   return order[d.category].flatMap((k) => groups[k])
 }
 

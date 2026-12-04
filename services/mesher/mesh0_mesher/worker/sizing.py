@@ -44,11 +44,28 @@ def size_floor(gs: GlobalMeshSettings, diag: float, settings: MeshSettings | Non
     return settings.healing.small_feature_fraction * diag
 
 
+def threads_for(gs: GlobalMeshSettings) -> int:
+    """Threads gmsh meshes with: one in deterministic mode (gmsh's parallel 1D/2D/HXT meshers are not reproducible, F-37)."""
+    return 1 if gs.deterministic else gs.threads
+
+
+def algorithm_3d_for(gs: GlobalMeshSettings) -> str:
+    """3D algorithm gmsh meshes with: hex subdivision always uses Delaunay, and so does deterministic mode (D6)."""
+    return "delaunay" if gs.deterministic or gs.element_type == "hexahedral" else gs.algorithm_3d
+
+
+def runs_deterministic(gs: GlobalMeshSettings) -> bool:
+    """Whether the mesh is reproducible run to run: deterministic mode, or one thread without HXT (the PWA always meshes
+    this way, see apps/web/src/local/browserMesh.ts). Reported as MeshSummary.deterministic."""
+    return gs.deterministic or (threads_for(gs) == 1 and algorithm_3d_for(gs) != "hxt")
+
+
 def apply_global(gs: GlobalMeshSettings, diag: float, want_volume: bool, settings: MeshSettings | None = None,
                  compounds: int = 0, mesh_source: bool = False) -> dict[str, Any]:
     """mesh_source: the geometry is a triangle mesh (STL, ...). Curvature sizing is off there: every facet crease of a
     discrete face reads as curvature and drives the size to the floor (F-38)."""
     hmax, hmin = resolve_sizes(gs, diag)
+    hmin_free = hmin  # before the floor: proximity sizes for gaps at least as wide as the floor go down to it (D1)
     floor = size_floor(gs, diag, settings)
     if floor is not None:
         hmin = max(hmin, min(floor, hmax))
@@ -69,7 +86,7 @@ def apply_global(gs: GlobalMeshSettings, diag: float, want_volume: bool, setting
     # growth rate: gmsh smooths the size field with this ratio between neighbouring nodes
     o("Mesh.SmoothRatio", max(1.05, gs.growth_rate))
     o("Mesh.Algorithm", ALGO_2D[gs.algorithm_2d])
-    o("Mesh.Algorithm3D", ALGO_3D[gs.algorithm_3d])
+    o("Mesh.Algorithm3D", ALGO_3D[algorithm_3d_for(gs)])
     o("Mesh.Optimize", 1 if gs.optimize else 0)
     o("Mesh.OptimizeNetgen", 1 if gs.optimize_netgen else 0)
     o("Mesh.OptimizeThreshold", gs.optimize_threshold)
@@ -80,11 +97,12 @@ def apply_global(gs: GlobalMeshSettings, diag: float, want_volume: bool, setting
     o("Mesh.HighOrderOptimize", HO_OPT[gs.high_order_optimize] if gs.element_order == 2 else 0)
     o("Mesh.HighOrderThresholdMin", 0.1)
     o("Mesh.HighOrderThresholdMax", 2.0)
-    o("General.NumThreads", gs.threads)
-    o("Mesh.MaxNumThreads1D", gs.threads)
+    threads = threads_for(gs)
+    o("General.NumThreads", threads)
+    o("Mesh.MaxNumThreads1D", threads)
     # the multithreaded 2D mesher races on compounds (F-18, worker segfault on B05): one 2D thread while any exist
-    o("Mesh.MaxNumThreads2D", 1 if compounds else gs.threads)
-    o("Mesh.MaxNumThreads3D", gs.threads)
+    o("Mesh.MaxNumThreads2D", 1 if compounds else threads)
+    o("Mesh.MaxNumThreads3D", threads)
     # gmsh classifies a compound's mesh back onto the original faces (CompoundClassify=1); curved mid-side nodes are
     # then placed on the original faces, which inverts the elements that straddle a dissolved edge (B05 tangent pair:
     # 394 of 11 690 quadratic tets) and sends the high-order optimiser into a stall or an abort (F-19, F-42). While
@@ -114,7 +132,7 @@ def apply_global(gs: GlobalMeshSettings, diag: float, want_volume: bool, setting
             o("Mesh.Algorithm", 8)
     # NOTE: quad_recombine_surface is ignored for volume meshes: quads on the boundary force Delaunay to
     # insert pyramids, which CalculiX cannot read (the worker reports this in its warnings).
-    return {"hmax": hmax, "hmin": hmin, "effective_min": effective_min, "floor": floor}
+    return {"hmax": hmax, "hmin": hmin, "effective_min": effective_min, "floor": floor, "hmin_free": hmin_free}
 
 
 def _blend_distance(h_local: float, h_far: float, growth: float, explicit: float | None) -> float:
@@ -198,26 +216,61 @@ def proximity_limit(gs: GlobalMeshSettings, hmax: float) -> float:
 PROXIMITY_BUCKET = 1.25  # faces whose target sizes differ by less than this ratio share one size field
 
 
-def proximity_groups(proximity: list[tuple[int, int, float]], face_tags: set[int], hmax: float, hmin: float,
-                     cells_across: int) -> list[tuple[list[int], float, float]]:
-    """Group proximity faces into (faces, size, gap) for one Distance + Threshold field each.
+def proximity_sizes(proximity: list[tuple[int, int, float]], face_tags: set[int], hmax: float, hmin: float,
+                    cells_across: int, floor: float | None = None,
+                    hmin_free: float | None = None) -> dict[int, tuple[float, float, bool]]:
+    """Target size of each proximity face: {face: (size, gap, limited)} for its narrowest pair.
 
-    Each face takes gap / cells_across of its narrowest pair (never below hmin); faces whose sizes fall in the same
-    PROXIMITY_BUCKET band share a field with the band's smallest size and widest gap, which keeps the field count
-    small for parts with hundreds of pairs."""
-    best: dict[int, tuple[float, float]] = {}
+    A gap at least as wide as the size floor is a real wall or slot, not a small feature: its size is
+    gap / cells_across down to the unfloored minimum hmin_free (D1, F-22), and build_fields lowers Mesh.MeshSizeMin to
+    it like an explicit control. A gap narrower than the floor stays floored at hmin; limited marks the faces that get
+    fewer than cells_across elements across because of that. Faces whose size reaches hmax need no field."""
+    best: dict[int, tuple[float, float, bool]] = {}
     for a, b, gap in proximity:
         if a not in face_tags or b not in face_tags:
             continue
-        size = max(gap / cells_across, hmin)
+        want = gap / cells_across
+        free = hmin_free is not None and (floor is None or gap >= floor)
+        lo = hmin_free if free and hmin_free is not None else hmin
+        size = max(want, lo)
         if size >= hmax:
             continue
+        limited = want < lo * (1 - 1e-9)
         for f in (a, b):
             if f not in best or size < best[f][0]:
-                best[f] = (size, gap)
+                best[f] = (size, gap, limited)
+    return best
+
+
+def proximity_floor_notes(proximity: list[tuple[int, int, float]], face_tags: set[int], sizes: dict[str, Any],
+                          cells_across: int) -> list[str]:
+    """Log lines for the size floor's effect on proximity: faces it limits, and the lowered minimum size."""
+    best = proximity_sizes(proximity, face_tags, sizes["hmax"], sizes["hmin"], cells_across, sizes.get("floor"),
+                           sizes.get("hmin_free"))
+    out: list[str] = []
+    limited = [(gap / size) for size, gap, lim in best.values() if lim]
+    if limited:
+        out.append(f"Proximity limited by the size floor to {min(limited):.2g} cells across on {len(limited)} face(s)")
+    smallest = min((v[0] for v in best.values()), default=None)
+    if smallest is not None and smallest < sizes["effective_min"] * (1 - 1e-9):
+        out.append(f"Minimum size lowered to {smallest:.4g} so that proximity refinement is honoured")
+    return out
+
+
+def proximity_groups(proximity: list[tuple[int, int, float]], face_tags: set[int], hmax: float, hmin: float,
+                     cells_across: int, floor: float | None = None,
+                     hmin_free: float | None = None) -> list[tuple[list[int], float, float]]:
+    """Group proximity faces into (faces, size, gap) for one Distance + Threshold field each.
+
+    Each face takes its proximity_sizes target; faces whose sizes fall in the same PROXIMITY_BUCKET band share a field
+    with the band's smallest size and widest gap, which keeps the field count small for parts with hundreds of pairs."""
+    best = proximity_sizes(proximity, face_tags, hmax, hmin, cells_across, floor, hmin_free)
+    if not best:
+        return []
+    base = min(hmin, min(v[0] for v in best.values()))  # bands as before when no size goes below hmin
     bands: dict[int, list[int]] = {}
-    for f, (size, _) in best.items():
-        bands.setdefault(math.floor(math.log(size / hmin) / math.log(PROXIMITY_BUCKET) + 1e-9), []).append(f)
+    for f, (size, _, _) in best.items():
+        bands.setdefault(math.floor(math.log(size / base) / math.log(PROXIMITY_BUCKET) + 1e-9), []).append(f)
     out = []
     for k in sorted(bands):
         faces = sorted(bands[k])
@@ -227,11 +280,13 @@ def proximity_groups(proximity: list[tuple[int, int, float]], face_tags: set[int
 
 def build_fields(settings: MeshSettings, hmax: float, hmin: float, face_tags: set[int], edge_tags: set[int],
                  vol_tags: set[int], vertex_tags: set[int], log=print, volume_map: dict[int, list[int]] | None = None,
-                 proximity: list[tuple[int, int, float]] | None = None) -> list[str]:
+                 proximity: list[tuple[int, int, float]] | None = None, floor: float | None = None,
+                 hmin_free: float | None = None) -> list[str]:
     """Create Distance/Threshold/Box/Ball/Constant fields for all local controls. Returns notes.
 
     volume_map maps original body tags to the volumes that replaced them (prism layers + core).
-    proximity holds the face pairs of find_proximity (used when capture_proximity is on)."""
+    proximity holds the face pairs of find_proximity (used when capture_proximity is on); floor and hmin_free (from
+    apply_global) let proximity sizes of gaps at least as wide as the size floor go below it (proximity_sizes)."""
     notes: list[str] = []
     volume_map = volume_map or {}
     field = gmsh.model.mesh.field
@@ -336,7 +391,13 @@ def build_fields(settings: MeshSettings, hmax: float, hmin: float, face_tags: se
 
     gs = settings.global_settings
     if gs.capture_proximity and proximity:
-        for faces, size, gap in proximity_groups(proximity, face_tags, hmax, hmin, gs.proximity_cells_across):
+        groups = proximity_groups(proximity, face_tags, hmax, hmin, gs.proximity_cells_across, floor, hmin_free)
+        if groups:
+            # gmsh clamps every size field value to Mesh.MeshSizeMin: lower it like apply_global does for explicit controls
+            smallest = min(g[1] for g in groups)
+            if smallest < gmsh.option.getNumber("Mesh.MeshSizeMin"):
+                gmsh.option.setNumber("Mesh.MeshSizeMin", smallest)
+        for faces, size, gap in groups:
             d = field.add("Distance")
             field.setNumbers(d, "SurfacesList", faces)
             field.setNumber(d, "Sampling", 100)
