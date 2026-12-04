@@ -16,6 +16,28 @@ ALGO_3D = {"delaunay": 1, "frontal": 4, "hxt": 10}
 HO_OPT = {"none": 0, "optimization": 1, "elastic_optimization": 2, "elastic": 3, "fast_curving": 4}  # gmsh: 2 = elastic+optimization, 3 = elastic
 
 
+CURVATURE_BASE_ANGLE = {1: 18.0, 2: 36.0}  # degrees at the default fineness 0.5: linear elements need finer facets (F-25)
+CURVATURE_ANGLE_RANGE = (3.0, 90.0)
+
+
+def fineness_factor(gs: GlobalMeshSettings) -> float:
+    """Scale of the automatic curvature angle and minimum size with fineness (F-32): 2^(1 - 2 fineness), so x2 at
+    fineness 0, x1 at the 0.5 default and x0.5 at 1. Manual sizing has no fineness and gets 1."""
+    if not gs.curvature_auto or gs.size_mode == "manual" and gs.max_size:
+        return 1.0
+    f = min(1.0, max(0.0, gs.fineness))
+    return 2.0 ** (1.0 - 2.0 * f)
+
+
+def curvature_angle(gs: GlobalMeshSettings) -> float:
+    """Curvature normal angle gmsh meshes with: with curvature_auto, 18 deg (linear) or 36 deg (quadratic) times the
+    fineness factor, clamped to 3-90 deg (F-25, F-32); otherwise the user's curvature_normal_angle."""
+    if not gs.curvature_auto:
+        return float(gs.curvature_normal_angle)
+    lo, hi = CURVATURE_ANGLE_RANGE
+    return min(hi, max(lo, CURVATURE_BASE_ANGLE[gs.element_order] * fineness_factor(gs)))
+
+
 def resolve_sizes(gs: GlobalMeshSettings, diag: float) -> tuple[float, float]:
     """Effective (max, min) element size in model units."""
     if gs.size_mode == "manual" and gs.max_size:
@@ -25,7 +47,9 @@ def resolve_sizes(gs: GlobalMeshSettings, diag: float) -> tuple[float, float]:
         # fineness 0 -> 8% of the diagonal, 1 -> 1.2% (log interpolation feels linear to users)
         f = min(1.0, max(0.0, gs.fineness))
         hmax = diag * math.exp(math.log(0.08) + f * (math.log(0.012) - math.log(0.08)))
-        hmin = hmax / 20  # Ansys: min size factor 0.01 x element size; /20 keeps curvature refinement bounded
+        # Ansys: min size factor 0.01 x element size; /20 keeps curvature refinement bounded. With curvature_auto the
+        # minimum follows the curvature angle's fineness factor, so fine meshes can resolve tighter radii (F-32).
+        hmin = hmax / 20 * fineness_factor(gs)
     hmin = max(min(hmin, hmax), diag * 1e-6)
     return hmax, hmin
 
@@ -47,6 +71,25 @@ def size_floor(gs: GlobalMeshSettings, diag: float, settings: MeshSettings | Non
 def threads_for(gs: GlobalMeshSettings) -> int:
     """Threads gmsh meshes with: one in deterministic mode (gmsh's parallel 1D/2D/HXT meshers are not reproducible, F-37)."""
     return 1 if gs.deterministic else gs.threads
+
+
+def prism_layers_requested(settings: MeshSettings) -> bool:
+    """Whether the job grows prism inflation layers: a tet volume mesh with an enabled prism_layers control on entities."""
+    gs = settings.global_settings
+    return gs.element_type == "tetrahedral" and any(
+        c.enabled and c.method == "prism_layers" and (c.entities or c.named_selection) for c in settings.inflation_controls)
+
+
+PRISM_DETERMINISTIC_LOG = "prism layers: meshing single-threaded for a reproducible layer stack"
+
+
+def with_prism_determinism(settings: MeshSettings) -> MeshSettings:
+    """Prism layers mesh deterministically (one thread, Delaunay, M2-N3): HXT on several threads gave an intermittent
+    negative-Jacobian prism stack (A01 prism_body, F-37). The copy is what threads_used / algorithm_3d_used report."""
+    gs = settings.global_settings
+    if gs.deterministic or not prism_layers_requested(settings):
+        return settings
+    return settings.model_copy(update={"global_settings": gs.model_copy(update={"deterministic": True})})
 
 
 def algorithm_3d_for(gs: GlobalMeshSettings) -> str:
@@ -78,9 +121,10 @@ def apply_global(gs: GlobalMeshSettings, diag: float, want_volume: bool, setting
     o("Mesh.MeshSizeFactor", 1.0)
     o("Mesh.MeshSizeExtendFromBoundary", 1 if gs.extend_size_from_boundary else 0)
     o("Mesh.MeshSizeFromPoints", 1)
+    angle = curvature_angle(gs)
     if gs.capture_curvature and not mesh_source:
-        o("Mesh.MeshSizeFromCurvature", max(4, int(round(360.0 / gs.curvature_normal_angle))))
-        o("Mesh.MinimumElementsPerTwoPi", max(4, int(round(360.0 / gs.curvature_normal_angle))))
+        o("Mesh.MeshSizeFromCurvature", max(4, int(round(360.0 / angle))))
+        o("Mesh.MinimumElementsPerTwoPi", max(4, int(round(360.0 / angle))))
     else:
         o("Mesh.MeshSizeFromCurvature", 0)
     # growth rate: gmsh smooths the size field with this ratio between neighbouring nodes
@@ -132,7 +176,8 @@ def apply_global(gs: GlobalMeshSettings, diag: float, want_volume: bool, setting
             o("Mesh.Algorithm", 8)
     # NOTE: quad_recombine_surface is ignored for volume meshes: quads on the boundary force Delaunay to
     # insert pyramids, which CalculiX cannot read (the worker reports this in its warnings).
-    return {"hmax": hmax, "hmin": hmin, "effective_min": effective_min, "floor": floor, "hmin_free": hmin_free}
+    return {"hmax": hmax, "hmin": hmin, "effective_min": effective_min, "floor": floor, "hmin_free": hmin_free,
+            "curvature_angle": angle if gs.capture_curvature and not mesh_source else None}
 
 
 def _blend_distance(h_local: float, h_far: float, growth: float, explicit: float | None) -> float:

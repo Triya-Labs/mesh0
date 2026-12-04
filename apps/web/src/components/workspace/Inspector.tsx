@@ -16,12 +16,27 @@ import { selectionTotals } from '../../lib/scopedControls'
 import { InterfacesSection, MeasurePanel } from './Interfaces'
 import { GATE_METRIC, VERDICT_LABEL, VERDICT_TONE } from '../../lib/gates'
 
+/** Settings saved without curvature_auto keep an angle other than the old 36° default (models._curvature_auto_default). */
+const curvatureAuto = (gs: GlobalMeshSettings) => gs.curvature_auto ?? gs.curvature_normal_angle === 36
+
+/** Mirror of services/mesher sizing.fineness_factor: 2^(1 − 2·fineness) with the automatic curvature angle, else 1. */
+function finenessFactor(gs: GlobalMeshSettings): number {
+  if (!curvatureAuto(gs) || (gs.size_mode === 'manual' && gs.max_size)) return 1
+  return 2 ** (1 - 2 * Math.min(1, Math.max(0, gs.fineness)))
+}
+
+/** Mirror of services/mesher sizing.curvature_angle: the angle the server meshes with. */
+function effectiveCurvatureAngle(gs: GlobalMeshSettings): number {
+  if (!curvatureAuto(gs)) return gs.curvature_normal_angle
+  return Math.min(90, Math.max(3, (gs.element_order === 1 ? 18 : 36) * finenessFactor(gs)))
+}
+
 /** Mirror of services/mesher sizing.resolve_sizes so the UI quotes the sizes the backend will use. */
 export function effectiveSizes(gs: GlobalMeshSettings, diag: number, smallFeatureFraction?: number): { max: number; min: number } {
   let max: number, min: number
   if (gs.size_mode === 'manual' && gs.max_size) { max = gs.max_size; min = gs.min_size ?? gs.max_size / 10 } else {
     max = diag * Math.exp(Math.log(0.08) + gs.fineness * (Math.log(0.012) - Math.log(0.08)))
-    min = max / 20
+    min = (max / 20) * finenessFactor(gs)
   }
   // small-feature size floor (sizing.apply_global): min = max(min, threshold), never above max
   if (smallFeatureFraction !== undefined && gs.size_floor_from_defeature !== false) min = Math.max(min, Math.min(smallFeatureFraction * diag, max))
@@ -490,10 +505,12 @@ function GlobalPanel() {
   const floorOn = gs.size_floor_from_defeature !== false
   const floorSize = smallFeatureFraction * diag
   const autoMin = effectiveSizes({ ...gs, size_mode: 'auto' }, diag, smallFeatureFraction).min
+  const curvAuto = curvatureAuto(gs)
+  const curvAngle = effectiveCurvatureAngle(gs)
   const presets: { label: string; title: string; p: Partial<GlobalMeshSettings> }[] = [
-    { label: 'Mechanical', title: 'Ansys Mechanical-like: quadratic tets, growth 1.5, curvature 36°', p: { element_type: 'tetrahedral', element_order: 2, growth_rate: 1.5, curvature_normal_angle: 36, capture_curvature: true } },
-    { label: 'Nonlinear', title: 'Nonlinear / contact: quadratic tets, growth 1.5, curvature 60°', p: { element_type: 'tetrahedral', element_order: 2, growth_rate: 1.5, curvature_normal_angle: 60, capture_curvature: true } },
-    { label: 'CFD-grade', title: 'Fine surface capture: linear tets, growth 1.2, curvature 18°', p: { element_type: 'tetrahedral', element_order: 1, growth_rate: 1.2, curvature_normal_angle: 18, capture_curvature: true } },
+    { label: 'Mechanical', title: 'Ansys Mechanical-like: quadratic tets, growth 1.5, automatic curvature angle (36° at medium fineness)', p: { element_type: 'tetrahedral', element_order: 2, growth_rate: 1.5, curvature_normal_angle: 36, curvature_auto: true, capture_curvature: true } },
+    { label: 'Nonlinear', title: 'Nonlinear / contact: quadratic tets, growth 1.5, fixed curvature angle 60°', p: { element_type: 'tetrahedral', element_order: 2, growth_rate: 1.5, curvature_normal_angle: 60, curvature_auto: false, capture_curvature: true } },
+    { label: 'CFD-grade', title: 'Fine surface capture: linear tets, growth 1.2, automatic curvature angle (18° at medium fineness)', p: { element_type: 'tetrahedral', element_order: 1, growth_rate: 1.2, curvature_normal_angle: 18, curvature_auto: true, capture_curvature: true } },
   ]
   return (
     <div className="flex flex-col">
@@ -530,7 +547,14 @@ function GlobalPanel() {
         )}
         <Field label="Growth rate" hint="Ratio between adjacent element sizes when transitioning from fine to coarse regions (Ansys: 1.2 CFD, 1.5 nonlinear, 1.85 Mechanical fast transition)" inline><NumberField value={gs.growth_rate} onChange={(v) => updateGlobal({ growth_rate: v })} step={0.05} min={1.05} max={3} width="w-28" /></Field>
         <Toggle checked={gs.capture_curvature} onChange={(v) => updateGlobal({ capture_curvature: v })} label="Capture curvature" hint="Refine elements on curved faces so that each element spans at most the normal angle" />
-        {gs.capture_curvature && <Field label="Curvature normal angle" hint={`${Math.round(360 / gs.curvature_normal_angle)} elements per full circle`} inline><NumberField value={gs.curvature_normal_angle} onChange={(v) => updateGlobal({ curvature_normal_angle: v })} unit="°" step={1} min={3} max={90} width="w-28" /></Field>}
+        {gs.capture_curvature && (
+          <Field label="Curvature normal angle" hint={`${Math.round(360 / curvAngle)} elements per full circle${curvAuto ? ` · Auto: ${gs.element_order === 1 ? 18 : 36}° for ${gs.element_order === 1 ? 'linear' : 'quadratic'} elements at medium fineness, finer with the fineness slider (the minimum size follows)` : ''}`} inline>
+            <div className="flex items-center gap-2">
+              <label className="flex items-center gap-1 text-[11.5px] text-fg-3" title="Derive the angle from element order and fineness"><input type="checkbox" aria-label="Automatic curvature angle" checked={curvAuto} onChange={(e) => updateGlobal(e.target.checked ? { curvature_auto: true } : { curvature_auto: false, curvature_normal_angle: Number(curvAngle.toPrecision(3)) })} />Auto</label>
+              {curvAuto ? <span className="w-28 text-right tabular-nums text-fg-2" aria-label="Curvature normal angle (automatic)">{Number(curvAngle.toPrecision(3))}°</span> : <NumberField value={gs.curvature_normal_angle} onChange={(v) => updateGlobal({ curvature_normal_angle: v })} unit="°" step={1} min={3} max={90} width="w-28" />}
+            </div>
+          </Field>
+        )}
         <Toggle checked={gs.capture_proximity} onChange={(v) => updateGlobal({ capture_proximity: v })} label="Capture proximity" hint="Refine narrow gaps between faces of the same body: thin walls and slots" />
         {gs.capture_proximity && <Field label="Cells across gap" hint="Elements through thin walls and across slots (floored at the minimum size)" inline><NumberField value={gs.proximity_cells_across} onChange={(v) => updateGlobal({ proximity_cells_across: Math.round(v) })} step={1} min={1} max={10} width="w-28" /></Field>}
         <Toggle checked={gs.extend_size_from_boundary} onChange={(v) => updateGlobal({ extend_size_from_boundary: v })} label="Extend sizes from boundary" hint="Interior element size grows from the surface mesh size (recommended)" />
@@ -938,7 +962,7 @@ function MeshPanel({ id }: { id: string }) {
             <span className="chip">{gs.element_order === 2 ? 'Quadratic' : 'Linear'}</span>
             <span className="chip">{gs.size_mode === 'auto' ? `Fineness ${Math.round(gs.fineness * 100)}%` : `max ${fmtNum(gs.max_size ?? 0)}`}</span>
             <span className="chip">{gs.algorithm_3d.toUpperCase()}</span>
-            {gs.capture_curvature && <span className="chip">Curvature {gs.curvature_normal_angle}°</span>}
+            {gs.capture_curvature && <span className="chip">Curvature {Number(effectiveCurvatureAngle(gs).toPrecision(3))}°{curvatureAuto(gs) ? ' (auto)' : ''}</span>}
             {gs.capture_proximity && <span className="chip">Proximity {gs.proximity_cells_across} across</span>}
             {m.settings.sizing_controls.length > 0 && <span className="chip">{m.settings.sizing_controls.length} sizing</span>}
             {m.settings.inflation_controls.length > 0 && <span className="chip">{m.settings.inflation_controls.length} inflation</span>}

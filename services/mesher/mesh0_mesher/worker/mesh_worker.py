@@ -24,7 +24,7 @@ from .geometry_io import init_gmsh, load_geometry, model_bbox
 from .inp_writer import renamed, write_inp
 from .quality import compute_metrics, evaluate_gates, gate_masks, gate_summary, node_checks, summarize, worst_elements
 from .scoped_controls import resolve_scoped_controls
-from .sizing import PROXIMITY_PARALLEL, _face_normal, algorithm_3d_for, apply_global, build_fields, find_proximity, layer_heights, proximity_floor_notes, proximity_limit, resolve_sizes, runs_deterministic, size_floor, threads_for
+from .sizing import PROXIMITY_PARALLEL, _face_normal, algorithm_3d_for, apply_global, build_fields, find_proximity, layer_heights, proximity_floor_notes, PRISM_DETERMINISTIC_LOG, proximity_limit, resolve_sizes, runs_deterministic, size_floor, threads_for, with_prism_determinism
 
 EXPORTS = {"inp": "mesh.inp", "msh": "mesh.msh", "vtk": "mesh.vtk", "unv": "mesh.unv", "bdf": "mesh.bdf"}
 
@@ -1034,7 +1034,8 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     if gs.quad_recombine_surface and want_volume:
         warnings.append("Quad surface recombination is ignored for volume meshes: it would create pyramid elements that CalculiX cannot read.")
     face_tags, edge_tags, vol_tags, vertex_tags = _entity_sets()
-    ipc.log(f"Global size: max {sizes['hmax']:.4g}, min {sizes['hmin']:.4g} (model diagonal {diag:.4g})")
+    ipc.log(f"Global size: max {sizes['hmax']:.4g}, min {sizes['hmin']:.4g} (model diagonal {diag:.4g})"
+            + (f", curvature angle {sizes['curvature_angle']:.3g} deg{' (auto)' if gs.curvature_auto else ''}" if sizes.get("curvature_angle") else ""))
     if sizes["floor"] is not None and abs(sizes["hmin"] - sizes["floor"]) <= sizes["floor"] * 1e-9:
         ipc.log(f"Minimum size raised to the small-feature threshold {sizes['floor']:.4g}: features below it are not resolved")
     if sizes["effective_min"] < sizes["hmin"]:
@@ -1312,6 +1313,12 @@ def main(job_dir: str) -> None:
     # mesh with inflation layers (the retry has no layers on any body, PR-11 / D7), for an HXT volume failure (HXT is
     # fastest but strict) or for nodes with non-finite coordinates (M1-N1). Without layers, a deterministic run would
     # give the same result again, so it is not retried.
+    # prism layers mesh deterministically (one thread, Delaunay): HXT on several threads gave an intermittent
+    # negative-Jacobian layer stack (M2-N3). The retry policy below is unchanged (the layer-removal retry still applies)
+    prism_det = with_prism_determinism(settings)
+    if prism_det is not settings:
+        ipc.log(PRISM_DETERMINISTIC_LOG)
+        settings = prism_det
     current = settings
     retries: list[str] = []
     drop_layers = False

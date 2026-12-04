@@ -10,7 +10,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 def new_id(prefix: str) -> str:
@@ -214,6 +214,10 @@ class GlobalMeshSettings(BaseModel):
     growth_rate: float = Field(default=1.5, ge=1.05, le=3.0)
     capture_curvature: bool = True
     curvature_normal_angle: float = Field(default=36.0, ge=3, le=90)  # Ansys "fine" span angle; CFD uses 18  # degrees; elements per 2pi = 360/angle
+    # automatic curvature angle (F-25, F-32): 18 deg linear / 36 deg quadratic, scaled by 2^(1 - 2 fineness) together with
+    # the automatic minimum size (worker/sizing.curvature_angle). Off: curvature_normal_angle as set. Settings saved
+    # before this field existed keep a non-default angle they chose (see _curvature_auto_default)
+    curvature_auto: bool = True
     capture_proximity: bool = False  # refine narrow gaps between faces of the same body (wall thickness, slots)
     proximity_cells_across: int = Field(default=3, ge=1, le=10)  # elements across a narrow gap
     algorithm_2d: Algorithm2D = "frontal_delaunay"
@@ -232,6 +236,15 @@ class GlobalMeshSettings(BaseModel):
     # reproducible meshing (parity checks, audits): one thread for 1D/2D/3D and Delaunay for 3D tets, so the same
     # input gives the same mesh on every run. Off by default: HXT on `threads` threads is faster (F-37, D6)
     deterministic: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def _curvature_auto_default(cls, data: Any) -> Any:
+        # settings without the field (saved projects, API clients, the frozen PWA): an angle other than the old 36 deg
+        # default was chosen on purpose, so it stays in force
+        if isinstance(data, dict) and "curvature_auto" not in data and data.get("curvature_normal_angle", 36.0) != 36.0:
+            return {**data, "curvature_auto": False}
+        return data
 
 
 class SizingControl(BaseModel):
