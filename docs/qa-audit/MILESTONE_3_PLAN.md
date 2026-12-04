@@ -46,7 +46,7 @@ Dropped as won't-fix (WASM-only): M1-N5, M2-N1, F03 ×0.15/pwa, proximity/B01/pw
 | remap.test.ts | `<label>: identical to remap.py`; geometry hash matches the service (+ one guarded assertion) |
 | units.test.ts | `units: <label> - identical to the Python worker` |
 
-Exact skipped/passing counts are measured on the prep branch and go in its PR body.
+Measured with the gate in place (scratch run at `a2251b8`): `npm test` 248 tests, **195 pass, 53 skipped, 0 fail** (4.9 min, down from 5.5).
 
 ### 1.2 F-35 (histogram vs isolation) — still present on the server
 
