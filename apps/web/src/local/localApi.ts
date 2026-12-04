@@ -7,7 +7,7 @@ import { bodyNames, geometryHash, remapSettings } from '../engine/remap.ts'
 import { healingWithDefaults, withDefaults } from '../engine/settings.ts'
 import type { Api, BackendMode, Health } from '../lib/api'
 import { ApiError } from '../lib/apiError'
-import type { Account, GeometryState, GeometryTopology, HealingSettings, Job, LedgerEntry, Measurement, MeshSettings, MeshSummary, Project, Sample } from '../lib/types'
+import type { Account, GeometryState, GeometryTopology, HealingSettings, Job, LedgerEntry, Measurement, MeshSettings, MeshSummary, Project, ProjectDisplay, Sample } from '../lib/types'
 import { db, update, upsert } from './db'
 import { jobLockName, manager, newId, utcnow } from './jobs'
 import { browserMeshSettings } from './browserMesh'
@@ -55,9 +55,21 @@ async function updateProject(pid: string, mutate: (p: Project) => void): Promise
   return update<Project>(K.project(pid), (p) => { mutate(p); p.updated_at = utcnow() })
 }
 
+/** Twin of the service's ProjectDisplay validation (models.py): #rrggbb colours, opacity in [0, 1], body references only. */
+function projectDisplay(d: ProjectDisplay): ProjectDisplay {
+  const body_styles = (d.body_styles ?? []).map((e) => {
+    if (!e?.entity || !Number.isInteger(e.entity.tag) || e.entity.dim !== 3) throw new ApiError(422, 'body_styles: entity must be a body reference')
+    if (e.color != null && !/^#[0-9a-fA-F]{6}$/.test(e.color)) throw new ApiError(422, `body_styles: invalid colour '${e.color}'`)
+    const opacity = e.opacity ?? 1
+    if (!(typeof opacity === 'number' && opacity >= 0 && opacity <= 1)) throw new ApiError(422, 'body_styles: opacity must be between 0 and 1')
+    return { entity: { dim: 3 as const, tag: e.entity.tag, fingerprint: e.entity.fingerprint ?? null }, color: e.color ?? null, opacity, scale: e.scale ?? null }
+  })
+  return { body_styles }
+}
+
 function blankProject(name: string, description = ''): Project {
   const now = utcnow()
-  return { id: newId('prj'), name, description, created_at: now, updated_at: now, geometry: null, mesh_settings: withDefaults(), mesh_ids: [], credits_spent: 0, tags: [] }
+  return { id: newId('prj'), name, description, created_at: now, updated_at: now, geometry: null, mesh_settings: withDefaults(), mesh_ids: [], credits_spent: 0, tags: [], display: { body_styles: [] } }
 }
 
 async function getAccount(): Promise<Pick<Account, 'name' | 'plan' | 'balance_credits' | 'ledger'>> {
@@ -214,6 +226,7 @@ export const localApi: Api = {
       if (body.name != null) p.name = body.name.trim()
       if (body.description != null) p.description = body.description.trim()
       if (body.tags != null) p.tags = body.tags
+      if (body.display != null) p.display = projectDisplay(body.display) // replaced as a whole, validated as the service does
     }))!
   },
   deleteProject: async (id) => {

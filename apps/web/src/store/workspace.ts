@@ -10,10 +10,11 @@ import { togglePicked } from '../lib/nodes'
 import { entitiesBox, type Projection, type StandardView } from '../lib/views'
 import { expandSelection, invertSelection, selectOther, type ExpandKind } from '../lib/selectionTools'
 import { bodiesOf, resolveScopedControls } from '../lib/scopedControls'
+import { restoreBodyStyles, saveBodyStyles, type BodyStyle } from '../lib/bodyStyles'
 import {
   DEFAULT_SETTINGS, uid,
   type EntityRef, type Estimate, type GeometryTopology, type GlobalMeshSettings, type HealingSettings, type InflationControl, type Job, type MappingReport,
-  type MeshSettings, type MeshSummary, type NamedSelection, type SplitOperation, type PricingRates, type Account, type Project, type RefinementRegion, type SizingControl,
+  type MeshSettings, type MeshSummary, type NamedSelection, type SplitOperation, type PricingRates, type Account, type Project, type ProjectDisplay, type RefinementRegion, type SizingControl,
 } from '../lib/types'
 
 /** 'node' picks mesh nodes (only with a mesh open); the others pick CAD entities */
@@ -48,14 +49,15 @@ export interface DisplayState {
   showWorst: boolean
   clip: { enabled: boolean; axis: ClipAxis; offset: number; flip: boolean; point?: number[] | null; normal?: number[] | null }
   hiddenBodies: number[]
-  /** per-body display colour (null = default) and opacity (1 = opaque); display only, never sent to the mesher */
+  /** per-body display colour (null = default) and opacity (1 = opaque); display only, never sent to the mesher. Saved
+   * with the project (Project.display.body_styles, by body fingerprint) and restored when the geometry loads. */
   bodyStyles: Record<number, BodyStyle>
   /** wireframe render mode: faces / mesh fill are not drawn (feature edges or element edges only) */
   wireframe: boolean
   projection: Projection
 }
 
-export interface BodyStyle { color: string | null; opacity: number }
+export type { BodyStyle }
 
 export interface Toast { id: string; kind: 'info' | 'success' | 'error' | 'warning'; title: string; detail?: string }
 
@@ -134,8 +136,9 @@ interface WorkspaceState {
   expandSelection(kind: ExpandKind): void
   /** every visible entity of the current mode that is not selected */
   invertSelection(): void
-  /** swap the picked entity under the cursor for the next one behind it */
-  selectOther(): void
+  /** swap the picked entity under the cursor for the next one behind it; `stack` is the pick stack to use (the context
+   * menu passes the one it saw when it opened, because moving onto the menu clears the live one) */
+  selectOther(stack?: EntityRef[]): void
   inspect(t: InspectorTarget): void
   focus(bbox: number[] | null): void
   /** frame the given entities (or the selection, or everything when there is none) */
@@ -198,6 +201,17 @@ interface WorkspaceState {
 }
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null
+/** body styles waiting to be saved (debounced: the opacity slider fires on every step) */
+let displaySave: { pid: string; display: ProjectDisplay; timer: ReturnType<typeof setTimeout> } | null = null
+function flushDisplay() {
+  if (!displaySave) return
+  const { pid, display, timer } = displaySave
+  clearTimeout(timer)
+  displaySave = null
+  void api.updateProject(pid, { display }).catch(() => undefined)
+}
+// a reload or a closed tab right after a colour change still saves it
+if (typeof window !== 'undefined') window.addEventListener('pagehide', flushDisplay)
 const estimateRevisions: Record<string, number> = {}
 
 const defaultDisplay: DisplayState = {
@@ -261,6 +275,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     // tear down previous watchers and any pending autosave of the previous project
     Object.values(get().watchers).forEach((u) => u())
     if (saveTimer) { clearTimeout(saveTimer); saveTimer = null }
+    flushDisplay() // body styles belong to the project being left; send them now
     set({
       projectId: id, project: null, topology: null, tessellation: null, geometryError: null, selected: [], hovered: null, inspector: { kind: 'project' },
       jobs: {}, activeJobId: null, watchers: {}, estimate: null, estimateStale: true, meshes: [], activeMeshId: null, meshBuffers: null,
@@ -290,6 +305,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const project = await api.project(id)
     if (get().projectId !== id) return
     const wasReady = get().project?.geometry?.status === 'ready'
+    if (displaySave?.pid === id) project.display = displaySave.display // not saved yet: keep the newer local copy
     set({ project })
     if (project.geometry?.status === 'ready' && (!wasReady || !get().topology)) await get().loadGeometry()
   },
@@ -302,7 +318,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       const [topology, buf] = await Promise.all([api.topology(id), api.tessellation(id)])
       if (get().projectId !== id) return
       const tessellation = parseM0B(buf) as Tessellation
-      set({ topology, tessellation, geometryLoading: false, estimateStale: true })
+      // saved body styles follow their bodies by fingerprint (a re-heal or replace can change the tags)
+      const bodyStyles = restoreBodyStyles(get().project?.display, topology)
+      set((s) => ({ topology, tessellation, geometryLoading: false, estimateStale: true, display: { ...s.display, bodyStyles } }))
       // operations saved but never applied (e.g. the page was reloaded before Apply) are still pending
       const ids = (l: { id: string }[] | undefined) => (l ?? []).map((o) => o.id).join()
       if (ids(get().settings.operations) !== ids(topology.operations)) set({ appliedOperations: '' })
@@ -397,8 +415,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     if (!topology || selectionMode === 'node') return
     applySelection(set, get, invertSelection(topology, selectionMode, selected, display.hiddenBodies))
   },
-  selectOther() {
-    const r = selectOther(get().pickStack, get().selected)
+  selectOther(stack) {
+    const r = selectOther(stack ?? get().pickStack, get().selected)
     if (!r) { get().toast({ kind: 'info', title: 'Nothing else under the cursor' }); return }
     applySelection(set, get, r.selected)
     set({ hovered: r.picked })
@@ -431,6 +449,13 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       else styles[tag] = next
       return { display: { ...s.display, bodyStyles: styles } }
     })
+    // persist with the project (not MeshSettings: a colour change never marks a mesh out of date)
+    const { projectId, project, topology } = get()
+    if (!projectId || !project || !topology) return
+    const display = saveBodyStyles(get().display.bodyStyles, topology, project.display)
+    set({ project: { ...project, display } })
+    if (displaySave) clearTimeout(displaySave.timer)
+    displaySave = { pid: projectId, display, timer: setTimeout(flushDisplay, 200) }
   },
   selectionBodies() {
     const { topology, selected, inspector } = get()

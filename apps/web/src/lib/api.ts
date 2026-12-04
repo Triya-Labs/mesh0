@@ -33,7 +33,7 @@ export const remoteApi = {
   projects: () => request<Project[]>('/api/projects'),
   project: (id: string) => request<Project>(`/api/projects/${id}`),
   createProject: (body: { name: string; description?: string; sample?: string | null }) => request<Project>('/api/projects', { method: 'POST', body: JSON.stringify(body) }),
-  updateProject: (id: string, body: Partial<Pick<Project, 'name' | 'description' | 'tags'>>) => request<Project>(`/api/projects/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  updateProject: (id: string, body: Partial<Pick<Project, 'name' | 'description' | 'tags' | 'display'>>) => request<Project>(`/api/projects/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   deleteProject: (id: string) => request<void>(`/api/projects/${id}`, { method: 'DELETE' }),
 
   uploadGeometry: (id: string, file: File) => {
