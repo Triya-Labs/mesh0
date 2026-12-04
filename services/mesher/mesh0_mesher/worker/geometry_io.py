@@ -165,9 +165,10 @@ def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_inter
         from .groups import active_groups, apply_groups
 
         groups = active_groups(healing) if nvol > 0 else []
-        if healing.remove_duplicates and not groups:
-            # (removeAllDuplicates fragments everything, which would share faces across groups; each group's own
-            # fragment removes the duplicates within it)
+        if healing.remove_duplicates and healing.enabled and healing.conformal_assembly and not groups:
+            # removeAllDuplicates fragments everything: it would share faces across groups (each group's own fragment
+            # removes the duplicates within it), share faces with conformal assembly off (F-14) and change the
+            # topology with healing off (F-15)
             gmsh.model.occ.removeAllDuplicates()
             gmsh.model.occ.synchronize()
         if operations:
