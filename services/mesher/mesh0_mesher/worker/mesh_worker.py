@@ -17,7 +17,7 @@ from typing import Any
 import numpy as np
 
 from ..models import MeshSettings
-from . import ipc
+from . import intersect, ipc
 from .binary import pack
 from .elements import CCX_SUPPORTED, FAMILY, GMSH_TYPES, PYRAMID_TYPES, WEDGE_QUADS, bilinear_centre_equation, diagonal_rotation, face_centre_equation, face_keys, hash_keys, hex_formulation_warning, solver_type, split_pyramids_centre, split_pyramids_quadratic, to_abaqus, unsupported_types
 from .geometry_io import init_gmsh, load_geometry, model_bbox
@@ -623,6 +623,77 @@ class NonFiniteNodesError(RuntimeError):
         self.count = count
 
 
+class NoVolumeError(RuntimeError):
+    """A solid mesh was asked of a mesh-source (STL/OBJ/OFF/PLY) import that has no closed volume (D05, D3)."""
+
+
+def no_volume_message(notes: dict[str, Any]) -> str:
+    """The refusal for a mesh source with no volume: what is wrong (open or non-manifold edges) and how to fix it."""
+    st = (notes.get("mesh_shell") or {}).get("stats") or {}
+    fmt = str(notes.get("format") or ".stl").lstrip(".").upper()
+    free, nonman = int(st.get("free_edges") or 0), int(st.get("nonmanifold_edges") or 0)
+    why = (f" ({free:,} open edge{'s' if free != 1 else ''})" if free
+           else f" ({nonman:,} non-manifold edge{'s' if nonman != 1 else ''})" if nonman else "")
+    return (f"The {fmt} surface is not closed{why}, so it has no volume to fill with solid elements. "
+            "Close the holes in the source, or mesh it as a surface.")
+
+
+def _owned_entities(volumes: list[tuple[int, int]]) -> set[tuple[int, int]]:
+    """The volumes and every face, curve and point on their boundaries."""
+    import gmsh
+
+    out = set(volumes)
+    level = list(volumes)
+    while level and level[0][0] > 0:
+        level = sorted({(d, abs(t)) for d, t in gmsh.model.getBoundary(level, combined=False, oriented=False, recursive=False)})
+        out.update(level)
+    return out
+
+
+def drop_suppressed(settings: MeshSettings, suppressed: set[tuple[int, int]], warnings: list[str]) -> MeshSettings:
+    """Take the entities of suppressed bodies (left out by settings.bodies) out of the sizing and inflation controls and
+    the named selections, with a "applies to a suppressed body" warning, so the stale-reference check and the field
+    builder do not report them as entities that no longer exist (C-8). A control left with no entity is switched off;
+    a named selection left empty is not written."""
+    if not suppressed:
+        return settings
+
+    def split(ents) -> tuple[list, int]:
+        kept = [e for e in ents if (e.dim, e.tag) not in suppressed]
+        return kept, len(ents) - len(kept)
+
+    def note(kind: str, name: str, gone: int, left: int) -> None:
+        if left:
+            warnings.append(f"{kind} '{name}' partly applies to a suppressed body: {gone} entit{'y' if gone == 1 else 'ies'} skipped.")
+        else:
+            warnings.append(f"{kind} '{name}' applies to a suppressed body; it is skipped.")
+
+    sizing = []
+    for c in settings.sizing_controls:
+        kept, gone = split(c.entities)
+        if c.enabled and gone:
+            note("Sizing", c.name, gone, len(kept))
+            c = c.model_copy(update={"entities": kept, "enabled": bool(kept)})
+        sizing.append(c)
+    inflation = []
+    for c in settings.inflation_controls:
+        kept, gone = split(c.entities)
+        if c.enabled and gone:
+            note("Inflation", c.name, gone, len(kept))
+            c = c.model_copy(update={"entities": kept, "enabled": bool(kept)})
+        inflation.append(c)
+    selections = []
+    for sel in settings.named_selections:
+        kept, gone = split(sel.entities)
+        if gone:
+            note("Named selection", sel.name, gone, len(kept))
+            if not kept:
+                continue
+            sel = sel.model_copy(update={"entities": kept})
+        selections.append(sel)
+    return settings.model_copy(update={"sizing_controls": sizing, "inflation_controls": inflation, "named_selections": selections})
+
+
 def non_finite_nodes(coords: np.ndarray) -> int:
     """Number of nodes with a NaN or infinite coordinate."""
     return int((~np.isfinite(coords).all(axis=1)).sum()) if len(coords) else 0
@@ -920,14 +991,23 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     warnings += notes.get("warnings", [])
     bbox, diag = model_bbox()
 
-    # restrict to selected bodies
+    solid = gs.element_type in ("tetrahedral", "hexahedral")
+    if solid and notes.get("source_kind") == "mesh" and not gmsh.model.getEntities(3):
+        # D05 (D3): a triangle-mesh import without a closed volume cannot give a solid deck; CAD surface models keep
+        # the warned surface fallback below
+        raise NoVolumeError(no_volume_message(notes))
+
+    # restrict to selected bodies; controls on the bodies left out are reported as suppressed, not stale (C-8)
     if settings.bodies:
         keep = set(settings.bodies)
         drop = [(3, t) for _, t in gmsh.model.getEntities(3) if t not in keep]
         if drop:
+            owned = _owned_entities(drop)
             gmsh.model.removeEntities(drop, recursive=True)
-    want_volume = gs.element_type in ("tetrahedral", "hexahedral") and bool(gmsh.model.getEntities(3))
-    if gs.element_type in ("tetrahedral", "hexahedral") and not gmsh.model.getEntities(3):
+            left = {(d, t) for d, t in gmsh.model.getEntities()}
+            settings = drop_suppressed(settings, owned - left, warnings)
+    want_volume = solid and bool(gmsh.model.getEntities(3))
+    if solid and not gmsh.model.getEntities(3):
         warnings.append("No solid body available; generating a surface mesh instead.")
 
     compounds = _apply_virtual_topology(settings, warnings)
@@ -1026,12 +1106,15 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     except Exception as e:
         # gmsh raises a plain Exception ("HXT 3D mesh failed", PLC errors); main() rebuilds gmsh and may retry
         if want_volume:
+            # name the crossing faces ourselves while the surface mesh is still in the model (F-29, M1-N3)
+            intersect.report(ipc.log)
             raise VolumeMeshError(str(e), layered=_failed_layered_bodies(replaced)) from e
         raise
     if want_volume:
         # a volume without elements is a failed volume mesh, never a surface-only "success" (F-27)
         empty = _empty_volumes()
         if empty:
+            intersect.report(ipc.log)
             raise VolumeMeshError(
                 f"Volume{'s' if len(empty) > 1 else ''} {', '.join(map(str, empty))} produced no elements "
                 "(open shell or failed boundary recovery); check the geometry for gaps.")
@@ -1259,6 +1342,9 @@ def main(job_dir: str) -> None:
             else:
                 ipc.error(f"Volume meshing failed: {e}", traceback=traceback.format_exc(), warnings=warnings)
                 sys.exit(2)
+        except NoVolumeError as e:
+            ipc.error(str(e), warnings=warnings)
+            sys.exit(2)
         except NonFiniteNodesError as e:
             if can_retry:
                 msg = f"{e.count:,} node(s) came out with non-finite coordinates; retrying once deterministically (one thread, Delaunay)."
