@@ -75,9 +75,10 @@ jobs:
       - name: Server smoke, import_healing
         if: ${{ !cancelled() }}
         run: tests/agentic/run.sh import_healing --grep "import A01 server|corrupt F05"
+      # regions/A01 is left to the nightly: its inside median sits on the 2.8 band edge under HXT threads (F-37)
       - name: Server smoke, mesh_controls
         if: ${{ !cancelled() }}
-        run: tests/agentic/run.sh mesh_controls --grep "sizing/B05|regions/A01|inflation/A01"
+        run: tests/agentic/run.sh mesh_controls --grep "sizing/B05|suppression/C04|inflation/A01"
       - name: Server smoke, quality_export
         if: ${{ !cancelled() }}
         run: tests/agentic/run.sh quality_export --grep "sweep/A01/server|failure/F01/server"
