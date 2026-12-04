@@ -6,7 +6,7 @@ import type { ExportFormat, MeshResultSummary, RawEstimate } from './mesh.ts'
 export type EngineRequest =
   | { kind: 'geometry'; filename: string; source: Uint8Array; healing: HealingSettings; operations?: SplitOperation[] }
   | { kind: 'mesh' | 'estimate'; filename: string; source: Uint8Array; settings: MeshSettings; bodyNames: Record<number, string>; meshName: string; units: string }
-  | { kind: 'export'; msh: Uint8Array; format: Exclude<ExportFormat, 'inp' | 'msh'> }
+  | { kind: 'export'; msh: Uint8Array; format: Exclude<ExportFormat, 'inp'> }
   | { kind: 'measure'; filename: string; source: Uint8Array; healing: HealingSettings; a: EntityRef; b: EntityRef; operations?: SplitOperation[] }
 
 export type EngineResult =

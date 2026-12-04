@@ -155,6 +155,35 @@ export function hexCornerScaledJacobian(corners: Int32Array, nc: number, coords:
   return out
 }
 
+// gmsh corner order (0-3 bottom, 4-7 top, counter-clockwise) -> the binary labels of Grandy's closed form (label
+// i + 2j + 4k is the corner at parametric (i, j, k))
+const HEX_BINARY = [0, 1, 3, 2, 4, 5, 7, 6] as const
+
+/** Exact volume of trilinear hexes from their 8 corners (M1-N4): the closed form of the integral of det J that Grandy
+ * 1997 ("Efficient computation of volume of hexahedral cells") gives after Davies & Salmond 1985. Exact for linear hexes
+ * and for quadratic hexes with straight mid-side nodes (all of mesh0's), so it replaces gmsh's "volume", which integrates
+ * the hex20/hex27 Jacobian numerically and dominates quality time on hex2 meshes. Row-major (E, nc >= 8) 0-based
+ * gmsh-ordered corners; signed (negative for an inverted element). Twin of quality.py hex_volume. */
+export function hexVolume(corners: Int32Array, nc: number, coords: Float64Array): Float64Array {
+  const E = nc ? corners.length / nc : 0
+  const out = new Float64Array(E)
+  const x = new Float64Array(24)
+  const d = (a: number, b: number, k: number) => x[a * 3 + k] - x[b * 3 + k]
+  // a . (b x c)
+  const triple = (ax: number, ay: number, az: number, bx: number, by: number, bz: number, cx: number, cy: number, cz: number) =>
+    ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx)
+  for (let e = 0; e < E; e++) {
+    for (let i = 0; i < 8; i++) {
+      const p = corners[e * nc + HEX_BINARY[i]] * 3
+      x[i * 3] = coords[p]; x[i * 3 + 1] = coords[p + 1]; x[i * 3 + 2] = coords[p + 2]
+    }
+    out[e] = (triple(d(7, 1, 0) + d(6, 0, 0), d(7, 1, 1) + d(6, 0, 1), d(7, 1, 2) + d(6, 0, 2), d(7, 2, 0), d(7, 2, 1), d(7, 2, 2), d(3, 0, 0), d(3, 0, 1), d(3, 0, 2))
+      + triple(d(6, 0, 0), d(6, 0, 1), d(6, 0, 2), d(7, 2, 0) + d(5, 0, 0), d(7, 2, 1) + d(5, 0, 1), d(7, 2, 2) + d(5, 0, 2), d(7, 4, 0), d(7, 4, 1), d(7, 4, 2))
+      + triple(d(7, 1, 0), d(7, 1, 1), d(7, 1, 2), d(5, 0, 0), d(5, 0, 1), d(5, 0, 2), d(7, 4, 0) + d(3, 0, 0), d(7, 4, 1) + d(3, 0, 1), d(7, 4, 2) + d(3, 0, 2))) / 12
+  }
+  return out
+}
+
 /** Per-element arrays in global (block) order. */
 export function computeMetrics(gmsh: Gmsh, blocks: TypeBlock[], order: number, coords: Float64Array): { arrays: MetricArrays; warnings: string[] } {
   const warnings: string[] = []
@@ -163,7 +192,8 @@ export function computeMetrics(gmsh: Gmsh, blocks: TypeBlock[], order: number, c
     const tags = blk.tags
     const n = tags.length
     const nanArr = () => new Float64Array(n).fill(NaN)
-    const measure = safe(gmsh, tags, 'volume')
+    // hexes: exact corner formula (M1-N4, D8); every other type keeps gmsh's measure
+    const measure = FAMILY_Q[blk.gmshType] === 'hex' ? hexVolume(blk.corners, blk.nc, coords) : safe(gmsh, tags, 'volume')
     const eq = ansysElementQuality(blk.gmshType, blk.corners, blk.nc, coords, measure)
     const sicn = safe(gmsh, tags, 'minSICN')
     const emin = safe(gmsh, tags, 'minEdge')

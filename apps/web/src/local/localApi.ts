@@ -321,9 +321,11 @@ export const localApi: Api = {
       if (status !== 'succeeded' || result?.kind !== 'mesh') return
       if (!(await db.get('docs', K.project(id)))) return // project deleted meanwhile
       const s = { ...result.summary, warnings: [...warnings, ...result.summary.warnings] }
-      await db.put('blobs', K.meshFile(id, mid, 'mesh.m0b'), result.buffer)
+      // Blobs, not ArrayBuffers: Chromium stores a Blob out of line, but refuses an ArrayBuffer value over 127 MiB, which
+      // the viewer buffer passes near 1.9 M elements (F-41). Readers accept both (meshes stored before PR-15).
+      await db.put('blobs', K.meshFile(id, mid, M0B), new Blob([result.buffer]))
       await db.put('blobs', K.meshFile(id, mid, EXPORTS.inp), result.inp)
-      if (result.msh) await db.put('blobs', K.meshFile(id, mid, EXPORTS.msh), result.msh.buffer)
+      if (result.msh) await db.put('blobs', K.meshFile(id, mid, MSH_MASTER), new Blob([result.msh as BlobPart]))
       const summary: MeshSummary = {
         id: mid, project_id: id, name: meshName, created_at: utcnow(), settings,
         num_nodes: s.num_nodes, num_elements: s.num_elements, element_counts: s.element_counts, per_body: s.per_body, quality: s.quality, gates: s.gates, dof: s.dof,
@@ -358,8 +360,9 @@ export const localApi: Api = {
     await updateProject(id, (p) => { p.mesh_ids = p.mesh_ids.filter((m) => m !== mid) })
   },
   meshBuffer: async (id, mid, onProgress) => {
-    const b = await db.get<ArrayBuffer>('blobs', K.meshFile(id, mid, 'mesh.m0b'))
-    if (!b) throw new ApiError(404, 'Mesh buffer not found')
+    const stored = await db.get<Blob | ArrayBuffer>('blobs', K.meshFile(id, mid, M0B))
+    if (!stored) throw new ApiError(404, 'Mesh buffer not found')
+    const b = await bytesOf(stored)
     onProgress?.(b.byteLength, b.byteLength)
     return b
   },
@@ -402,21 +405,46 @@ export const localApi: Api = {
   },
 }
 
-/** The stored export, or a derived one (vtk/unv/bdf come from the binary .msh master on first request and are cached). */
+const M0B = 'mesh.m0b'
+/** The binary .msh written by gmsh-wasm: internal only (its MSH 4.1 header records the wasm32 sizeof(size_t) = 4, which
+ * 64-bit gmsh refuses), and the source of every derived download, the user's .msh included (F-24/F-31). */
+const MSH_MASTER = 'master.msh'
+/** Downloads made from the master on first request, then cached under their own names. */
+const DERIVED = new Set(['msh', 'vtk', 'unv', 'bdf'])
+
+/** A stored value as bytes: Blobs since PR-15, ArrayBuffers before. */
+export async function bytesOf(v: Blob | ArrayBuffer): Promise<ArrayBuffer> {
+  return v instanceof Blob ? v.arrayBuffer() : v
+}
+
+/** Meshes stored before PR-15 keep the binary master under the user's `.msh` name: move it to the internal key, so the
+ * download is re-encoded like a new mesh's. */
+async function migrateLegacyMaster(pid: string, mid: string): Promise<void> {
+  if (await db.get('blobs', K.meshFile(pid, mid, MSH_MASTER))) return
+  const legacy = await db.get<Blob | ArrayBuffer>('blobs', K.meshFile(pid, mid, EXPORTS.msh))
+  if (!legacy) return
+  await db.put('blobs', K.meshFile(pid, mid, MSH_MASTER), legacy instanceof Blob ? legacy : new Blob([legacy]))
+  await db.del('blobs', K.meshFile(pid, mid, EXPORTS.msh))
+}
+
+/** The stored export, or a derived one (msh/vtk/unv/bdf come from the binary .msh master on first request and are
+ * cached; the .msh download is ASCII MSH 4.1, readable by 64-bit gmsh). */
 async function exportBlob(pid: string, mid: string, fmt: string): Promise<Blob> {
   if (!(fmt in EXPORTS)) throw new ApiError(400, `Unknown format ${fmt}. Available: ${Object.keys(EXPORTS).join(', ')}`)
   const key = K.meshFile(pid, mid, EXPORTS[fmt as keyof typeof EXPORTS])
+  if (DERIVED.has(fmt)) await migrateLegacyMaster(pid, mid)
   const cached = await db.get<Blob | ArrayBuffer>('blobs', key)
   if (cached) return cached instanceof Blob ? cached : new Blob([cached])
-  if (fmt !== 'vtk' && fmt !== 'unv' && fmt !== 'bdf') throw new ApiError(404, 'Export not found')
-  const msh = await db.get<ArrayBuffer>('blobs', K.meshFile(pid, mid, EXPORTS.msh))
-  if (!msh) throw new ApiError(404, 'Export not found')
+  if (!DERIVED.has(fmt)) throw new ApiError(404, 'Export not found')
+  const master = await db.get<Blob | ArrayBuffer>('blobs', K.meshFile(pid, mid, MSH_MASTER))
+  if (!master) throw new ApiError(404, 'Export not found')
+  const msh = new Uint8Array(await bytesOf(master))
   // an internal job: filtered out of jobs() and dropped when it settles (success, failure or cancellation)
   const job = manager.newJob(pid, 'export' as Job['kind'], 1)
   let data: Uint8Array
   try {
     data = await new Promise<Uint8Array>((resolve, reject) => {
-      manager.start(job, { kind: 'export', msh: new Uint8Array(msh), format: fmt }, (j, result, status) => {
+      manager.start(job, { kind: 'export', msh, format: fmt as Exclude<keyof typeof EXPORTS, 'inp'> }, (j, result, status) => {
         if (status === 'succeeded' && result?.kind === 'export') resolve(result.data)
         else reject(new ApiError(500, `Export ${fmt} ${status === 'cancelled' ? 'was cancelled' : 'failed'}${j.error ? `: ${j.error}` : ''}`))
       })
