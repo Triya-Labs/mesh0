@@ -9,6 +9,7 @@ import { writeSource } from './geometry.ts'
 import { renamed, writeInp, type InpBlock } from './inpWriter.ts'
 import type { Tie } from './groups.ts'
 import { computeMetrics, evaluateGates, gateMasks, gateSummary, nodeChecks, summarize, worstElements, type MetricArrays } from './quality.ts'
+import { resolveScopedControls } from './scopedControls.ts'
 import { applyGlobal, buildFields, findProximity, layerHeights, proximityLimit, type ProximityPair, type Sizes } from './sizing.ts'
 
 export const EXPORTS = { inp: 'mesh.inp', msh: 'mesh.msh', vtk: 'mesh.vtk', unv: 'mesh.unv', bdf: 'mesh.bdf' } as const
@@ -688,7 +689,7 @@ function uniquePairs(list: [number, number][]): [number, number][] {
 // main
 // ----------------------------------------------------------------------------------------------
 function run(gmsh: Gmsh, input: MeshInput, settingsIn: MeshSettings, warnings: string[], tStart: number, emit: Emitter, checkSlivers: boolean): MeshOutput {
-  let settings = settingsIn
+  let settings = resolveScopedControls(settingsIn) // controls scoped by a named selection take that set's entities
   const gs = settings.global_settings
   gmsh.model.add('mesh')
   emit.progress(2, 'import', `Importing ${input.filename}`)

@@ -247,7 +247,8 @@ class SizingControl(BaseModel):
     # set when a geometry change left references that could not be matched (kept in `unresolved`, see remap.py)
     outdated: bool = False
     unresolved: list[EntityRef] = []
-    # id of a named selection whose entities replace `entities` when a job is sent (frontend, lib/scopedControls.ts)
+    # id of a named selection whose current entities replace `entities` in every job (resolved by the engines:
+    # worker/scoped_controls.py, apps/web/src/engine/scopedControls.ts); a deleted set leaves the last entities
     named_selection: str | None = None
 
 
@@ -265,7 +266,8 @@ class InflationControl(BaseModel):
     method: Literal["prism_layers", "graded_refinement"] = "prism_layers"
     outdated: bool = False
     unresolved: list[EntityRef] = []
-    # id of a named selection whose entities replace `entities` when a job is sent (frontend, lib/scopedControls.ts)
+    # id of a named selection whose current entities replace `entities` in every job (resolved by the engines:
+    # worker/scoped_controls.py, apps/web/src/engine/scopedControls.ts); a deleted set leaves the last entities
     named_selection: str | None = None
 
 

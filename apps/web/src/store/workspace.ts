@@ -600,7 +600,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const { projectId, settings, settingsRevision } = get()
     if (!projectId || operationsPending(get())) return
     try {
-      const job = await api.estimate(projectId, resolveScopedControls(settings))
+      const job = await api.estimate(projectId, settings)
       set({ estimateJobId: job.id })
       estimateRevisions[job.id] = settingsRevision
       get().watchJob(job)
@@ -615,7 +615,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     if (operationsPending(get())) { get().toast({ kind: 'warning', title: 'Apply the geometry operations first', detail: 'The split operations changed since the geometry was built.' }); return }
     await get().saveSettings()
     try {
-      const job = await api.createMesh(projectId, name ?? `Mesh ${meshes.length + 1}`, resolveScopedControls(settings))
+      const job = await api.createMesh(projectId, name ?? `Mesh ${meshes.length + 1}`, settings)
       set({ activeJobId: job.id })
       get().watchJob(job)
       get().setDock(true, 'log')

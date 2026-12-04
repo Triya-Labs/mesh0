@@ -22,6 +22,7 @@ from .elements import CCX_SUPPORTED, FAMILY, GMSH_TYPES, PYRAMID_TYPES, WEDGE_QU
 from .geometry_io import init_gmsh, load_geometry, model_bbox
 from .inp_writer import renamed, write_inp
 from .quality import compute_metrics, evaluate_gates, gate_masks, gate_summary, node_checks, summarize, worst_elements
+from .scoped_controls import resolve_scoped_controls
 from .sizing import apply_global, build_fields, find_proximity, layer_heights, proximity_limit
 
 EXPORTS = {"inp": "mesh.inp", "msh": "mesh.msh", "vtk": "mesh.vtk", "unv": "mesh.unv", "bdf": "mesh.bdf"}
@@ -715,6 +716,7 @@ def _split_pyramids_in_model(order: int, warnings: list[str]) -> tuple[int, list
 def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, body_names: dict[int, str], warnings: list[str], t_start: float) -> None:
     import gmsh
 
+    settings = resolve_scoped_controls(settings)  # controls scoped by a named selection take that set's entities
     gs = settings.global_settings
     gmsh.model.add("mesh")
     ipc.progress(2, "import", f"Importing {inp['filename']}")
