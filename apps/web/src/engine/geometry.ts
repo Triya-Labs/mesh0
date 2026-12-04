@@ -4,8 +4,9 @@ import type { BodyInfo, EdgeInfo, FaceInfo, Gap, GeometryTopology, HealingSettin
 import { DEFAULT_GLOBAL } from '../lib/types.ts'
 import { pack, type PackBuffer } from './binary.ts'
 import { bbox, boundary, entities, mass, uniqueAbsTags, type Emitter, type Gmsh } from './gmsh.ts'
-import { entityName, initGmsh, loadGeometry, modelBbox, type Fingerprint, type ImportNotes } from './geometryIo.ts'
+import { entityName, errorText, initGmsh, loadGeometry, modelBbox, type Fingerprint, type ImportNotes } from './geometryIo.ts'
 import { resolveSizes } from './sizing.ts'
+import { bodyContactArea, commonEdgeLength } from './groups.ts'
 
 /** Inertia tensor about the centre of mass for unit density (OCC GProp), row-major 3x3. */
 function inertia(gmsh: Gmsh, dim: number, tag: number): number[] {
@@ -52,20 +53,25 @@ export function analyzeTopology(gmsh: Gmsh, filename: string, fmt: string, heali
   const vertices: VertexInfo[] = []
   const bodyOfFace = new Map<number, number[]>()
   const isCad = notes.source_kind === 'cad'
+  // mesh sources: mass properties from the closed triangle shells (meshShell, divergence theorem; F-8)
+  const shellBodies = notes.mesh_shell?.bodies ?? new Map()
+  const shellFaces = notes.mesh_shell?.faces ?? new Map()
+  const shellEdges = notes.mesh_shell?.edges ?? new Map()
 
   for (const [i, [d, t]] of entities(gmsh, 3).entries()) {
     const ftags = uniqueAbsTags(boundary(gmsh, [[d, t]], false, false, false))
     // combined=false: shared edges would cancel out in a combined boundary of a closed shell
     const etags = uniqueAbsTags(boundary(gmsh, ftags.map((f) => [2, f]), false, false, false))
     for (const f of ftags) bodyOfFace.set(f, [...(bodyOfFace.get(f) ?? []), t])
+    const sb = shellBodies.get(t)
     bodies.push({
       tag: t,
       name: entityName(gmsh, d, t, `Body ${i + 1}`),
-      volume: isCad ? mass(gmsh, 3, t) : 0.0,
-      area: isCad ? ftags.reduce((a, f) => a + mass(gmsh, 2, f), 0) : 0.0,
+      volume: isCad ? mass(gmsh, 3, t) : (sb?.volume ?? 0.0),
+      area: isCad ? ftags.reduce((a, f) => a + mass(gmsh, 2, f), 0) : (sb?.area ?? 0.0),
       bbox: bbox(gmsh, d, t),
-      centroid: isCad ? center(gmsh, d, t) : [0, 0, 0],
-      inertia: isCad ? inertia(gmsh, d, t) : [],
+      centroid: isCad ? center(gmsh, d, t) : (sb ? [...sb.centroid] : [0, 0, 0]),
+      inertia: isCad ? inertia(gmsh, d, t) : (sb ? [...sb.inertia] : []),
       face_tags: ftags,
       edge_tags: etags,
     })
@@ -77,18 +83,18 @@ export function analyzeTopology(gmsh: Gmsh, filename: string, fmt: string, heali
     faces.push({
       tag: t,
       type: gmsh.model.getType(d, t).entityType,
-      area: isCad ? mass(gmsh, 2, t) : 0.0,
+      area: isCad ? mass(gmsh, 2, t) : (shellFaces.get(t)?.area ?? 0.0),
       body_tags: bodyOfFace.get(t) ?? [],
       edge_tags: uniqueAbsTags(boundary(gmsh, [[d, t]], false, false, false)),
       bbox: fbb,
-      centroid: isCad ? center(gmsh, d, t) : bboxCenter(fbb),
+      centroid: isCad ? center(gmsh, d, t) : (shellFaces.has(t) ? [...shellFaces.get(t)!.centroid] : bboxCenter(fbb)),
     })
   }
 
   for (const [d, t] of entities(gmsh, 1)) {
     const adj = gmsh.model.getAdjacencies(d, t)
     const ebb = bbox(gmsh, d, t)
-    edges.push({ tag: t, type: gmsh.model.getType(d, t).entityType, length: isCad ? mass(gmsh, 1, t) : 0.0, face_tags: [...adj.upward], vertex_tags: [...adj.downward],
+    edges.push({ tag: t, type: gmsh.model.getType(d, t).entityType, length: isCad ? mass(gmsh, 1, t) : (shellEdges.get(t) ?? 0.0), face_tags: [...adj.upward], vertex_tags: [...adj.downward],
       bbox: ebb, centroid: isCad ? center(gmsh, d, t) : bboxCenter(ebb) })
   }
 
@@ -127,7 +133,8 @@ export function analyzeTopology(gmsh: Gmsh, filename: string, fmt: string, heali
     }
   }
 
-  const { interfaces, gaps } = buildInterfaces(notes, faces, bodies, diag)
+  const lineWarnings: string[] = []
+  const { interfaces, gaps } = buildInterfaces(gmsh, notes, faces, bodies, diag, Math.max(healing.tolerance, 1e-7 * diag), lineWarnings)
 
   // ---- suggested sizing: identical to the automatic sizing at the default fineness ----
   const [suggMax, suggMin] = resolveSizes(DEFAULT_GLOBAL, diag)
@@ -142,7 +149,7 @@ export function analyzeTopology(gmsh: Gmsh, filename: string, fmt: string, heali
 
   const isStep = fmt === '.step' || fmt === '.stp'
   const auto = (healing.source_unit ?? 'auto') === 'auto'
-  const warningsExtra: string[] = []
+  const warningsExtra: string[] = [...lineWarnings]
   if (isStep && notes.declared_units === null && auto) {
     warningsExtra.push('No length unit declared in the file; assuming millimetres. Set the source unit in Healing & units if that is wrong.')
   } else if (!isStep && !['.iges', '.igs'].includes(fmt) && auto) {
@@ -168,8 +175,13 @@ export function analyzeTopology(gmsh: Gmsh, filename: string, fmt: string, heali
 /** Interfaces and gaps between bodies, in the tags of the final (merged / fragmented) model (twin of
  * geometry_worker.build_interfaces). Overlaps and gaps come from the checks before merging, whose bodies are found again
  * by fingerprint (volume + centre of mass). Contacts are the faces two final bodies share; an overlap region that became
- * its own body is reported with its overlap, not as two contacts. */
-export function buildInterfaces(notes: ImportNotes, faces: FaceInfo[], bodies: BodyInfo[], diag: number): { interfaces: Interface[]; gaps: Gap[] } {
+ * its own body is reported with its overlap, not as two contacts.
+ *
+ * Touching bodies that were not fragmented get the area of their coincident faces from the live gmsh model; touching
+ * bodies with no common area that meet along an edge are a line contact (non-manifold edge): no interface, one warning
+ * in `warnings`. touch is at least 1e-7 of the diagonal. */
+export function buildInterfaces(gmsh: Gmsh, notes: ImportNotes, faces: FaceInfo[], bodies: BodyInfo[], diag: number, touch = 0, warnings?: string[]): { interfaces: Interface[]; gaps: Gap[] } {
+  touch = Math.max(touch, 1e-7 * diag)
   const inter = notes.interference ?? { pairs: [], bodies: {} }
   const areaOf = new Map(faces.map((f) => [f.tag, f.area]))
   const facesOf = new Map(bodies.map((b) => [b.tag, b.face_tags]))
@@ -193,6 +205,7 @@ export function buildInterfaces(notes: ImportNotes, faces: FaceInfo[], bodies: B
   const interfaces: Interface[] = []
   const gaps: Gap[] = []
   const overlapBodies = new Set<number>()
+  const touching = new Map<string, [number, number]>()
   for (const p of inter.pairs) {
     const a = final(p.a), b = final(p.b)
     const [lo, hi] = [Math.min(a, b), Math.max(a, b)]
@@ -204,9 +217,16 @@ export function buildInterfaces(notes: ImportNotes, faces: FaceInfo[], bodies: B
     } else if (p.kind === 'gap') {
       const [pa, pb] = a <= b ? [p.point_a, p.point_b] : [p.point_b, p.point_a]
       gaps.push({ body_a: lo, body_b: hi, distance: p.distance, point_a: pa, point_b: pb })
-    } else if (!notes.fragmented) {
-      // touching bodies that were not fragmented share no faces: their meshes will not be conformal there
-      interfaces.push({ id: `contact-${lo}-${hi}`, kind: 'contact', body_a: lo, body_b: hi, face_tags: [], area: 0, volume: 0, overlap_bodies: [] })
+    } else {
+      touching.set(`${lo}-${hi}`, [lo, hi])
+      if (notes.fragmented || a === b) continue
+      // touching bodies that were not fragmented share no faces: their meshes will not be conformal there.
+      // Their coincident faces give the contact area (faces_a / faces_b are each body's own faces).
+      const c = bodyContactArea(gmsh, lo, hi, touch, diag)
+      if (c.area > 0) {
+        interfaces.push({ id: `contact-${lo}-${hi}`, kind: 'contact', body_a: lo, body_b: hi, face_tags: [...new Set([...c.faces_a, ...c.faces_b])].sort((x, y) => x - y),
+          area: c.area, volume: 0, overlap_bodies: [], faces_a: c.faces_a, faces_b: c.faces_b })
+      }
     }
   }
 
@@ -231,9 +251,24 @@ export function buildInterfaces(notes: ImportNotes, faces: FaceInfo[], bodies: B
     interfaces.push({ id: `contact-${t.a}-${t.b}`, kind: 'contact', body_a: t.a, body_b: t.b, face_tags: [...t.faces_a, ...t.faces_b].sort((x, y) => x - y),
       area: t.area, volume: 0, overlap_bodies: [], tied: true, faces_a: t.faces_a, faces_b: t.faces_b })
   }
+  const known = new Set(interfaces.map((i) => i.id))
+  for (const [a, b] of [...touching.values()].sort((x, y) => x[0] - y[0] || x[1] - y[1])) {
+    if (known.has(`contact-${a}-${b}`) || overlapBodies.has(a) || overlapBodies.has(b)) continue
+    // touching without a common area: an edge (line contact, non-manifold) or a point
+    const { length } = commonEdgeLength(gmsh, a, b, touch, 1e-7 * diag)
+    if (length > 0 && warnings) {
+      warnings.push(`Line contact (non-manifold edge): bodies ${a} and ${b} touch only along an edge (${fmtG(length)} long). No contact face: a conformal mesh shares the edge's nodes, a tie or contact between them transfers no load there.`)
+    }
+  }
   interfaces.sort((x, y) => Number(x.kind !== 'overlap') - Number(y.kind !== 'overlap') || x.body_a - y.body_a || x.body_b - y.body_b)
   gaps.sort((x, y) => x.body_a - y.body_a || x.body_b - y.body_b)
   return { interfaces, gaps }
+}
+
+/** Python's f"{x:.6g}" for the lengths in messages. */
+function fmtG(x: number): string {
+  const p = Number(x.toPrecision(6))
+  return Math.abs(p) >= 1e-4 && Math.abs(p) < 1e6 ? String(p) : p.toExponential().replace(/e([+-])(\d)$/, 'e$10$2')
 }
 
 /** Python's round(x, n) for display values (half-even differences are irrelevant at 4 decimals). */
@@ -248,8 +283,52 @@ function tagIndex(tags: number[]): Map<number, number> {
   return m
 }
 
-/** Coarse curvature-adapted surface mesh used only for display + picking. */
-export function tessellate(gmsh: Gmsh, diag: number): { buffers: Record<string, PackBuffer>; meta: Record<string, unknown> } {
+/** generate(2), skipping the faces gmsh cannot mesh: an error names the face ("Impossible to mesh periodic surface 1"),
+ * which is hidden (Mesh.MeshOnlyVisible) before the next try. Twin of geometry_worker._generate_display_mesh. */
+function generateDisplayMesh(gmsh: Gmsh, faces: number[]): { skipped: Set<number>; errors: string[] } {
+  const skipped = new Set<number>()
+  const errors: string[] = []
+  try {
+    for (let k = 0; k <= faces.length; k++) {
+      try {
+        gmsh.model.mesh.generate(2)
+        break
+      } catch (e) {
+        // gmsh-wasm prefixes the C-API function name ("gmshModelMeshGenerate: "), Python's message has none
+        const msg = errorText(e).replace(/^(Error: )?gmsh\w+: /, '')
+        errors.push(msg)
+        const m = /surface (\d+)/.exec(msg)
+        const tag = m ? Number(m[1]) : null
+        if (tag === null || skipped.has(tag) || !faces.includes(tag)) break // no face to blame: keep what was meshed
+        skipped.add(tag)
+        gmsh.model.mesh.clear()
+        gmsh.option.setNumber('Mesh.MeshOnlyVisible', 1)
+        gmsh.model.setVisibility([2, tag], 0, false)
+      }
+    }
+  } finally {
+    if (skipped.size) {
+      gmsh.model.setVisibility([...skipped].sort((a, b) => a - b).flatMap((t) => [2, t]), 1, false)
+      gmsh.option.setNumber('Mesh.MeshOnlyVisible', 0)
+    }
+  }
+  return { skipped, errors }
+}
+
+/** Warning naming the faces the display tessellation left out. Twin of geometry_worker.tessellation_warning. */
+export function tessellationWarning(missing: number[], errors: string[]): string {
+  const one = missing.length === 1
+  const why = errors.length ? ` (gmsh: ${errors[0]})` : ''
+  return `${one ? 'Face' : 'Faces'} ${missing.join(', ')} could not be tessellated for display and ${one ? 'is' : 'are'} not drawn${why}. `
+    + `Meshing ${one ? 'it' : 'them'} will probably fail too.`
+}
+
+/** Coarse curvature-adapted surface mesh used only for display + picking.
+ * Fault tolerant per face, so a display problem never fails an import (F-4): a face gmsh cannot mesh, or whose
+ * triangles cannot be read, is left out and named in a warning (pushed to warnings and logged). */
+/** mesh_source: the faces already carry the input triangles (geometryIo.buildMeshSource); they are drawn as they are,
+ * with normals from the triangles, instead of re-meshing the discrete surfaces (F-38). */
+export function tessellate(gmsh: Gmsh, diag: number, warnings?: string[], emit?: Emitter, meshSource = false): { buffers: Record<string, PackBuffer>; meta: Record<string, unknown> } {
   gmsh.option.setNumber('Mesh.MeshSizeFromCurvature', 40)
   gmsh.option.setNumber('Mesh.MeshSizeMax', diag / 30)
   gmsh.option.setNumber('Mesh.MeshSizeMin', diag / 1500)
@@ -257,44 +336,55 @@ export function tessellate(gmsh: Gmsh, diag: number): { buffers: Record<string, 
   gmsh.option.setNumber('Mesh.Algorithm', 6)
   gmsh.option.setNumber('Mesh.ElementOrder', 1)
   gmsh.option.setNumber('Mesh.Optimize', 0)
-  gmsh.model.mesh.generate(2)
+  const faceTags = entities(gmsh, 2).map(([, f]) => f)
+  const errors = meshSource ? [] : generateDisplayMesh(gmsh, faceTags).errors
 
   const positions: Float32Array[] = []
   const normals: Float32Array[] = []
   const indices: Uint32Array[] = []
   const faceOfVertex: Uint32Array[] = []
   const faceRanges: { tag: number; start: number; count: number }[] = []
+  const missing: number[] = []
   let vcount = 0
   let icount = 0
-  for (const [, f] of entities(gmsh, 2)) {
+  for (const f of faceTags) {
     let nodes: { nodeTags: number[]; coord: number[]; parametricCoord: number[] }
+    let els: { elementTypes: number[]; nodeTags: number[][] }
     try {
       nodes = gmsh.model.mesh.getNodes(2, f, true, true)
+      els = gmsh.model.mesh.getElements(2, f)
     } catch {
+      missing.push(f)
       continue
     }
     const nv = nodes.nodeTags.length
-    if (nv === 0) continue
+    if (nv === 0) { missing.push(f); continue }
     const local = tagIndex(nodes.nodeTags)
-    const els = gmsh.model.mesh.getElements(2, f)
     const tri: number[] = []
+    let corrupt = false
+    const at = (n: number): number => {
+      const i = local.get(n)
+      if (i === undefined) { corrupt = true; return 0 }
+      return i
+    }
     els.elementTypes.forEach((et, k) => {
       const en = els.nodeTags[k]
-      if (et === 2) for (const n of en) tri.push(local.get(n)!)
+      if (et === 2) for (const n of en) tri.push(at(n))
       else if (et === 3) {
         for (let q = 0; q < en.length; q += 4) {
-          const [a, b, c, d] = [local.get(en[q])!, local.get(en[q + 1])!, local.get(en[q + 2])!, local.get(en[q + 3])!]
+          const [a, b, c, d] = [at(en[q]), at(en[q + 1]), at(en[q + 2]), at(en[q + 3])]
           tri.push(a, b, c, a, c, d)
         }
       }
     })
-    if (!tri.length) continue
+    if (!tri.length || corrupt) { missing.push(f); continue } // corrupt: a triangle node that is not on the face
     // python orders quads' two halves after all triangles of the block: [q012 for all] + [q023 for all]
     reorderQuadHalves(els, tri)
     const coords = nodes.coord
     // normals from parametrisation, oriented to agree with the triangle winding
     let nrm: Float64Array
     try {
+      if (meshSource) throw new Error('facet normals') // the parametrisation of a discrete face is not its surface normal
       const n = gmsh.model.getNormal(f, nodes.parametricCoord).normals
       if (n.length !== coords.length) throw new Error('normal count')
       nrm = Float64Array.from(n)
@@ -344,12 +434,19 @@ export function tessellate(gmsh: Gmsh, diag: number): { buffers: Record<string, 
   const edgeRanges: { tag: number; start: number; count: number }[] = []
   let ecount = 0
   for (const [, e] of entities(gmsh, 1)) {
-    const els = gmsh.model.mesh.getElements(1, e)
+    let els: { elementTypes: number[]; nodeTags: number[][] }
+    let nodes: { nodeTags: number[]; coord: number[] }
+    try {
+      els = gmsh.model.mesh.getElements(1, e)
+      nodes = gmsh.model.mesh.getNodes(1, e, true, false)
+    } catch {
+      continue
+    }
     const seg: number[] = []
     els.elementTypes.forEach((et, k) => { if (et === 1) for (const n of els.nodeTags[k]) seg.push(n) })
     if (!seg.length) continue
-    const nodes = gmsh.model.mesh.getNodes(1, e, true, false)
     const local = tagIndex(nodes.nodeTags)
+    if (seg.some((n) => !local.has(n))) continue
     const pts = new Float32Array(seg.length * 3)
     seg.forEach((n, i) => { const j = local.get(n)! * 3; pts[i * 3] = nodes.coord[j]; pts[i * 3 + 1] = nodes.coord[j + 1]; pts[i * 3 + 2] = nodes.coord[j + 2] })
     edgePos.push(pts)
@@ -383,6 +480,11 @@ export function tessellate(gmsh: Gmsh, diag: number): { buffers: Record<string, 
     edgeId: { data: cat(edgeIds, Uint32Array), shape: [ecount] },
     vertexPositions: { data: Float32Array.from(vertPos), shape: [vertTags.length, 3] },
     vertexTag: { data: Uint32Array.from(vertTags), shape: [vertTags.length] },
+  }
+  if (missing.length) {
+    const w = tessellationWarning(missing, errors)
+    emit?.log(w, 'warning')
+    warnings?.push(w)
   }
   return { buffers, meta: { kind: 'tessellation', faces: faceRanges, edges: edgeRanges, triangles: Math.trunc(icount / 3) } }
 }
@@ -421,7 +523,7 @@ export function runGeometry(gmsh: Gmsh, input: GeometryInput, emit: Emitter): Ge
     const topo = analyzeTopology(gmsh, input.filename, notes.format, input.healing, notes)
     emit.log(`Topology: ${topo.stats.bodies} bodies, ${topo.stats.faces} faces, ${topo.stats.edges} edges, ${topo.stats.small_features} small features flagged`)
     emit.progress(55, 'tessellate', 'Tessellating for display')
-    const { buffers, meta } = tessellate(gmsh, topo.diagonal)
+    const { buffers, meta } = tessellate(gmsh, topo.diagonal, topo.warnings, emit, notes.source_kind === 'mesh')
     meta.bbox = topo.bbox
     const tessellation = pack(buffers, meta)
     emit.progress(100, 'done', 'Geometry ready')

@@ -18,10 +18,10 @@ import numpy as np
 from ..models import MeshSettings
 from . import ipc
 from .binary import pack
-from .elements import CCX_SUPPORTED, FAMILY, GMSH_TYPES, face_keys, hash_keys, solver_type, to_abaqus
+from .elements import CCX_SUPPORTED, FAMILY, GMSH_TYPES, PYRAMID_TYPES, WEDGE_QUADS, bilinear_centre_equation, diagonal_rotation, face_centre_equation, face_keys, hash_keys, hex_formulation_warning, solver_type, split_pyramids_centre, split_pyramids_quadratic, to_abaqus, unsupported_types
 from .geometry_io import init_gmsh, load_geometry, model_bbox
 from .inp_writer import renamed, write_inp
-from .quality import compute_metrics, evaluate_gates, gate_summary, node_checks, simplex_mask, summarize, worst_elements
+from .quality import compute_metrics, evaluate_gates, gate_masks, gate_summary, node_checks, summarize, worst_elements
 from .sizing import apply_global, build_fields, find_proximity, layer_heights, proximity_limit
 
 EXPORTS = {"inp": "mesh.inp", "msh": "mesh.msh", "vtk": "mesh.vtk", "unv": "mesh.unv", "bdf": "mesh.bdf"}
@@ -207,6 +207,22 @@ def _tie_surfaces(ties: list[dict[str, Any]], face_elements: dict[int, np.ndarra
     return out
 
 
+def _tie_nodes(ties: list[dict[str, Any]], lut: np.ndarray) -> np.ndarray:
+    """Compact ids (0-based) of the mesh nodes on both sides of every tied interface (faces with their boundary)."""
+    import gmsh
+
+    parts = []
+    for t in ties:
+        for f in list(t["faces_a"]) + list(t["faces_b"]):
+            try:
+                nt, _, _ = gmsh.model.mesh.getNodes(2, int(f), includeBoundary=True)
+            except Exception:
+                continue
+            ids = _ids(lut, nt)
+            parts.append(ids[ids >= 0])
+    return np.unique(np.concatenate(parts)) if parts else np.zeros(0, dtype=np.int64)
+
+
 def solver_name_warnings(names: dict[str, dict[str, str]], groups: dict[str, Any]) -> list[str]:
     """One warning listing the body and selection names the deck had to change (beyond case and spaces)."""
     changed: list[str] = []
@@ -229,7 +245,11 @@ def solver_name_warnings(names: dict[str, dict[str, str]], groups: dict[str, Any
 
 
 def _collect_mesh(order: int):
-    """Gather nodes and element blocks (3D if present else 2D) in a compact numbering."""
+    """Gather nodes and element blocks (3D if present else 2D) in a compact numbering.
+
+    Only nodes the collected elements use are kept (virtual-topology and inflation-layer leftovers, curve nodes of a
+    surface outside every volume, ...): quality, deck and viewer never see a free node. Returns the coordinates, a
+    lookup table gmsh node tag -> compact id (-1 for a dropped node, see `_ids`), the blocks and the dimension."""
     import gmsh
 
     ntags, coords, _ = gmsh.model.mesh.getNodes()
@@ -263,10 +283,36 @@ def _collect_mesh(order: int):
     for b in blocks:
         b["offset"] = off
         off += len(b["tags"])
-    return coords, ntags_sorted, blocks, dim
+    coords, lut = compact_nodes(coords, lut, [b["conn"] for b in blocks])
+    return coords, lut, blocks, dim
 
 
-def _skin(blocks, dim: int, coords: np.ndarray, ntags_sorted: np.ndarray):
+def compact_nodes(coords: np.ndarray, lut: np.ndarray, conns: list[np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
+    """Drop the nodes no connectivity uses; renumber the connectivities in place (keeping the order of the kept
+    nodes) and return the kept coordinates and the lookup table composed with the renumbering (-1 = dropped)."""
+    used = np.zeros(len(coords), dtype=bool)
+    for c in conns:
+        used[c.ravel()] = True
+    if used.all():
+        return coords, lut
+    new_id = np.full(len(coords), -1, dtype=np.int64)
+    new_id[used] = np.arange(int(used.sum()))
+    for c in conns:
+        c[...] = new_id[c]
+    lut = np.where(lut >= 0, new_id[np.maximum(lut, 0)], -1)
+    return coords[used], lut
+
+
+def _ids(lut: np.ndarray, tags) -> np.ndarray:
+    """Compact ids (0-based) of gmsh node tags; -1 for nodes that are not in the compact numbering."""
+    tags = np.asarray(tags, dtype=np.int64)
+    out = np.full(tags.shape, -1, dtype=np.int64)
+    ok = (tags >= 0) & (tags < len(lut))
+    out[ok] = lut[tags[ok]]
+    return out
+
+
+def _skin(blocks, dim: int, coords: np.ndarray, lut: np.ndarray):
     """Boundary faces of the volume mesh -> triangles, parent element, local face, geometric face tag."""
     import gmsh
 
@@ -309,8 +355,11 @@ def _skin(blocks, dim: int, coords: np.ndarray, ntags_sorted: np.ndarray):
             if et not in GMSH_TYPES:
                 continue
             nn, nc = GMSH_TYPES[et][2], GMSH_TYPES[et][3]
-            nd = np.searchsorted(ntags_sorted, np.asarray(nd, dtype=np.int64)).reshape(-1, nn)
+            nd = _ids(lut, nd).reshape(-1, nn)
             corners = nd[:, :nc]
+            corners = corners[(corners >= 0).all(axis=1)]  # surface elements whose nodes no volume element uses
+            if not len(corners):
+                continue
             if dim == 3:
                 key = np.zeros((len(corners), 4), dtype=np.int64)
                 key[:, 4 - nc:] = np.sort(corners + 1, axis=1)
@@ -413,6 +462,256 @@ class VolumeMeshError(RuntimeError):
     """The 3D mesher failed; gmsh's internal lock stays set, so the whole process state must be rebuilt."""
 
 
+# ----------------------------------------------------------------------------------------------
+# virtual topology (compounds)
+# ----------------------------------------------------------------------------------------------
+
+VT_MAX_ANGLE = 30.0  # degrees between neighbouring compound members (face normals, curve tangents) across their joint
+VT_SAMPLES = 5  # points sampled along each shared curve
+
+
+def _boundary_tags(dim: int, tag: int) -> set[int]:
+    import gmsh
+
+    return {abs(t) for _, t in gmsh.model.getBoundary([(dim, tag)], combined=False, oriented=False, recursive=False)}
+
+
+def _direction(dim: int, tag: int, xyz: list[float]) -> np.ndarray | None:
+    """Unit normal (face) or tangent (curve) of the entity at the point closest to xyz."""
+    import gmsh
+
+    try:
+        par = list(gmsh.model.getParametrization(dim, tag, xyz))
+        v = np.asarray(gmsh.model.getNormal(tag, par) if dim == 2 else gmsh.model.getDerivative(1, tag, par), dtype=float)[:3]
+    except Exception:
+        return None
+    n = float(np.linalg.norm(v))
+    return v / n if n > 1e-300 else None
+
+
+def compound_crease(dim: int, tags: list[int]) -> tuple[float, bool]:
+    """Largest angle (degrees) between neighbouring members of a compound across the curves (faces) or points (curves)
+    they share, and whether the members form one connected patch. Directions are compared without sign (the natural
+    orientation of a CAD face is not its outward one), so the result is in [0, 90]: tangent members give ~0, a
+    90-degree edge gives 90."""
+    import gmsh
+
+    parent = {t: t for t in tags}
+
+    def find(t: int) -> int:
+        while parent[t] != t:
+            t = parent[t]
+        return t
+
+    bnd = {t: _boundary_tags(dim, t) for t in tags}
+    worst = 0.0
+    for i, a in enumerate(tags):
+        for b in tags[i + 1:]:
+            shared = sorted(bnd[a] & bnd[b])
+            if not shared:
+                continue
+            parent[find(a)] = find(b)
+            for s in shared:
+                if dim == 2:
+                    lo, hi = gmsh.model.getParametrizationBounds(1, s)
+                    us = [lo[0] + (hi[0] - lo[0]) * (k + 0.5) / VT_SAMPLES for k in range(VT_SAMPLES)]
+                    pts = np.asarray(gmsh.model.getValue(1, s, us), dtype=float).reshape(-1, 3)
+                else:
+                    pts = np.asarray(gmsh.model.getValue(0, s, []), dtype=float).reshape(-1, 3)
+                for p in pts:
+                    na, nb = _direction(dim, a, list(p)), _direction(dim, b, list(p))
+                    if na is None or nb is None:
+                        continue
+                    worst = max(worst, float(np.degrees(np.arccos(min(1.0, abs(float(na @ nb)))))))
+    connected = len({find(t) for t in tags}) == 1
+    return worst, connected
+
+
+def _apply_virtual_topology(settings: MeshSettings, warnings: list[str]) -> list[tuple[int, list[int]]]:
+    """setCompound for every usable virtual-topology entry; returns the applied (dim, tags). Entries whose members do
+    not touch, or meet at more than VT_MAX_ANGLE, are skipped with a warning: a virtual face across a sharp edge is not
+    a useful simplification and crashes or stalls the mesher (F-18, F-42)."""
+    import gmsh
+
+    applied: list[tuple[int, list[int]]] = []
+    for vt in settings.virtual_topology:
+        existing = {t for _, t in gmsh.model.getEntities(vt.dim)}
+        tags = sorted({t for t in vt.tags if t in existing})
+        kind = "faces" if vt.dim == 2 else "edges"
+        if len(tags) < 2:
+            warnings.append(f"Virtual topology '{vt.name}' ignored: it needs at least two existing {kind}.")
+            continue
+        try:
+            angle, connected = compound_crease(vt.dim, tags)
+        except Exception as e:  # pragma: no cover - geometry queries on exotic CAD
+            angle, connected = 0.0, True
+            ipc.log(f"Virtual topology '{vt.name}': angle check skipped ({e})")
+        if not connected:
+            warnings.append(f"Virtual topology '{vt.name}' ignored: its {kind} do not form one connected patch.")
+            continue
+        if angle > VT_MAX_ANGLE:
+            warnings.append(f"Virtual topology '{vt.name}' ignored: its {kind} meet at {angle:.0f}°, more than the "
+                            f"{VT_MAX_ANGLE:.0f}° limit. A virtual {kind[:-1]} across a sharp edge distorts the mesh; "
+                            "it is meshed with the edge kept.")
+            continue
+        try:
+            gmsh.model.mesh.setCompound(vt.dim, tags)
+        except Exception as e:
+            warnings.append(f"Virtual topology '{vt.name}' ignored: {e}")
+            continue
+        applied.append((vt.dim, tags))
+    return applied
+
+
+def _dissolved_entities(compounds: list[tuple[int, list[int]]]) -> list[tuple[int, int]]:
+    """Curves (and points) inside the compounds: every face (curve) they bound is a member of one compound."""
+    import gmsh
+
+    out: list[tuple[int, int]] = []
+    for dim, tags in compounds:
+        members = set(tags)
+        below = sorted({t for m in tags for t in _boundary_tags(dim, m)})
+        inner = [t for t in below if set(int(x) for x in gmsh.model.getAdjacencies(dim - 1, t)[0]) <= members]
+        out += [(dim - 1, t) for t in inner]
+        if dim == 2:
+            inner_set = set(inner)
+            pts = sorted({p for c in inner for p in _boundary_tags(1, c)})
+            out += [(0, p) for p in pts if set(int(x) for x in gmsh.model.getAdjacencies(0, p)[0]) <= inner_set]
+    return out
+
+
+def _dissolve_internal_edges(compounds: list[tuple[int, list[int]]]) -> int:
+    """gmsh (CompoundClassify=1) remeshes a compound as one patch and classifies the new elements back onto the original
+    faces, but leaves the mesh of the curves inside the compound in place: line elements on an edge that no longer
+    exists and nodes no element uses (N-2). Remove those meshes; the nodes go with `_purge_unused_gmsh_nodes`.
+    Returns the number of entities cleared."""
+    import gmsh
+
+    inner = _dissolved_entities(compounds)
+    for d, t in inner:
+        gmsh.model.mesh.removeElements(d, t)
+    return len(inner)
+
+
+def _purge_unused_gmsh_nodes() -> int:
+    """Rebuild the gmsh mesh without the nodes no element (of any dimension) uses, so the .msh (and the vtk/unv/bdf
+    derived from it) carries no orphans either. Tags of the kept nodes and of every element are unchanged, so tags
+    held elsewhere (pyramid *EQUATION nodes, element-to-body maps) stay valid. Returns the number of nodes dropped."""
+    import gmsh
+
+    all_nodes = np.asarray(gmsh.model.mesh.getNodes()[0], dtype=np.int64)
+    used_parts = [np.asarray(nd, dtype=np.int64) for _, _, ndl in [gmsh.model.mesh.getElements()] for nd in ndl]
+    used = np.unique(np.concatenate(used_parts)) if used_parts else np.zeros(0, dtype=np.int64)
+    unused = np.setdiff1d(all_nodes, used)
+    if not len(unused):
+        return 0
+    nodes, elements = [], []
+    for d, t in gmsh.model.getEntities():
+        nt, xyz, par = gmsh.model.mesh.getNodes(d, t, includeBoundary=False, returnParametricCoord=True)
+        nt = np.asarray(nt, dtype=np.int64)
+        keep = np.isin(nt, used)
+        xyz = np.asarray(xyz, dtype=float).reshape(-1, 3)[keep]
+        par = np.asarray(par, dtype=float)
+        par = par.reshape(len(nt), -1)[keep] if d in (1, 2) and len(nt) and len(par) == len(nt) * d else np.zeros((0, 0))
+        nodes.append((d, t, nt[keep], xyz, par))
+        elements.append((d, t, gmsh.model.mesh.getElements(d, t)))
+    gmsh.model.mesh.clear()
+    for d, t, nt, xyz, par in nodes:
+        if len(nt):
+            gmsh.model.mesh.addNodes(d, t, nt.tolist(), xyz.ravel().tolist(), par.ravel().tolist())
+    for d, t, (etypes, etags, enodes) in elements:
+        for et, tg, nd in zip(etypes, etags, enodes):
+            if len(tg):
+                gmsh.model.mesh.addElementsByType(t, int(et), list(tg), list(nd))
+    return int(len(unused))
+
+
+def _empty_volumes() -> list[int]:
+    """Volumes that carry no 3D elements after a volume mesh (open shell, failed boundary recovery, Frontal giving up)."""
+    import gmsh
+
+    return [v for _, v in gmsh.model.getEntities(3) if len(gmsh.model.mesh.getElements(3, v)[0]) == 0]
+
+
+def _split_pyramids_in_model(order: int, warnings: list[str]) -> tuple[int, list[list[tuple[int, float]]]]:
+    """Replace every pyramid in the gmsh mesh by tets (CalculiX has no pyramid; a deck without them has holes).
+
+    Works on the model itself so that quality, viewer buffers, per-body sets and the .msh all see the same elements.
+    * linear: 4 tets around a new node on the base centre (split_pyramids_centre);
+    * quadratic: 2 tet10s cut along one diagonal, with a mid-node on it (new, or the PYR14 base centre).
+    New nodes are shared by the pyramids on the same base. Where the base is a prism's quad face, the new node is tied
+    to that face by an *EQUATION (bilinear / serendipity centre value), so the deck stays conforming and passes the
+    patch test. Returns (pyramid count, equations in gmsh node tags)."""
+    import gmsh
+
+    count = sum(len(t) for et, t in zip(*gmsh.model.mesh.getElements(3)[:2]) if int(et) in PYRAMID_TYPES)
+    if not count:
+        return 0, []
+    prism_quads: set = set()
+    for wt, nn in ((6, 6), (18, 15), (13, 18)):
+        w = np.asarray(gmsh.model.mesh.getElementsByType(wt)[1], dtype=np.int64).reshape(-1, nn)[:, :6]
+        for q in WEDGE_QUADS:
+            prism_quads.update(map(tuple, np.sort(w[:, list(q)], axis=1).tolist()))
+    ntags, coords, _ = gmsh.model.mesh.getNodes()
+    pos = dict(zip(np.asarray(ntags, dtype=np.int64).tolist(), np.asarray(coords, dtype=np.float64).reshape(-1, 3)))
+    next_tag = int(gmsh.model.mesh.getMaxElementTag()) + 1
+    next_node = int(gmsh.model.mesh.getMaxNodeTag()) + 1
+    new_nodes: dict[tuple, int] = {}  # sorted base corners -> node added on that base
+    equations: list[list[tuple[int, float]]] = []
+    tied: set[int] = set()
+    for _, v in gmsh.model.getEntities(3):
+        et_v, tg_v, nd_v = gmsh.model.mesh.getElements(3, v)
+        for et, tg, nd in zip(et_v, tg_v, nd_v):
+            et = int(et)
+            if et not in PYRAMID_TYPES:
+                continue
+            nn = GMSH_TYPES[et][2]
+            conn = np.asarray(nd, dtype=np.int64).reshape(-1, nn)
+            add_tags, add_xyz, extra = [], [], np.zeros(len(conn), dtype=np.int64)
+            for e, row in enumerate(conn):
+                key = tuple(sorted(row[:4].tolist()))
+                if et == 14:
+                    extra[e] = row[13]  # PYR14: the base centre is the diagonal mid-node
+                    continue
+                if key not in new_nodes:
+                    new_nodes[key] = next_node
+                    if et == 7:
+                        p = np.mean([pos[int(n)] for n in row[:4]], axis=0)
+                    else:
+                        r = int(diagonal_rotation(row[None])[0])
+                        p = (pos[int(row[r])] + pos[int(row[r + 2])]) / 2
+                    add_tags.append(next_node)
+                    add_xyz.extend(p.tolist())
+                    next_node += 1
+                extra[e] = new_nodes[key]
+            if add_tags:
+                gmsh.model.mesh.addNodes(3, v, add_tags, add_xyz)
+            if et == 7:
+                tets, tet_type = split_pyramids_centre(conn, extra), 4
+                for e, row in enumerate(conn):
+                    if tuple(sorted(row[:4].tolist())) in prism_quads and int(extra[e]) not in tied:
+                        tied.add(int(extra[e]))
+                        equations.append(bilinear_centre_equation(extra[e], row[:4]))
+            else:
+                tets, base, mids = split_pyramids_quadratic(conn, extra)
+                tet_type = 11
+                for e in range(len(conn)):
+                    if tuple(sorted(base[e].tolist())) in prism_quads and int(extra[e]) not in tied:
+                        tied.add(int(extra[e]))
+                        equations.append(face_centre_equation(extra[e], base[e], mids[e]))
+            gmsh.model.mesh.removeElements(3, v, [int(t) for t in tg])
+            new_tags = list(range(next_tag, next_tag + len(tets)))
+            next_tag += len(tets)
+            gmsh.model.mesh.addElementsByType(v, tet_type, new_tags, tets.ravel().tolist())
+    per = 4 if order == 1 else 2
+    warnings.append(
+        f"{count} pyramid element(s) from the inflation layers were split into {per} tetrahedra each (CalculiX has no pyramid element)."
+        + (f" {len(equations)} node(s) added on pyramid bases are tied to the neighbouring prism faces (*EQUATION) to keep the mesh conforming."
+           if equations else ""))
+    ipc.log(f"Split {count} pyramid(s) into {per * count} tetrahedra for CalculiX")
+    return count, equations
+
+
 def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, body_names: dict[int, str], warnings: list[str], t_start: float) -> None:
     import gmsh
 
@@ -433,13 +732,12 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     if gs.element_type in ("tetrahedral", "hexahedral") and not gmsh.model.getEntities(3):
         warnings.append("No solid body available; generating a surface mesh instead.")
 
-    for vt in settings.virtual_topology:
-        try:
-            gmsh.model.mesh.setCompound(vt.dim, vt.tags)
-        except Exception as e:
-            warnings.append(f"Virtual topology '{vt.name}' ignored: {e}")
+    compounds = _apply_virtual_topology(settings, warnings)
 
-    sizes = apply_global(gs, diag, want_volume, settings)
+    sizes = apply_global(gs, diag, want_volume, settings, compounds=len(compounds), mesh_source=notes.get("source_kind") == "mesh")
+    if compounds and gs.element_order == 2:
+        warnings.append("Quadratic elements with virtual topology use straight mid-side nodes (no curved-element "
+                        "optimisation): curved mid-side nodes invert the elements that cross a dissolved edge.")
     if gs.quad_recombine_surface and want_volume:
         warnings.append("Quad surface recombination is ignored for volume meshes: it would create pyramid elements that CalculiX cannot read.")
     face_tags, edge_tags, vol_tags, vertex_tags = _entity_sets()
@@ -515,22 +813,32 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         if want_volume:
             raise VolumeMeshError(str(e)) from e
         raise
-    if want_volume and gs.element_type == "hexahedral":
-        # subdivision happens inside generate(); nothing else to do
-        pass
+    if want_volume:
+        # a volume without elements is a failed volume mesh, never a surface-only "success" (F-27)
+        empty = _empty_volumes()
+        if empty:
+            raise VolumeMeshError(
+                f"Volume{'s' if len(empty) > 1 else ''} {', '.join(map(str, empty))} produced no elements "
+                "(open shell or failed boundary recovery); check the geometry for gaps.")
+        _, pyramid_equations = _split_pyramids_in_model(order, warnings)
+    else:
+        pyramid_equations = []
+    if compounds:
+        _dissolve_internal_edges(compounds)
+    dropped = _purge_unused_gmsh_nodes()
+    if dropped:
+        ipc.log(f"Removed {dropped:,} node(s) no element uses (virtual topology / inflation leftovers)")
     mesh_seconds = time.time() - t_mesh
     ipc.progress(72, "quality", "Computing quality metrics")
 
-    coords, ntags_sorted, blocks, dim = _collect_mesh(order)
-    for b in blocks:  # solver formulation (C3D20R / C3D8I ...) names the block everywhere: deck, counts, viewer
+    coords, lut, blocks, dim = _collect_mesh(order)
+    hex_warning = hex_formulation_warning([b["ccx"] for b in blocks], gs.hex_formulation)
+    if hex_warning:
+        warnings.append(hex_warning)
+    for b in blocks:  # solver formulation (C3D20R / C3D8 ...) names the block everywhere: deck, counts, viewer
         b["ccx"] = solver_type(b["ccx"], gs.hex_formulation)
     if not blocks:
         raise RuntimeError("Mesher produced no elements")
-    if want_volume:
-        for _, v in gmsh.model.getEntities(3):
-            et_v, _, _ = gmsh.model.mesh.getElements(3, v)
-            if len(et_v) == 0:
-                warnings.append(f"Volume {v} produced no elements (open shell or failed boundary recovery); check the geometry for gaps.")
     type_blocks = [{"gmsh_type": b["gmsh_type"], "tags": b["tags"], "dim": b["dim"], "corners": b["conn"][:, : b["corners"]]} for b in blocks]
     arrays, qwarn = compute_metrics(type_blocks, order, coords)
     warnings += qwarn
@@ -540,12 +848,10 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     type_names = np.concatenate([np.full(len(b["tags"]), b["ccx"]) for b in blocks])
     quality = summarize(arrays)
     worst = worst_elements(arrays, cent, type_names)
-    gate_status, gate_rows = evaluate_gates(arrays, simplex_mask(type_blocks))
-    gate_rows += node_checks(coords, [b["conn"] for b in blocks], diag)
-    gates = gate_summary(gate_status, gate_rows)
+    gate_status, gate_rows = evaluate_gates(arrays, **gate_masks(type_blocks, order))
 
     ipc.progress(80, "skin", "Extracting surface skin")
-    skin, face_elements = _skin(blocks, dim, coords, ntags_sorted)
+    skin, face_elements = _skin(blocks, dim, coords, lut)
 
     # element -> body index
     elem_body = np.zeros(n_elem, dtype=np.uint16)
@@ -589,7 +895,8 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         nodes_in = []
         for t in s["tags"]:
             nt, _, _ = gmsh.model.mesh.getNodes(s["dim"], t, includeBoundary=True)
-            nodes_in.append(np.searchsorted(ntags_sorted, np.asarray(nt, dtype=np.int64)) + 1)
+            ids = _ids(lut, nt)
+            nodes_in.append(ids[ids >= 0] + 1)
         node_sets[s["name"]] = np.unique(np.concatenate(nodes_in)) if nodes_in else np.zeros(0, dtype=np.int64)
         if s["dim"] == 2 and dim == 3:
             fl = [face_elements[t] for t in s["tags"] if t in face_elements]
@@ -602,7 +909,15 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
             sel_idx = [bi for bi, g in enumerate(groups["bodies"]) if g["tag"] in tags_set or any(v in tags_set for v in g["volumes"])]
             if sel_idx:
                 elsets[s["name"]] = np.nonzero(np.isin(elem_body, sel_idx))[0] + 1
+    skipped = unsupported_types(b["ccx"] for b in blocks)
+    if skipped:
+        # a deck with holes is a wrong result: fail instead of writing it (C-3)
+        n_skip = sum(len(b["tags"]) for b in blocks if b["ccx"] in skipped)
+        raise RuntimeError(f"The CalculiX deck would leave out {n_skip:,} element(s) of type {', '.join(skipped)}, which CalculiX cannot read.")
     ties = _tie_surfaces(notes.get("ties") or [], face_elements, groups, surfaces, dim, warnings)
+    # node gates after the ties are known: coincident nodes of tied surfaces are separate on purpose (F-1)
+    gate_rows += node_checks(coords, [b["conn"] for b in blocks], diag, _tie_nodes(notes.get("ties") or [], lut) if ties else None)
+    gates = gate_summary(gate_status, gate_rows)
     written = np.zeros(n_elem + 1, dtype=bool)
     for b, ib in zip(blocks, inp_blocks):
         if b["ccx"] in CCX_SUPPORTED:
@@ -617,11 +932,12 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     surfaces = {k: [(e, l) for e, l in v if written[e]] for k, v in surfaces.items()}
     info = write_inp(str(out_dir / EXPORTS["inp"]), heading=f"mesh0 - {inp.get('mesh_name', 'mesh')} - {inp['filename']}",
                      nodes=coords, blocks=inp_blocks, node_sets=node_sets, element_sets=elsets, surfaces=surfaces,
-                     units=settings.healing.target_unit, ties=ties)
+                     units=settings.healing.target_unit, ties=ties,
+                     equations=[[(int(_ids(lut, n)) + 1, c) for n, c in eq] for eq in pyramid_equations])
     exports.append("inp")
     warnings += solver_name_warnings(info["names"], groups)
     if info["skipped_types"]:
-        warnings.append(f"Element types not supported by CalculiX were left out of the .inp: {', '.join(info['skipped_types'])}")
+        raise RuntimeError(f"Element types not supported by CalculiX were left out of the .inp: {', '.join(info['skipped_types'])}")
     # --- gmsh master file (binary); vtk/unv/bdf are derived from it on demand by export_worker ---
     gmsh.option.setNumber("Mesh.SaveAll", 1)
     gmsh.option.setNumber("Mesh.Binary", 1)

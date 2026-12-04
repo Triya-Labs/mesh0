@@ -459,7 +459,7 @@ function SelectionTools({ hasFace, hasEdge }: { hasFace: boolean; hasEdge: boole
 
 const ELEMENT_TYPES: { value: GlobalMeshSettings['element_type']; label: string; title: string }[] = [
   { value: 'tetrahedral', label: 'Tet', title: 'Tetrahedral (C3D4 / C3D10)' },
-  { value: 'hexahedral', label: 'Hex', title: 'Hexahedral by subdivision (C3D8I / C3D20R by default)' },
+  { value: 'hexahedral', label: 'Hex', title: 'Hexahedral by subdivision (C3D20R quadratic / C3D8 linear by default)' },
   { value: 'surface_tri', label: 'Tri', title: 'Surface triangles (S3 / S6)' },
   { value: 'surface_quad', label: 'Quad', title: 'Surface quads (S4 / S8)' },
 ]
@@ -471,8 +471,8 @@ const HEX_FORMULATION_OPTIONS: Record<1 | 2, { value: HexFormulation; label: str
     { value: 'full', label: 'Full integration, C3D20' },
   ],
   1: [
-    { value: 'default', label: 'Incompatible modes, C3D8I (recommended)' },
-    { value: 'full', label: 'Full integration, C3D8 (locks in bending)' },
+    { value: 'default', label: 'Full integration, C3D8 (stiff in bending; prefer quadratic)' },
+    { value: 'incompatible', label: 'Incompatible modes, C3D8I (8-11 % too flexible on subdivision hexes)' },
     { value: 'reduced', label: 'Reduced integration, C3D8R (hourglassing)' },
   ],
 }
@@ -508,7 +508,7 @@ function GlobalPanel() {
         </Field>
         {gs.element_order === 2 && gs.element_type === 'hexahedral' && <Toggle checked={gs.serendipity} onChange={(v) => updateGlobal({ serendipity: v })} label="Serendipity (20-node hex)" hint="Off: 27-node Lagrange elements" />}
         {gs.element_type === 'hexahedral' && (
-          <Field label="Hex formulation" hint={`Written to the .inp as ${solverType(gs.element_order === 2 ? 'C3D20' : 'C3D8', gs.hex_formulation ?? 'default')}. Wedges (C3D6 / C3D15) and tets have one formulation in CalculiX.`}>
+          <Field label="Hex formulation" hint={`Written to the .inp as ${solverType(gs.element_order === 2 ? 'C3D20' : 'C3D8', gs.hex_formulation ?? 'default')}. ${gs.element_order === 1 ? ' Linear subdivision hexes are poor in bending: quadratic (C3D20R) is recommended.' : ''} Wedges (C3D6 / C3D15) and tets have one formulation in CalculiX.`}>
             <Select value={HEX_FORMULATION_OPTIONS[gs.element_order].some((o) => o.value === gs.hex_formulation) ? gs.hex_formulation! : 'default'} onChange={(v) => updateGlobal({ hex_formulation: v })} options={HEX_FORMULATION_OPTIONS[gs.element_order]} />
           </Field>
         )}
@@ -908,7 +908,7 @@ function MeshPanel({ id }: { id: string }) {
           <Stat label="Elements" value={fmtInt(m.num_elements)} sub={Object.entries(m.element_counts).map(([k, v]) => `${k} ${fmtInt(v)}`).join(' · ')} />
           <Stat label="Nodes" value={fmtInt(m.num_nodes)} sub={gs.element_order === 2 ? 'quadratic' : 'linear'} />
           <Stat label="Min element quality" value={sicn ? fmtNum(sicn.min, 3) : '–'} sub={sicn ? `${fmtInt(sicn.below_threshold)} below ${sicn.threshold}` : ''} />
-          {m.gates && <Stat label="Quality gates" value={<Badge tone={VERDICT_TONE[m.gates.verdict]}>{VERDICT_LABEL[m.gates.verdict]}</Badge>} sub={m.gates.verdict === 'pass' ? 'spec 4.3 checks' : `${fmtInt(m.gates.failed_elements)} fail · ${fmtInt(m.gates.warned_elements)} warn`} />}
+          {m.gates && <Stat label="Quality gates" value={<Badge tone={VERDICT_TONE[m.gates.verdict]}>{VERDICT_LABEL[m.gates.verdict]}</Badge>} sub={m.gates.verdict === 'pass' ? (m.gates.warned_elements ? `${fmtInt(m.gates.warned_elements)} warn, below threshold` : 'spec 4.3 checks') : `${fmtInt(m.gates.failed_elements)} fail · ${fmtInt(m.gates.warned_elements)} warn`} />}
           {!!m.dof && <Stat label="Degrees of freedom" value={fmtInt(m.dof)} sub="3 per node" />}
           {isLocal ? <Stat label="Runtime" value={fmtDuration(m.wall_seconds)} sub={`meshing ${fmtDuration(m.mesh_seconds ?? 0)} · free`} /> : <Stat label="Cost" value={fmtCredits(m.cost_credits)} sub={m.metered_credits != null && m.cost_credits > m.metered_credits ? `min. applied · metered ${fmtCredits(m.metered_credits)}` : `${m.wall_seconds.toFixed(1)} s × ${m.cpu_cores} cores`} />}
         </div>

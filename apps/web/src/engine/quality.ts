@@ -1,5 +1,6 @@
 /** Element quality metrics in the vocabulary engineers expect (twin of worker/quality.py). */
 import type { GateRule, MeshGates, QualityMetric, WorstElement } from '../lib/types.ts'
+import { HEX_CORNER_STENCIL } from './elements.ts'
 import type { Gmsh } from './gmsh.ts'
 
 // metric name -> [label, higher_is_better, histogram range, threshold drawn on the histogram = the gate's WARN level]
@@ -24,6 +25,12 @@ export const ASPECT_HARD = 30
 const ANGLE_LIMITS = { simplex: [5, 170], other: [10, 160] }
 export const SHAPE_FACTOR_WARN = 1e-4
 export const SKEWNESS_WARN = 0.9
+/** PR-10 (plan section 5): a near-degenerate element FAILs, not only an inverted one (C-6). */
+export const SICN_FAIL = 0.01
+/** Wedges come only from inflation layers, which are thin by design (C-7): they warn above this edge ratio, no hard level. */
+export const LAYER_ASPECT_WARN = 100
+/** The verdict is WARN only when more than this fraction of the elements warns (F-37); FAIL rules stay absolute. */
+export const WARN_FRACTION = 0.0005
 const NODE_TOL = 1e-9
 const BINS = 20
 
@@ -125,6 +132,29 @@ export function elementAngles(gmshType: number, corners: Int32Array, nc: number,
   return [amin, amax]
 }
 
+/** Min over the 8 corners of the scaled Jacobian: the triple product of the three edges leaving each corner divided by
+ * their lengths (1 = right angles, <= 0 = folded or inverted). Row-major (E, nc) 0-based gmsh-ordered corners; 0 for an
+ * element with a zero-length edge. gmsh's minSJ is a constant 0.2327 on subdivision hexes (C-1). Twin of quality.py. */
+export function hexCornerScaledJacobian(corners: Int32Array, nc: number, coords: Float64Array): Float64Array {
+  const E = nc ? corners.length / nc : 0
+  const out = new Float64Array(E)
+  for (let e = 0; e < E; e++) {
+    let lo = Infinity
+    for (const [c, a, b, d] of HEX_CORNER_STENCIL) {
+      const p = corners[e * nc + c] * 3, pa = corners[e * nc + a] * 3, pb = corners[e * nc + b] * 3, pd = corners[e * nc + d] * 3
+      const ux = coords[pa] - coords[p], uy = coords[pa + 1] - coords[p + 1], uz = coords[pa + 2] - coords[p + 2]
+      const vx = coords[pb] - coords[p], vy = coords[pb + 1] - coords[p + 1], vz = coords[pb + 2] - coords[p + 2]
+      const wx = coords[pd] - coords[p], wy = coords[pd + 1] - coords[p + 1], wz = coords[pd + 2] - coords[p + 2]
+      const det = (uy * vz - uz * vy) * wx + (uz * vx - ux * vz) * wy + (ux * vy - uy * vx) * wz
+      const scale = Math.hypot(ux, uy, uz) * Math.hypot(vx, vy, vz) * Math.hypot(wx, wy, wz)
+      const sj = scale > 0 ? det / scale : 0
+      if (sj < lo) lo = sj
+    }
+    out[e] = lo
+  }
+  return out
+}
+
 /** Per-element arrays in global (block) order. */
 export function computeMetrics(gmsh: Gmsh, blocks: TypeBlock[], order: number, coords: Float64Array): { arrays: MetricArrays; warnings: string[] } {
   const warnings: string[] = []
@@ -136,14 +166,14 @@ export function computeMetrics(gmsh: Gmsh, blocks: TypeBlock[], order: number, c
     const measure = safe(gmsh, tags, 'volume')
     const eq = ansysElementQuality(blk.gmshType, blk.corners, blk.nc, coords, measure)
     const sicn = safe(gmsh, tags, 'minSICN')
-    let gamma = safe(gmsh, tags, 'gamma')
     const emin = safe(gmsh, tags, 'minEdge')
     const emax = safe(gmsh, tags, 'maxEdge')
-    const sj = safe(gmsh, tags, 'minSJ')
     const aspect = new Float64Array(n)
     for (let i = 0; i < n; i++) aspect[i] = emin[i] > 0 ? emax[i] / emin[i] : Infinity
     const isTet = blk.gmshType === 4 || blk.gmshType === 11
     const isTri = blk.gmshType === 2 || blk.gmshType === 9
+    // gamma only means something for simplices; skip the gmsh call otherwise (it is costly on hex20)
+    const gamma = isTet || isTri ? safe(gmsh, tags, 'gamma') : nanArr()
     let skew: Float64Array
     if (isTet || isTri) {
       // tets: equivolume skewness (Ansys/Fluent definition); triangles: equiarea skewness
@@ -156,7 +186,6 @@ export function computeMetrics(gmsh: Gmsh, blocks: TypeBlock[], order: number, c
     } else {
       skew = nanArr() // no equivolume definition for hex/prism/quad: not reported
     }
-    if (!(isTet || isTri)) gamma = nanArr() // gmsh's gamma is only meaningful for simplices
     let jac: Float64Array
     if (order === 2 && (isTet || isTri)) {
       // Jacobian ratio of the curved element (1 = straight-sided ideal; inverse of Ansys' >=1 ratio)
@@ -166,8 +195,10 @@ export function computeMetrics(gmsh: Gmsh, blocks: TypeBlock[], order: number, c
       for (let i = 0; i < n; i++) jac[i] = dmax[i] > 0 ? dmin[i] / dmax[i] : 0.0
     } else if (isTet || isTri) {
       jac = nanArr() // identically 1 for straight-sided simplices: not informative
+    } else if (FAMILY_Q[blk.gmshType] === 'hex') {
+      jac = hexCornerScaledJacobian(blk.corners, blk.nc, coords) // min corner scaled Jacobian (C-1)
     } else {
-      jac = sj // scaled Jacobian of hexes / prisms / quads
+      jac = safe(gmsh, tags, 'minSJ') // scaled Jacobian of prisms / quads (only fetched when used)
     }
     parts.element_quality.push(eq)
     parts.sicn.push(sicn)
@@ -269,18 +300,42 @@ export function percentile(values: Float64Array, q: number): number {
 
 /** Per element (global order): true for tets / triangles, which use the simplex angle limits. */
 export function simplexMask(blocks: { gmshType: number; tags: ArrayLike<number> }[]): Uint8Array {
+  return blockMask(blocks, (t) => [4, 11, 2, 9].includes(t))
+}
+
+function blockMask(blocks: { gmshType: number; tags: ArrayLike<number> }[], pred: (gmshType: number) => boolean): Uint8Array {
   const out = new Uint8Array(blocks.reduce((a, b) => a + b.tags.length, 0))
   let o = 0
   for (const b of blocks) {
-    if ([4, 11, 2, 9].includes(b.gmshType)) out.fill(1, o, o + b.tags.length)
+    if (pred(b.gmshType)) out.fill(1, o, o + b.tags.length)
     o += b.tags.length
   }
   return out
 }
 
-/** Per-element gate status (0 pass, 1 warn, 2 fail) and one row per rule with its element count (spec 4.3). */
-export function evaluateGates(arrays: MetricArrays, simplex: Uint8Array): { status: Uint8Array; rules: GateRule[] } {
+export interface GateMasks { simplex: Uint8Array; layer?: Uint8Array; volume?: Uint8Array; jacobian?: Uint8Array }
+
+/** Element classes the gate rules need, per element in global order: simplex (angle limits), layer (inflation-layer
+ * wedges: the only wedges mesh0 writes), volume (3D elements) and jacobian (elements whose Jacobian metric is defined:
+ * everything but straight-sided simplices). */
+export function gateMasks(blocks: { gmshType: number; tags: ArrayLike<number> }[], order: number): Required<GateMasks> {
+  const simplex = simplexMask(blocks)
+  return {
+    simplex,
+    layer: blockMask(blocks, (t) => FAMILY_Q[t] === 'wedge'),
+    volume: blockMask(blocks, (t) => ['tet', 'hex', 'wedge', 'pyr'].includes(FAMILY_Q[t])),
+    jacobian: Uint8Array.from(simplex, (v) => (!v || order === 2 ? 1 : 0)),
+  }
+}
+
+/** Per-element gate status (0 pass, 1 warn, 2 fail) and one row per rule with its element count (spec 4.3). Takes the
+ * simplex mask alone (no layer elements, no non-finite check) or the masks of gateMasks. */
+export function evaluateGates(arrays: MetricArrays, masks: Uint8Array | GateMasks): { status: Uint8Array; rules: GateRule[] } {
+  const m: GateMasks = masks instanceof Uint8Array ? { simplex: masks } : masks
+  const simplex = m.simplex
   const n = simplex.length
+  const none = new Uint8Array(n)
+  const layer = m.layer ?? none, volume = m.volume ?? none, jacDefined = m.jacobian ?? none
   const arr = (k: string) => (arrays[k] && arrays[k].length === n ? arrays[k] : new Float64Array(n).fill(NaN))
   const sicn = arr('sicn'), jac = arr('jacobian'), aspect = arr('aspect'), skew = arr('skewness')
   const amin = arr('min_angle'), amax = arr('max_angle'), shape = arr('shape_factor')
@@ -288,10 +343,12 @@ export function evaluateGates(arrays: MetricArrays, simplex: Uint8Array): { stat
   const hi = (i: number) => (simplex[i] ? ANGLE_LIMITS.simplex[1] : ANGLE_LIMITS.other[1])
   const rules: [string, string, 'fail' | 'warn', (i: number) => boolean][] = [
     ['inverted', 'Inverted or degenerate (SICN <= 0)', 'fail', (i) => sicn[i] <= 0],
+    ['sicn_fail', `Near-degenerate (0 < SICN <= ${SICN_FAIL})`, 'fail', (i) => sicn[i] > 0 && sicn[i] <= SICN_FAIL],
+    ['non_finite', 'Volume element with undefined SICN or Jacobian (NaN)', 'fail', (i) => !!volume[i] && (!Number.isFinite(sicn[i]) || (!!jacDefined[i] && !Number.isFinite(jac[i])))],
     ['jacobian_fail', `Jacobian < ${JACOBIAN_FAIL}`, 'fail', (i) => jac[i] < JACOBIAN_FAIL],
     ['jacobian_warn', `Jacobian < ${JACOBIAN_WARN}`, 'warn', (i) => jac[i] >= JACOBIAN_FAIL && jac[i] < JACOBIAN_WARN],
-    ['aspect_warn', `Edge ratio > ${ASPECT_WARN}`, 'warn', (i) => aspect[i] > ASPECT_WARN],
-    ['aspect_hard', `Edge ratio > ${ASPECT_HARD} (hard warning)`, 'warn', (i) => aspect[i] > ASPECT_HARD],
+    ['aspect_warn', `Edge ratio > ${ASPECT_WARN} (> ${LAYER_ASPECT_WARN} for inflation-layer wedges)`, 'warn', (i) => aspect[i] > (layer[i] ? LAYER_ASPECT_WARN : ASPECT_WARN)],
+    ['aspect_hard', `Edge ratio > ${ASPECT_HARD} (hard warning; not for inflation-layer wedges)`, 'warn', (i) => !layer[i] && aspect[i] > ASPECT_HARD],
     ['min_angle_warn', 'Min angle < 5 deg (tet, tri) / 10 deg (hex, wedge, quad)', 'warn', (i) => amin[i] < lo(i)],
     ['max_angle_warn', 'Max angle > 170 deg (tet, tri) / 160 deg (hex, wedge, quad)', 'warn', (i) => amax[i] > hi(i)],
     ['shape_factor_warn', `Tet shape factor < ${SHAPE_FACTOR_WARN}`, 'warn', (i) => shape[i] < SHAPE_FACTOR_WARN],
@@ -308,30 +365,84 @@ export function evaluateGates(arrays: MetricArrays, simplex: Uint8Array): { stat
   return { status, rules: rows }
 }
 
-/** Mesh-level gate rows: nodes no element uses, and coincident nodes that were not merged. */
-export function nodeChecks(coords: Float64Array, conns: Int32Array[], diag: number): GateRule[] {
+/** Group id per node: nodes closer than tol (max-norm, chained) share a group, the smallest node index of the group.
+ * A spatial hash with cell size tol, so nodes on either side of a cell boundary are still found. */
+export function coincidentGroups(coords: Float64Array, tol: number): Int32Array {
+  const n = coords.length / 3
+  const parent = Int32Array.from({ length: n }, (_, i) => i)
+  if (n < 2) return parent
+  const min = [Infinity, Infinity, Infinity]
+  for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) if (coords[i * 3 + k] < min[k]) min[k] = coords[i * 3 + k]
+  const cell = (i: number, k: number) => Math.floor((coords[i * 3 + k] - min[k]) / tol)
+  const cells = new Map<string, number[]>()
+  for (let i = 0; i < n; i++) {
+    const key = `${cell(i, 0)},${cell(i, 1)},${cell(i, 2)}`
+    const l = cells.get(key)
+    if (l) l.push(i)
+    else cells.set(key, [i])
+  }
+  const find = (i: number): number => {
+    while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i] }
+    return i
+  }
+  for (let i = 0; i < n; i++) {
+    const cx = cell(i, 0), cy = cell(i, 1), cz = cell(i, 2)
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) {
+      const l = cells.get(`${cx + dx},${cy + dy},${cz + dz}`)
+      if (!l) continue
+      for (const j of l) {
+        if (j <= i) continue
+        if (Math.abs(coords[i * 3] - coords[j * 3]) <= tol && Math.abs(coords[i * 3 + 1] - coords[j * 3 + 1]) <= tol && Math.abs(coords[i * 3 + 2] - coords[j * 3 + 2]) <= tol) {
+          const a = find(i), b = find(j)
+          if (a !== b) { if (a < b) parent[b] = a; else parent[a] = b }
+        }
+      }
+    }
+  }
+  for (let i = 0; i < n; i++) parent[i] = find(i)
+  return parent
+}
+
+/** Mesh-level gate rows: nodes no element uses, coincident nodes that were not merged, and (info) the coincident nodes
+ * of tied interfaces, which are separate on purpose (*TIE joins them). A coincident group counts as tie nodes when every
+ * node in it lies on a tie surface. tieNodes: 0-based node indices on tie surfaces. */
+export function nodeChecks(coords: Float64Array, conns: Int32Array[], diag: number, tieNodes?: ArrayLike<number>): GateRule[] {
   const nNodes = coords.length / 3
   const used = new Uint8Array(nNodes)
   for (const c of conns) for (const v of c) used[v] = 1
   let free = 0
   for (const u of used) if (!u) free++
-  const tol = Math.max(diag, 1e-300) * NODE_TOL
-  const seen = new Set<string>()
-  let dup = 0
-  for (let i = 0; i < nNodes; i++) {
-    const k = `${Math.floor(coords[i * 3] / tol + 0.5)},${Math.floor(coords[i * 3 + 1] / tol + 0.5)},${Math.floor(coords[i * 3 + 2] / tol + 0.5)}`
-    if (seen.has(k)) dup++
-    else seen.add(k)
+  let dup = 0, tie = 0
+  if (nNodes) {
+    const group = coincidentGroups(coords, Math.max(diag, 1e-300) * NODE_TOL)
+    const size = new Int32Array(nNodes)
+    for (const g of group) size[g]++
+    const onTie = new Uint8Array(nNodes)
+    if (tieNodes) for (let k = 0; k < tieNodes.length; k++) onTie[tieNodes[k]] = 1
+    const allTie = new Uint8Array(nNodes).fill(1)
+    for (let i = 0; i < nNodes; i++) if (!onTie[i]) allTie[group[i]] = 0
+    for (let r = 0; r < nNodes; r++) {
+      if (size[r] < 2) continue
+      if (allTie[r]) tie += size[r] - 1
+      else dup += size[r] - 1
+    }
   }
   return [
     { id: 'free_nodes', label: 'Free nodes (not used by any element)', level: 'fail', count: free, unit: 'nodes' },
     { id: 'duplicate_nodes', label: 'Coincident unmerged nodes', level: 'fail', count: dup, unit: 'nodes' },
+    { id: 'tie_nodes', label: 'Coincident nodes on tied surfaces (joined by *TIE)', level: 'info', count: tie, unit: 'nodes' },
   ]
 }
 
+/** Verdict: FAIL on any failing element or fail-level row; WARN when more than WARN_FRACTION of the elements warn;
+ * otherwise PASS (warnings below the threshold are still counted and reported). */
 export function gateSummary(status: Uint8Array, rules: GateRule[]): MeshGates {
   let failed = 0, warned = 0
   for (const s of status) { if (s === 2) failed++; else if (s === 1) warned++ }
   const anyFail = failed > 0 || rules.some((r) => r.level === 'fail' && r.count > 0)
-  return { verdict: anyFail ? 'fail' : warned > 0 ? 'warn' : 'pass', failed_elements: failed, warned_elements: warned, rules }
+  const over = warned > WARN_FRACTION * status.length
+  return {
+    verdict: anyFail ? 'fail' : over ? 'warn' : 'pass', failed_elements: failed, warned_elements: warned, rules,
+    warn_fraction: WARN_FRACTION, warnings_below_threshold: warned > 0 && !over,
+  }
 }

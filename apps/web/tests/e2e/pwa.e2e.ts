@@ -272,11 +272,14 @@ test('a failed mesh explains itself: diagnostics card, Locate and the retry menu
   const card = page.locator('[data-testid="diagnostics-card"]')
   await card.waitFor()
   assert.match(await card.innerText(), /intersects itself/)
-  await card.getByText(/^Surface \d+$/).first().waitFor()
-  await card.getByRole('button', { name: 'Locate' }).click()
+  // The browser meshes 3D with Delaunay (PR-07: HXT's wasm trap kills the tab). gmsh's Delaunay boundary recovery reports
+  // the intersection without its point or entities (getLastEntityError is empty too), so the card cannot name the face
+  // here and Locate stays disabled; the server (HXT) still names it (tests/diagnostics.test.ts).
+  assert.equal(await card.getByText(/^Surface \d+$/).count(), 0)
+  assert.ok(await card.getByRole('button', { name: 'Locate' }).isDisabled())
   await page.locator('.tree-row').filter({ hasText: 'Last mesh job failed' }).waitFor()
   await card.getByRole('button', { name: /Retry/ }).click()
-  await page.getByRole('menuitem', { name: /Coarsen the failing faces/ }).waitFor()
+  await page.getByRole('menuitem', { name: /Retry with geometry healing|Retry with stronger healing/ }).waitFor()
   await page.screenshot({ path: resolve(SHOTS, 'pwa-mesh-diagnostics.png') })
   await page.keyboard.press('Escape')
 })

@@ -141,7 +141,7 @@ export interface GlobalMeshSettings {
   element_type: ElementType
   element_order: 1 | 2
   serendipity: boolean
-  /** hex formulation in the deck: default = C3D20R (quadratic) / C3D8I (linear) */
+  /** hex formulation in the deck: default = C3D20R (quadratic) / C3D8 (linear) */
   hex_formulation?: HexFormulation
   size_mode: 'auto' | 'manual'
   fineness: number
@@ -282,9 +282,12 @@ export interface QualityMetric {
   bands?: { label: string; lo: number; hi: number; count: number }[]
 }
 
-export interface GateRule { id: string; label: string; level: 'fail' | 'warn'; count: number; unit: 'elements' | 'nodes' }
+/** level info: reported, never changes the verdict (tie_nodes). */
+export interface GateRule { id: string; label: string; level: 'fail' | 'warn' | 'info'; count: number; unit: 'elements' | 'nodes' }
 /** Quality gates (spec 4.3): FAIL blocks a run, WARN needs acknowledgement. */
-export interface MeshGates { verdict: 'pass' | 'warn' | 'fail'; failed_elements: number; warned_elements: number; rules: GateRule[] }
+/** warn_fraction: the verdict WARNs only above this fraction of warned elements; warnings_below_threshold: some elements
+ * warn but too few to change the verdict (both absent on meshes from before PR-10). */
+export interface MeshGates { verdict: 'pass' | 'warn' | 'fail'; failed_elements: number; warned_elements: number; rules: GateRule[]; warn_fraction?: number; warnings_below_threshold?: boolean }
 
 export interface WorstElement { index: number; id?: number; type: string; sicn: number; aspect: number | null; skewness: number; centroid: number[] }
 

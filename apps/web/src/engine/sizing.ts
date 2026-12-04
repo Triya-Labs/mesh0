@@ -43,7 +43,9 @@ export function sizeFloor(gs: GlobalMeshSettings, diag: number, settings?: MeshS
   return (settings.healing.small_feature_fraction ?? 0.004) * diag
 }
 
-export function applyGlobal(gmsh: Gmsh, gs: GlobalMeshSettings, diag: number, wantVolume: boolean, settings?: MeshSettings): Sizes {
+/** meshSource: the geometry is a triangle mesh (STL, ...). Curvature sizing is off there: every facet crease of a
+ * discrete face reads as curvature and drives the size to the floor (F-38). Twin of sizing.apply_global. */
+export function applyGlobal(gmsh: Gmsh, gs: GlobalMeshSettings, diag: number, wantVolume: boolean, settings?: MeshSettings, compounds = 0, meshSource = false): Sizes {
   const [hmax, hmin0] = resolveSizes(gs, diag)
   const floor = sizeFloor(gs, diag, settings)
   const hmin = floor !== null ? Math.max(hmin0, Math.min(floor, hmax)) : hmin0
@@ -56,7 +58,7 @@ export function applyGlobal(gmsh: Gmsh, gs: GlobalMeshSettings, diag: number, wa
   o('Mesh.MeshSizeFactor', 1.0)
   o('Mesh.MeshSizeExtendFromBoundary', gs.extend_size_from_boundary ? 1 : 0)
   o('Mesh.MeshSizeFromPoints', 1)
-  if (gs.capture_curvature) {
+  if (gs.capture_curvature && !meshSource) {
     const n = Math.max(4, pyRound(360.0 / gs.curvature_normal_angle))
     o('Mesh.MeshSizeFromCurvature', n)
     o('Mesh.MinimumElementsPerTwoPi', n)
@@ -79,8 +81,20 @@ export function applyGlobal(gmsh: Gmsh, gs: GlobalMeshSettings, diag: number, wa
   o('Mesh.HighOrderThresholdMax', 2.0)
   o('General.NumThreads', gs.threads)
   o('Mesh.MaxNumThreads1D', gs.threads)
-  o('Mesh.MaxNumThreads2D', gs.threads)
+  // the multithreaded 2D mesher races on compounds (F-18, worker segfault on B05): one 2D thread while any exist
+  o('Mesh.MaxNumThreads2D', compounds ? 1 : gs.threads)
   o('Mesh.MaxNumThreads3D', gs.threads)
+  // gmsh classifies a compound's mesh back onto the original faces (CompoundClassify=1); curved mid-side nodes are
+  // then placed on the original faces, which inverts the elements that straddle a dissolved edge (B05 tangent pair:
+  // 394 of 11 690 quadratic tets) and sends the high-order optimiser into a stall or an abort (F-19, F-42). While
+  // compounds exist, quadratic elements get straight mid-side nodes and no curved-element optimisation.
+  o('Mesh.CompoundClassify', 1)
+  // Mesh sources (STL): the surface is facets, so curving mid-side nodes onto the reparametrised discrete faces adds no
+  // accuracy, and the high-order optimiser aborts on them ("Failed to reach critical value", D05 sphere): straight too.
+  if ((compounds || meshSource) && gs.element_order === 2) {
+    o('Mesh.SecondOrderLinear', 1)
+    o('Mesh.HighOrderOptimize', 0)
+  }
   o('Mesh.RecombineAll', 0)
   o('Mesh.Recombine3DAll', 0)
   o('Mesh.SubdivisionAlgorithm', 0)

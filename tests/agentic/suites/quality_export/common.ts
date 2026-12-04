@@ -149,7 +149,9 @@ export interface Validation {
   inpText: string
 }
 
-const VERDICT_FAIL_RULES = ['inverted', 'jacobian_fail']
+const VERDICT_FAIL_RULES = ['inverted', 'sicn_fail', 'non_finite', 'jacobian_fail']
+/** PR-10 spec: the verdict WARNs only when more than this fraction of the elements warns (FAIL stays absolute). */
+const WARN_FRACTION = 0.0005
 
 export async function validateMesh(d: Driver, pid: string, mesh: MeshSummary, id: string, expect: Record<string, unknown> = {}, extra: Record<string, unknown> = {}): Promise<Validation> {
   const dir = scratch(id)
@@ -162,7 +164,7 @@ export async function validateMesh(d: Driver, pid: string, mesh: MeshSummary, id
     runOracle('inp_validate', { inp: files.inp, summary: files.summary, expect, ...extra }, { timeoutMs: 300_000 + 2 * mesh.num_elements }),
     runMetricStats({ msh: files.msh, inp: files.inp, summary: files.summary }),
   ])
-  const st = (inp.stats ?? {}) as { nodes?: number; rule_counts?: Record<string, number> }
+  const st = (inp.stats ?? {}) as { nodes?: number; rule_counts?: Record<string, number>; warned_elements?: number; elements?: number }
   const check = (n: string) => inp.checks.find((c) => c.name === n)
   const deckNodes = Number(st.nodes ?? (inpText.match(/^\*NODE[\s\S]*?(?=^\*)/m)?.[0].split('\n').length ?? 2) - 2)
   // verdict from the deck: FAIL on any recomputed fail rule, free nodes, or coincident nodes outside tie surfaces
@@ -174,11 +176,14 @@ export async function validateMesh(d: Driver, pid: string, mesh: MeshSummary, id
   if (free > 0) reasons.push(`free_nodes=${free}`)
   if (coinc > 0) reasons.push(`coincident_nodes(outside ties)=${coinc}`)
   const warnRules = Object.entries(rc).filter(([k, v]) => !VERDICT_FAIL_RULES.includes(k) && v > 0)
-  const recomputed = inp.status === 'error' || !st.rule_counts ? null : reasons.length ? 'fail' : warnRules.length ? 'warn' : 'pass'
-  if (!reasons.length) reasons.push(...warnRules.map(([k, v]) => `${k}=${v}`))
+  // WARN when the recomputed warned elements exceed WARN_FRACTION of the deck's elements
+  const warnedEl = Number(st.warned_elements ?? 0), nEl = Number(st.elements ?? 0)
+  const overWarn = warnedEl > WARN_FRACTION * nEl
+  const recomputed = inp.status === 'error' || !st.rule_counts ? null : reasons.length ? 'fail' : overWarn ? 'warn' : 'pass'
+  if (!reasons.length) reasons.push(...warnRules.map(([k, v]) => `${k}=${v}`), ...(warnRules.length ? [`warned_elements=${warnedEl}/${nEl} (${overWarn ? 'above' : 'not above'} ${WARN_FRACTION * 100} %)`] : []))
   const g = mesh.gates
   const ownFail = !!g && (g.failed_elements > 0 || g.rules.some((r) => r.level === 'fail' && r.count > 0))
-  const ownVerdict = !g ? null : ownFail ? 'fail' : g.warned_elements > 0 ? 'warn' : 'pass'
+  const ownVerdict = !g ? null : ownFail ? 'fail' : g.warned_elements > WARN_FRACTION * mesh.num_elements ? 'warn' : 'pass'
   return {
     inp, stats, deckNodes, inpText, files,
     dof: { reported: mesh.dof ?? null, expected: 3 * deckNodes, summaryNodes: mesh.num_nodes },

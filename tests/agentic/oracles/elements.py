@@ -18,6 +18,9 @@ THRESHOLDS = {
     "jacobian_fail": 0.025, "jacobian_warn": 0.1, "aspect_warn": 10.0, "aspect_hard": 30.0,
     "simplex_min_angle": 5.0, "simplex_max_angle": 170.0, "other_min_angle": 10.0, "other_max_angle": 160.0,
     "shape_factor_warn": 1e-4, "skewness_warn": 0.9,
+    # PR-10 spec (plan section 5, D1/D3): near-degenerate FAIL floor, inflation-layer wedge edge ratio, and the verdict
+    # WARNs only when more than this fraction of the elements warns (FAIL stays absolute)
+    "sicn_fail": 0.01, "layer_aspect_warn": 100.0, "warn_fraction": 0.0005,
 }
 
 _FACE_LOOPS = {
@@ -190,12 +193,14 @@ def gate_status(t: ElementTable, thresholds: dict[str, float] | None = None, rel
     order = order_of(t)
     nan = np.full(n, np.nan)
     sicn = m.get("sicn", nan)
+    # hexes: min corner scaled Jacobian (gmsh minSJ is a constant 0.2327 on subdivision hexes, C-1); prisms/quads: minSJ
+    jac_other = np.where(t.family == "hex", m["corner_jac_min"], m.get("min_sj", nan))
     if order == 2:
         with np.errstate(divide="ignore", invalid="ignore"):
             jac_s = np.where(m.get("max_det", nan) > 0, m.get("min_det", nan) / m.get("max_det", nan), 0.0)
-        jac = np.where(simplex, jac_s, m.get("min_sj", nan))
+        jac = np.where(simplex, jac_s, jac_other)
     else:
-        jac = np.where(simplex, np.nan, m.get("min_sj", nan))
+        jac = np.where(simplex, np.nan, jac_other)
     vol = np.abs(m.get("volume", m["volume_linear"]))
     rout = m.get("outer_radius", nan)
     with np.errstate(divide="ignore", invalid="ignore"):
@@ -205,12 +210,19 @@ def gate_status(t: ElementTable, thresholds: dict[str, float] | None = None, rel
     lo = np.where(simplex, th["simplex_min_angle"], th["other_min_angle"])
     hi = np.where(simplex, th["simplex_max_angle"], th["other_max_angle"])
     amin, amax, aspect = m["min_angle"], m["max_angle"], m["aspect"]
+    # wedges come only from inflation layers: their own edge-ratio limit (PR-10)
+    layer = t.family == "wedge"
+    aspect_thr = np.where(layer, th["layer_aspect_warn"], th["aspect_warn"])
+    volume = np.isin(t.family, ["tet", "hex", "wedge", "pyr"])
+    jac_defined = ~simplex | (order == 2)
     with np.errstate(invalid="ignore"):
         rules = {
             "inverted": (2, sicn <= 0, sicn, 0.0),
+            "sicn_fail": (2, (sicn > 0) & (sicn <= th["sicn_fail"]), sicn, th["sicn_fail"]),
+            "non_finite": (2, volume & (~np.isfinite(sicn) | (jac_defined & ~np.isfinite(jac))), nan, 0.0),
             "jacobian_fail": (2, jac < th["jacobian_fail"], jac, th["jacobian_fail"]),
             "jacobian_warn": (1, (jac >= th["jacobian_fail"]) & (jac < th["jacobian_warn"]), jac, th["jacobian_warn"]),
-            "aspect_warn": (1, aspect > th["aspect_warn"], aspect, th["aspect_warn"]),
+            "aspect_warn": (1, aspect > aspect_thr, aspect, aspect_thr),
             "min_angle_warn": (1, amin < lo, amin, lo),
             "max_angle_warn": (1, amax > hi, amax, hi),
             "shape_factor_warn": (1, shape < th["shape_factor_warn"], shape, th["shape_factor_warn"]),
@@ -226,8 +238,11 @@ def gate_status(t: ElementTable, thresholds: dict[str, float] | None = None, rel
             thr_a = np.broadcast_to(np.asarray(thr, dtype=float), val.shape)
             band = np.maximum(np.abs(thr_a) * rel_band, 1e-9 if name != "inverted" else 1e-6)
             border |= np.isfinite(val) & (np.abs(val - thr_a) <= band)
+    warned = int(np.sum(status == 1))
     return {"status": status, "borderline": border, "rule_counts": counts,
-            "gmsh_dependent": ["inverted", "jacobian_fail", "jacobian_warn", "shape_factor_warn", "skewness_warn"]}
+            "warned_elements": warned, "elements": int(n), "warn_fraction": th["warn_fraction"],
+            "verdict_warn": bool(warned > th["warn_fraction"] * n),
+            "gmsh_dependent": ["inverted", "sicn_fail", "non_finite", "jacobian_fail", "jacobian_warn", "shape_factor_warn", "skewness_warn"]}
 
 
 def face_keys(deck: Deck, t: ElementTable) -> tuple[np.ndarray, np.ndarray, np.ndarray]:

@@ -9,7 +9,7 @@
     "opened": false,
     "error": "probe: Exception: Binary file has sizeof(size_t) = 4, not matching machine sizeof(size_t) = 8",
     "types": null,
-    "bytes": 250467
+    "bytes": 238451
   },
   "notes": "the exported .msh cannot be opened by 64-bit gmsh (the desktop app, the Python API): gmsh-wasm writes binary MSH 4.1 with 4-byte size_t"
 }

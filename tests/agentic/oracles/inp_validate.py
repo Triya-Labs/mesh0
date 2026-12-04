@@ -26,9 +26,10 @@ from . import elements as E
 from .common import CCX_TYPES, ELEMENTS, MIDSIDE, Report, cli, load_json_arg, point_triangle_distance
 from .inp_parse import Deck, parse
 
-# hex element name for (order, hex_formulation): CalculiX has no 20-node incompatible-mode brick, so it maps to C3D20R
+# hex element name for (order, hex_formulation): CalculiX has no 20-node incompatible-mode brick, so it maps to C3D20R.
+# Linear subdivision hexes default to C3D8: C3D8I is 8-11 % too flexible on them (F-3), so it is only written on request.
 HEX_TYPES = {
-    (1, "default"): "C3D8I", (1, "incompatible"): "C3D8I", (1, "full"): "C3D8", (1, "reduced"): "C3D8R",
+    (1, "default"): "C3D8", (1, "incompatible"): "C3D8I", (1, "full"): "C3D8", (1, "reduced"): "C3D8R",
     (2, "default"): "C3D20R", (2, "incompatible"): "C3D20R", (2, "full"): "C3D20", (2, "reduced"): "C3D20R",
 }
 LIST_MAX = 20
@@ -173,7 +174,9 @@ def check_quality(r: Report, d: Deck, t: E.ElementTable, summary: dict | None, t
             key = "failed_elements" if level == 2 else "warned_elements"
             r.check(f"{name.lower()}_size_vs_summary", int(summary["gates"][key]) == len(have), summary["gates"][key], len(have),
                     f"gates.{key} vs |{name}|")
-    r.extra.setdefault("stats", {})["rule_counts"] = g["rule_counts"]
+    st = r.extra.setdefault("stats", {})
+    st["rule_counts"] = g["rule_counts"]
+    st["warned_elements"], st["elements"], st["verdict_warn"] = g["warned_elements"], g["elements"], g["verdict_warn"]
 
 
 def _tie_node_set(d: Deck, t: E.ElementTable) -> np.ndarray:
@@ -194,7 +197,7 @@ def check_nodes(r: Report, d: Deck, t: E.ElementTable, summary: dict | None) -> 
     free = int((~used).sum())
     span = d.coords.max(axis=0) - d.coords.min(axis=0) if len(d.coords) else np.zeros(3)
     tol = max(float(np.linalg.norm(span)), 1e-300) * 1e-9
-    dup = dup_outside = 0
+    dup = dup_outside = on_ties = 0
     if len(d.coords):
         keys = np.floor(d.coords / tol + 0.5).astype(np.int64)
         _, inv, cnt = np.unique(keys, axis=0, return_inverse=True, return_counts=True)
@@ -207,7 +210,8 @@ def check_nodes(r: Report, d: Deck, t: E.ElementTable, summary: dict | None) -> 
         np.logical_and.at(group_all_tie, inv, on_tie)
         multi = cnt > 1
         dup_outside = int(np.sum((cnt - 1)[multi & ~group_all_tie]))
-        r.extra.setdefault("stats", {})["coincident_nodes_on_ties"] = int(np.sum((cnt - 1)[multi & group_all_tie]))
+        on_ties = int(np.sum((cnt - 1)[multi & group_all_tie]))
+        r.extra.setdefault("stats", {})["coincident_nodes_on_ties"] = on_ties
     r.check("free_nodes", free == 0, 0, free, "nodes no element uses")
     r.check("coincident_nodes", dup_outside == 0, 0, dup_outside,
             f"distinct node ids at the same position (1e-9 x diagonal), not counting tie surfaces; {dup} including them")
@@ -219,6 +223,8 @@ def check_nodes(r: Report, d: Deck, t: E.ElementTable, summary: dict | None) -> 
             r.check("coincident_nodes_vs_summary", rules["duplicate_nodes"] == dup_outside, dup_outside, rules["duplicate_nodes"],
                     "the service's duplicate_nodes gate should not count the intentionally separate nodes of tied surfaces"
                     if rules["duplicate_nodes"] == dup and dup != dup_outside else "")
+        if "tie_nodes" in rules:  # PR-10: the tie-surface coincident nodes are reported as an info row
+            r.check("tie_nodes_vs_summary", rules["tie_nodes"] == on_ties, on_ties, rules["tie_nodes"])
 
 
 def _surface_nodes(d: Deck, t: E.ElementTable, faces: list[tuple[int, int]], lookup: dict) -> tuple[np.ndarray, np.ndarray]:

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import sys
 import time
 import traceback
@@ -76,6 +77,9 @@ def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: d
     bodies, faces, edges, vertices = [], [], [], []
     body_of_face: dict[int, list[int]] = {}
     is_cad = notes.get("source_kind") == "cad"
+    # mesh sources: mass properties from the closed triangle shells (mesh_shell, divergence theorem; F-8)
+    shell = notes.get("mesh_shell") or {}
+    shell_bodies, shell_faces, shell_edges = shell.get("bodies", {}), shell.get("faces", {}), shell.get("edges", {})
 
     vol_ents = gmsh.model.getEntities(3)
     for i, (d, t) in enumerate(vol_ents):
@@ -86,15 +90,16 @@ def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: d
         etags = sorted({abs(x[1]) for x in ebnd})
         for f in ftags:
             body_of_face.setdefault(f, []).append(t)
-        area = sum(_mass(2, f) for f in ftags) if is_cad else 0.0
+        sb = shell_bodies.get(t)
+        area = sum(_mass(2, f) for f in ftags) if is_cad else (sb["area"] if sb else 0.0)
         bodies.append({
             "tag": t,
             "name": entity_name(d, t, f"Body {i + 1}"),
-            "volume": _mass(3, t) if is_cad else 0.0,
+            "volume": _mass(3, t) if is_cad else (sb["volume"] if sb else 0.0),
             "area": area,
             "bbox": [float(v) for v in gmsh.model.getBoundingBox(d, t)],
-            "centroid": _center(d, t) if is_cad else [0, 0, 0],
-            "inertia": _inertia(d, t) if is_cad else [],
+            "centroid": _center(d, t) if is_cad else (list(sb["centroid"]) if sb else [0, 0, 0]),
+            "inertia": _inertia(d, t) if is_cad else (list(sb["inertia"]) if sb else []),
             "face_tags": ftags,
             "edge_tags": etags,
         })
@@ -106,11 +111,11 @@ def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: d
         faces.append({
             "tag": t,
             "type": gmsh.model.getType(d, t),
-            "area": _mass(2, t) if is_cad else 0.0,
+            "area": _mass(2, t) if is_cad else (shell_faces[t]["area"] if t in shell_faces else 0.0),
             "body_tags": body_of_face.get(t, []),
             "edge_tags": sorted({abs(x[1]) for x in down}),
             "bbox": fbb,
-            "centroid": _center(d, t) if is_cad else _bbox_center(fbb),
+            "centroid": _center(d, t) if is_cad else (list(shell_faces[t]["centroid"]) if t in shell_faces else _bbox_center(fbb)),
         })
 
     for d, t in gmsh.model.getEntities(1):
@@ -119,7 +124,7 @@ def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: d
         edges.append({
             "tag": t,
             "type": gmsh.model.getType(d, t),
-            "length": _mass(1, t) if is_cad else 0.0,
+            "length": _mass(1, t) if is_cad else shell_edges.get(t, 0.0),
             "face_tags": [int(x) for x in up],
             "vertex_tags": [int(x) for x in down],
             "bbox": ebb,
@@ -163,7 +168,8 @@ def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: d
                     "hint": "Tiny body; probably a modelling artefact.",
                 })
 
-    interfaces, gaps = build_interfaces(notes, faces, bodies, diag)
+    line_warnings: list[str] = []
+    interfaces, gaps = build_interfaces(notes, faces, bodies, diag, max(healing.tolerance, 1e-7 * diag), line_warnings)
 
     # ---- suggested sizing ------------------------------------------------------------
     # identical to the automatic sizing at the default fineness (see sizing.resolve_sizes)
@@ -184,7 +190,7 @@ def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: d
     declared = notes.get("declared_units")
     units = notes.get("units") or healing.target_unit
     scale = float(notes.get("scale", 1.0))
-    warnings_extra = []
+    warnings_extra = list(line_warnings)
     if fmt in (".step", ".stp") and declared is None and healing.source_unit == "auto":
         warnings_extra.append("No length unit declared in the file; assuming millimetres. Set the source unit in Healing & units if that is wrong.")
     elif fmt not in (".step", ".stp", ".iges", ".igs") and healing.source_unit == "auto":
@@ -219,12 +225,20 @@ def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: d
     }
 
 
-def build_interfaces(notes: dict, faces: list[dict], bodies: list[dict], diag: float) -> tuple[list[dict], list[dict]]:
+def build_interfaces(notes: dict, faces: list[dict], bodies: list[dict], diag: float, touch: float | None = None,
+                     warnings: list[str] | None = None) -> tuple[list[dict], list[dict]]:
     """Interfaces and gaps between bodies, in the tags of the final (merged / fragmented) model.
 
     Overlaps and gaps come from the checks before merging (geometry_io.detect_interference), whose bodies are found
     again by fingerprint (volume + centre of mass). Contacts are the faces two final bodies share; an overlap region
-    that became its own body is reported with its overlap, not as two contacts."""
+    that became its own body is reported with its overlap, not as two contacts.
+
+    Touching bodies that were not fragmented get the area of their coincident faces from the live gmsh model; touching
+    bodies with no common area that meet along an edge are a line contact (non-manifold edge): no interface, one
+    warning in `warnings`. touch defaults to 1e-7 of the diagonal."""
+    from .groups import body_contact_area, common_edge_length
+
+    touch = max(touch or 0.0, 1e-7 * diag)
     inter = notes.get("interference") or {"pairs": [], "bodies": {}}
     area_of = {f["tag"]: f["area"] for f in faces}
     faces_of = {b["tag"]: b["face_tags"] for b in bodies}
@@ -248,6 +262,7 @@ def build_interfaces(notes: dict, faces: list[dict], bodies: list[dict], diag: f
     interfaces: list[dict] = []
     gaps: list[dict] = []
     overlap_bodies: set[int] = set()
+    touching: list[tuple[int, int]] = []
     for p in inter["pairs"]:
         a, b = final(p["a"]), final(p["b"])
         if p["kind"] == "overlap":
@@ -261,10 +276,16 @@ def build_interfaces(notes: dict, faces: list[dict], bodies: list[dict], diag: f
         elif p["kind"] == "gap":
             pa, pb = (p["point_a"], p["point_b"]) if a <= b else (p["point_b"], p["point_a"])
             gaps.append({"body_a": min(a, b), "body_b": max(a, b), "distance": p["distance"], "point_a": pa, "point_b": pb})
-        elif p["kind"] == "contact" and not notes.get("fragmented"):
-            # touching bodies that were not fragmented share no faces: their meshes will not be conformal there
-            interfaces.append({"id": f"contact-{min(a, b)}-{max(a, b)}", "kind": "contact", "body_a": min(a, b), "body_b": max(a, b),
-                               "face_tags": [], "area": 0.0, "volume": 0.0, "overlap_bodies": []})
+        elif p["kind"] == "contact":
+            touching.append((min(a, b), max(a, b)))
+            if notes.get("fragmented") or a == b:
+                continue
+            # touching bodies that were not fragmented share no faces: their meshes will not be conformal there.
+            # Their coincident faces give the contact area (faces_a / faces_b are each body's own faces).
+            fa, fb, area = body_contact_area(min(a, b), max(a, b), touch, diag)
+            if area > 0:
+                interfaces.append({"id": f"contact-{min(a, b)}-{max(a, b)}", "kind": "contact", "body_a": min(a, b), "body_b": max(a, b),
+                                   "face_tags": sorted(set(fa + fb)), "area": area, "volume": 0.0, "overlap_bodies": [], "faces_a": fa, "faces_b": fb})
 
     contacts: dict[tuple[int, int], list[int]] = {}
     for f in faces:
@@ -284,13 +305,58 @@ def build_interfaces(notes: dict, faces: list[dict], bodies: list[dict], diag: f
         interfaces.append({"id": f"contact-{t['a']}-{t['b']}", "kind": "contact", "body_a": t["a"], "body_b": t["b"],
                            "face_tags": sorted(t["faces_a"] + t["faces_b"]), "area": t["area"], "volume": 0.0, "overlap_bodies": [],
                            "tied": True, "faces_a": t["faces_a"], "faces_b": t["faces_b"]})
+    seen = {i["id"] for i in interfaces}
+    for a, b in sorted(set(touching)):
+        if f"contact-{a}-{b}" in seen or a in overlap_bodies or b in overlap_bodies:
+            continue
+        # touching without a common area: an edge (line contact, non-manifold) or a point
+        length, _ = common_edge_length(a, b, touch, 1e-7 * diag)
+        if length > 0 and warnings is not None:
+            warnings.append(f"Line contact (non-manifold edge): bodies {a} and {b} touch only along an edge "
+                            f"({length:.6g} long). No contact face: a conformal mesh shares the edge's nodes, a tie "
+                            f"or contact between them transfers no load there.")
     interfaces.sort(key=lambda i: (i["kind"] != "overlap", i["body_a"], i["body_b"]))
     gaps.sort(key=lambda g: (g["body_a"], g["body_b"]))
     return interfaces, gaps
 
 
-def tessellate(diag: float) -> tuple[dict[str, np.ndarray], dict]:
-    """Coarse curvature-adapted surface mesh used only for display + picking."""
+def _generate_display_mesh(faces: list[int]) -> tuple[set[int], list[str]]:
+    """generate(2), skipping the faces gmsh cannot mesh: an error names the face ("Impossible to mesh periodic surface
+    1"), which is hidden (Mesh.MeshOnlyVisible) before the next try. Returns the skipped faces and the errors."""
+    import gmsh
+
+    skipped: set[int] = set()
+    errors: list[str] = []
+    try:
+        for _ in range(len(faces) + 1):
+            try:
+                gmsh.model.mesh.generate(2)
+                break
+            except Exception as e:
+                errors.append(str(e))
+                m = re.search(r"surface (\d+)", str(e))
+                tag = int(m.group(1)) if m else None
+                if tag is None or tag in skipped or tag not in faces:
+                    break  # no face to blame: keep what was meshed
+                skipped.add(tag)
+                gmsh.model.mesh.clear()
+                gmsh.option.setNumber("Mesh.MeshOnlyVisible", 1)
+                gmsh.model.setVisibility([(2, tag)], 0)
+    finally:
+        if skipped:
+            gmsh.model.setVisibility([(2, t) for t in sorted(skipped)], 1)
+            gmsh.option.setNumber("Mesh.MeshOnlyVisible", 0)
+    return skipped, errors
+
+
+def tessellate(diag: float, warnings: list[str] | None = None, mesh_source: bool = False) -> tuple[dict[str, np.ndarray], dict]:
+    """Coarse curvature-adapted surface mesh used only for display + picking.
+
+    Fault tolerant per face, so a display problem never fails an import (F-4): a face gmsh cannot mesh, or whose
+    triangles cannot be read, is left out and named in a warning (appended to warnings and logged).
+
+    mesh_source: the faces already carry the input triangles (geometry_io.build_mesh_source); they are drawn as they
+    are, with normals from the triangles, instead of re-meshing the discrete surfaces (F-38)."""
     import gmsh
 
     gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", 40)
@@ -300,23 +366,33 @@ def tessellate(diag: float) -> tuple[dict[str, np.ndarray], dict]:
     gmsh.option.setNumber("Mesh.Algorithm", 6)
     gmsh.option.setNumber("Mesh.ElementOrder", 1)
     gmsh.option.setNumber("Mesh.Optimize", 0)
-    gmsh.model.mesh.generate(2)
+    face_tags = [f for _, f in gmsh.model.getEntities(2)]
+    errors: list[str] = []
+    if not mesh_source:
+        _, errors = _generate_display_mesh(face_tags)
 
     positions, normals, indices, face_of_vertex = [], [], [], []
     face_ranges = []
+    missing: list[int] = []
     vcount = 0
     icount = 0
-    for d, f in gmsh.model.getEntities(2):
+    for f in face_tags:
         try:
             ntags, coords, params = gmsh.model.mesh.getNodes(2, f, includeBoundary=True, returnParametricCoord=True)
         except Exception:
+            missing.append(f)
             continue
         if len(ntags) == 0:
+            missing.append(f)
             continue
         coords = np.asarray(coords, dtype=np.float64).reshape(-1, 3)
         sorted_tags = np.sort(np.asarray(ntags, dtype=np.int64))
         perm = np.argsort(np.asarray(ntags, dtype=np.int64))
-        etypes, etags, enodes = gmsh.model.mesh.getElements(2, f)
+        try:
+            etypes, etags, enodes = gmsh.model.mesh.getElements(2, f)
+        except Exception:
+            missing.append(f)
+            continue
         tris = []
         for et, en in zip(etypes, enodes):
             en = np.asarray(en, dtype=np.int64)
@@ -326,11 +402,18 @@ def tessellate(diag: float) -> tuple[dict[str, np.ndarray], dict]:
                 q = en.reshape(-1, 4)
                 tris.append(np.concatenate([q[:, [0, 1, 2]], q[:, [0, 2, 3]]], axis=0))
         if not tris:
+            missing.append(f)
             continue
         tri = np.concatenate(tris, axis=0)
-        tri_local = perm[np.searchsorted(sorted_tags, tri)]
+        pos = np.searchsorted(sorted_tags, tri)
+        if np.any(pos >= len(sorted_tags)) or np.any(sorted_tags[np.minimum(pos, len(sorted_tags) - 1)] != tri):
+            missing.append(f)  # a triangle node that is not on the face: corrupt display mesh
+            continue
+        tri_local = perm[pos]
         # normals from parametrisation, oriented to agree with the triangle winding
         try:
+            if mesh_source:
+                raise ValueError  # facet normals: the parametrisation of a discrete face is not its surface normal
             nrm = np.asarray(gmsh.model.getNormal(f, params), dtype=np.float64).reshape(-1, 3)
             if nrm.shape[0] != coords.shape[0]:
                 raise ValueError
@@ -362,16 +445,22 @@ def tessellate(diag: float) -> tuple[dict[str, np.ndarray], dict]:
     edge_pos, edge_ids, edge_ranges = [], [], []
     ecount = 0
     for d, e in gmsh.model.getEntities(1):
-        etypes, etags, enodes = gmsh.model.mesh.getElements(1, e)
-        segs = [np.asarray(en, dtype=np.int64).reshape(-1, 2) for et, en in zip(etypes, enodes) if et == 1]
-        if not segs:
+        try:
+            etypes, etags, enodes = gmsh.model.mesh.getElements(1, e)
+            segs = [np.asarray(en, dtype=np.int64).reshape(-1, 2) for et, en in zip(etypes, enodes) if et == 1]
+            if not segs:
+                continue
+            seg = np.concatenate(segs, axis=0)
+            ntags, coords, _ = gmsh.model.mesh.getNodes(1, e, includeBoundary=True)
+        except Exception:
             continue
-        seg = np.concatenate(segs, axis=0)
-        ntags, coords, _ = gmsh.model.mesh.getNodes(1, e, includeBoundary=True)
         ntags = np.asarray(ntags, dtype=np.int64)
         perm_e = np.argsort(ntags)
         coords = np.asarray(coords, dtype=np.float64).reshape(-1, 3)
-        idx = perm_e[np.searchsorted(ntags[perm_e], seg)]
+        pos_e = np.searchsorted(ntags[perm_e], seg)
+        if np.any(pos_e >= len(ntags)) or np.any(ntags[perm_e][np.minimum(pos_e, len(ntags) - 1)] != seg):
+            continue
+        idx = perm_e[pos_e]
         pts = coords[idx.ravel()]
         edge_pos.append(pts.astype(np.float32))
         edge_ids.append(np.full(pts.shape[0], e, dtype=np.uint32))
@@ -400,7 +489,21 @@ def tessellate(diag: float) -> tuple[dict[str, np.ndarray], dict]:
         "vertexTag": np.asarray(vert_tags, dtype=np.uint32),
     }
     meta = {"kind": "tessellation", "faces": face_ranges, "edges": edge_ranges, "triangles": int(icount // 3)}
+    if missing:
+        w = tessellation_warning(missing, errors)
+        ipc.log(w, "warning")
+        if warnings is not None:
+            warnings.append(w)
     return buffers, meta
+
+
+def tessellation_warning(missing: list[int], errors: list[str]) -> str:
+    """Warning naming the faces the display tessellation left out."""
+    faces = ", ".join(str(f) for f in missing)
+    why = f" (gmsh: {errors[0]})" if errors else ""
+    return (f"{'Face' if len(missing) == 1 else 'Faces'} {faces} could not be tessellated for display and "
+            f"{'is' if len(missing) == 1 else 'are'} not drawn{why}. Meshing {'it' if len(missing) == 1 else 'them'} "
+            "will probably fail too.")
 
 
 def main(job_dir: str) -> None:
@@ -423,7 +526,7 @@ def main(job_dir: str) -> None:
         ipc.log(f"Topology: {topo['stats']['bodies']} bodies, {topo['stats']['faces']} faces, {topo['stats']['edges']} edges, "
                 f"{topo['stats']['small_features']} small features flagged")
         ipc.progress(55, "tessellate", "Tessellating for display")
-        buffers, meta = tessellate(topo["diagonal"])
+        buffers, meta = tessellate(topo["diagonal"], topo["warnings"], mesh_source=notes.get("source_kind") == "mesh")
         meta["bbox"] = topo["bbox"]
         (out_dir / "tess.m0b").write_bytes(pack(buffers, meta))
         (out_dir / "topology.json").write_text(json.dumps(topo))

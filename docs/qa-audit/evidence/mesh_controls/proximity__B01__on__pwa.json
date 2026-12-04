@@ -31,7 +31,7 @@
     "rays_crossed": [
       {
         "ray": "thickness",
-        "cells_crossed": 6
+        "cells_crossed": 8
       }
     ]
   },

@@ -2,13 +2,13 @@
  * (twin of worker/mesh_worker.py). */
 import type { MeshGates, MeshSettings, QualityMetric, WorstElement } from '../lib/types.ts'
 import { pack, type PackBuffer } from './binary.ts'
-import { CCX_SUPPORTED, FACES, FAMILY, FaceTable, GMSH_TYPES, solverType, sortedKey, toAbaqus } from './elements.ts'
+import { CCX_SUPPORTED, FACES, FAMILY, FaceTable, GMSH_TYPES, PYRAMID_TYPES, WEDGE_QUADS, bilinearCentreEquation, diagonalRotation, faceCentreEquation, hexFormulationWarning, solverType, sortedKey, splitPyramidsCentre, splitPyramidsQuadratic, toAbaqus, unsupportedTypes } from './elements.ts'
 import { bbox, boundary, entities, flatten, mass, tagsOf, uniqueAbsTags, type DimTag, type Emitter, type Gmsh } from './gmsh.ts'
 import { errorText, initGmsh, loadGeometry, modelBbox } from './geometryIo.ts'
 import { writeSource } from './geometry.ts'
 import { renamed, writeInp, type InpBlock } from './inpWriter.ts'
 import type { Tie } from './groups.ts'
-import { computeMetrics, evaluateGates, gateSummary, nodeChecks, simplexMask, summarize, worstElements, type MetricArrays } from './quality.ts'
+import { computeMetrics, evaluateGates, gateMasks, gateSummary, nodeChecks, summarize, worstElements, type MetricArrays } from './quality.ts'
 import { applyGlobal, buildFields, findProximity, layerHeights, proximityLimit, type ProximityPair, type Sizes } from './sizing.ts'
 
 export const EXPORTS = { inp: 'mesh.inp', msh: 'mesh.msh', vtk: 'mesh.vtk', unv: 'mesh.unv', bdf: 'mesh.bdf' } as const
@@ -22,6 +22,282 @@ export const SLIVER_GAMMA = 0.01
 
 /** The 3D mesher failed (or left slivers); gmsh's internal state must be rebuilt before another attempt. */
 export class VolumeMeshError extends Error {}
+
+// ----------------------------------------------------------------------------------------------
+// virtual topology (compounds), twin of the block in worker/mesh_worker.py
+// ----------------------------------------------------------------------------------------------
+
+export const VT_MAX_ANGLE = 30 // degrees between neighbouring compound members (face normals, curve tangents) across their joint
+const VT_SAMPLES = 5 // points sampled along each shared curve
+
+function boundaryTags(gmsh: Gmsh, dim: number, tag: number): Set<number> {
+  return new Set(boundary(gmsh, [[dim, tag]], false, false, false).map(([, t]) => Math.abs(t)))
+}
+
+/** Unit normal (face) or tangent (curve) of the entity at the point closest to xyz. */
+function direction(gmsh: Gmsh, dim: number, tag: number, xyz: number[]): number[] | null {
+  let v: number[]
+  try {
+    const par = [...gmsh.model.getParametrization(dim, tag, xyz).parametricCoord]
+    v = (dim === 2 ? [...gmsh.model.getNormal(tag, par).normals] : [...gmsh.model.getDerivative(1, tag, par).derivatives]).slice(0, 3)
+  } catch {
+    return null
+  }
+  const n = Math.hypot(v[0], v[1], v[2])
+  return n > 1e-300 ? v.map((x) => x / n) : null
+}
+
+/** Largest angle (degrees) between neighbouring members of a compound across the curves (faces) or points (curves)
+ * they share, and whether the members form one connected patch. Directions are compared without sign (the natural
+ * orientation of a CAD face is not its outward one), so the result is in [0, 90]: tangent members give ~0, a
+ * 90-degree edge gives 90. */
+export function compoundCrease(gmsh: Gmsh, dim: number, tags: number[]): { angle: number; connected: boolean } {
+  const parent = new Map(tags.map((t) => [t, t]))
+  const find = (t: number): number => { while (parent.get(t) !== t) t = parent.get(t)!; return t }
+  const bnd = new Map(tags.map((t) => [t, boundaryTags(gmsh, dim, t)]))
+  let worst = 0
+  tags.forEach((a, i) => {
+    for (const b of tags.slice(i + 1)) {
+      const shared = [...bnd.get(a)!].filter((s) => bnd.get(b)!.has(s)).sort((x, y) => x - y)
+      if (!shared.length) continue
+      parent.set(find(a), find(b))
+      for (const s of shared) {
+        const pts: number[][] = []
+        if (dim === 2) {
+          const { min, max } = gmsh.model.getParametrizationBounds(1, s)
+          const us = Array.from({ length: VT_SAMPLES }, (_, k) => min[0] + ((max[0] - min[0]) * (k + 0.5)) / VT_SAMPLES)
+          const c = gmsh.model.getValue(1, s, us).coord
+          for (let k = 0; k + 2 < c.length; k += 3) pts.push([c[k], c[k + 1], c[k + 2]])
+        } else {
+          const c = gmsh.model.getValue(0, s, []).coord
+          pts.push([c[0], c[1], c[2]])
+        }
+        for (const p of pts) {
+          const na = direction(gmsh, dim, a, p), nb = direction(gmsh, dim, b, p)
+          if (!na || !nb) continue
+          const dot = Math.min(1, Math.abs(na[0] * nb[0] + na[1] * nb[1] + na[2] * nb[2]))
+          worst = Math.max(worst, (Math.acos(dot) * 180) / Math.PI)
+        }
+      }
+    }
+  })
+  return { angle: worst, connected: new Set(tags.map(find)).size === 1 }
+}
+
+/** setCompound for every usable virtual-topology entry; returns the applied [dim, tags]. Entries whose members do not
+ * touch, or meet at more than VT_MAX_ANGLE, are skipped with a warning: a virtual face across a sharp edge is not a
+ * useful simplification and crashes or stalls the mesher (F-18, F-42). */
+function applyVirtualTopology(gmsh: Gmsh, settings: MeshSettings, warnings: string[], emit: Emitter): [number, number[]][] {
+  const applied: [number, number[]][] = []
+  for (const vt of settings.virtual_topology) {
+    const existing = new Set(tagsOf(gmsh, vt.dim))
+    const tags = [...new Set(vt.tags.filter((t) => existing.has(t)))].sort((a, b) => a - b)
+    const kind = vt.dim === 2 ? 'faces' : 'edges'
+    if (tags.length < 2) {
+      warnings.push(`Virtual topology '${vt.name}' ignored: it needs at least two existing ${kind}.`)
+      continue
+    }
+    let crease = { angle: 0, connected: true }
+    try {
+      crease = compoundCrease(gmsh, vt.dim, tags)
+    } catch (e) {
+      emit.log(`Virtual topology '${vt.name}': angle check skipped (${errorText(e)})`)
+    }
+    if (!crease.connected) {
+      warnings.push(`Virtual topology '${vt.name}' ignored: its ${kind} do not form one connected patch.`)
+      continue
+    }
+    if (crease.angle > VT_MAX_ANGLE) {
+      warnings.push(`Virtual topology '${vt.name}' ignored: its ${kind} meet at ${crease.angle.toFixed(0)}°, more than the ${VT_MAX_ANGLE.toFixed(0)}° limit. ` +
+        `A virtual ${kind.slice(0, -1)} across a sharp edge distorts the mesh; it is meshed with the edge kept.`)
+      continue
+    }
+    try {
+      gmsh.model.mesh.setCompound(vt.dim, tags)
+    } catch (e) {
+      warnings.push(`Virtual topology '${vt.name}' ignored: ${errorText(e)}`)
+      continue
+    }
+    applied.push([vt.dim, tags])
+  }
+  return applied
+}
+
+/** Curves (and points) inside the compounds: every face (curve) they bound is a member of one compound. */
+export function dissolvedEntities(gmsh: Gmsh, compounds: [number, number[]][]): DimTag[] {
+  const out: DimTag[] = []
+  for (const [dim, tags] of compounds) {
+    const members = new Set(tags)
+    const below = [...new Set(tags.flatMap((m) => [...boundaryTags(gmsh, dim, m)]))].sort((a, b) => a - b)
+    const inner = below.filter((t) => [...gmsh.model.getAdjacencies(dim - 1, t).upward].every((u) => members.has(u)))
+    out.push(...inner.map((t): DimTag => [dim - 1, t]))
+    if (dim === 2) {
+      const innerSet = new Set(inner)
+      const pts = [...new Set(inner.flatMap((c) => [...boundaryTags(gmsh, 1, c)]))].sort((a, b) => a - b)
+      out.push(...pts.filter((p) => [...gmsh.model.getAdjacencies(0, p).upward].every((u) => innerSet.has(u))).map((p): DimTag => [0, p]))
+    }
+  }
+  return out
+}
+
+/** gmsh (CompoundClassify=1) remeshes a compound as one patch and classifies the new elements back onto the original
+ * faces, but leaves the mesh of the curves inside the compound in place: line elements on an edge that no longer exists
+ * and nodes no element uses (N-2). Remove those meshes; the nodes go with purgeUnusedGmshNodes. */
+function dissolveInternalEdges(gmsh: Gmsh, compounds: [number, number[]][]): number {
+  const inner = dissolvedEntities(gmsh, compounds)
+  for (const [d, t] of inner) gmsh.model.mesh.removeElements(d, t)
+  return inner.length
+}
+
+/** Rebuild the gmsh mesh without the nodes no element (of any dimension) uses, so the .msh (and the vtk/unv/bdf derived
+ * from it) carries no orphans either. Tags of the kept nodes and of every element are unchanged, so tags held elsewhere
+ * (pyramid *EQUATION nodes, element-to-body maps) stay valid. Returns the number of nodes dropped. */
+export function purgeUnusedGmshNodes(gmsh: Gmsh): number {
+  const used = new Set<number>()
+  for (const nd of gmsh.model.mesh.getElements(-1, -1).nodeTags) for (const n of nd) used.add(n)
+  const all = gmsh.model.mesh.getNodes(-1, -1, false, false).nodeTags
+  let unused = 0
+  for (const n of all) if (!used.has(n)) unused++
+  if (!unused) return 0
+  const nodes: { d: number; t: number; tags: number[]; xyz: number[]; par: number[] }[] = []
+  const elements: { t: number; els: ReturnType<Gmsh['model']['mesh']['getElements']> }[] = []
+  for (const [d, t] of entities(gmsh)) {
+    const got = gmsh.model.mesh.getNodes(d, t, false, true)
+    const nt = [...got.nodeTags]
+    const hasPar = (d === 1 || d === 2) && nt.length > 0 && got.parametricCoord.length === nt.length * d
+    const tags: number[] = [], xyz: number[] = [], par: number[] = []
+    nt.forEach((n, i) => {
+      if (!used.has(n)) return
+      tags.push(n)
+      xyz.push(got.coord[i * 3], got.coord[i * 3 + 1], got.coord[i * 3 + 2])
+      if (hasPar) for (let k = 0; k < d; k++) par.push(got.parametricCoord[i * d + k])
+    })
+    nodes.push({ d, t, tags, xyz, par })
+    elements.push({ t, els: gmsh.model.mesh.getElements(d, t) })
+  }
+  gmsh.model.mesh.clear()
+  for (const n of nodes) if (n.tags.length) gmsh.model.mesh.addNodes(n.d, n.t, n.tags, n.xyz, n.par)
+  for (const { t, els } of elements) {
+    els.elementTypes.forEach((et, k) => {
+      if (els.elementTags[k].length) gmsh.model.mesh.addElementsByType(t, et, [...els.elementTags[k]], [...els.nodeTags[k]])
+    })
+  }
+  return unused
+}
+
+/** Drop the nodes no connectivity uses; renumber the connectivities in place (keeping the order of the kept nodes) and
+ * return the kept coordinates and the lookup table composed with the renumbering (-1 = dropped). Twin of
+ * mesh_worker.compact_nodes. */
+export function compactNodes(coords: Float64Array, lut: Int32Array, conns: Int32Array[]): { coords: Float64Array; lut: Int32Array } {
+  const n = coords.length / 3
+  const used = new Uint8Array(n)
+  for (const c of conns) for (const v of c) used[v] = 1
+  let kept = 0
+  const newId = new Int32Array(n).fill(-1)
+  for (let i = 0; i < n; i++) if (used[i]) newId[i] = kept++
+  if (kept === n) return { coords, lut }
+  for (const c of conns) for (let i = 0; i < c.length; i++) c[i] = newId[c[i]]
+  const out = new Float64Array(kept * 3)
+  for (let i = 0; i < n; i++) {
+    const j = newId[i]
+    if (j >= 0) { out[j * 3] = coords[i * 3]; out[j * 3 + 1] = coords[i * 3 + 1]; out[j * 3 + 2] = coords[i * 3 + 2] }
+  }
+  const lut2 = new Int32Array(lut.length)
+  for (let i = 0; i < lut.length; i++) lut2[i] = lut[i] >= 0 ? newId[lut[i]] : -1
+  return { coords: out, lut: lut2 }
+}
+
+/** Compact id (0-based) of a gmsh node tag; -1 when the node is not in the compact numbering. */
+function nodeId(lut: Int32Array, tag: number): number {
+  return tag >= 0 && tag < lut.length ? lut[tag] : -1
+}
+
+/** Volumes that carry no 3D elements after a volume mesh (open shell, failed boundary recovery, Frontal giving up). */
+export function emptyVolumes(gmsh: Gmsh): number[] {
+  return tagsOf(gmsh, 3).filter((v) => gmsh.model.mesh.getElements(3, v).elementTypes.length === 0)
+}
+
+/** Replace every pyramid in the gmsh mesh by tets (twin of mesh_worker._split_pyramids_in_model). CalculiX has no
+ * pyramid; a deck without them has holes. Works on the model itself so that quality, viewer buffers, per-body sets and
+ * the .msh all see the same elements. Linear: 4 tets around a new node on the base centre; quadratic: 2 tet10s cut along
+ * one diagonal, with a mid-node on it (new, or the PYR14 base centre). New nodes are shared by the pyramids on the same
+ * base. Where the base is a prism's quad face, the new node is tied to that face by an *EQUATION (bilinear / serendipity
+ * centre value), so the deck stays conforming and passes the patch test. Returns the count and the equations (gmsh tags). */
+export function splitPyramidsInModel(gmsh: Gmsh, order: number, warnings: string[], emit: Emitter): { count: number; equations: [number, number][][] } {
+  const all = gmsh.model.mesh.getElements(3, -1)
+  let count = 0
+  all.elementTypes.forEach((et, k) => { if (PYRAMID_TYPES.has(et)) count += all.elementTags[k].length })
+  const equations: [number, number][][] = []
+  if (!count) return { count, equations }
+  const key = (ids: ArrayLike<number>) => Array.from(ids).sort((x, y) => x - y).join(',')
+  const prismQuads = new Set<string>()
+  for (const [wt, nn] of [[6, 6], [18, 15], [13, 18]]) {
+    const w = gmsh.model.mesh.getElementsByType(wt, -1).nodeTags
+    for (let e = 0; e * nn < w.length; e++) for (const q of WEDGE_QUADS) prismQuads.add(key(q.map((k) => w[e * nn + k])))
+  }
+  const { nodeTags, coord } = gmsh.model.mesh.getNodes(-1, -1, false, false)
+  const pos = new Map<number, number>()
+  nodeTags.forEach((t, i) => pos.set(t, i * 3))
+  const at = (n: number, d: number) => coord[pos.get(n)! + d]
+  let next = gmsh.model.mesh.getMaxElementTag().maxTag + 1
+  let nextNode = gmsh.model.mesh.getMaxNodeTag().maxTag + 1
+  const newNodes = new Map<string, number>() // sorted base corners -> node added on that base
+  const tied = new Set<number>()
+  for (const v of tagsOf(gmsh, 3)) {
+    const els = gmsh.model.mesh.getElements(3, v)
+    els.elementTypes.forEach((et, k) => {
+      if (!PYRAMID_TYPES.has(et)) return
+      const nn = GMSH_TYPES[et][2]
+      const conn = els.nodeTags[k]
+      const E = conn.length / nn
+      const extra: number[] = new Array(E)
+      const addTags: number[] = []
+      const addXyz: number[] = []
+      for (let e = 0; e < E; e++) {
+        const s = e * nn
+        if (et === 14) { extra[e] = conn[s + 13]; continue } // PYR14: the base centre is the diagonal mid-node
+        const kb = key([conn[s], conn[s + 1], conn[s + 2], conn[s + 3]])
+        if (!newNodes.has(kb)) {
+          newNodes.set(kb, nextNode)
+          addTags.push(nextNode++)
+          if (et === 7) for (let d = 0; d < 3; d++) addXyz.push((at(conn[s], d) + at(conn[s + 1], d) + at(conn[s + 2], d) + at(conn[s + 3], d)) / 4)
+          else {
+            const r = diagonalRotation(conn, s)
+            for (let d = 0; d < 3; d++) addXyz.push((at(conn[s + r], d) + at(conn[s + r + 2], d)) / 2)
+          }
+        }
+        extra[e] = newNodes.get(kb)!
+      }
+      if (addTags.length) gmsh.model.mesh.addNodes(3, v, addTags, addXyz)
+      let tets: number[]
+      let tetType = 4
+      if (et === 7) {
+        tets = splitPyramidsCentre(conn, extra)
+        for (let e = 0; e < E; e++) {
+          const b = Array.from(conn.slice(e * 5, e * 5 + 4))
+          if (prismQuads.has(key(b)) && !tied.has(extra[e])) { tied.add(extra[e]); equations.push(bilinearCentreEquation(extra[e], b)) }
+        }
+      } else {
+        tetType = 11
+        const sp = splitPyramidsQuadratic(conn, nn, extra)
+        tets = sp.tets
+        sp.base.forEach((b, e) => {
+          if (prismQuads.has(key(b)) && !tied.has(extra[e])) { tied.add(extra[e]); equations.push(faceCentreEquation(extra[e], b, sp.mids[e])) }
+        })
+      }
+      gmsh.model.mesh.removeElements(3, v, Array.from(els.elementTags[k]))
+      const n = tets.length / (tetType === 4 ? 4 : 10)
+      const tags = Array.from({ length: n }, (_, i) => next + i)
+      next += n
+      gmsh.model.mesh.addElementsByType(v, tetType, tags, tets)
+    })
+  }
+  const per = order === 1 ? 4 : 2
+  warnings.push(`${count} pyramid element(s) from the inflation layers were split into ${per} tetrahedra each (CalculiX has no pyramid element).` +
+    (equations.length ? ` ${equations.length} node(s) added on pyramid bases are tied to the neighbouring prism faces (*EQUATION) to keep the mesh conforming.` : ''))
+  emit.log(`Split ${count} pyramid(s) into ${per * count} tetrahedra for CalculiX`)
+  return { count, equations }
+}
 
 export interface MeshInput {
   filename: string
@@ -197,6 +473,22 @@ function tieSurfaces(gmsh: Gmsh, ties: Tie[], faceElements: Map<number, [number,
   return out
 }
 
+/** Compact ids (0-based) of the mesh nodes on both sides of every tied interface (faces with their boundary). */
+function tieNodes(gmsh: Gmsh, ties: Tie[], lut: Int32Array): number[] {
+  const ids = new Set<number>()
+  for (const t of ties) {
+    for (const f of [...t.faces_a, ...t.faces_b]) {
+      let tags: ArrayLike<number>
+      try { tags = gmsh.model.mesh.getNodes(2, f, true, false).nodeTags } catch { continue }
+      for (const n of Array.from(tags)) {
+        const id = nodeId(lut, n)
+        if (id >= 0) ids.add(id)
+      }
+    }
+  }
+  return [...ids].sort((a, b) => a - b)
+}
+
 /** One warning listing the body and selection names the deck had to change (beyond case and spaces). */
 export function solverNameWarnings(names: Record<'elset' | 'nset' | 'surface', Map<string, string>>, groups: Pick<Groups, 'bodies' | 'selections'>): string[] {
   const changed: string[] = []
@@ -246,7 +538,9 @@ function collectMesh(gmsh: Gmsh): { coords: Float64Array; lut: Int32Array; block
   blocks.sort((a, b) => (rank[a.gmshType] ?? 9) - (rank[b.gmshType] ?? 9))
   let off = 0
   for (const b of blocks) { b.offset = off; off += b.tags.length }
-  return { coords, lut, blocks, dim }
+  // only nodes the collected elements use: quality, deck and viewer never see a free node (N-1, N-2)
+  const compact = compactNodes(coords, lut, blocks.map((b) => b.conn))
+  return { coords: compact.coords, lut: compact.lut, blocks, dim }
 }
 
 function corners(b: Block): Int32Array {
@@ -299,7 +593,8 @@ function skin(gmsh: Gmsh, blocks: Block[], dim: number, lut: Int32Array): { skin
       const par: number[] = []
       const loc: number[] = []
       for (let i = 0; i < nd.length; i += nn) {
-        const c = Array.from({ length: nc }, (_, j) => lut[nd[i + j]])
+        const c = Array.from({ length: nc }, (_, j) => nodeId(lut, nd[i + j]))
+        if (c.some((x) => x < 0)) continue // surface element whose nodes no volume element uses
         if (table) {
           const [p, q, r, s] = sortedKey(c.map((x) => x + 1))
           const slot = table.find(p, q, r, s)
@@ -412,15 +707,12 @@ function run(gmsh: Gmsh, input: MeshInput, settingsIn: MeshSettings, warnings: s
   const wantVolume = (gs.element_type === 'tetrahedral' || gs.element_type === 'hexahedral') && hasVolume
   if ((gs.element_type === 'tetrahedral' || gs.element_type === 'hexahedral') && !hasVolume) warnings.push('No solid body available; generating a surface mesh instead.')
 
-  for (const vt of settings.virtual_topology) {
-    try {
-      gmsh.model.mesh.setCompound(vt.dim, vt.tags)
-    } catch (e) {
-      warnings.push(`Virtual topology '${vt.name}' ignored: ${errorText(e)}`)
-    }
-  }
+  const compounds = applyVirtualTopology(gmsh, settings, warnings, emit)
 
-  const sizes = applyGlobal(gmsh, gs, diag, wantVolume, settings)
+  const sizes = applyGlobal(gmsh, gs, diag, wantVolume, settings, compounds.length, notes.source_kind === 'mesh')
+  if (compounds.length && gs.element_order === 2) {
+    warnings.push('Quadratic elements with virtual topology use straight mid-side nodes (no curved-element optimisation): curved mid-side nodes invert the elements that cross a dissolved edge.')
+  }
   if (gs.quad_recombine_surface && wantVolume) warnings.push('Quad surface recombination is ignored for volume meshes: it would create pyramid elements that CalculiX cannot read.')
   let sets = entitySets(gmsh)
   emit.log(`Global size: max ${fmt4(sizes.hmax)}, min ${fmt4(sizes.hmin)} (model diagonal ${fmt4(diag)})`)
@@ -492,17 +784,26 @@ function run(gmsh: Gmsh, input: MeshInput, settingsIn: MeshSettings, warnings: s
     if (wantVolume) throw new VolumeMeshError(errorText(e))
     throw e
   }
+  let pyramidEquations: [number, number][][] = []
+  if (wantVolume) {
+    // a volume without elements is a failed volume mesh, never a surface-only "success" (F-27)
+    const empty = emptyVolumes(gmsh)
+    if (empty.length) {
+      throw new VolumeMeshError(`Volume${empty.length > 1 ? 's' : ''} ${empty.join(', ')} produced no elements (open shell or failed boundary recovery); check the geometry for gaps.`)
+    }
+    pyramidEquations = splitPyramidsInModel(gmsh, order, warnings, emit).equations
+  }
+  if (compounds.length) dissolveInternalEdges(gmsh, compounds)
+  const dropped = purgeUnusedGmshNodes(gmsh)
+  if (dropped) emit.log(`Removed ${dropped.toLocaleString('en-US')} node(s) no element uses (virtual topology / inflation leftovers)`)
   const meshSeconds = (performance.now() - tMesh) / 1000
   emit.progress(72, 'quality', 'Computing quality metrics')
 
   const { coords, lut, blocks, dim } = collectMesh(gmsh)
+  const hexWarning = hexFormulationWarning(blocks.map((b) => b.ccx), gs.hex_formulation ?? 'default')
+  if (hexWarning) warnings.push(hexWarning)
   for (const b of blocks) b.ccx = solverType(b.ccx, gs.hex_formulation ?? 'default') // solver formulation names the block everywhere
   if (!blocks.length) throw new Error('Mesher produced no elements')
-  if (wantVolume) {
-    for (const v of tagsOf(gmsh, 3)) {
-      if (gmsh.model.mesh.getElements(3, v).elementTypes.length === 0) warnings.push(`Volume ${v} produced no elements (open shell or failed boundary recovery); check the geometry for gaps.`)
-    }
-  }
   const metric = computeMetrics(gmsh, blocks.map((b) => ({ gmshType: b.gmshType, tags: b.tags, corners: corners(b), nc: b.nc })), order, coords)
   const arrays: MetricArrays = metric.arrays
   warnings.push(...metric.warnings)
@@ -531,8 +832,7 @@ function run(gmsh: Gmsh, input: MeshInput, settingsIn: MeshSettings, warnings: s
   }
   const quality = summarize(arrays)
   const worst = worstElements(arrays, cent, typeNames)
-  const gate = evaluateGates(arrays, simplexMask(blocks.map((b) => ({ gmshType: b.gmshType, tags: b.tags }))))
-  const gates = gateSummary(gate.status, [...gate.rules, ...nodeChecks(coords, blocks.map((b) => b.conn), diag)])
+  const gate = evaluateGates(arrays, gateMasks(blocks.map((b) => ({ gmshType: b.gmshType, tags: b.tags })), order))
 
   emit.progress(80, 'skin', 'Extracting surface skin')
   const { skin: sk, faceElements } = skin(gmsh, blocks, dim, lut)
@@ -581,7 +881,12 @@ function run(gmsh: Gmsh, input: MeshInput, settingsIn: MeshSettings, warnings: s
   const surfaces = new Map<string, [number, number][]>()
   for (const s of groups.selections) {
     const ids = new Set<number>()
-    for (const t of s.tags) for (const n of gmsh.model.mesh.getNodes(s.dim, t, true, false).nodeTags) ids.add(lut[n] + 1)
+    for (const t of s.tags) {
+      for (const n of gmsh.model.mesh.getNodes(s.dim, t, true, false).nodeTags) {
+        const id = nodeId(lut, n)
+        if (id >= 0) ids.add(id + 1)
+      }
+    }
     nodeSets.set(s.name, [...ids].sort((a, b) => a - b))
     if (s.dim === 2 && dim === 3) {
       const fe = s.tags.flatMap((t) => faceElements.get(t) ?? []).filter(([e]) => e !== NO_PARENT)
@@ -597,7 +902,15 @@ function run(gmsh: Gmsh, input: MeshInput, settingsIn: MeshSettings, warnings: s
       }
     }
   }
+  const skipped = unsupportedTypes(blocks.map((b) => b.ccx))
+  if (skipped.length) {
+    // a deck with holes is a wrong result: fail instead of writing it (C-3)
+    const nSkip = blocks.filter((b) => skipped.includes(b.ccx)).reduce((a, b) => a + b.tags.length, 0)
+    throw new Error(`The CalculiX deck would leave out ${nSkip.toLocaleString('en-US')} element(s) of type ${skipped.join(', ')}, which CalculiX cannot read.`)
+  }
   const ties = tieSurfaces(gmsh, notes.ties ?? [], faceElements, groups, surfaces, dim, warnings, emit)
+  // node gates after the ties are known: coincident nodes of tied surfaces are separate on purpose (F-1)
+  const gates = gateSummary(gate.status, [...gate.rules, ...nodeChecks(coords, blocks.map((b) => b.conn), diag, ties.length ? tieNodes(gmsh, notes.ties ?? [], lut) : undefined)])
   const written = new Uint8Array(nElem + 1)
   for (const ib of inpBlocks) if (CCX_SUPPORTED.has(ib.ccx)) written.fill(1, ib.firstId, ib.firstId + ib.conn.length / ib.width)
   // elements that fail / warn the quality gates, ready to inspect in the solver pre-processor
@@ -610,10 +923,11 @@ function run(gmsh: Gmsh, input: MeshInput, settingsIn: MeshSettings, warnings: s
   for (const [k, v] of surfaces) surfaces.set(k, v.filter(([e]) => written[e]))
   const deck = writeInp({
     heading: `mesh0 - ${input.meshName || 'mesh'} - ${input.filename}`, nodes: coords, blocks: inpBlocks, nodeSets, elementSets: elsets, surfaces, units: settings.healing.target_unit ?? input.units ?? 'mm', ties,
+    equations: pyramidEquations.map((eq) => eq.map(([n, c]) => [nodeId(lut, n) + 1, c] as [number, number])),
   })
   exports.push('inp')
   warnings.push(...solverNameWarnings(deck.names, groups))
-  if (deck.skippedTypes.length) warnings.push(`Element types not supported by CalculiX were left out of the .inp: ${deck.skippedTypes.join(', ')}`)
+  if (deck.skippedTypes.length) throw new Error(`Element types not supported by CalculiX were left out of the .inp: ${deck.skippedTypes.join(', ')}`)
   // --- gmsh master file (binary); vtk/unv/bdf are derived from it on demand (see exportMesh) ---
   gmsh.option.setNumber('Mesh.SaveAll', 1)
   gmsh.option.setNumber('Mesh.Binary', 1)
