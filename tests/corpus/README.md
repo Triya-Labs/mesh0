@@ -14,7 +14,7 @@ python3 -m pytest -q tests/corpus                 # integrity tests (about 90 s)
 | A analytic primitives | A01 cube (STEP, BREP), A02 cylinder, A03 sphere, A04 tube, A05 torus, A06 cantilever (ccx tip deflection) |
 | B thin walls / defeaturing | B01 1 mm plate + 0.6 mm slot, B02 1.5 mm shelled box, B03 tiny fillet / chamfer / 0.05 mm step, B04 pin hole + 0.02 mm notch and step, B05 selection fixture |
 | C multi-body / contacts | C01 touching stack, C02 2 mm overlap, C03 0.05 and 0.5 mm gaps, C04 base + 2 blocks (groups, `*TIE`, ccx), C05 pin in hole (0.08 mm) + block at 30° |
-| D dirty CAD / formats | D01 bar in STEP / IGES / BREP / STL, D02 inch STEP, D03 metre STEP, D04 open shell, D05 closed and leaky STL |
+| D dirty CAD / formats | D01 bar in STEP / IGES / BREP / STL, D02 inch STEP, D03 metre STEP, D04 open shell, D05 closed and leaky STL, D06 three parts with named STEP products (one `NS_` tag) |
 | E replace / remap pairs | E01 hole moved, E02 bodies reordered, E03 mm vs inch, E04 fillet added; each with `E0x.settings.json` |
 | F failure / stress | F01 self-intersecting, F02 edge-only contact, F03 100 holes, F04 1000:1 needle, F05 corrupt inputs |
 
