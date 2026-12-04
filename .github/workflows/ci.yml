@@ -1,64 +1,106 @@
+# PR gate (Milestone 3, server-first): the FastAPI + native gmsh service is the product; the browser engine
+# (apps/web/src/engine, apps/web/src/local) is frozen at a2251b8 and is not exercised here (no parity, no PWA meshing
+# end to end). The full four-lane server audit runs in nightly.yml.
 name: CI
 on:
   push:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  GMSH_LIBS: libglu1-mesa libgl1 libxrender1 libxcursor1 libxft2 libxinerama1
+
 jobs:
   mesher:
     name: Meshing service (pytest)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: services/mesher/requirements.txt }
       - name: System libraries for gmsh
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libglu1-mesa libgl1 libxrender1 libxcursor1 libxft2 libxinerama1
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends $GMSH_LIBS
       - run: pip install -r services/mesher/requirements.txt
       - run: cd services/mesher && python samples/make_samples.py
       - run: cd services/mesher && python -m pytest -q
 
   web:
-    name: Web app (typecheck, lint, build, server client)
+    name: Web app (typecheck, lint, unit tests, builds)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm, cache-dependency-path: apps/web/package-lock.json }
-      - run: cd apps/web && npm ci
+      - run: cd apps/web && npm ci --no-audit --no-fund
       - run: cd apps/web && npx tsc -b
-      - run: cd apps/web && npx oxlint
+      - run: cd apps/web && npm run lint
+      # Python <-> WASM parity tests skip (frozen engine, MESH0_WASM_PARITY unset). The three frozen-engine meshing
+      # suites below take ~26 of the ~38 CPU-minutes of `npm test` on a 2 vCPU runner (m2-pr11-inflation alone ~15 min),
+      # so the PR gate leaves them to the nightly `web-unit` job, which runs the whole `npm test`.
+      - name: Unit tests (npm test without the frozen engine's slow meshing suites)
+        run: cd apps/web && node --test --test-concurrency=4 $(ls tests/*.test.ts | grep -vE '^tests/(m2-pr11-inflation|mesh|m2-pr13-scoped-controls)\.test\.ts$')
       - run: cd apps/web && npm run build:server
       - run: cd apps/web && npm run build
 
-  engine:
-    name: In-browser engine (gmsh-wasm) vs the Python workers
+  audit-smoke:
+    name: Audit harness + server smoke (MESH0_QA_MODES=server)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MESH0_QA_MODES: server
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm, cache-dependency-path: apps/web/package-lock.json }
       - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
-      - name: System libraries for gmsh
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libglu1-mesa libgl1 libxrender1 libxcursor1 libxft2 libxinerama1
-      - run: pip install -r services/mesher/requirements.txt
-      - run: cd apps/web && npm ci
-      # parity tests run the native workers on the same inputs; they fail (not skip) if Python is missing here
-      - run: python3 -c "import gmsh, numpy, pydantic"
-      - run: cd apps/web && npm test
-
-  pwa:
-    name: PWA end-to-end (Chromium, online + offline)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: services/mesher/requirements.txt }
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm, cache-dependency-path: apps/web/package-lock.json }
-      - run: cd apps/web && npm ci
-      - run: cd apps/web && npx playwright install --with-deps chromium
-      - run: cd apps/web && npm run build
-      - run: cd apps/web && npm run test:e2e
+      - name: Environment (apt gmsh libs + CalculiX, pip, npm ci)
+        run: tests/agentic/setup_env.sh
+      - name: Playwright version
+        id: pw
+        run: echo "version=$(node -p "require('./apps/web/node_modules/playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - name: Chromium for the audit
+        run: cd apps/web && npx playwright install --with-deps chromium
+      - name: Fresh results (rows in raw/*.json come from this run only)
+        run: rm -f docs/qa-audit/raw/*.json
+      - name: Oracle unit tests and harness self-tests
+        run: tests/agentic/run.sh oracles harness
+      - name: Server smoke, import_healing
+        if: ${{ !cancelled() }}
+        run: tests/agentic/run.sh import_healing --grep "import A01 server|corrupt F05"
+      # regions/A01 is left to the nightly: its inside median sits on the 2.8 band edge under HXT threads (F-37)
+      - name: Server smoke, mesh_controls
+        if: ${{ !cancelled() }}
+        run: tests/agentic/run.sh mesh_controls --grep "sizing/B05|suppression/C04|inflation/A01"
+      - name: Server smoke, quality_export
+        if: ${{ !cancelled() }}
+        run: tests/agentic/run.sh quality_export --grep "sweep/A01/server|failure/F01/server"
+      - name: Server smoke, ui
+        if: ${{ !cancelled() }}
+        run: tests/agentic/run.sh ui --grep "server/"
+      - name: Row summary (gate on fail / error / timeout)
+        if: ${{ !cancelled() }}
+        run: python3 tests/agentic/ci_summary.py --gate --title "PR gate server smoke rows" import_healing mesh_controls quality_export ui
+      - name: Collect failing evidence
+        if: ${{ failure() }}
+        run: |
+          mkdir -p ci-evidence
+          python3 tests/agentic/ci_summary.py --list-failing import_healing mesh_controls quality_export ui | sort -u | while read -r f; do [ -f "$f" ] && cp --parents "$f" ci-evidence/ || true; done
       - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: pwa-screenshots, path: apps/web/test-results/ }
+        if: ${{ failure() }}
+        with:
+          name: audit-smoke-results
+          path: |
+            docs/qa-audit/raw/*.json
+            ci-evidence/
+          if-no-files-found: ignore

@@ -24,18 +24,22 @@ export function uiResults(): Results {
   return results
 }
 
-/** Selectors the specs had to improvise because the UI has no data-testid (EXECUTION_PLAN §1.4, P3 testability gap). */
-export const MISSING_SELECTORS: Record<string, string> = {
-  'histogram bins': 'SVG <rect> children of the metric card button, picked by index; no data-bin attribute',
-  'quality metric card': 'button containing the metric label text',
-  'body colour / transparency': 'input[aria-label="Body colour"] and the unlabeled range slider after the "Transparency" text',
-  'outline body rows': 'tree rows found by body name text; no data-body-tag',
-  'physics preset buttons': 'button by visible label (Mechanical / Nonlinear / CFD-grade)',
-  'mass properties rows': 'Row label text "Mass"; value parsed from text, no data attribute',
-  'expand / invert tools': 'buttons by visible text in the Inspector SelectionTools, or the right-click menu',
-  'diagnostics retry menu': 'role=menuitem by label text',
-  'out-of-date marks': 'data-testid="mesh-out-of-date" / "active-mesh-stale" exist; mesh list rows have none',
-  'canvas entity picking': 'world point projected through the live camera (viewBridge) and clicked; no DOM per entity',
+/** Selectors the specs had to improvise because the UI had no data-testid (EXECUTION_PLAN §1.4, P3 testability gap).
+ * Empty since PR-22: every element the specs act on carries a data-testid (see README "Stable selectors"). Picking an
+ * entity on the canvas stays a projected pointer click by design (a WebGL canvas has no DOM per entity). */
+export const MISSING_SELECTORS: Record<string, string> = {}
+
+/** Backend of the ui lane: MESH0_QA_MODES (server by default; `pwa` or `local` opens the frozen in-browser engine). */
+export function uiMode(env = process.env.MESH0_QA_MODES): 'local' | 'server' {
+  const modes = (env ?? 'server').split(',').map((m) => m.trim().toLowerCase()).filter(Boolean)
+  if (!modes.length || modes.includes('server')) return 'server'
+  return modes.some((m) => m === 'pwa' || m === 'local') ? 'local' : 'server'
+}
+export const UI_MODE = uiMode()
+
+/** `[data-testid="…"]` plus optional data-* attribute matches. */
+export function tid(id: string, attrs: Record<string, string | number> = {}): string {
+  return `[data-testid="${id}"]` + Object.entries(attrs).map(([k, v]) => `[data-${k}="${v}"]`).join('')
 }
 
 export interface UiSession {
@@ -50,7 +54,7 @@ export interface UiSession {
 
 /** Vite dev + Chromium page (+ FastAPI for server mode). The Driver runs the app's own api in the page (local) or
  * talks HTTP to the same FastAPI the page proxies to (server). */
-export async function openUi(mode: 'local' | 'server' = 'local', browser?: Browser): Promise<UiSession> {
+export async function openUi(mode: 'local' | 'server' = UI_MODE, browser?: Browser): Promise<UiSession> {
   let api: ApiTarget | undefined
   let target: Target | undefined
   let ownBrowser: Browser | null = null
@@ -192,7 +196,28 @@ export async function setView(page: Page, v: string, ortho?: boolean): Promise<v
   }
   await page.locator(`[data-view="${v}"]`).click()
   await page.waitForTimeout(100)
+  // On a slow runner the camera can still sit at the old view for the first still-polls, so wait for the target
+  // direction first (standard views have a fixed forward and up), then for a still camera.
+  const want = VIEW_DIRS[v]
+  if (want) {
+    const t0 = Date.now()
+    while (Date.now() - t0 < 10_000) {
+      const c = await camera(page)
+      if (c.direction.every((x, i) => Math.abs(x - want.forward[i]) < 2e-3) && c.up.every((x, i) => Math.abs(x - want.up[i]) < 2e-3)) break
+      await page.waitForTimeout(100)
+    }
+  }
   await waitCameraStill(page)
+}
+
+/** Camera forward and up of the fixed standard views (the home view is a free iso direction, not listed). */
+export const VIEW_DIRS: Record<string, { forward: number[]; up: number[] }> = {
+  front: { forward: [0, 1, 0], up: [0, 0, 1] },
+  back: { forward: [0, -1, 0], up: [0, 0, 1] },
+  right: { forward: [-1, 0, 0], up: [0, 0, 1] },
+  left: { forward: [1, 0, 0], up: [0, 0, 1] },
+  top: { forward: [0, 0, -1], up: [0, 1, 0] },
+  bottom: { forward: [0, 0, 1], up: [0, -1, 0] },
 }
 
 /** Show the CAD model (not the mesh) so faces and bodies can be picked: the CAD / Mesh toggle in the toolbar. */
@@ -206,22 +231,28 @@ export async function shot(page: Page, name: string): Promise<string> {
   return p
 }
 
+/** The command that reruns one row, with the backend it ran on (the row id is the same in both modes). */
+export function rowCommand(id: string, mode: 'local' | 'server' = UI_MODE): string {
+  return `MESH0_QA_MODES=${mode === 'server' ? 'server' : 'pwa'} tests/agentic/run.sh ui --grep ${JSON.stringify(id)}`
+}
+
 /** Run one row with failure evidence (screenshot + console) captured into evidence/ui. */
 export function row(s: UiSession | null, meta: Omit<RowMeta, 'mode'> & { mode?: RowMeta['mode'] }, fn: (attempt: number) => Promise<Outcome>) {
   const wrapped = async (attempt: number): Promise<Outcome> => {
     const n0 = PICK_ANOMALIES.length
     const o = await fn(attempt)
     const extra = PICK_ANOMALIES.slice(n0)
-    return extra.length ? { ...o, notes: [o.notes ?? '', `pick anomalies (hover reported the entity, the click did not select it; retried on another pixel): ${JSON.stringify(extra).slice(0, 1500)}`].filter(Boolean).join('\n') } : o
+    const out: Outcome = { ...o, metrics: { ui_backend: s?.mode ?? UI_MODE, ...o.metrics } }
+    return extra.length ? { ...out, notes: [o.notes ?? '', `pick anomalies (hover reported the entity, the click did not select it; retried on another pixel): ${JSON.stringify(extra).slice(0, 1500)}`].filter(Boolean).join('\n') } : out
   }
-  return runRow(uiResults(), { mode: 'ui', ...meta }, wrapped, {
+  return runRow(uiResults(), { mode: 'ui', command: rowCommand(meta.id, s?.mode), ...meta }, wrapped, {
     onError: async (e, attempt) => captureFailure(s?.page ?? null, s?.watcher ?? null, UI_EVIDENCE, `${meta.id}-error-${attempt}`, { error: String((e as Error)?.stack ?? e) }),
   })
 }
 
 /** Rows for features a geometry import failure blocks (status fail, blocked_by noted, per the wave-2 brief). */
 export function blockedRows(ids: Omit<RowMeta, 'mode'>[], err: Error) {
-  return Promise.all(ids.map((m) => runRow(uiResults(), { mode: 'ui', ...m }, async () => ({ status: 'fail', expected: 'geometry imports', actual: err.message, notes: `blocked_by: import of ${m.geometry}` }))))
+  return Promise.all(ids.map((m) => runRow(uiResults(), { mode: 'ui', command: rowCommand(m.id), ...m }, async () => ({ status: 'fail', expected: 'geometry imports', actual: err.message, notes: `blocked_by: import of ${m.geometry}` }))))
 }
 
 export const setsEqual = (a: number[], b: number[]) => a.length === b.length && [...a].sort((x, y) => x - y).every((v, i) => v === [...b].sort((x, y) => x - y)[i])
@@ -401,6 +432,6 @@ export async function waitMeshLoaded(page: Page, timeoutMs = 120_000): Promise<v
 /** Open the dock's Quality tab (its tab button toggles the dock closed when that tab is already showing). */
 export async function openQualityTab(page: Page): Promise<void> {
   const st = await store<{ open: boolean; tab: string }>(page, `(s) => ({ open: s.dockOpen, tab: s.dockTab })`)
-  if (!(st.open && st.tab === 'quality')) await page.getByRole('button', { name: 'Quality', exact: true }).click()
-  await page.getByText('Worst elements').first().waitFor()
+  if (!(st.open && st.tab === 'quality')) await page.locator(tid('dock-tab-quality')).click()
+  await page.locator(tid('quality-metric-card')).first().waitFor()
 }

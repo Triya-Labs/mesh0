@@ -20,22 +20,22 @@ export function SelectionMenu({ at, onClose }: { at: { x: number; y: number }; o
     window.addEventListener('keydown', key)
     return () => { window.removeEventListener('pointerdown', away, true); window.removeEventListener('keydown', key) }
   }, [onClose])
-  const item = (label: ReactNode, run: () => void, disabled = false, hint?: ReactNode) => (
-    <button role="menuitem" disabled={disabled} className={clsx('w-full text-left px-3 py-1.5 text-[12px] flex items-center justify-between gap-4 rounded', disabled ? 'text-fg-4' : 'text-fg-1 hover:bg-bg-3')}
+  const item = (id: string, label: ReactNode, run: () => void, disabled = false, hint?: ReactNode) => (
+    <button role="menuitem" disabled={disabled} data-testid={`selection-menu-${id}`} className={clsx('w-full text-left px-3 py-1.5 text-[12px] flex items-center justify-between gap-4 rounded', disabled ? 'text-fg-4' : 'text-fg-1 hover:bg-bg-3')}
       onClick={() => { run(); onClose() }}>
       <span>{label}</span>{hint && <span className="text-fg-4">{hint}</span>}
     </button>
   )
   return (
-    <div ref={ref} role="menu" aria-label="Selection" className="absolute z-30 glass rounded-lg border border-line-2 p-1 shadow-lg w-60" style={{ left: at.x, top: at.y }}>
+    <div ref={ref} role="menu" aria-label="Selection" data-testid="selection-menu" className="absolute z-30 glass rounded-lg border border-line-2 p-1 shadow-lg w-60" style={{ left: at.x, top: at.y }}>
       <div className="px-3 pt-1 pb-0.5 text-[10.5px] uppercase tracking-wide text-fg-4">Expand selection</div>
-      {item('Tangent chain', () => expandSelection('tangent'), !hasFace)}
-      {item('Same radius', () => expandSelection('radius'), !hasFace)}
-      {item(hasEdge && !hasFace ? 'Same length' : hasFace && hasEdge ? 'Same area / length' : 'Same area', () => expandSelection('size'), !hasFace && !hasEdge)}
+      {item('tangent', 'Tangent chain', () => expandSelection('tangent'), !hasFace)}
+      {item('same-radius', 'Same radius', () => expandSelection('radius'), !hasFace)}
+      {item('same-size', hasEdge && !hasFace ? 'Same length' : hasFace && hasEdge ? 'Same area / length' : 'Same area', () => expandSelection('size'), !hasFace && !hasEdge)}
       <div className="h-px bg-line-2 my-1" />
-      {item(`Invert (${mode}s)`, invertSelection)}
-      {item('Select other', () => selectOther(pickStack), pickStack.length < 2, <Kbd>N</Kbd>)}
-      {item('Clear selection', clearSelection, !selected.length, <Kbd>Esc</Kbd>)}
+      {item('invert', `Invert (${mode}s)`, invertSelection)}
+      {item('select-other', 'Select other', () => selectOther(pickStack), pickStack.length < 2, <Kbd>N</Kbd>)}
+      {item('clear', 'Clear selection', clearSelection, !selected.length, <Kbd>Esc</Kbd>)}
     </div>
   )
 }

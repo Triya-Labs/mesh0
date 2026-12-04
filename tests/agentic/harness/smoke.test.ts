@@ -49,6 +49,11 @@ async function scenario(d: Driver) {
   assert.ok(inp.startsWith('*HEADING'), inp.slice(0, 80))
   assert.match(inp, /\*ELEMENT, TYPE=C3D10, ELSET=ALL_C3D10/)
   assert.match(inp, /\*NODE/)
+  // H-1: byte exports through the Driver (the .msh may be binary); the .inp bytes are the text export's bytes
+  const msh = await d.exportBytes(p.id, mesh!.id, 'msh')
+  assert.ok(msh instanceof Uint8Array && msh.length > 1000, `${d.label}: .msh bytes`)
+  assert.equal(new TextDecoder().decode(msh.subarray(0, 11)), '$MeshFormat', `${d.label}: .msh header`)
+  assert.deepEqual(await d.exportBytes(p.id, mesh!.id, 'inp'), new TextEncoder().encode(inp), `${d.label}: .inp bytes = exportText`)
   return { pid: p.id, settings, topology: counts(topo), elements: mesh!.num_elements, inpBytes: inp.length }
 }
 

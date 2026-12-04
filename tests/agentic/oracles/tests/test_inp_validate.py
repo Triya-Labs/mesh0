@@ -153,15 +153,26 @@ def test_service_hex_deck_and_tampered_quality_set(bracket_hex8, tmp_path):
     assert ck["hex_element_type"]["status"] == "pass" and ck["hex_element_type"]["actual"] == ["C3D8"]
     assert ck["quality_warn_set"]["status"] == "pass" and ck["quality_fail_set"]["status"] == "pass"
     assert summary["gates"]["warned_elements"] > 0
-    # drop one member of QUALITY_WARN: both the membership and the size-vs-summary checks must notice
+    # drop one member of QUALITY_WARN: both the membership and the size-vs-summary checks must notice. The membership
+    # check ignores elements within the gate's borderline band by design, so the dropped member is the first one the
+    # check names as missing (the deck's first member can be borderline: it depends on the mesh).
     text = (out / "mesh.inp").read_text()
     head, rest = text.split("*ELSET, ELSET=QUALITY_WARN\n", 1)
-    first, tail = rest.split(", ", 1)
+    block, after = rest.split("*", 1)
+    members = [m for m in re.split(r"[,\s]+", block) if m]
     p = tmp_path / "tampered.inp"
-    p.write_text(head + "*ELSET, ELSET=QUALITY_WARN\n" + tail)
-    ck = checks(validate(p, summary=str(out / "summary.json"))[0])
-    assert ck["quality_warn_set"]["status"] == "fail" and first in ck["quality_warn_set"]["detail"]
-    assert ck["quality_warn_size_vs_summary"]["status"] == "fail"
+    for k, drop in enumerate(members[:20]):
+        kept = members[:k] + members[k + 1:]
+        lines = [", ".join(kept[i:i + 16]) + ("," if i + 16 < len(kept) else "") for i in range(0, len(kept), 16)]
+        p.write_text(head + "*ELSET, ELSET=QUALITY_WARN\n" + "\n".join(lines) + "\n*" + after)
+        ck = checks(validate(p, summary=str(out / "summary.json"))[0])
+        assert ck["quality_warn_size_vs_summary"]["status"] == "fail", drop
+        if re.search(rf"missing \[[^\]]*\b{drop}\b", ck["quality_warn_set"]["detail"]):
+            assert ck["quality_warn_set"]["status"] == "fail"
+            break
+        assert "1 borderline differences ignored" in ck["quality_warn_set"]["detail"], ck["quality_warn_set"]["detail"]
+    else:
+        pytest.fail("the first 20 QUALITY_WARN members are all borderline")
 
 
 @needs_service

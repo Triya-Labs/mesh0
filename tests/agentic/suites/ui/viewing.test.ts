@@ -1,11 +1,11 @@
-/** Lane 2D, viewing in the PWA UI (local engine, Vite dev): hide / isolate / show all and per-body colour and
+/** Lane 2D, viewing in the UI (server backend by default, MESH0_QA_MODES=pwa for the frozen local engine; Vite dev): hide / isolate / show all and per-body colour and
  * transparency on C04; standard views and the orthographic toggle, render modes (with pixel checks), every entry
  * of lib/shortcuts.ts, and Node mode against the exported deck on A01. */
 import { after, test } from 'node:test'
 import { withBrowserLock } from '../../harness/index.ts'
 import {
   ImportFailed, blockedRows, camera, clearSelection, colourDist, loadCorpus, openUi, pickFace, row, selected, setView, shot, shotPixels, sorted, store, toScreen, uiResults, waitCameraStill,
-  type Loaded, type UiSession, parseNodes, waitStore, waitMeshLoaded, cadDisplay,
+  type Loaded, type UiSession, parseNodes, waitStore, waitMeshLoaded, cadDisplay, tid,
 } from './ui_lib.ts'
 
 let s = null as unknown as UiSession
@@ -14,7 +14,7 @@ let release: (() => void) | null = null
 async function init() {
   if (s) return
   await new Promise<void>((ok) => { void withBrowserLock(() => new Promise<void>((r) => { release = r; ok() })) })
-  s = await openUi('local')
+  s = await openUi()
 }
 const T = (name: string, fn: () => Promise<void>) => test(name, async () => { await init(); await fn() })
 after(async () => { await s?.close(); release?.(); uiResults().flush() })
@@ -45,7 +45,7 @@ T('ui/view/hide-isolate-show/C04', async () => {
     steps.hover_after_hide = await store(s.page, `(s) => s.hovered`)
     evidence.push(await shot(s.page, 'C04-hide-block1'))
     // the "N hidden · Show all" chip
-    await s.page.getByRole('button', { name: /hidden · Show all/ }).click()
+    await s.page.locator(tid('hidden-bodies-chip')).click()
     steps.chip = { hidden: await hidden() }
     // I isolates, I again shows everything
     await clearSelection(s.page)
@@ -56,8 +56,9 @@ T('ui/view/hide-isolate-show/C04', async () => {
     await s.page.keyboard.press('i')
     steps.i_again = { hidden: await hidden() }
     // the outline eye button, then Shift+A
-    await s.page.getByText('Body 1', { exact: true }).first().hover().catch(() => undefined)
-    await s.page.getByTitle('Hide body').first().click()
+    const firstBody = s.page.locator(tid('outline-body')).first()
+    await firstBody.hover().catch(() => undefined)
+    await firstBody.locator(tid('outline-body-visibility')).click()
     steps.outline_hide = { hidden: await hidden() }
     await s.page.keyboard.press('Shift+A')
     steps.shift_a = { hidden: await hidden() }
@@ -81,8 +82,8 @@ T('ui/view/hide-isolate-show/C04', async () => {
     const before = await shotPixels(s.page, 'C04-colour-before')
     const centre = await toScreen(s.page, [20, 30, 30])
     await pickFace(s, L, L.tag('block1_top'), { dim: 3, body: b1, views: ['top'] })
-    await s.page.locator('input[aria-label="Body colour"]').fill('#ff0000')
-    await s.page.locator('input[type=range]').first().fill('0.5')
+    await s.page.locator(tid('body-colour')).fill('#ff0000')
+    await s.page.locator(tid('body-transparency')).fill('0.5')
     const style = await store<{ color: string; opacity: number } | undefined>(s.page, `(s, m, t) => s.display.bodyStyles[t]`, b1)
     await clearSelection(s.page)
     await s.page.mouse.move(5, 5)
@@ -359,7 +360,7 @@ for (const ortho of [false, true]) T(`ui/view/node-mode${ortho ? '-ortho' : ''}/
   await row(s, { id: `ui/view/node-mode${ortho ? '-ortho' : ''}/A01`, feature: 'ui.node_mode', geometry: 'A01' }, async () => {
     const hasMesh = await store<boolean>(s.page, `(s) => !!s.meshBuffers`)
     if (!hasMesh) {
-      await s.page.getByRole('button', { name: /Generate mesh/ }).click()
+      await s.page.locator(tid('generate-mesh')).click()
       await waitMesh()
     }
     const mid = await store<string>(s.page, `(s) => s.activeMeshId`)
