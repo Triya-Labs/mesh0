@@ -1,8 +1,8 @@
 {
   "lane": "ui",
-  "commit": "3dc13d5905e67cb6aa79af1f89a0443430477206",
-  "started": "2026-12-04T10:30:19.484Z",
-  "finished": "2026-12-04T10:33:22.455Z",
+  "commit": "f019461e2b8f4baeec9303d9ce6b111c194b8ab6",
+  "started": "2026-12-04T18:39:18.699Z",
+  "finished": "2026-12-04T18:42:18.437Z",
   "env": {
     "gmsh_py": "4.15.2",
     "gmsh_wasm": "5.0.0 (WebAssembly)",
@@ -15,10 +15,10 @@
   "rows": [
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/mass/aluminium/A01\"",
       "id": "ui/mass/aluminium/A01",
       "feature": "mass",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/mass/aluminium/A01\"",
       "status": "pass",
       "expected": {
         "mass_kg": 2.7,
@@ -33,23 +33,25 @@
         }
       },
       "actual": {
-        "mass_kg": 2.7,
+        "mass_kg": 2.6999999999999993,
+        "printed_kg": 2.7,
         "Ixx_Iyy_Izz": [
-          4.5,
-          4.5,
-          4.5
+          4.499999999999996,
+          4.499999999999996,
+          4.499999999999996
         ],
-        "rel_mass": 0,
+        "rel_mass": 3.289549702593056e-16,
         "rel_inertia": [
-          1.9999804281785267e-12,
-          1.9999804281785267e-12,
-          1.9999804281785267e-12
+          2.0009672930893024e-12,
+          2.0009672930893024e-12,
+          2.0009672930893024e-12
         ],
         "panel_text": "MASS PROPERTIES\nSteel\nStainless steel\nAluminium\nTitanium\nCopper\nCustom\nkg/m³\nMass\n0.0027 t (2.7 kg)\nIxx · Iyy · Izz\n4.5 4.5 4.5\nIxy · Ixz · Iyz\n0 0 0\nInertia about the centroid in t·mm², the deck's consistent unit set.",
         "localStorage": "{\"material\":\"aluminium\",\"kgm3\":2700}"
       },
       "metrics": {
-        "seconds": 5.004802362999995
+        "seconds": 3.8207245650000115,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A01-mass-aluminium.png"
@@ -58,10 +60,10 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/mass/aluminium/A02\"",
       "id": "ui/mass/aluminium/A02",
       "feature": "mass",
       "geometry": "A02",
-      "command": "tests/agentic/run.sh ui --grep \"ui/mass/aluminium/A02\"",
       "status": "pass",
       "expected": {
         "mass_kg": 0.530143760293,
@@ -76,23 +78,25 @@
         }
       },
       "actual": {
-        "mass_kg": 0.53014,
+        "mass_kg": 0.5301437602932776,
+        "printed_kg": 0.53014,
         "Ixx_Iyy_Izz": [
-          0.5246,
-          0.5246,
-          0.1657
+          0.5246214294568904,
+          0.5246214294568885,
+          0.16566992509165013
         ],
-        "rel_mass": 0.000007092968514822687,
+        "rel_mass": 5.235480957144332e-13,
         "rel_inertia": [
-          0.00004084746675760234,
-          0.00004084746675760234,
-          0.0001815351120812782
+          9.347416678824142e-13,
+          9.311440658099666e-13,
+          4.2336193211847465e-13
         ],
         "panel_text": "MASS PROPERTIES\nSteel\nStainless steel\nAluminium\nTitanium\nCopper\nCustom\nkg/m³\nMass\n5.3014e-4 t (0.53014 kg)\nIxx · Iyy · Izz\n0.5246 0.5246 0.1657\nIxy · Ixz · Iyz\n0 0 0\nInertia about the centroid in t·mm², the deck's consistent unit set.",
         "localStorage": "{\"material\":\"aluminium\",\"kgm3\":2700}"
       },
       "metrics": {
-        "seconds": 3.635762565000012
+        "seconds": 3.0570683729999875,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A02-mass-aluminium.png"
@@ -101,10 +105,10 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/mass/aluminium/A03\"",
       "id": "ui/mass/aluminium/A03",
       "feature": "mass",
       "geometry": "A03",
-      "command": "tests/agentic/run.sh ui --grep \"ui/mass/aluminium/A03\"",
       "status": "pass",
       "expected": {
         "mass_kg": 1.41371669412,
@@ -119,23 +123,25 @@
         }
       },
       "actual": {
-        "mass_kg": 1.4137,
+        "mass_kg": 1.4137166941154067,
+        "printed_kg": 1.4137,
         "Ixx_Iyy_Izz": [
-          1.414,
-          1.414,
-          1.414
+          1.413716694115407,
+          1.413716694115407,
+          1.4137166941154073
         ],
-        "rel_mass": 0.000011808674304670236,
+        "rel_mass": 3.249034772372373e-12,
         "rel_inertia": [
-          0.00020039792030438313,
-          0.00020039792030438313,
-          0.00020039792030438313
+          5.709291983766165e-13,
+          5.709291983766165e-13,
+          5.712433272340452e-13
         ],
         "panel_text": "MASS PROPERTIES\nSteel\nStainless steel\nAluminium\nTitanium\nCopper\nCustom\nkg/m³\nMass\n0.0014137 t (1.4137 kg)\nIxx · Iyy · Izz\n1.414 1.414 1.414\nIxy · Ixz · Iyz\n0 0 0\nInertia about the centroid in t·mm², the deck's consistent unit set.",
         "localStorage": "{\"material\":\"aluminium\",\"kgm3\":2700}"
       },
       "metrics": {
-        "seconds": 3.118672829000017
+        "seconds": 2.680264792000002,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A03-mass-aluminium.png"
@@ -144,10 +150,10 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/mass/steel/A01\"",
       "id": "ui/mass/steel/A01",
       "feature": "mass",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/mass/steel/A01\"",
       "status": "pass",
       "expected": {
         "mass_kg": 7.85,
@@ -162,23 +168,25 @@
         }
       },
       "actual": {
-        "mass_kg": 7.85,
+        "mass_kg": 7.849999999999998,
+        "printed_kg": 7.85,
         "Ixx_Iyy_Izz": [
-          13.08,
-          13.08,
-          13.08
+          13.08333333333332,
+          13.08333333333332,
+          13.08333333333332
         ],
-        "rel_mass": 0,
+        "rel_mass": 2.2628749546500006e-16,
         "rel_inertia": [
-          0.00025477707206315344,
-          0.00025477707206315344,
-          0.00025477707206315344
+          2.0010150648939005e-12,
+          2.0010150648939005e-12,
+          2.0010150648939005e-12
         ],
         "panel_text": "MASS PROPERTIES\nSteel\nStainless steel\nAluminium\nTitanium\nCopper\nCustom\nkg/m³\nMass\n0.00785 t (7.85 kg)\nIxx · Iyy · Izz\n13.08 13.08 13.08\nIxy · Ixz · Iyz\n0 0 0\nInertia about the centroid in t·mm², the deck's consistent unit set.",
         "localStorage": "{\"material\":\"steel\",\"kgm3\":7850}"
       },
       "metrics": {
-        "seconds": 4.0606361420000034
+        "seconds": 3.7758383210000175,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A01-mass-steel.png"
@@ -187,10 +195,10 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/mass/steel/A02\"",
       "id": "ui/mass/steel/A02",
       "feature": "mass",
       "geometry": "A02",
-      "command": "tests/agentic/run.sh ui --grep \"ui/mass/steel/A02\"",
       "status": "pass",
       "expected": {
         "mass_kg": 1.54134389567,
@@ -205,23 +213,25 @@
         }
       },
       "actual": {
-        "mass_kg": 1.5413,
+        "mass_kg": 1.5413438956674923,
+        "printed_kg": 1.5413,
         "Ixx_Iyy_Izz": [
-          1.525,
-          1.525,
-          0.4817
+          1.5252882300876258,
+          1.52528823008762,
+          0.4816699673960939
         ],
-        "rel_mass": 0.00002847882949645163,
+        "rel_mass": 1.6270034059681479e-12,
         "rel_inertia": [
-          0.00018896761970270203,
-          0.00018896761970270203,
-          0.00006235099994384494
+          9.348858954664352e-13,
+          9.31100932326895e-13,
+          4.234184886516168e-13
         ],
         "panel_text": "MASS PROPERTIES\nSteel\nStainless steel\nAluminium\nTitanium\nCopper\nCustom\nkg/m³\nMass\n0.0015413 t (1.5413 kg)\nIxx · Iyy · Izz\n1.525 1.525 0.4817\nIxy · Ixz · Iyz\n0 0 0\nInertia about the centroid in t·mm², the deck's consistent unit set.",
         "localStorage": "{\"material\":\"steel\",\"kgm3\":7850}"
       },
       "metrics": {
-        "seconds": 3.8502451569999976
+        "seconds": 3.135717358999973,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A02-mass-steel.png"
@@ -230,10 +240,10 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/mass/steel/A03\"",
       "id": "ui/mass/steel/A03",
       "feature": "mass",
       "geometry": "A03",
-      "command": "tests/agentic/run.sh ui --grep \"ui/mass/steel/A03\"",
       "status": "pass",
       "expected": {
         "mass_kg": 4.11025038845,
@@ -248,23 +258,25 @@
         }
       },
       "actual": {
-        "mass_kg": 4.1103,
+        "mass_kg": 4.110250388446646,
+        "printed_kg": 4.1103,
         "Ixx_Iyy_Izz": [
-          4.11,
-          4.11,
-          4.11
+          4.110250388446646,
+          4.110250388446646,
+          4.110250388446647
         ],
-        "rel_mass": 0.000012070201401629503,
+        "rel_mass": 8.159507075802251e-13,
         "rel_inertia": [
-          0.00006091805136816119,
-          0.00006091805136816119,
-          0.00006091805136816119
+          5.70906188938015e-13,
+          5.70906188938015e-13,
+          5.711222775787939e-13
         ],
         "panel_text": "MASS PROPERTIES\nSteel\nStainless steel\nAluminium\nTitanium\nCopper\nCustom\nkg/m³\nMass\n0.0041103 t (4.1103 kg)\nIxx · Iyy · Izz\n4.11 4.11 4.11\nIxy · Ixz · Iyz\n0 0 0\nInertia about the centroid in t·mm², the deck's consistent unit set.",
         "localStorage": "{\"material\":\"steel\",\"kgm3\":7850}"
       },
       "metrics": {
-        "seconds": 3.122590041999996
+        "seconds": 2.8282317960000074,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A03-mass-steel.png"
@@ -273,10 +285,10 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/presets/cfd-grade/A06\"",
       "id": "ui/presets/cfd-grade/A06",
       "feature": "ui.presets",
       "geometry": "A06",
-      "command": "tests/agentic/run.sh ui --grep \"ui/presets/cfd-grade/A06\"",
       "status": "pass",
       "expected": {
         "fields": {
@@ -284,6 +296,7 @@
           "element_order": 1,
           "growth_rate": 1.2,
           "curvature_normal_angle": 18,
+          "curvature_auto": true,
           "capture_curvature": true
         },
         "other_fields_unchanged": true,
@@ -295,6 +308,7 @@
           "element_order": 1,
           "growth_rate": 1.2,
           "curvature_normal_angle": 18,
+          "curvature_auto": true,
           "capture_curvature": true
         },
         "other_fields_changed": [],
@@ -303,11 +317,13 @@
           "element_order": 1,
           "growth_rate": 1.2,
           "curvature_normal_angle": 18,
+          "curvature_auto": true,
           "capture_curvature": true
         }
       },
       "metrics": {
-        "seconds": 2.3039965680000023
+        "seconds": 1.7325727279999992,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A06-preset-CFD-grade.png"
@@ -316,10 +332,10 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/presets/mechanical/A06\"",
       "id": "ui/presets/mechanical/A06",
       "feature": "ui.presets",
       "geometry": "A06",
-      "command": "tests/agentic/run.sh ui --grep \"ui/presets/mechanical/A06\"",
       "status": "pass",
       "expected": {
         "fields": {
@@ -327,6 +343,7 @@
           "element_order": 2,
           "growth_rate": 1.5,
           "curvature_normal_angle": 36,
+          "curvature_auto": true,
           "capture_curvature": true
         },
         "other_fields_unchanged": true,
@@ -338,6 +355,7 @@
           "element_order": 2,
           "growth_rate": 1.5,
           "curvature_normal_angle": 36,
+          "curvature_auto": true,
           "capture_curvature": true
         },
         "other_fields_changed": [],
@@ -346,11 +364,13 @@
           "element_order": 2,
           "growth_rate": 1.5,
           "curvature_normal_angle": 36,
+          "curvature_auto": true,
           "capture_curvature": true
         }
       },
       "metrics": {
-        "seconds": 2.2350267729999906
+        "seconds": 1.8602701419999939,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A06-preset-Mechanical.png"
@@ -359,10 +379,10 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/presets/nonlinear/A06\"",
       "id": "ui/presets/nonlinear/A06",
       "feature": "ui.presets",
       "geometry": "A06",
-      "command": "tests/agentic/run.sh ui --grep \"ui/presets/nonlinear/A06\"",
       "status": "pass",
       "expected": {
         "fields": {
@@ -370,6 +390,7 @@
           "element_order": 2,
           "growth_rate": 1.5,
           "curvature_normal_angle": 60,
+          "curvature_auto": false,
           "capture_curvature": true
         },
         "other_fields_unchanged": true,
@@ -381,6 +402,7 @@
           "element_order": 2,
           "growth_rate": 1.5,
           "curvature_normal_angle": 60,
+          "curvature_auto": false,
           "capture_curvature": true
         },
         "other_fields_changed": [],
@@ -389,11 +411,13 @@
           "element_order": 2,
           "growth_rate": 1.5,
           "curvature_normal_angle": 60,
+          "curvature_auto": false,
           "capture_curvature": true
         }
       },
       "metrics": {
-        "seconds": 2.163088690000004
+        "seconds": 1.7318494970000173,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A06-preset-Nonlinear.png"
@@ -402,10 +426,10 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/quality/diagnostics/F01\"",
       "id": "ui/quality/diagnostics/F01",
       "feature": "ui.diagnostics",
       "geometry": "F01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/quality/diagnostics/F01\"",
       "status": "pass",
       "expected": {
         "mesh": "failed",
@@ -420,13 +444,17 @@
       },
       "actual": {
         "mesh": "failed",
-        "error": "Volume meshing failed: gmshModelMeshGenerate: PLC Error:  A segment and a facet intersect at point",
+        "error": "Volume meshing failed: PLC Error:  A segment and a facet intersect at point",
         "card": 1,
-        "card_text": "The surface mesh intersects itself, so the volume between the faces cannot be filled. Failing entities: surface 1, surface 9, surface 8.\nUsually a thin region or a near-overlapping face is meshed too coarsely, or the face itself is self-intersecting. Try another 3D algorithm, a local size on the faces, a higher defeature threshold, or healing.\nSurface 1\nSurface 9\nSurface 8\nLocate\nRetry",
+        "card_text": "The surface mesh intersects itself, so the volume between the faces cannot be filled. Failing entities: surface 8, surface 1, surface 9.\nUsually a thin region or a near-overlapping face is meshed too coarsely, or the face itself is self-intersecting. Try another 3D algorithm, a local size on the faces, a higher defeature threshold, or healing.\nSurface 8\nSurface 1\nSurface 9\nLocate\nRetry",
         "diagnostics": {
-          "message": "The surface mesh intersects itself, so the volume between the faces cannot be filled. Failing entities: surface 1, surface 9, surface 8.",
+          "message": "The surface mesh intersects itself, so the volume between the faces cannot be filled. Failing entities: surface 8, surface 1, surface 9.",
           "category": "intersection",
           "entities": [
+            {
+              "dim": 2,
+              "tag": 8
+            },
             {
               "dim": 2,
               "tag": 1
@@ -434,25 +462,21 @@
             {
               "dim": 2,
               "tag": 9
-            },
-            {
-              "dim": 2,
-              "tag": 8
             }
           ],
           "point": [
+            8.95523,
             6.25,
-            8.80832,
-            2.57056e-12
+            0
           ],
           "hint": "Usually a thin region or a near-overlapping face is meshed too coarsely, or the face itself is self-intersecting. Try another 3D algorithm, a local size on the faces, a higher defeature threshold, or healing."
         },
         "locate": {
           "mode": "face",
           "selected": [
+            8,
             1,
-            9,
-            8
+            9
           ]
         },
         "retry_options": [
@@ -464,7 +488,8 @@
         ]
       },
       "metrics": {
-        "seconds": 8.017951541000002
+        "seconds": 6.028298011000007,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/F01-diagnostics-locate.png",
@@ -474,352 +499,454 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/quality/histogram-all-bins/A01/server\"",
+      "id": "ui/quality/histogram-all-bins/A01/server",
+      "feature": "ui.histogram",
+      "geometry": "A01",
+      "status": "pass",
+      "expected": "server mode, every non-empty bin of every metric: recount from the q_* buffer = bin count = label count; second click clears; bin counts sum to the defined (non-NaN) values",
+      "actual": {
+        "metrics": [
+          {
+            "metric": "element_quality",
+            "bin_sum": 28619,
+            "defined_values": 28619,
+            "pass": true
+          },
+          {
+            "metric": "sicn",
+            "bin_sum": 28619,
+            "defined_values": 28619,
+            "pass": true
+          },
+          {
+            "metric": "gamma",
+            "bin_sum": 28619,
+            "defined_values": 28619,
+            "pass": true
+          },
+          {
+            "metric": "aspect",
+            "bin_sum": 28619,
+            "defined_values": 28619,
+            "pass": true
+          },
+          {
+            "metric": "skewness",
+            "bin_sum": 28619,
+            "defined_values": 28619,
+            "pass": true
+          },
+          {
+            "metric": "jacobian",
+            "bin_sum": 28619,
+            "defined_values": 28619,
+            "pass": true
+          },
+          {
+            "metric": "min_angle",
+            "bin_sum": 28619,
+            "defined_values": 28619,
+            "pass": true
+          },
+          {
+            "metric": "max_angle",
+            "bin_sum": 28619,
+            "defined_values": 28619,
+            "pass": true
+          },
+          {
+            "metric": "shape_factor",
+            "bin_sum": 28619,
+            "defined_values": 28619,
+            "pass": true
+          }
+        ],
+        "bins_clicked": 110,
+        "mismatches": []
+      },
+      "metrics": {
+        "seconds": 115.658323648,
+        "ui_backend": "server",
+        "metrics_checked": 9,
+        "bins_clicked": 110
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/quality/histogram/A01\"",
       "id": "ui/quality/histogram/A01",
       "feature": "ui.histogram",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/quality/histogram/A01\"",
       "status": "pass",
-      "expected": "for each metric and bin clicked: elements with values in the bin range (recounted from the mesh buffer) = bin count = count in the label; second click clears",
+      "expected": "for each metric and bin clicked: elements with values in the bin range (recounted from the mesh buffer) = bin count (summary and data-count) = count in the isolate chip label; second click clears",
       "actual": {
         "bins": [
           {
             "metric": "element_quality",
+            "bin": 15,
+            "bin_count": 4448,
+            "dom_count": 4448,
+            "recount_in_range": 4448,
+            "label_count": 4448,
+            "range": [
+              0.75,
+              0.8
+            ],
+            "chip": "Element quality (Ansys) 0.75–0.8 · 4,448 elements",
+            "pass": true
+          },
+          {
+            "metric": "element_quality",
+            "bin": 5,
+            "bin_count": 10,
+            "dom_count": 10,
+            "recount_in_range": 10,
+            "label_count": 10,
+            "range": [
+              0.25,
+              0.30000000000000004
+            ],
+            "chip": "Element quality (Ansys) 0.25–0.3 · 10 elements",
+            "pass": true
+          },
+          {
+            "metric": "element_quality",
+            "bin": 19,
+            "bin_count": 546,
+            "dom_count": 546,
+            "recount_in_range": 546,
+            "label_count": 546,
+            "range": [
+              0.9500000000000001,
+              "Infinity"
+            ],
+            "chip": "Element quality (Ansys) ≥ 0.95 · 546 elements",
+            "pass": true
+          },
+          {
+            "metric": "sicn",
+            "bin": 17,
+            "bin_count": 6108,
+            "dom_count": 6108,
+            "recount_in_range": 6108,
+            "label_count": 6108,
+            "range": [
+              0.8500000000000001,
+              0.9
+            ],
+            "chip": "SICN (gmsh) 0.85–0.9 · 6,108 elements",
+            "pass": true
+          },
+          {
+            "metric": "sicn",
+            "bin": 7,
+            "bin_count": 188,
+            "dom_count": 188,
+            "recount_in_range": 188,
+            "label_count": 188,
+            "range": [
+              0.35000000000000003,
+              0.4
+            ],
+            "chip": "SICN (gmsh) 0.35–0.4 · 188 elements",
+            "pass": true
+          },
+          {
+            "metric": "sicn",
+            "bin": 19,
+            "bin_count": 1449,
+            "dom_count": 1449,
+            "recount_in_range": 1449,
+            "label_count": 1449,
+            "range": [
+              0.9500000000000001,
+              "Infinity"
+            ],
+            "chip": "SICN (gmsh) ≥ 0.95 · 1,449 elements",
+            "pass": true
+          },
+          {
+            "metric": "gamma",
             "bin": 16,
-            "bin_count": 5371,
-            "recount_in_range": 5371,
-            "label_count": 5371,
+            "bin_count": 5258,
+            "dom_count": 5258,
+            "recount_in_range": 5258,
+            "label_count": 5258,
             "range": [
               0.8,
               0.8500000000000001
             ],
-            "chip": "Isolated\nElement quality (Ansys) 0.8–0.85 · 5,371 elements\nShow all",
-            "pass": true
-          },
-          {
-            "metric": "element_quality",
-            "bin": 4,
-            "bin_count": 2,
-            "recount_in_range": 2,
-            "label_count": 2,
-            "range": [
-              0.2,
-              0.25
-            ],
-            "chip": "Isolated\nElement quality (Ansys) 0.2–0.25 · 2 elements\nShow all",
-            "pass": true
-          },
-          {
-            "metric": "element_quality",
-            "bin": 19,
-            "bin_count": 1042,
-            "recount_in_range": 1042,
-            "label_count": 1042,
-            "range": [
-              0.9500000000000001,
-              "Infinity"
-            ],
-            "chip": "Isolated\nElement quality (Ansys) ≥ 0.95 · 1,042 elements\nShow all",
-            "pass": true
-          },
-          {
-            "metric": "sicn",
-            "bin": 17,
-            "bin_count": 7462,
-            "recount_in_range": 7462,
-            "label_count": 7462,
-            "range": [
-              0.8500000000000001,
-              0.9
-            ],
-            "chip": "Isolated\nSICN (gmsh) 0.85–0.9 · 7,462 elements\nShow all",
-            "pass": true
-          },
-          {
-            "metric": "sicn",
-            "bin": 5,
-            "bin_count": 1,
-            "recount_in_range": 1,
-            "label_count": 1,
-            "range": [
-              0.25,
-              0.30000000000000004
-            ],
-            "chip": "Isolated\nSICN (gmsh) 0.25–0.3 · 1 elements\nShow all",
-            "pass": true
-          },
-          {
-            "metric": "sicn",
-            "bin": 19,
-            "bin_count": 2453,
-            "recount_in_range": 2453,
-            "label_count": 2453,
-            "range": [
-              0.9500000000000001,
-              "Infinity"
-            ],
-            "chip": "Isolated\nSICN (gmsh) ≥ 0.95 · 2,453 elements\nShow all",
+            "chip": "Gamma (radius ratio) 0.8–0.85 · 5,258 elements",
             "pass": true
           },
           {
             "metric": "gamma",
-            "bin": 17,
-            "bin_count": 6066,
-            "recount_in_range": 6066,
-            "label_count": 6066,
+            "bin": 6,
+            "bin_count": 14,
+            "dom_count": 14,
+            "recount_in_range": 14,
+            "label_count": 14,
             "range": [
-              0.8500000000000001,
-              0.9
+              0.30000000000000004,
+              0.35000000000000003
             ],
-            "chip": "Isolated\nGamma (radius ratio) 0.85–0.9 · 6,066 elements\nShow all",
-            "pass": true
-          },
-          {
-            "metric": "gamma",
-            "bin": 5,
-            "bin_count": 1,
-            "recount_in_range": 1,
-            "label_count": 1,
-            "range": [
-              0.25,
-              0.30000000000000004
-            ],
-            "chip": "Isolated\nGamma (radius ratio) 0.25–0.3 · 1 elements\nShow all",
+            "chip": "Gamma (radius ratio) 0.3–0.35 · 14 elements",
             "pass": true
           },
           {
             "metric": "gamma",
             "bin": 19,
-            "bin_count": 1623,
-            "recount_in_range": 1623,
-            "label_count": 1623,
+            "bin_count": 941,
+            "dom_count": 941,
+            "recount_in_range": 941,
+            "label_count": 941,
             "range": [
               0.9500000000000001,
               "Infinity"
             ],
-            "chip": "Isolated\nGamma (radius ratio) ≥ 0.95 · 1,623 elements\nShow all",
+            "chip": "Gamma (radius ratio) ≥ 0.95 · 941 elements",
             "pass": true
           },
           {
             "metric": "aspect",
             "bin": 0,
-            "bin_count": 31695,
-            "recount_in_range": 31695,
-            "label_count": 31695,
+            "bin_count": 28364,
+            "dom_count": 28364,
+            "recount_in_range": 28364,
+            "label_count": 28364,
             "range": [
               "-Infinity",
               2.45
             ],
-            "chip": "Isolated\nEdge ratio (max/min edge) < 2.5 · 31,695 elements\nShow all",
+            "chip": "Edge ratio (max/min edge) < 2.5 · 28,364 elements",
             "pass": true
           },
           {
             "metric": "aspect",
             "bin": 1,
-            "bin_count": 2,
-            "recount_in_range": 2,
-            "label_count": 2,
+            "bin_count": 21,
+            "dom_count": 21,
+            "recount_in_range": 21,
+            "label_count": 21,
             "range": [
               2.45,
               3.9
             ],
-            "chip": "Isolated\nEdge ratio (max/min edge) 2.5–3.9 · 2 elements\nShow all",
+            "chip": "Edge ratio (max/min edge) 2.5–3.9 · 21 elements",
             "pass": true
           },
           {
             "metric": "skewness",
-            "bin": 5,
-            "bin_count": 4052,
-            "recount_in_range": 4052,
-            "label_count": 4052,
+            "bin": 6,
+            "bin_count": 3309,
+            "dom_count": 3309,
+            "recount_in_range": 3309,
+            "label_count": 3309,
             "range": [
-              0.25,
-              0.30000000000000004
+              0.30000000000000004,
+              0.35000000000000003
             ],
-            "chip": "Isolated\nSkewness 0.25–0.3 · 4,052 elements\nShow all",
+            "chip": "Skewness 0.3–0.35 · 3,309 elements",
             "pass": true
           },
           {
             "metric": "skewness",
             "bin": 0,
-            "bin_count": 416,
-            "recount_in_range": 416,
-            "label_count": 416,
+            "bin_count": 217,
+            "dom_count": 217,
+            "recount_in_range": 217,
+            "label_count": 217,
             "range": [
               "-Infinity",
               0.05
             ],
-            "chip": "Isolated\nSkewness < 0.05 · 416 elements\nShow all",
+            "chip": "Skewness < 0.05 · 217 elements",
             "pass": true
           },
           {
             "metric": "skewness",
-            "bin": 16,
-            "bin_count": 5,
-            "recount_in_range": 5,
-            "label_count": 5,
+            "bin": 17,
+            "bin_count": 1,
+            "dom_count": 1,
+            "recount_in_range": 1,
+            "label_count": 1,
             "range": [
-              0.8,
-              0.8500000000000001
+              0.8500000000000001,
+              0.9
             ],
-            "chip": "Isolated\nSkewness 0.8–0.85 · 5 elements\nShow all",
+            "chip": "Skewness 0.85–0.9 · 1 elements",
             "pass": true
           },
           {
             "metric": "jacobian",
             "bin": 19,
-            "bin_count": 31697,
-            "recount_in_range": 31697,
-            "label_count": 31697,
+            "bin_count": 28385,
+            "dom_count": 28385,
+            "recount_in_range": 28385,
+            "label_count": 28385,
             "range": [
               0.9500000000000001,
               "Infinity"
             ],
-            "chip": "Isolated\nJacobian (min/max det J) ≥ 0.95 · 31,697 elements\nShow all",
+            "chip": "Jacobian (min/max det J) ≥ 0.95 · 28,385 elements",
             "pass": true
           },
           {
             "metric": "min_angle",
-            "bin": 11,
-            "bin_count": 5441,
-            "recount_in_range": 5441,
-            "label_count": 5441,
+            "bin": 10,
+            "bin_count": 4729,
+            "dom_count": 4729,
+            "recount_in_range": 4729,
+            "label_count": 4729,
             "range": [
-              49.5,
-              54
+              45,
+              49.5
             ],
-            "chip": "Isolated\nMin angle (dihedral / corner) 50–54 · 5,441 elements\nShow all",
+            "chip": "Min angle (dihedral / corner) 45–50 · 4,729 elements",
             "pass": true
           },
           {
             "metric": "min_angle",
-            "bin": 2,
-            "bin_count": 3,
-            "recount_in_range": 3,
-            "label_count": 3,
+            "bin": 3,
+            "bin_count": 59,
+            "dom_count": 59,
+            "recount_in_range": 59,
+            "label_count": 59,
             "range": [
-              9,
-              13.5
+              13.5,
+              18
             ],
-            "chip": "Isolated\nMin angle (dihedral / corner) 9–14 · 3 elements\nShow all",
+            "chip": "Min angle (dihedral / corner) 14–18 · 59 elements",
             "pass": true
           },
           {
             "metric": "min_angle",
             "bin": 15,
-            "bin_count": 72,
-            "recount_in_range": 72,
-            "label_count": 72,
+            "bin_count": 17,
+            "dom_count": 17,
+            "recount_in_range": 17,
+            "label_count": 17,
             "range": [
               67.5,
               72
             ],
-            "chip": "Isolated\nMin angle (dihedral / corner) 68–72 · 72 elements\nShow all",
+            "chip": "Min angle (dihedral / corner) 68–72 · 17 elements",
             "pass": true
           },
           {
             "metric": "max_angle",
             "bin": 5,
-            "bin_count": 5587,
-            "recount_in_range": 5587,
-            "label_count": 5587,
+            "bin_count": 5127,
+            "dom_count": 5127,
+            "recount_in_range": 5127,
+            "label_count": 5127,
             "range": [
               90,
               96
             ],
-            "chip": "Isolated\nMax angle (dihedral / corner) 90–96 · 5,587 elements\nShow all",
+            "chip": "Max angle (dihedral / corner) 90–96 · 5,127 elements",
             "pass": true
           },
           {
             "metric": "max_angle",
             "bin": 1,
-            "bin_count": 18,
-            "recount_in_range": 18,
-            "label_count": 18,
+            "bin_count": 8,
+            "dom_count": 8,
+            "recount_in_range": 8,
+            "label_count": 8,
             "range": [
               66,
               72
             ],
-            "chip": "Isolated\nMax angle (dihedral / corner) 66–72 · 18 elements\nShow all",
+            "chip": "Max angle (dihedral / corner) 66–72 · 8 elements",
             "pass": true
           },
           {
             "metric": "max_angle",
-            "bin": 16,
-            "bin_count": 8,
-            "recount_in_range": 8,
-            "label_count": 8,
+            "bin": 15,
+            "bin_count": 29,
+            "dom_count": 29,
+            "recount_in_range": 29,
+            "label_count": 29,
             "range": [
-              156,
-              162
+              150,
+              156
             ],
-            "chip": "Isolated\nMax angle (dihedral / corner) 156–162 · 8 elements\nShow all",
+            "chip": "Max angle (dihedral / corner) 150–156 · 29 elements",
             "pass": true
           },
           {
             "metric": "shape_factor",
-            "bin": 14,
-            "bin_count": 4052,
-            "recount_in_range": 4052,
-            "label_count": 4052,
+            "bin": 13,
+            "bin_count": 3309,
+            "dom_count": 3309,
+            "recount_in_range": 3309,
+            "label_count": 3309,
             "range": [
-              0.7000000000000001,
-              0.75
+              0.65,
+              0.7000000000000001
             ],
-            "chip": "Isolated\nTet shape factor (Abaqus) 0.7–0.75 · 4,052 elements\nShow all",
+            "chip": "Tet shape factor (Abaqus) 0.65–0.7 · 3,309 elements",
             "pass": true
           },
           {
             "metric": "shape_factor",
-            "bin": 3,
-            "bin_count": 5,
-            "recount_in_range": 5,
-            "label_count": 5,
+            "bin": 2,
+            "bin_count": 1,
+            "dom_count": 1,
+            "recount_in_range": 1,
+            "label_count": 1,
             "range": [
-              0.15000000000000002,
-              0.2
+              0.1,
+              0.15000000000000002
             ],
-            "chip": "Isolated\nTet shape factor (Abaqus) 0.15–0.2 · 5 elements\nShow all",
+            "chip": "Tet shape factor (Abaqus) 0.1–0.15 · 1 elements",
             "pass": true
           },
           {
             "metric": "shape_factor",
             "bin": 19,
-            "bin_count": 416,
-            "recount_in_range": 416,
-            "label_count": 416,
+            "bin_count": 217,
+            "dom_count": 217,
+            "recount_in_range": 217,
+            "label_count": 217,
             "range": [
               0.9500000000000001,
               "Infinity"
             ],
-            "chip": "Isolated\nTet shape factor (Abaqus) ≥ 0.95 · 416 elements\nShow all",
+            "chip": "Tet shape factor (Abaqus) ≥ 0.95 · 217 elements",
             "pass": true
           }
         ],
         "isolate_after_second_click": null
       },
       "metrics": {
-        "seconds": 45.039531972,
+        "seconds": 35.514747319,
+        "ui_backend": "server",
         "metrics_checked": 9
       },
       "evidence": [
-        "docs/qa-audit/evidence/ui/A01-histogram-element_quality-bin16.png",
+        "docs/qa-audit/evidence/ui/A01-histogram-element_quality-bin15.png",
         "docs/qa-audit/evidence/ui/A01-histogram-sicn-bin17.png",
-        "docs/qa-audit/evidence/ui/A01-histogram-gamma-bin17.png",
+        "docs/qa-audit/evidence/ui/A01-histogram-gamma-bin16.png",
         "docs/qa-audit/evidence/ui/A01-histogram-aspect-bin0.png",
-        "docs/qa-audit/evidence/ui/A01-histogram-skewness-bin5.png",
+        "docs/qa-audit/evidence/ui/A01-histogram-skewness-bin6.png",
         "docs/qa-audit/evidence/ui/A01-histogram-jacobian-bin19.png",
-        "docs/qa-audit/evidence/ui/A01-histogram-min_angle-bin11.png",
+        "docs/qa-audit/evidence/ui/A01-histogram-min_angle-bin10.png",
         "docs/qa-audit/evidence/ui/A01-histogram-max_angle-bin5.png",
-        "docs/qa-audit/evidence/ui/A01-histogram-shape_factor-bin14.png"
+        "docs/qa-audit/evidence/ui/A01-histogram-shape_factor-bin13.png"
       ],
       "notes": ""
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/quality/retry-coarsen-the-failing-faces/F01\"",
       "id": "ui/quality/retry-coarsen-the-failing-faces/F01",
       "feature": "mesh.failure_retry",
       "geometry": "F01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/quality/retry-coarsen-the-failing-faces/F01\"",
       "status": "pass",
       "expected": {
         "setting": {
@@ -864,21 +991,22 @@
             }
           ]
         },
-        "jobs_before": 2,
-        "jobs_after": 3,
+        "jobs_before": 3,
+        "jobs_after": 5,
         "retried_mesh": {
           "status": "failed",
-          "error": "Volume meshing failed: gmshModelMeshGenerate: PLC Error:  A segment and a facet intersect at point",
-          "seconds": 2.771
+          "error": "Volume meshing failed: PLC Error:  A segment and a facet intersect at point",
+          "seconds": 2.035
         }
       },
       "metrics": {
-        "seconds": 7.739902888000011
+        "seconds": 6.185914504,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/F01-retry-coarsen-the-failing-faces.png"
       ],
-      "notes": "retried mesh failed: Volume meshing failed: gmshModelMeshGenerate: PLC Error:  A segment and a facet intersect at point"
+      "notes": "retried mesh failed: Volume meshing failed: PLC Error:  A segment and a facet intersect at point"
     },
     {
       "mode": "ui",
@@ -934,10 +1062,10 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/quality/retry-refine-the-failing-faces/F01\"",
       "id": "ui/quality/retry-refine-the-failing-faces/F01",
       "feature": "mesh.failure_retry",
       "geometry": "F01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/quality/retry-refine-the-failing-faces/F01\"",
       "status": "pass",
       "expected": {
         "setting": {
@@ -985,28 +1113,29 @@
             }
           ]
         },
-        "jobs_before": 2,
-        "jobs_after": 3,
+        "jobs_before": 3,
+        "jobs_after": 4,
         "retried_mesh": {
           "status": "failed",
-          "error": "Volume meshing failed: gmshModelMeshGenerate: PLC Error:  A segment and a facet intersect at point",
-          "seconds": 21.288
+          "error": "Volume meshing failed: PLC Error:  A segment and a facet intersect at point",
+          "seconds": 16.21
         }
       },
       "metrics": {
-        "seconds": 26.165491471999996
+        "seconds": 20.607756846999997,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/F01-retry-refine-the-failing-faces.png"
       ],
-      "notes": "retried mesh failed: Volume meshing failed: gmshModelMeshGenerate: PLC Error:  A segment and a facet intersect at point"
+      "notes": "retried mesh failed: Volume meshing failed: PLC Error:  A segment and a facet intersect at point"
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/quality/retry-retry-with-delaunay/F01\"",
       "id": "ui/quality/retry-retry-with-delaunay/F01",
       "feature": "mesh.failure_retry",
       "geometry": "F01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/quality/retry-retry-with-delaunay/F01\"",
       "status": "pass",
       "expected": {
         "setting": {
@@ -1037,28 +1166,29 @@
           },
           "sizing": []
         },
-        "jobs_before": 2,
-        "jobs_after": 3,
+        "jobs_before": 3,
+        "jobs_after": 4,
         "retried_mesh": {
           "status": "failed",
-          "error": "Volume meshing failed: gmshModelMeshGenerate: PLC Error:  A segment and a facet intersect at point",
-          "seconds": 3.63
+          "error": "Volume meshing failed: PLC Error:  A segment and a facet intersect at point",
+          "seconds": 1.355
         }
       },
       "metrics": {
-        "seconds": 8.962177621999988
+        "seconds": 5.400974671999997,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/F01-retry-retry-with-delaunay.png"
       ],
-      "notes": "retried mesh failed: Volume meshing failed: gmshModelMeshGenerate: PLC Error:  A segment and a facet intersect at point"
+      "notes": "retried mesh failed: Volume meshing failed: PLC Error:  A segment and a facet intersect at point"
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/quality/retry-retry-with-frontal/F01\"",
       "id": "ui/quality/retry-retry-with-frontal/F01",
       "feature": "mesh.failure_retry",
       "geometry": "F01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/quality/retry-retry-with-frontal/F01\"",
       "status": "pass",
       "expected": {
         "setting": {
@@ -1089,16 +1219,17 @@
           },
           "sizing": []
         },
-        "jobs_before": 2,
-        "jobs_after": 3,
+        "jobs_before": 3,
+        "jobs_after": 4,
         "retried_mesh": {
           "status": "failed",
           "error": "Volume meshing failed: Volume 1 produced no elements (open shell or failed boundary recovery); check the geometry for gaps.",
-          "seconds": 4.57
+          "seconds": 2.023
         }
       },
       "metrics": {
-        "seconds": 10.003384820000006
+        "seconds": 6.996000038999991,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/F01-retry-retry-with-frontal.png"
@@ -1107,10 +1238,10 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/quality/retry-retry-with-stronger-healing/F01\"",
       "id": "ui/quality/retry-retry-with-stronger-healing/F01",
       "feature": "mesh.failure_retry",
       "geometry": "F01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/quality/retry-retry-with-stronger-healing/F01\"",
       "status": "pass",
       "expected": {
         "setting": {
@@ -1141,28 +1272,29 @@
           },
           "sizing": []
         },
-        "jobs_before": 2,
-        "jobs_after": 4,
+        "jobs_before": 3,
+        "jobs_after": 5,
         "retried_mesh": {
           "status": "failed",
-          "error": "Volume meshing failed: gmshModelMeshGenerate: PLC Error:  A segment and a facet intersect at point",
-          "seconds": 4.434
+          "error": "Volume meshing failed: PLC Error:  A segment and a facet intersect at point",
+          "seconds": 2.527
         }
       },
       "metrics": {
-        "seconds": 8.710229891999974
+        "seconds": 6.185535891000007,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/F01-retry-retry-with-stronger-healing.png"
       ],
-      "notes": "retried mesh failed: Volume meshing failed: gmshModelMeshGenerate: PLC Error:  A segment and a facet intersect at point"
+      "notes": "retried mesh failed: Volume meshing failed: PLC Error:  A segment and a facet intersect at point"
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/quality/stale-replace/E01\"",
       "id": "ui/quality/stale-replace/E01",
       "feature": "ui.stale",
       "geometry": "E01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/quality/stale-replace/E01\"",
       "status": "pass",
       "expected": {
         "after_mesh": 0,
@@ -1178,13 +1310,14 @@
         "mapping_dialog": 1,
         "inspector_mark": 1,
         "reason": "Out of date\nGeometry changed (replaced, re-healed or split) since this mesh was made\nRegenerate",
-        "outline_flag": 1,
+        "outline_flag": "true",
         "remesh": "succeeded",
         "after_remesh": 0,
         "old_mesh": null
       },
       "metrics": {
-        "seconds": 17.117718518000007
+        "seconds": 9.038126961000001,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/E01-stale-after-replace.png",
@@ -1194,10 +1327,10 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/quality/stale-settings/A01\"",
       "id": "ui/quality/stale-settings/A01",
       "feature": "ui.stale",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/quality/stale-settings/A01\"",
       "status": "pass",
       "expected": {
         "after_mesh": 0,
@@ -1216,7 +1349,8 @@
         "remesh": "succeeded"
       },
       "metrics": {
-        "seconds": 11.996646479999995
+        "seconds": 7.988007252000003,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A01-stale-after-settings-change.png",
@@ -1226,10 +1360,10 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/select/behind/B05\"",
       "id": "ui/select/behind/B05",
       "feature": "ui.select.behind",
       "geometry": "B05",
-      "command": "tests/agentic/run.sh ui --grep \"ui/select/behind/B05\"",
       "status": "pass",
       "expected": {
         "stack_head": [
@@ -1279,7 +1413,8 @@
         "toasts_after_menu": []
       },
       "metrics": {
-        "seconds": 10.698948685999989
+        "seconds": 10.751986254000004,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/B05-select-behind-menu.png",
@@ -1289,10 +1424,10 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/select/box-crossing-boxmode/B05\"",
       "id": "ui/select/box-crossing-boxmode/B05",
       "feature": "ui.select.box",
       "geometry": "B05",
-      "command": "tests/agentic/run.sh ui --grep \"ui/select/box-crossing-boxmode/B05\"",
       "status": "pass",
       "expected": {
         "box_mode": true,
@@ -1311,7 +1446,8 @@
         ]
       },
       "metrics": {
-        "seconds": 15.085230591999977
+        "seconds": 15.421149310000008,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/B05-box-crossing.png"
@@ -1320,10 +1456,10 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/select/box-window-shift-drag/B05\"",
       "id": "ui/select/box-window-shift-drag/B05",
       "feature": "ui.select.box",
       "geometry": "B05",
-      "command": "tests/agentic/run.sh ui --grep \"ui/select/box-window-shift-drag/B05\"",
       "status": "pass",
       "expected": {
         "faces": [
@@ -1336,7 +1472,8 @@
         ]
       },
       "metrics": {
-        "seconds": 14.855702305000014
+        "seconds": 15.60021992799999,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/B05-box-window.png"
@@ -1345,10 +1482,10 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/select/invert_of_holes10/B05\"",
       "id": "ui/select/invert_of_holes10/B05",
       "feature": "ui.select.invert",
       "geometry": "B05",
-      "command": "tests/agentic/run.sh ui --grep \"ui/select/invert_of_holes10/B05\"",
       "status": "pass",
       "expected": {
         "count": 27,
@@ -1392,7 +1529,8 @@
         ]
       },
       "metrics": {
-        "seconds": 51.50033754400001,
+        "seconds": 43.75439425900001,
+        "ui_backend": "server",
         "faces": 31
       },
       "evidence": [
@@ -1402,10 +1540,10 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/select/invert-bodies/C04\"",
       "id": "ui/select/invert-bodies/C04",
       "feature": "ui.select.invert",
       "geometry": "C04",
-      "command": "tests/agentic/run.sh ui --grep \"ui/select/invert-bodies/C04\"",
       "status": "pass",
       "expected": {
         "picked": 2,
@@ -1427,7 +1565,8 @@
         ]
       },
       "metrics": {
-        "seconds": 4.203459900000016
+        "seconds": 3.9435202200000057,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/C04-invert-bodies.png"
@@ -1436,10 +1575,10 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/select/same_radius_from_fillet_00/B05\"",
       "id": "ui/select/same_radius_from_fillet_00/B05",
       "feature": "ui.select.same_radius",
       "geometry": "B05",
-      "command": "tests/agentic/run.sh ui --grep \"ui/select/same_radius_from_fillet_00/B05\"",
       "status": "pass",
       "expected": {
         "faces": [
@@ -1464,7 +1603,8 @@
         ]
       },
       "metrics": {
-        "seconds": 11.585512190000008
+        "seconds": 9.113864581000001,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/B05-same_radius_from_fillet_00.png"
@@ -1473,10 +1613,10 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/select/same_radius_from_hole10_0/B05\"",
       "id": "ui/select/same_radius_from_hole10_0/B05",
       "feature": "ui.select.same_radius",
       "geometry": "B05",
-      "command": "tests/agentic/run.sh ui --grep \"ui/select/same_radius_from_hole10_0/B05\"",
       "status": "pass",
       "expected": {
         "faces": [
@@ -1501,7 +1641,8 @@
         ]
       },
       "metrics": {
-        "seconds": 11.546337674000002
+        "seconds": 10.593348849999998,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/B05-same_radius_from_hole10_0.png"
@@ -1510,10 +1651,10 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/select/same_radius_from_hole6_0/B05\"",
       "id": "ui/select/same_radius_from_hole6_0/B05",
       "feature": "ui.select.same_radius",
       "geometry": "B05",
-      "command": "tests/agentic/run.sh ui --grep \"ui/select/same_radius_from_hole6_0/B05\"",
       "status": "pass",
       "expected": {
         "faces": [
@@ -1532,19 +1673,20 @@
         ]
       },
       "metrics": {
-        "seconds": 34.474134082999996
+        "seconds": 9.008684432999999,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/B05-same_radius_from_hole6_0.png"
       ],
-      "notes": "seed picked in view top"
+      "notes": "seed picked in view home"
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/select/same_size_from_pad_top_0/B05\"",
       "id": "ui/select/same_size_from_pad_top_0/B05",
       "feature": "ui.select.same_size",
       "geometry": "B05",
-      "command": "tests/agentic/run.sh ui --grep \"ui/select/same_size_from_pad_top_0/B05\"",
       "status": "pass",
       "expected": {
         "faces": [
@@ -1566,7 +1708,8 @@
         ]
       },
       "metrics": {
-        "seconds": 7.330595295000006
+        "seconds": 5.734002333999997,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/B05-same_size_from_pad_top_0.png"
@@ -1575,10 +1718,10 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/select/saved-selection-sizing/B05\"",
       "id": "ui/select/saved-selection-sizing/B05",
       "feature": "ui.saved_selection",
       "geometry": "B05",
-      "command": "tests/agentic/run.sh ui --grep \"ui/select/saved-selection-sizing/B05\"",
       "status": "pass",
       "expected": {
         "set": [
@@ -1603,7 +1746,7 @@
           28
         ],
         "saved": {
-          "named_selection": "sel_nttfyja0",
+          "named_selection": "sel_3mcbueoa",
           "entities": [
             11,
             12,
@@ -1623,7 +1766,7 @@
         ],
         "control_kind": "face",
         "bound": {
-          "named_selection": "sel_nttfyja0",
+          "named_selection": "sel_3mcbueoa",
           "entities": [
             11,
             13,
@@ -1640,7 +1783,7 @@
           28
         ],
         "saved": {
-          "named_selection": "sel_nttfyja0",
+          "named_selection": "sel_3mcbueoa",
           "entities": [
             11,
             12,
@@ -1652,7 +1795,8 @@
         }
       },
       "metrics": {
-        "seconds": 113.41623072300001
+        "seconds": 72.465543764,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/B05-saved-selection-before-add.png",
@@ -1662,10 +1806,10 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/select/tangent_chain_from_side_ymin/B05\"",
       "id": "ui/select/tangent_chain_from_side_ymin/B05",
       "feature": "ui.select.tangent",
       "geometry": "B05",
-      "command": "tests/agentic/run.sh ui --grep \"ui/select/tangent_chain_from_side_ymin/B05\"",
       "status": "pass",
       "expected": {
         "faces": [
@@ -1702,7 +1846,8 @@
         ]
       },
       "metrics": {
-        "seconds": 7.450004377000001
+        "seconds": 5.650513849,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/B05-tangent_chain_from_side_ymin.png"
@@ -1711,10 +1856,10 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/server/api-mode\"",
       "id": "ui/server/api-mode",
       "feature": "ui.server_mode",
       "geometry": "n/a",
-      "command": "tests/agentic/run.sh ui --grep \"ui/server/api-mode\"",
       "status": "pass",
       "expected": {
         "isLocal": false
@@ -1724,28 +1869,30 @@
         "isLocal": false
       },
       "metrics": {
-        "seconds": 0.008918382000000747
+        "seconds": 0.025942089000000123,
+        "ui_backend": "server"
       },
       "evidence": [],
       "notes": ""
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/server/histogram/A01\"",
       "id": "ui/server/histogram/A01",
       "feature": "ui.histogram",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/server/histogram/A01\"",
       "status": "pass",
       "expected": {
         "metric": "element_quality",
         "bin": 15,
-        "count": 4434
+        "count": 4552
       },
       "actual": {
-        "recount": 4434
+        "recount": 4552
       },
       "metrics": {
-        "seconds": 2.036437173000002
+        "seconds": 1.9071934539999966,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/server-A01-histogram.png"
@@ -1754,14 +1901,14 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/server/node-mode/A01\"",
       "id": "ui/server/node-mode/A01",
       "feature": "ui.node_mode",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/server/node-mode/A01\"",
       "status": "pass",
       "expected": {
         "deck_line": [
-          36.18760183,
+          36.46422753,
           0,
           63.15789474
         ],
@@ -1775,18 +1922,19 @@
       "actual": {
         "picked": [
           {
-            "id": 4023,
+            "id": 3761,
             "xyz": [
-              36.18760299682617,
+              36.46422576904297,
               0,
               63.157894134521484
             ]
           }
         ],
-        "distance_to_click": 2.3057528025718725
+        "distance_to_click": 2.2234120451144057
       },
       "metrics": {
-        "seconds": 3.5306344659999995
+        "seconds": 3.4519085320000014,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/server-A01-node-mode.png"
@@ -1795,10 +1943,10 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/server/select-tangent/B05\"",
       "id": "ui/server/select-tangent/B05",
       "feature": "ui.select.tangent",
       "geometry": "B05",
-      "command": "tests/agentic/run.sh ui --grep \"ui/server/select-tangent/B05\"",
       "status": "pass",
       "expected": [
         1,
@@ -1821,7 +1969,8 @@
         10
       ],
       "metrics": {
-        "seconds": 6.921388650999999
+        "seconds": 6.7692807870000005,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/server-B05-tangent.png"
@@ -1830,10 +1979,10 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/server/views/A01\"",
       "id": "ui/server/views/A01",
       "feature": "ui.views",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/server/views/A01\"",
       "status": "pass",
       "expected": {
         "front_forward": [
@@ -1855,7 +2004,8 @@
         ]
       },
       "metrics": {
-        "seconds": 3.343644307999999
+        "seconds": 3.2746902420000006,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/server-A01-front-ortho.png"
@@ -1864,10 +2014,10 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/shortcut/box-mode/A01\"",
       "id": "ui/shortcut/box-mode/A01",
       "feature": "ui.shortcuts",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/box-mode/A01\"",
       "status": "pass",
       "expected": "Box select mode on or off: each key triggers box-mode",
       "actual": {
@@ -1912,17 +2062,18 @@
         }
       },
       "metrics": {
-        "seconds": 0.7862749089999997
+        "seconds": 0.9130801530000026,
+        "ui_backend": "server"
       },
       "evidence": [],
       "notes": ""
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/shortcut/clear-selection/A01\"",
       "id": "ui/shortcut/clear-selection/A01",
       "feature": "ui.shortcuts",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/clear-selection/A01\"",
       "status": "pass",
       "expected": "Clear selection: each key triggers clear-selection",
       "actual": {
@@ -1969,17 +2120,18 @@
         }
       },
       "metrics": {
-        "seconds": 4.805373277999999
+        "seconds": 5.428347169,
+        "ui_backend": "server"
       },
       "evidence": [],
       "notes": ""
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/shortcut/cycle-render-mode/A01\"",
       "id": "ui/shortcut/cycle-render-mode/A01",
       "feature": "ui.shortcuts",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/cycle-render-mode/A01\"",
       "status": "pass",
       "expected": "Cycle shaded with edges, shaded, wireframe: each key triggers cycle-render-mode",
       "actual": {
@@ -2063,17 +2215,18 @@
         }
       },
       "metrics": {
-        "seconds": 1.3795768749999988
+        "seconds": 1.4057155400000048,
+        "ui_backend": "server"
       },
       "evidence": [],
       "notes": ""
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/shortcut/fit-all/A01\"",
       "id": "ui/shortcut/fit-all/A01",
       "feature": "ui.shortcuts",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/fit-all/A01\"",
       "status": "pass",
       "expected": "Fit everything: each key triggers fit-all",
       "actual": {
@@ -2118,17 +2271,18 @@
         }
       },
       "metrics": {
-        "seconds": 0.7238364120000041
+        "seconds": 0.8249000090000045,
+        "ui_backend": "server"
       },
       "evidence": [],
       "notes": ""
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/shortcut/fit/A01\"",
       "id": "ui/shortcut/fit/A01",
       "feature": "ui.shortcuts",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/fit/A01\"",
       "status": "pass",
       "expected": "Fit the selection (or everything): each key triggers fit",
       "actual": {
@@ -2173,17 +2327,18 @@
         }
       },
       "metrics": {
-        "seconds": 0.6737401370000007
+        "seconds": 0.7199301100000012,
+        "ui_backend": "server"
       },
       "evidence": [],
       "notes": ""
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/shortcut/generate/A01\"",
       "id": "ui/shortcut/generate/A01",
       "feature": "ui.shortcuts",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/generate/A01\"",
       "status": "pass",
       "expected": "Generate the mesh: each key triggers generate",
       "actual": {
@@ -2228,17 +2383,18 @@
         }
       },
       "metrics": {
-        "seconds": 9.657400162000005
+        "seconds": 4.769375727000006,
+        "ui_backend": "server"
       },
       "evidence": [],
       "notes": ""
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/shortcut/help/A01\"",
       "id": "ui/shortcut/help/A01",
       "feature": "ui.shortcuts",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/help/A01\"",
       "status": "pass",
       "expected": "Show keyboard shortcuts: each key triggers help",
       "actual": {
@@ -2283,17 +2439,18 @@
         }
       },
       "metrics": {
-        "seconds": 0.5743522470000025
+        "seconds": 0.5913216329999995,
+        "ui_backend": "server"
       },
       "evidence": [],
       "notes": ""
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/shortcut/hide-bodies/A01\"",
       "id": "ui/shortcut/hide-bodies/A01",
       "feature": "ui.shortcuts",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/hide-bodies/A01\"",
       "status": "pass",
       "expected": "Hide the bodies of the selection: each key triggers hide-bodies",
       "actual": {
@@ -2340,17 +2497,18 @@
         }
       },
       "metrics": {
-        "seconds": 5.7001865859999965
+        "seconds": 5.7387890710000065,
+        "ui_backend": "server"
       },
       "evidence": [],
       "notes": ""
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/shortcut/isolate-bodies/A01\"",
       "id": "ui/shortcut/isolate-bodies/A01",
       "feature": "ui.shortcuts",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/isolate-bodies/A01\"",
       "status": "pass",
       "expected": "Isolate the bodies of the selection: each key triggers isolate-bodies",
       "actual": {
@@ -2399,17 +2557,18 @@
         }
       },
       "metrics": {
-        "seconds": 4.728847982000007
+        "seconds": 4.950220137000011,
+        "ui_backend": "server"
       },
       "evidence": [],
       "notes": "single-body model: only checks the key is handled; isolation itself is checked on C04"
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/shortcut/mode-body/A01\"",
       "id": "ui/shortcut/mode-body/A01",
       "feature": "ui.shortcuts",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/mode-body/A01\"",
       "status": "pass",
       "expected": "Select bodies: each key triggers mode-body",
       "actual": {
@@ -2454,17 +2613,18 @@
         }
       },
       "metrics": {
-        "seconds": 0.3913941990000021
+        "seconds": 0.5182049030000053,
+        "ui_backend": "server"
       },
       "evidence": [],
       "notes": ""
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/shortcut/mode-edge/A01\"",
       "id": "ui/shortcut/mode-edge/A01",
       "feature": "ui.shortcuts",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/mode-edge/A01\"",
       "status": "pass",
       "expected": "Select edges: each key triggers mode-edge",
       "actual": {
@@ -2509,17 +2669,18 @@
         }
       },
       "metrics": {
-        "seconds": 0.53250533
+        "seconds": 0.5625982079999958,
+        "ui_backend": "server"
       },
       "evidence": [],
       "notes": ""
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/shortcut/mode-face/A01\"",
       "id": "ui/shortcut/mode-face/A01",
       "feature": "ui.shortcuts",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/mode-face/A01\"",
       "status": "pass",
       "expected": "Select faces: each key triggers mode-face",
       "actual": {
@@ -2564,17 +2725,18 @@
         }
       },
       "metrics": {
-        "seconds": 0.47414227699999173
+        "seconds": 0.5913503029999992,
+        "ui_backend": "server"
       },
       "evidence": [],
       "notes": ""
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/shortcut/mode-node/A01\"",
       "id": "ui/shortcut/mode-node/A01",
       "feature": "ui.shortcuts",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/mode-node/A01\"",
       "status": "pass",
       "expected": "Pick mesh nodes (id and coordinates): each key triggers mode-node",
       "actual": {
@@ -2619,17 +2781,18 @@
         }
       },
       "metrics": {
-        "seconds": 0.49410304700001145
+        "seconds": 0.4535016929999983,
+        "ui_backend": "server"
       },
       "evidence": [],
       "notes": ""
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/shortcut/mode-vertex/A01\"",
       "id": "ui/shortcut/mode-vertex/A01",
       "feature": "ui.shortcuts",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/mode-vertex/A01\"",
       "status": "pass",
       "expected": "Select vertices: each key triggers mode-vertex",
       "actual": {
@@ -2674,17 +2837,18 @@
         }
       },
       "metrics": {
-        "seconds": 0.5331090720000066
+        "seconds": 0.5402668229999981,
+        "ui_backend": "server"
       },
       "evidence": [],
       "notes": ""
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/shortcut/rename-body/A01\"",
       "id": "ui/shortcut/rename-body/A01",
       "feature": "ui.shortcuts",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/rename-body/A01\"",
       "status": "pass",
       "expected": "Rename the selected body: each key triggers rename-body",
       "actual": {
@@ -2733,17 +2897,18 @@
         }
       },
       "metrics": {
-        "seconds": 4.959526607000007
+        "seconds": 5.161164435999992,
+        "ui_backend": "server"
       },
       "evidence": [],
       "notes": ""
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/shortcut/select-other/A01\"",
       "id": "ui/shortcut/select-other/A01",
       "feature": "ui.shortcuts",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/select-other/A01\"",
       "status": "pass",
       "expected": "Select other (next entity under the cursor): each key triggers select-other",
       "actual": {
@@ -2792,17 +2957,18 @@
         }
       },
       "metrics": {
-        "seconds": 4.800868217999989
+        "seconds": 4.91092296299999,
+        "ui_backend": "server"
       },
       "evidence": [],
       "notes": ""
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/shortcut/show-all-bodies/A01\"",
       "id": "ui/shortcut/show-all-bodies/A01",
       "feature": "ui.shortcuts",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/show-all-bodies/A01\"",
       "status": "pass",
       "expected": "Show all bodies: each key triggers show-all-bodies",
       "actual": {
@@ -2847,17 +3013,18 @@
         }
       },
       "metrics": {
-        "seconds": 4.757579979000002
+        "seconds": 5.193894876000006,
+        "ui_backend": "server"
       },
       "evidence": [],
       "notes": ""
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/shortcut/toggle-clip/A01\"",
       "id": "ui/shortcut/toggle-clip/A01",
       "feature": "ui.shortcuts",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/toggle-clip/A01\"",
       "status": "pass",
       "expected": "Section cut: each key triggers toggle-clip",
       "actual": {
@@ -2902,17 +3069,18 @@
         }
       },
       "metrics": {
-        "seconds": 0.5308906999999891
+        "seconds": 0.5556896770000022,
+        "ui_backend": "server"
       },
       "evidence": [],
       "notes": ""
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/shortcut/toggle-edges/A01\"",
       "id": "ui/shortcut/toggle-edges/A01",
       "feature": "ui.shortcuts",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/toggle-edges/A01\"",
       "status": "pass",
       "expected": "Feature edges on or off: each key triggers toggle-edges",
       "actual": {
@@ -2957,17 +3125,18 @@
         }
       },
       "metrics": {
-        "seconds": 0.4908579539999919
+        "seconds": 0.5040166750000062,
+        "ui_backend": "server"
       },
       "evidence": [],
       "notes": ""
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/shortcut/toggle-projection/A01\"",
       "id": "ui/shortcut/toggle-projection/A01",
       "feature": "ui.shortcuts",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/toggle-projection/A01\"",
       "status": "pass",
       "expected": "Perspective / orthographic: each key triggers toggle-projection",
       "actual": {
@@ -3012,17 +3181,18 @@
         }
       },
       "metrics": {
-        "seconds": 0.5464298909999925
+        "seconds": 0.6097126100000023,
+        "ui_backend": "server"
       },
       "evidence": [],
       "notes": ""
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/shortcut/toggle-quality/A01\"",
       "id": "ui/shortcut/toggle-quality/A01",
       "feature": "ui.shortcuts",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/toggle-quality/A01\"",
       "status": "pass",
       "expected": "Colour the mesh by quality: each key triggers toggle-quality",
       "actual": {
@@ -3067,17 +3237,18 @@
         }
       },
       "metrics": {
-        "seconds": 0.6675422729999991
+        "seconds": 0.534723376000009,
+        "ui_backend": "server"
       },
       "evidence": [],
       "notes": ""
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/shortcut/view-back/A01\"",
       "id": "ui/shortcut/view-back/A01",
       "feature": "ui.shortcuts",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/view-back/A01\"",
       "status": "pass",
       "expected": "Back view (+Y): each key triggers view-back",
       "actual": {
@@ -3122,17 +3293,18 @@
         }
       },
       "metrics": {
-        "seconds": 0.6284451930000068
+        "seconds": 0.725200278999997,
+        "ui_backend": "server"
       },
       "evidence": [],
       "notes": ""
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/shortcut/view-bottom/A01\"",
       "id": "ui/shortcut/view-bottom/A01",
       "feature": "ui.shortcuts",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/view-bottom/A01\"",
       "status": "pass",
       "expected": "Bottom view (-Z): each key triggers view-bottom",
       "actual": {
@@ -3177,17 +3349,18 @@
         }
       },
       "metrics": {
-        "seconds": 0.7463222370000003
+        "seconds": 0.7576612270000042,
+        "ui_backend": "server"
       },
       "evidence": [],
       "notes": ""
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/shortcut/view-front/A01\"",
       "id": "ui/shortcut/view-front/A01",
       "feature": "ui.shortcuts",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/view-front/A01\"",
       "status": "pass",
       "expected": "Front view (-Y): each key triggers view-front",
       "actual": {
@@ -3232,17 +3405,18 @@
         }
       },
       "metrics": {
-        "seconds": 0.6070222479999938
+        "seconds": 0.5919052479999954,
+        "ui_backend": "server"
       },
       "evidence": [],
       "notes": "Numpad keys sent with their code (Playwright Numpad1 etc.)"
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/shortcut/view-home/A01\"",
       "id": "ui/shortcut/view-home/A01",
       "feature": "ui.shortcuts",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/view-home/A01\"",
       "status": "pass",
       "expected": "Home (isometric) view: each key triggers view-home",
       "actual": {
@@ -3326,17 +3500,18 @@
         }
       },
       "metrics": {
-        "seconds": 6.62864551100001
+        "seconds": 7.482480146000002,
+        "ui_backend": "server"
       },
       "evidence": [],
       "notes": ""
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/shortcut/view-left/A01\"",
       "id": "ui/shortcut/view-left/A01",
       "feature": "ui.shortcuts",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/view-left/A01\"",
       "status": "pass",
       "expected": "Left view (-X): each key triggers view-left",
       "actual": {
@@ -3381,17 +3556,18 @@
         }
       },
       "metrics": {
-        "seconds": 0.5615738980000023
+        "seconds": 0.9811463680000015,
+        "ui_backend": "server"
       },
       "evidence": [],
       "notes": ""
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/shortcut/view-right/A01\"",
       "id": "ui/shortcut/view-right/A01",
       "feature": "ui.shortcuts",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/view-right/A01\"",
       "status": "pass",
       "expected": "Right view (+X): each key triggers view-right",
       "actual": {
@@ -3436,17 +3612,18 @@
         }
       },
       "metrics": {
-        "seconds": 0.510773445999992
+        "seconds": 0.7320110839999979,
+        "ui_backend": "server"
       },
       "evidence": [],
       "notes": ""
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/shortcut/view-top/A01\"",
       "id": "ui/shortcut/view-top/A01",
       "feature": "ui.shortcuts",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/shortcut/view-top/A01\"",
       "status": "pass",
       "expected": "Top view (+Z): each key triggers view-top",
       "actual": {
@@ -3491,17 +3668,18 @@
         }
       },
       "metrics": {
-        "seconds": 0.6263401930000109
+        "seconds": 0.7218607519999932,
+        "ui_backend": "server"
       },
       "evidence": [],
       "notes": ""
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/view/body-colour/C04\"",
       "id": "ui/view/body-colour/C04",
       "feature": "ui.body_color",
       "geometry": "C04",
-      "command": "tests/agentic/run.sh ui --grep \"ui/view/body-colour/C04\"",
       "status": "pass",
       "expected": {
         "style": {
@@ -3543,7 +3721,8 @@
         }
       },
       "metrics": {
-        "seconds": 17.802810957
+        "seconds": 17.64780882,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/C04-colour-before.png",
@@ -3553,10 +3732,10 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/view/hide-isolate-show/C04\"",
       "id": "ui/view/hide-isolate-show/C04",
       "feature": "ui.hide_isolate",
       "geometry": "C04",
-      "command": "tests/agentic/run.sh ui --grep \"ui/view/hide-isolate-show/C04\"",
       "status": "pass",
       "expected": {
         "h": {
@@ -3616,7 +3795,8 @@
         }
       },
       "metrics": {
-        "seconds": 12.278583876
+        "seconds": 11.410127640999999,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/C04-hide-block1.png",
@@ -3626,30 +3806,30 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/view/node-mode-ortho/A01\"",
       "id": "ui/view/node-mode-ortho/A01",
       "feature": "ui.node_mode",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/view/node-mode-ortho/A01\"",
       "status": "pass",
       "expected": {
         "deck_node_lines_match": true,
         "first_on_front_face_near_cursor": true,
         "panel_lists_ids": true,
-        "distance_matches_deck": 50.7539385864404
+        "distance_matches_deck": 50.75605663212417
       },
       "actual": {
         "picked": [
           {
-            "id": 3761,
+            "id": 3749,
             "picked": [
               36.46422576904297,
               0,
               63.157894134521484
             ],
             "deck": [
-              36.46422729,
+              36.46422753,
               0,
-              63.15789432
+              63.15789474
             ],
             "clicked_world_point": [
               37,
@@ -3659,30 +3839,31 @@
             "distance_to_click": 2.2234120451144057
           },
           {
-            "id": 3894,
+            "id": 3865,
             "picked": [
-              68.36935424804688,
+              68.37042999267578,
               0,
-              23.686067581176758
+              23.6842098236084
             ],
             "deck": [
-              68.36935463,
+              68.37042661,
               0,
-              23.68606726
+              23.68421053
             ],
             "clicked_world_point": [
               70,
               0,
               22
             ],
-            "distance_to_click": 2.3455978889524127
+            "distance_to_click": 2.3435146977797445
           }
         ],
-        "panel_text": "Nodes\n3761\n36.4642, 0.0000, 63.1579\n3894\n68.3694, 0.0000, 23.6861\ndistance 50.7539 mm\nNode ids match the exported .inp deck; coordinates in mm.",
-        "distance_shown": "50.7539"
+        "panel_text": "Nodes\n3749\n36.4642, 0.0000, 63.1579\n3865\n68.3704, 0.0000, 23.6842\ndistance 50.7561 mm\nNode ids match the exported .inp deck; coordinates in mm.",
+        "distance_shown": "50.7561"
       },
       "metrics": {
-        "seconds": 8.129816089
+        "seconds": 8.148192725000001,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A01-node-mode-ortho.png"
@@ -3691,30 +3872,30 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/view/node-mode/A01\"",
       "id": "ui/view/node-mode/A01",
       "feature": "ui.node_mode",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/view/node-mode/A01\"",
       "status": "pass",
       "expected": {
         "deck_node_lines_match": true,
         "first_on_front_face_near_cursor": true,
         "panel_lists_ids": true,
-        "distance_matches_deck": 50.7539385864404
+        "distance_matches_deck": 50.75605663212417
       },
       "actual": {
         "picked": [
           {
-            "id": 3761,
+            "id": 3749,
             "picked": [
               36.46422576904297,
               0,
               63.157894134521484
             ],
             "deck": [
-              36.46422729,
+              36.46422753,
               0,
-              63.15789432
+              63.15789474
             ],
             "clicked_world_point": [
               37,
@@ -3724,30 +3905,31 @@
             "distance_to_click": 2.2234120451144057
           },
           {
-            "id": 3894,
+            "id": 3865,
             "picked": [
-              68.36935424804688,
+              68.37042999267578,
               0,
-              23.686067581176758
+              23.6842098236084
             ],
             "deck": [
-              68.36935463,
+              68.37042661,
               0,
-              23.68606726
+              23.68421053
             ],
             "clicked_world_point": [
               70,
               0,
               22
             ],
-            "distance_to_click": 2.3455978889524127
+            "distance_to_click": 2.3435146977797445
           }
         ],
-        "panel_text": "Nodes\n3761\n36.4642, 0.0000, 63.1579\n3894\n68.3694, 0.0000, 23.6861\ndistance 50.7539 mm\nNode ids match the exported .inp deck; coordinates in mm.",
-        "distance_shown": "50.7539"
+        "panel_text": "Nodes\n3749\n36.4642, 0.0000, 63.1579\n3865\n68.3704, 0.0000, 23.6842\ndistance 50.7561 mm\nNode ids match the exported .inp deck; coordinates in mm.",
+        "distance_shown": "50.7561"
       },
       "metrics": {
-        "seconds": 37.20244580699998
+        "seconds": 36.95091502099999,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A01-node-mode-perspective.png"
@@ -3756,10 +3938,10 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/view/ortho-toggle/A01\"",
       "id": "ui/view/ortho-toggle/A01",
       "feature": "ui.views",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/view/ortho-toggle/A01\"",
       "status": "pass",
       "expected": {
         "ortho_after_menu": true,
@@ -3793,7 +3975,8 @@
         "apparent_size_ratio": 0.9288014677567222
       },
       "metrics": {
-        "seconds": 9.091102320000006
+        "seconds": 9.329809109000001,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A01-ortho-home.png"
@@ -3802,10 +3985,10 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/view/render-modes/A01\"",
       "id": "ui/view/render-modes/A01",
       "feature": "ui.render_modes",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/view/render-modes/A01\"",
       "status": "pass",
       "expected": {
         "cycle": [
@@ -3851,7 +4034,8 @@
         ]
       },
       "metrics": {
-        "seconds": 11.242677183000007
+        "seconds": 11.903322883999994,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A01-render-reference-hidden.png",
@@ -3864,10 +4048,10 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/view/standard-back/A01\"",
       "id": "ui/view/standard-back/A01",
       "feature": "ui.views",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/view/standard-back/A01\"",
       "status": "pass",
       "expected": {
         "forward": [
@@ -3895,7 +4079,8 @@
         "ortho": false
       },
       "metrics": {
-        "seconds": 3.16580285
+        "seconds": 3.5131927489999946,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A01-view-back.png"
@@ -3904,10 +4089,10 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/view/standard-bottom/A01\"",
       "id": "ui/view/standard-bottom/A01",
       "feature": "ui.views",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/view/standard-bottom/A01\"",
       "status": "pass",
       "expected": {
         "forward": [
@@ -3935,7 +4120,8 @@
         "ortho": false
       },
       "metrics": {
-        "seconds": 3.262064309000001
+        "seconds": 3.480953392999996,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A01-view-bottom.png"
@@ -3944,10 +4130,10 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/view/standard-front/A01\"",
       "id": "ui/view/standard-front/A01",
       "feature": "ui.views",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/view/standard-front/A01\"",
       "status": "pass",
       "expected": {
         "forward": [
@@ -3975,7 +4161,8 @@
         "ortho": false
       },
       "metrics": {
-        "seconds": 3.2943567179999955
+        "seconds": 3.2555724399999963,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A01-view-front.png"
@@ -3984,10 +4171,10 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/view/standard-home/A01\"",
       "id": "ui/view/standard-home/A01",
       "feature": "ui.views",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/view/standard-home/A01\"",
       "status": "pass",
       "expected": {
         "forward": [
@@ -4011,7 +4198,8 @@
         "ortho": false
       },
       "metrics": {
-        "seconds": 2.4118483950000007
+        "seconds": 2.561183855000003,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A01-view-home.png"
@@ -4020,10 +4208,10 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/view/standard-left/A01\"",
       "id": "ui/view/standard-left/A01",
       "feature": "ui.views",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/view/standard-left/A01\"",
       "status": "pass",
       "expected": {
         "forward": [
@@ -4051,7 +4239,8 @@
         "ortho": false
       },
       "metrics": {
-        "seconds": 3.339201004000002
+        "seconds": 3.269881503999997,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A01-view-left.png"
@@ -4060,10 +4249,10 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/view/standard-right/A01\"",
       "id": "ui/view/standard-right/A01",
       "feature": "ui.views",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/view/standard-right/A01\"",
       "status": "pass",
       "expected": {
         "forward": [
@@ -4091,7 +4280,8 @@
         "ortho": false
       },
       "metrics": {
-        "seconds": 3.296445374999996
+        "seconds": 3.395732863999998,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A01-view-right.png"
@@ -4100,10 +4290,10 @@
     },
     {
       "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/view/standard-top/A01\"",
       "id": "ui/view/standard-top/A01",
       "feature": "ui.views",
       "geometry": "A01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/view/standard-top/A01\"",
       "status": "pass",
       "expected": {
         "forward": [
@@ -4131,7 +4321,8 @@
         "ortho": false
       },
       "metrics": {
-        "seconds": 3.3408917639999998
+        "seconds": 3.5453507630000023,
+        "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A01-view-top.png"
