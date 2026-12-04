@@ -21,11 +21,15 @@ const KNOWN: Record<string, string> = {
   'D01-iges': 'F-7: IGES imports as faces only',
   'D01-stl': 'F-8: STL body volume reported as 0',
   'D05-stl_closed': 'F-8: STL body volume reported as 0',
-  'D05-stl_leaky': 'F-8: STL body volume reported as 0',
   D02: 'F-5: inch STEP reports source_units mm',
   'F05-iges_bad_units': 'F-6: IGES with bad units segfaults the geometry worker',
   F02: 'F-10: edge-only contact gives no interface',
 }
+
+/** Milestone 2 plan §5.3 (D05): cases whose server mesh is expected to fail cleanly. Parity then also requires the
+ * failure itself to match: both sides failed, with the same diagnostics category. */
+const EXPECT_MESH_FAILED = new Set(['D05-stl_leaky'])
+const category = (r: ScenarioResult) => (r.mesh.diagnostics as { category?: string } | null)?.category ?? null
 
 describe('server vs PWA parity over the corpus', () => {
   for (const c of corpusCases()) {
@@ -62,10 +66,16 @@ describe('server vs PWA parity over the corpus', () => {
         if (!a || !b) return { status: 'skip', notes: `a scenario did not complete (server ${!!a}, pwa ${!!b}): see the scenario rows` }
         const p = await parityOf(a, b)
         if (p.status === 'error') throw new Error(p.notes.join('; '))
+        const expectFailed = EXPECT_MESH_FAILED.has(c.id)
+        if (expectFailed) {
+          if (a.mesh.status !== 'failed') p.diffs.push(`server mesh: expected failed (a clean refusal), got ${a.mesh.status}`)
+          if (a.mesh.status === 'failed' && b.mesh.status === 'failed' && category(a) !== category(b)) p.diffs.push(`failure category: ${category(a)} vs ${category(b)}`)
+          if (p.diffs.length) p.status = 'fail'
+        }
         return {
           status: p.status,
-          expected: { tolerances: { topology: 'exact', volume_rel: 1e-6, area_rel: 1e-6, elements_rel: 0.1, dof_rel: 0.1, verdict: 'exact', deck: 'same element types, sets, surfaces, ties' }, server: { import: a.import.status, mesh: a.mesh.status } },
-          actual: { pwa: { import: b.import.status, mesh: b.mesh.status }, diffs: p.diffs, checks: p.oracle?.checks.map((ch) => ({ name: ch.name, status: ch.status, server: ch.expected, pwa: ch.actual, detail: ch.detail })) ?? [] },
+          expected: { tolerances: { topology: 'exact', volume_rel: 1e-6, area_rel: 1e-6, elements_rel: 0.1, dof_rel: 0.1, verdict: 'exact', deck: 'same element types, sets, surfaces, ties' }, server: { import: a.import.status, mesh: a.mesh.status }, ...(expectFailed ? { server_mesh: 'failed', failure_category: 'same on both sides' } : {}) },
+          actual: { pwa: { import: b.import.status, mesh: b.mesh.status }, ...(expectFailed ? { category: { server: category(a), pwa: category(b) } } : {}), diffs: p.diffs, checks: p.oracle?.checks.map((ch) => ({ name: ch.name, status: ch.status, server: ch.expected, pwa: ch.actual, detail: ch.detail })) ?? [] },
           metrics: {
             import_ratio_pwa_over_server: a.import.seconds ? +(b.import.seconds / a.import.seconds).toFixed(2) : null,
             mesh_ratio_pwa_over_server: a.mesh.seconds && b.mesh.status === 'succeeded' ? +(b.mesh.seconds / a.mesh.seconds).toFixed(2) : null,
