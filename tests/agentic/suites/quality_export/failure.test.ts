@@ -3,7 +3,7 @@
  *      failing faces); the named faces are the bottom face or a side face that pierces it (z < 0), checked by geometry,
  *      not tag. Each retry the Diagnostics card offers is replayed through the API exactly as the card builds it
  *      (components/workspace/Diagnostics.tsx): other 3D algorithms, a face sizing at the suggested size on the failing
- *      faces, stronger healing (re-heal). A retry passes when it ends in a terminal state within budget and either
+ *      faces, a finer face sizing on them for intersections ("local_size"), stronger healing (re-heal). A retry passes when it ends in a terminal state within budget and either
  *      meshes a valid deck or fails again with diagnostics. The "raise the defeature threshold" retry is withdrawn from
  *      the card (Milestone 2 D2, F-28): its rows report "not offered".
  *  F02 (edge-only contact), F04 (1000:1 needle): default mesh must not fail; if it does, diagnostics must be present.
@@ -46,6 +46,13 @@ function retryPlans(s: MeshSettings, topo: GeometryTopology, d: JobDiagnostics |
   const coarsen = structuredClone(s)
   coarsen.sizing_controls.push({ id: 'siz_qa_coarsen', name: 'Coarsen failing faces', enabled: true, kind: 'face', entities: faces.map((f) => ({ dim: 2, tag: f.tag })), element_size: Number(Number(size).toPrecision(3)), growth_rate: 1.2 } as MeshSettings['sizing_controls'][number])
   plans.push({ key: 'coarsen', kind: 'mesh', settings: coarsen, disabled: !faces.length ? 'no failing faces named' : !size ? 'no suggested size' : undefined })
+  // the card's replacement for the defeature retry on intersections: a finer face sizing on the named faces
+  // (Diagnostics.tsx "Refine the failing faces": global size / LOCAL_SIZE_DIVISOR = 10, growth 1.2)
+  if (d?.category === 'intersection') {
+    const local = structuredClone(s)
+    local.sizing_controls.push({ id: 'siz_qa_local', name: 'Refine failing faces', enabled: true, kind: 'face', entities: faces.map((f) => ({ dim: 2, tag: f.tag })), element_size: Number((Number(size) / 10).toPrecision(3)), growth_rate: 1.2 } as MeshSettings['sizing_controls'][number])
+    plans.push({ key: 'local_size', kind: 'mesh', settings: local, disabled: !faces.length ? 'no failing faces named' : !size ? 'no suggested size' : undefined })
+  }
   // D2: the card no longer offers "Raise the defeature threshold" (it only raised the size floor; F-28)
   plans.push({ key: 'defeature', kind: 'reheal', disabled: 'withdrawn from the Diagnostics card (no real defeaturing; it only raised the size floor)' })
   const allOn = h.enabled && h.fix_degenerated && h.fix_small_edges && h.fix_small_faces && h.sew_faces && h.make_solids
