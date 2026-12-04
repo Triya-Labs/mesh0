@@ -1,7 +1,8 @@
 """Plain-language diagnostics for a failed meshing job, read from gmsh's log.
 
 Finds the failing entities (``surface 12``, ``curve 7``, ``volume 3``, the facet tag of an HXT/tetgen
-"PLC Error", the curve or surface being meshed when 1D/2D meshing stopped) and the kind of failure, and
+"PLC Error", the faces of crossing triangles found by worker/intersect.py ("Self-intersection: surface A and
+surface B at (x, y, z)"), the curve or surface being meshed when 1D/2D meshing stopped) and the kind of failure, and
 suggests what to try. Pure text processing: the same rules run in the browser (apps/web/src/engine/diagnostics.ts)
 and a parity test keeps the two identical.
 """
@@ -14,6 +15,7 @@ DIMS = {"point": 0, "curve": 1, "surface": 2, "volume": 3}
 ENTITY = re.compile(r"\b(point|curve|surface|volume)s?\s+(\d+)\b", re.IGNORECASE)
 FACET = re.compile(r"^\s*Facet:\s*\[[^\]]*\]\s*#(\d+)")
 POINT = re.compile(r"intersects? at point\s*\(\s*([-+0-9.eE]+)\s*,\s*([-+0-9.eE]+)\s*,\s*([-+0-9.eE]+)\s*\)")
+SELF = re.compile(r"^Self-intersection: surface (\d+) and surface (\d+) at \(\s*([-+0-9.eE]+),\s*([-+0-9.eE]+),\s*([-+0-9.eE]+)\s*\)")
 MESHING = re.compile(r"Meshing (curve|surface|volume) (\d+)\b")
 PHASE = re.compile(r"^(Done meshing|Meshing) ([123])D\b")
 FAILURE = re.compile(
@@ -50,7 +52,7 @@ HINTS = {
 
 def _category(text: str, phase: int) -> str:
     t = text.lower()
-    if "no elements in" in t:
+    if "no elements in" in t or "is not closed" in t:
         return "empty_volume"
     if "unable to recover" in t or "could not recover" in t or "boundary recovery" in t:
         return "boundary_recovery"
@@ -94,6 +96,14 @@ def diagnose(error: str | None, log: Iterable[tuple[str, str]]) -> dict[str, Any
         m = FACET.match(text)
         if m:
             add(2, int(m.group(1)))
+            continue
+        m = SELF.match(text)
+        if m:
+            add(2, int(m.group(1)))
+            add(2, int(m.group(2)))
+            if point is None:
+                point = [float(m.group(i)) for i in (3, 4, 5)]
+            failures.append(text)
             continue
         m = POINT.search(text)
         if m and point is None:

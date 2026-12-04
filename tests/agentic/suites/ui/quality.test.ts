@@ -210,6 +210,8 @@ T('ui/quality/diagnostics/F01', async () => {
       if (g.status !== 'failed') return { status: 'fail', expected: 'F01 fails first', actual: g }
       const before = await store<{ g: Record<string, unknown>; h: Record<string, unknown>; sizing: number }>(s.page, `(s) => ({ g: s.settings.global_settings, h: s.settings.healing, sizing: s.settings.sizing_controls.length })`)
       const diag = await store<{ entities: { dim: number; tag: number }[] }>(s.page, `(s) => s.jobs[s.activeJobId].result.diagnostics`)
+      // the size the card's sizing retries start from (Diagnostics.tsx: estimate hmax, else the suggested max size)
+      const cardSize = await store<number | null>(s.page, `(s) => (s.estimate && s.estimate.hmax) || (s.topology && s.topology.suggested && s.topology.suggested.max_size) || null`)
       const jobs0 = await store<number>(s.page, `(s) => Object.keys(s.jobs).length`)
       const n0 = await store<number>(s.page, `(s) => Object.values(s.jobs).filter((j) => j.kind === 'mesh').length`)
       const card = s.page.locator('[data-testid="diagnostics-card"]')
@@ -220,7 +222,7 @@ T('ui/quality/diagnostics/F01', async () => {
       await item.click()
       // geometry-rebuilding retries run a geometry job, then mesh
       const res = await waitMeshJob(n0, 180_000)
-      const afterS = await store<{ g: Record<string, unknown>; h: Record<string, unknown>; sizing: { name: string; entities: { tag: number }[]; element_size: number }[] }>(s.page, `(s) => ({ g: s.settings.global_settings, h: s.settings.healing, sizing: s.settings.sizing_controls })`)
+      const afterS = await store<{ g: Record<string, unknown>; h: Record<string, unknown>; sizing: { name: string; entities: { tag: number }[]; element_size: number; growth_rate: number }[] }>(s.page, `(s) => ({ g: s.settings.global_settings, h: s.settings.healing, sizing: s.settings.sizing_controls })`)
       const jobs1 = await store<number>(s.page, `(s) => Object.keys(s.jobs).length`)
       let promised = false
       let expected: unknown
@@ -231,6 +233,19 @@ T('ui/quality/diagnostics/F01', async () => {
         const c = afterS.sizing[afterS.sizing.length - 1]
         expected = { new_face_sizing_on: faces }
         promised = afterS.sizing.length === before.sizing + 1 && !!c && sorted(c.entities.map((e) => e.tag)).join() === faces.join()
+      } else if (/Refine/.test(label)) {
+        // PR-12 (D2) replacement for the defeature retry: a face sizing at the card's size / 10 (3 significant digits),
+        // growth 1.2, on exactly the diagnosed faces; the new job must end with a mesh or with diagnostics again
+        const faces = sorted(diag.entities.filter((e) => e.dim === 2).map((e) => e.tag))
+        const size = cardSize ? Number((cardSize / 10).toPrecision(3)) : null
+        const c = afterS.sizing[afterS.sizing.length - 1]
+        const again = res.status === 'failed'
+          ? await store<{ entities?: unknown[] } | null>(s.page, `(s) => (s.jobs[s.activeJobId].result || {}).diagnostics || null`)
+          : null
+        expected = { new_face_sizing_on: faces, element_size: size, growth_rate: 1.2, retried_mesh: 'succeeded, or failed with diagnostics' }
+        promised = afterS.sizing.length === before.sizing + 1 && !!c && sorted(c.entities.map((e) => e.tag)).join() === faces.join()
+          && size !== null && c.element_size === size && c.growth_rate === 1.2
+          && (res.status === 'succeeded' || (again !== null && (again.entities?.length ?? 0) > 0))
       } else if (/defeature/.test(label)) {
         const f0 = before.h.small_feature_fraction as number
         expected = { small_feature_fraction: Math.min(0.1, f0 * 2.5) }
