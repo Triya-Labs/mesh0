@@ -175,14 +175,28 @@ test('a failed HXT volume mesh is retried with Delaunay', async () => {
 })
 
 test('HXT slivers (WASM build) are re-meshed with Delaunay', async () => {
-  // graded refinement on faces 1+2: the case where gmsh-wasm's HXT leaves near-zero-volume tets (spikes/gmsh-wasm)
-  const r = await mesh('bracket', {
-    global_settings: { element_order: 1, fineness: 0.3 },
-    inflation_controls: [{ scope: 'faces', entities: [{ dim: 2, tag: 1 }, { dim: 2, tag: 2 }], first_layer_thickness: 0.2, growth_rate: 1.2, num_layers: 5 }],
-  })
+  // gmsh-wasm's HXT occasionally leaves near-zero-volume tets (spikes/gmsh-wasm). The recipe that used to show it (a
+  // face-scoped prism control on faces 1+2, whose graded fallback only reached the volume) no longer does since PR-11
+  // builds that fallback before the surface mesh, so the first HXT attempt's gamma is forced below the threshold here.
+  const { gmsh } = await newGmsh()
+  const mesh = gmsh.model.mesh
+  const real = mesh.getElementQualities.bind(mesh)
+  let forced = 0
+  mesh.getElementQualities = ((tags: number[], name?: string, ...rest: number[]) => {
+    const r = real(tags, name, ...rest)
+    if (name !== 'gamma' || forced || !tags.length) return r
+    forced++
+    const q = Float64Array.from(r.elementsQuality)
+    q[0] = SLIVER_GAMMA / 10
+    return { ...r, elementsQuality: Array.from(q) }
+  }) as typeof mesh.getElementQualities
+  const s = withDefaults({ global_settings: { element_order: 1, fineness: 0.3, threads: 1 } })
+  const r = runMesh(gmsh, { filename: 'bracket.step', source: sample('bracket.step'), settings: s, mode: 'mesh', bodyNames: { 1: 'Main' }, meshName: 't' }, quiet) as Mesh
+  assert.equal(forced, 1)
   const gamma = r.summary.quality.find((q) => q.name === 'gamma')!
   assert.ok(gamma.min >= SLIVER_GAMMA, `min gamma ${gamma.min}`)
   assert.ok(r.summary.warnings.some((w) => w.includes('near-degenerate')), r.summary.warnings.join('\n'))
+  assert.equal(r.summary.algorithm_3d_used, 'delaunay')
 })
 
 test('default bracket mesh agrees with the Python worker', { skip: PYTHON_SKIP }, async () => {

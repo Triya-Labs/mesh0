@@ -7,6 +7,7 @@ input.json: {"source_path", "filename", "settings": MeshSettings, "out_dir", "mo
 from __future__ import annotations
 
 import json
+import math
 import sys
 import time
 import traceback
@@ -23,7 +24,7 @@ from .geometry_io import init_gmsh, load_geometry, model_bbox
 from .inp_writer import renamed, write_inp
 from .quality import compute_metrics, evaluate_gates, gate_masks, gate_summary, node_checks, summarize, worst_elements
 from .scoped_controls import resolve_scoped_controls
-from .sizing import algorithm_3d_for, apply_global, build_fields, runs_deterministic, threads_for, find_proximity, layer_heights, proximity_floor_notes, proximity_limit
+from .sizing import PROXIMITY_PARALLEL, _face_normal, algorithm_3d_for, apply_global, build_fields, find_proximity, layer_heights, proximity_floor_notes, proximity_limit, resolve_sizes, runs_deterministic, size_floor, threads_for
 
 EXPORTS = {"inp": "mesh.inp", "msh": "mesh.msh", "vtk": "mesh.vtk", "unv": "mesh.unv", "bdf": "mesh.bdf"}
 
@@ -45,19 +46,130 @@ def _entity_sets():
 MAX_LAYER_FRACTION = 0.08  # total layer thickness vs. the body's smallest extent; beyond this the offset surface self-intersects
 
 
-def _prism_layers(settings: MeshSettings, face_tags: set[int], warnings: list[str]) -> tuple[dict[int, list[int]], list[str]]:
-    """Extrude true boundary layers *into* the body from selected faces.
-
-    Returns ({original volume: [replacement volumes]}, [control ids that fell back to graded refinement])."""
+def _outward(v: int, p: np.ndarray, n: np.ndarray, eps: float) -> np.ndarray | None:
+    """n turned to point out of body v at p (material behind it), by testing the points p -/+ eps n."""
     import gmsh
 
-    replaced: dict[int, list[int]] = {}
-    fallbacks: list[str] = []
+    if gmsh.model.isInside(3, v, (p - eps * n).tolist()) and not gmsh.model.isInside(3, v, (p + eps * n).tolist()):
+        return n
+    if gmsh.model.isInside(3, v, (p + eps * n).tolist()) and not gmsh.model.isInside(3, v, (p - eps * n).tolist()):
+        return -n
+    return None
+
+
+def convex_radius(v: int, faces: list[int]) -> float | None:
+    """Smallest radius of curvature among the given faces of body v where the surface curves around the body's inside
+    (an outer fillet, a boss, the outside of a tube): offset surfaces grown inward converge there and cross once the
+    stack is thicker than the radius. Faces that curve away from the inside (a hole, an inner fillet) do not limit it.
+
+    The sign of gmsh's principal curvatures does not follow the face's orientation in the body, so the side of the
+    centre of curvature is found geometrically: of the two candidates p -/+ r n_out, the centre is the one that stays at
+    distance r from a second point of the face along the principal direction."""
+    import gmsh
+
+    best: float | None = None
+    for f in faces:
+        if gmsh.model.getType(2, f) == "Plane":
+            continue
+        try:
+            lo, hi = gmsh.model.getParametrizationBounds(2, f)
+            uv = [c for i in (1, 2, 3) for j in (1, 2, 3)
+                  for c in (lo[0] + (hi[0] - lo[0]) * i / 4, lo[1] + (hi[1] - lo[1]) * j / 4)]
+            kmax, kmin, dmax, dmin = gmsh.model.getPrincipalCurvatures(f, uv)
+            xyz = np.reshape(gmsh.model.getValue(2, f, uv), (-1, 3))
+            nrm = np.reshape(gmsh.model.getNormal(f, uv), (-1, 3))
+        except Exception:
+            continue
+        dirs = (np.reshape(dmax, (-1, 3)), np.reshape(dmin, (-1, 3)))
+        for i, p in enumerate(xyz):
+            for k, d in ((kmax[i], dirs[0][i]), (kmin[i], dirs[1][i])):
+                if not math.isfinite(k) or abs(k) < 1e-12 or (best is not None and 1.0 / abs(k) >= best):
+                    continue
+                r = 1.0 / abs(k)
+                n = _outward(v, p, nrm[i], 1e-3 * r)
+                dl = float(np.linalg.norm(d))
+                if n is None or dl == 0:
+                    continue
+                try:
+                    q = np.array(gmsh.model.getClosestPoint(2, f, (p + 0.3 * r * d / dl).tolist())[0][:3])
+                except Exception:
+                    continue
+                c_in, c_out = p - r * n, p + r * n
+                if abs(np.linalg.norm(c_in - q) - r) < abs(np.linalg.norm(c_out - q) - r):
+                    best = r
+    return best
+
+
+def wall_gaps(v: int, faces: list[int], proximity: list[tuple[int, int, float]]) -> list[float]:
+    """Thicknesses of the walls of body v that touch a selected face: proximity pairs (find_proximity) whose faces
+    face away from each other with material between them (layers grown inward from both meet in the middle). A slot
+    (air between the faces) or a step (faces facing the same way) does not limit inward layers.
+
+    The material test uses the middle of the gap between the centre of face a and its projection on face b: the
+    closest points of the pair often lie on a shared rim, where an inside test is ambiguous."""
+    import gmsh
+
+    sel = set(faces)
+    mine = {abs(t) for _, t in gmsh.model.getBoundary([(3, v)], combined=False, oriented=False, recursive=False)}
+    out: list[float] = []
+    for a, b, gap in proximity:
+        if (a not in sel and b not in sel) or a not in mine or b not in mine:
+            continue
+        try:
+            d, x1, y1, z1, x2, y2, z2 = gmsh.model.occ.getDistance(2, a, 2, b)
+            na, nb = _face_normal(a, [x1, y1, z1]), _face_normal(b, [x2, y2, z2])
+            if na is None or nb is None or float(np.dot(na, nb)) > -PROXIMITY_PARALLEL:
+                continue  # facing the same way: a step, not a wall
+            lo, hi = gmsh.model.getParametrizationBounds(2, a)
+            ca = np.array(gmsh.model.getValue(2, a, [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2]))
+            cb = np.array(gmsh.model.getClosestPoint(2, b, ca.tolist())[0][:3])
+            mid = (ca + cb) / 2 if np.linalg.norm(cb - ca) <= 1.5 * gap else (np.array([x1, y1, z1]) + np.array([x2, y2, z2])) / 2
+            if gmsh.model.isInside(3, v, mid.tolist()):
+                out.append(gap)
+        except Exception:
+            continue
+    return out
+
+
+def layer_limit(v: int, faces: list[int], proximity: list[tuple[int, int, float]]) -> tuple[float, str] | None:
+    """The local thickness cap of the layer stack on body v (D7), with the reason: half the thinnest wall (layers from
+    both sides meet in the middle) that touches a selected face, or the smallest convex radius of a selected face."""
+    out: list[tuple[float, str]] = []
+    gaps = wall_gaps(v, faces, proximity)
+    if gaps:
+        out.append((min(gaps) / 2, f"half the thinnest wall between its faces ({min(gaps):.4g})"))
+    r = convex_radius(v, faces)
+    if r is not None:
+        out.append((r, f"the smallest radius of a curved face the layers grow into ({r:.4g})"))
+    return min(out) if out else None
+
+
+def _plan_inflation(settings: MeshSettings, diag: float, hmin: float, warnings: list[str]) -> tuple[dict[int, dict[str, Any]], dict[str, float | None]]:
+    """Decide per body, before anything is meshed, whether its prism_layers controls are extruded or fall back to graded
+    near-wall refinement (F-20: the fallbacks must exist as size fields before the surface mesh).
+
+    Returns ({body: {faces, heights, layers, controls}}, {control id that falls back: its graded wall size}). A
+    face-scoped control keeps its first-layer thickness as the wall size (None). A body-scoped one grades the whole
+    body surface, which at a first-layer thickness of a few tenths of a millimetre means millions of elements, so its
+    wall size is the layer stack's total height, never below the global minimum size hmin."""
+    import gmsh
+
+    plan: dict[int, dict[str, Any]] = {}
+    fallbacks: dict[str, float | None] = {}
     controls = [c for c in settings.inflation_controls if c.enabled and c.method == "prism_layers"]
     if not controls:
-        return replaced, fallbacks
-    vols = [t for _, t in gmsh.model.getEntities(3)]
-    for v in vols:
+        return plan, fallbacks
+    proximity: list[tuple[int, int, float]] | None = None
+    scope = {c.id: c.scope for c in controls}
+    stacks = {c.id: layer_heights(c.first_layer_thickness, c.growth_rate, c.num_layers)[-1] for c in controls}
+
+    def fall(ids: list[str]) -> str:
+        for i in ids:
+            fallbacks[i] = max(stacks[i], hmin) if scope[i] == "body" else None
+        walls = sorted({fallbacks[i] for i in ids if fallbacks[i] is not None})
+        return f" (near-wall size {', '.join(f'{w:.4g}' for w in walls)}: the layer stack's height or the global minimum size)" if walls else ""
+
+    for v in [t for _, t in gmsh.model.getEntities(3)]:
         bnd = gmsh.model.getBoundary([(3, v)], combined=False, oriented=False, recursive=False)
         vfaces = sorted({abs(t) for _, t in bnd})
         sel: list[int] = []
@@ -81,14 +193,13 @@ def _prism_layers(settings: MeshSettings, face_tags: set[int], warnings: list[st
             warnings.append(f"Body {v}: {len(shared)} interface face(s) shared with another body were excluded from the inflation layers.")
             sel = [f for f in sel if f not in shared]
             if not sel:
-                fallbacks += used
+                fall(used)
                 continue
-        whole = len(sel) == len(vfaces)
-        if not whole:
+        if len(sel) != len(vfaces):
             warnings.append(
                 f"Body {v}: inflation on a subset of faces uses graded near-wall refinement (extruded prism layers need the whole body surface)."
             )
-            fallbacks += used
+            fall(used)
             continue
         heights = layer_heights(first, growth, nlay)
         bb = gmsh.model.getBoundingBox(3, v)
@@ -96,38 +207,69 @@ def _prism_layers(settings: MeshSettings, face_tags: set[int], warnings: list[st
         if heights[-1] > MAX_LAYER_FRACTION * extent:
             warnings.append(
                 f"Body {v}: total inflation thickness {heights[-1]:.4g} exceeds {MAX_LAYER_FRACTION:.0%} of the body's smallest extent "
-                f"({extent:.4g}); prism layers would self-intersect, so graded near-wall refinement was used instead."
+                f"({extent:.4g}); prism layers would self-intersect, so graded near-wall refinement was used instead{fall(used)}."
             )
-            fallbacks += used
             continue
+        # local cap (D7): layers grown from facing walls meet in the middle of a gap, and inward offsets of a convex
+        # face cross at its centre of curvature
+        if proximity is None:
+            proximity = find_proximity(2 * max(stacks.values()) * (1 + 1e-6), diag)
+        lim = layer_limit(v, sel, proximity)
+        if lim is not None and heights[-1] > lim[0]:
+            warnings.append(
+                f"Body {v}: total inflation thickness {heights[-1]:.4g} exceeds {lim[1]}; prism layers would collide there, "
+                f"so graded near-wall refinement was used instead{fall(used)}."
+            )
+            continue
+        plan[v] = {"faces": sel, "heights": heights, "layers": nlay, "controls": used}
+    return plan, fallbacks
+
+
+def with_graded(settings: MeshSettings, fallbacks: dict[str, float | None]) -> MeshSettings:
+    """Settings whose prism_layers controls in fallbacks are converted to graded near-wall refinement; a wall size
+    replaces the control's layer stack by one graded layer of that thickness (see _plan_inflation)."""
+    def conv(c):
+        if c.method != "prism_layers" or c.id not in fallbacks:
+            return c
+        wall = fallbacks[c.id]
+        upd: dict[str, Any] = {"method": "graded_refinement"}
+        if wall is not None:
+            upd.update(first_layer_thickness=wall, num_layers=1)
+        return c.model_copy(update=upd)
+    return settings.model_copy(update={"inflation_controls": [conv(c) for c in settings.inflation_controls]})
+
+
+def without_layers(settings: MeshSettings) -> MeshSettings:
+    """Settings with every prism_layers control switched off (the no-layers retry, D7)."""
+    return settings.model_copy(update={"inflation_controls": [
+        c.model_copy(update={"enabled": False}) if c.method == "prism_layers" else c for c in settings.inflation_controls]})
+
+
+def _prism_layers(plan: dict[int, dict[str, Any]]) -> dict[int, list[int]]:
+    """Extrude true boundary layers *into* each planned body from its whole surface (needs the surface mesh).
+
+    Returns {original volume: [replacement volumes]}. A failed extrusion raises InflationError, and main() remeshes
+    once without layers."""
+    import gmsh
+
+    replaced: dict[int, list[int]] = {}
+    for v, p in plan.items():
+        sel, heights, nlay = p["faces"], p["heights"], p["layers"]
         try:
             # negative surface tags extrude along the inward normal (OCC solid faces point outward)
-            ext = gmsh.model.geo.extrudeBoundaryLayer([(2, -f) for f in sel], [1] * nlay, heights, recombine=whole)
+            ext = gmsh.model.geo.extrudeBoundaryLayer([(2, -f) for f in sel], [1] * nlay, heights, recombine=True)
             tops = [ext[i] for i in range(len(ext) - 1) if ext[i][0] == 2 and ext[i + 1][0] == 3]
             bl_vols = [e[1] for e in ext if e[0] == 3]
             gmsh.model.geo.synchronize()
             gmsh.model.removeEntities([(3, v)], recursive=False)
-            if whole:
-                loop_faces = [t for _, t in tops]
-            else:
-                b2 = gmsh.model.getBoundary([(3, t) for t in bl_vols], combined=True, oriented=False, recursive=False)
-                lateral = [abs(t) for _, t in b2 if abs(t) not in {tt[1] for tt in tops} and abs(t) not in sel]
-                inner = [f for f in vfaces if f not in sel]
-                loop_faces = inner + [t for _, t in tops] + lateral
-            sl = gmsh.model.geo.addSurfaceLoop(loop_faces)
+            sl = gmsh.model.geo.addSurfaceLoop([t for _, t in tops])  # whole body: the layer tops close the core
             nv = gmsh.model.geo.addVolume([sl])
             gmsh.model.geo.synchronize()
-            replaced[v] = bl_vols + [nv]
-            ipc.log(f"Inflation: {nlay} layers on {len(sel)} face(s) of body {v} ({'prisms' if whole else 'tetrahedral layers'})")
-            if not whole:
-                warnings.append(
-                    f"Body {v}: inflation on a subset of faces produces tetrahedral layers (prisms need the full body surface)."
-                )
         except Exception as e:
-            warnings.append(f"Body {v}: prism layers failed ({e}); graded near-wall refinement was used instead.")
-            ipc.log(f"Inflation failed on body {v}: {e}", "warning")
-            fallbacks += used
-    return replaced, fallbacks
+            raise InflationError(str(e), layered=[v]) from e
+        replaced[v] = bl_vols + [nv]
+        ipc.log(f"Inflation: {nlay} layers on {len(sel)} face(s) of body {v} (prisms)")
+    return replaced
 
 
 def _physical_groups(settings: MeshSettings, body_names: dict[int, str], replaced: dict[int, list[int]], warnings: list[str]) -> dict[str, Any]:
@@ -460,7 +602,17 @@ def _estimate(diag: float, hmax: float, settings: MeshSettings) -> dict[str, Any
 # main
 # ----------------------------------------------------------------------------------------------
 class VolumeMeshError(RuntimeError):
-    """The 3D mesher failed; gmsh's internal lock stays set, so the whole process state must be rebuilt."""
+    """The 3D mesher failed; gmsh's internal lock stays set, so the whole process state must be rebuilt.
+
+    layered: the bodies that carried extruded inflation layers in the failed attempt (main() then retries without)."""
+
+    def __init__(self, message: str, layered: list[int] | None = None):
+        super().__init__(message)
+        self.layered = list(layered or [])
+
+
+class InflationError(VolumeMeshError):
+    """Extruding the prism layers of a body failed."""
 
 
 class NonFiniteNodesError(RuntimeError):
@@ -640,6 +792,36 @@ def _purge_unused_gmsh_nodes() -> int:
     return int(len(unused))
 
 
+def _failed_layered_bodies(replaced: dict[int, list[int]]) -> list[int]:
+    """Bodies with inflation layers whose volumes were left without elements by a failed volume mesh (the layers meet
+    there); all layered bodies when that cannot be told apart."""
+    if not replaced:
+        return []
+    try:
+        empty = set(_empty_volumes())
+    except Exception:
+        empty = set()
+    hit = sorted(v for v, vols in replaced.items() if empty & set(vols))
+    return hit or sorted(replaced)
+
+
+def _inverted_layer_elements(replaced: dict[int, list[int]]) -> dict[int, int]:
+    """{body: number of elements with a negative minimum scaled Jacobian} in the layer volumes of each layered body
+    (the replacement volumes except the last, which is the tetrahedral core)."""
+    import gmsh
+
+    out: dict[int, int] = {}
+    for v, vols in replaced.items():
+        n = 0
+        for vol in vols[:-1]:
+            for tags in gmsh.model.mesh.getElements(3, vol)[1]:
+                if len(tags):
+                    n += int(np.sum(np.asarray(gmsh.model.mesh.getElementQualities(tags, "minSICN")) < 0))
+        if n:
+            out[v] = n
+    return out
+
+
 def _empty_volumes() -> list[int]:
     """Volumes that carry no 3D elements after a volume mesh (open shell, failed boundary recovery, Frontal giving up)."""
     import gmsh
@@ -750,6 +932,21 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
 
     compounds = _apply_virtual_topology(settings, warnings)
 
+    # inflation: decide prism layers vs graded fallback per body before anything is sized or meshed (F-20), so that the
+    # converted controls lower Mesh.MeshSizeMin and get their size fields before the surface pre-mesh
+    plan: dict[int, dict[str, Any]] = {}
+    if want_volume and any(c.enabled and c.method == "prism_layers" for c in settings.inflation_controls):
+        if gs.element_type == "hexahedral":
+            warnings.append("Prism inflation layers are not combined with hexahedral subdivision; layers skipped.")
+        else:
+            hmax0, hmin0 = resolve_sizes(gs, diag)
+            floor0 = size_floor(gs, diag, settings)
+            if floor0 is not None:
+                hmin0 = max(hmin0, min(floor0, hmax0))  # the global minimum apply_global sets
+            plan, fallbacks = _plan_inflation(settings, diag, hmin0, warnings)
+            if fallbacks:
+                settings = with_graded(settings, fallbacks)
+
     sizes = apply_global(gs, diag, want_volume, settings, compounds=len(compounds), mesh_source=notes.get("source_kind") == "mesh")
     if compounds and gs.element_order == 2:
         warnings.append("Quadratic elements with virtual topology use straight mid-side nodes (no curved-element "
@@ -797,30 +994,28 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
 
     replaced: dict[int, list[int]] = {}
     order = gs.element_order
-    if want_volume and any(c.enabled and c.method == "prism_layers" for c in settings.inflation_controls):
-        if gs.element_type == "hexahedral":
-            warnings.append("Prism inflation layers are not combined with hexahedral subdivision; layers skipped.")
-        else:
-            ipc.progress(8, "surface", "Surface meshing before inflation layers")
-            gmsh.option.setNumber("Mesh.ElementOrder", 1)
-            gmsh.model.mesh.generate(2)
-            replaced, fallbacks = _prism_layers(settings, face_tags, warnings)
-            if fallbacks:
-                # graded refinement for the controls that could not be extruded
-                settings = settings.model_copy(update={"inflation_controls": [
-                    c.model_copy(update={"method": "graded_refinement"}) if c.id in fallbacks else c for c in settings.inflation_controls]})
-            gmsh.option.setNumber("Mesh.ElementOrder", order)
-            if replaced and order == 2:
-                # curved mid-side nodes in thin extruded layers invert elements and stall the high-order optimiser
-                gmsh.option.setNumber("Mesh.SecondOrderLinear", 1)
-                gmsh.option.setNumber("Mesh.HighOrderOptimize", 0)
-                warnings.append("Quadratic elements with inflation layers use straight mid-side nodes (no curved-element optimisation).")
+    if plan:
+        # every size field exists before the surface pre-mesh: gmsh does not remesh meshed surfaces (F-20, F-21)
+        warnings += build_fields(settings, sizes["hmax"], sizes["hmin"], face_tags, edge_tags, vol_tags, vertex_tags, proximity=proximity,
+                                floor=sizes["floor"], hmin_free=sizes["hmin_free"])
+        ipc.progress(8, "surface", "Surface meshing before inflation layers")
+        gmsh.option.setNumber("Mesh.ElementOrder", 1)
+        gmsh.model.mesh.generate(2)
+        replaced = _prism_layers(plan)
+        gmsh.option.setNumber("Mesh.ElementOrder", order)
+        if order == 2:
+            # curved mid-side nodes in thin extruded layers invert elements and stall the high-order optimiser
+            gmsh.option.setNumber("Mesh.SecondOrderLinear", 1)
+            gmsh.option.setNumber("Mesh.HighOrderOptimize", 0)
+            warnings.append("Quadratic elements with inflation layers use straight mid-side nodes (no curved-element optimisation).")
+        for f in gmsh.model.mesh.field.list():
+            gmsh.model.mesh.field.remove(f)
 
-    # size fields after the layer step so that body-scoped controls follow the replacement volumes
+    # size fields (rebuilt after the layer step) so that body-scoped controls follow the replacement volumes
     face_tags, edge_tags, vol_tags, vertex_tags = _entity_sets()
     notes_f = build_fields(settings, sizes["hmax"], sizes["hmin"], face_tags, edge_tags, vol_tags, vertex_tags, volume_map=replaced, proximity=proximity,
                            floor=sizes["floor"], hmin_free=sizes["hmin_free"])
-    warnings += notes_f
+    warnings += [n for n in notes_f if n not in warnings]
 
     groups = _physical_groups(settings, body_names, replaced, warnings)
 
@@ -831,7 +1026,7 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     except Exception as e:
         # gmsh raises a plain Exception ("HXT 3D mesh failed", PLC errors); main() rebuilds gmsh and may retry
         if want_volume:
-            raise VolumeMeshError(str(e)) from e
+            raise VolumeMeshError(str(e), layered=_failed_layered_bodies(replaced)) from e
         raise
     if want_volume:
         # a volume without elements is a failed volume mesh, never a surface-only "success" (F-27)
@@ -840,6 +1035,11 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
             raise VolumeMeshError(
                 f"Volume{'s' if len(empty) > 1 else ''} {', '.join(map(str, empty))} produced no elements "
                 "(open shell or failed boundary recovery); check the geometry for gaps.")
+        # folded layers (offsets crossing at a rim) give inverted prisms: a layer failure, retried without layers (D01)
+        inverted = _inverted_layer_elements(replaced)
+        if inverted:
+            n = sum(inverted.values())
+            raise VolumeMeshError(f"{n:,} inflation layer element{'s are' if n != 1 else ' is'} inverted", layered=sorted(inverted))
         _, pyramid_equations = _split_pyramids_in_model(order, warnings)
     else:
         pyramid_equations = []
@@ -1025,11 +1225,13 @@ def main(job_dir: str) -> None:
     body_names = {int(k): v for k, v in (inp.get("body_names") or {}).items()}
     warnings: list[str] = []
 
-    # At most one automatic retry per job, and it is deterministic (one thread, Delaunay; D6): for an HXT volume failure
-    # (HXT is fastest but strict) or for nodes with non-finite coordinates (M1-N1). A deterministic run would give the
-    # same result again, so it is not retried.
+    # At most one automatic retry per job, and it is deterministic (one thread, Delaunay; D6): for a volume failure of a
+    # mesh with inflation layers (the retry has no layers on any body, PR-11 / D7), for an HXT volume failure (HXT is
+    # fastest but strict) or for nodes with non-finite coordinates (M1-N1). Without layers, a deterministic run would
+    # give the same result again, so it is not retried.
     current = settings
     retries: list[str] = []
+    drop_layers = False
     while True:
         gs = current.global_settings
         init_gmsh(threads=threads_for(gs), verbosity=4)
@@ -1039,7 +1241,16 @@ def main(job_dir: str) -> None:
             _run(inp, current, mode, out_dir, body_names, warnings, t_start, retries)
             return
         except VolumeMeshError as e:
-            if can_retry and gs.element_type == "tetrahedral" and algorithm_3d_for(gs) == "hxt":
+            if not retries and e.layered:
+                bodies = ", ".join(map(str, e.layered))
+                msg = (f"Inflation layers removed: they intersect on body {bodies} ({e}). Remeshed once without inflation "
+                       "layers on any body (one thread, Delaunay).")
+                retries.append(f"inflation_layers_removed: body {bodies}: {e}")
+                drop_layers = True
+                warnings[:] = [msg]
+                ipc.log(msg, "warning")
+                ipc.progress(10, "meshing", "Retrying without inflation layers")
+            elif can_retry and gs.element_type == "tetrahedral" and algorithm_3d_for(gs) == "hxt":
                 msg = f"HXT could not mesh this geometry ({e}); retrying with the Delaunay algorithm on one thread (deterministic)."
                 retries.append(f"hxt_volume_failure: {e}")
                 warnings[:] = [msg]  # warnings of the failed attempt are collected again by the retry
@@ -1067,6 +1278,8 @@ def main(job_dir: str) -> None:
             except Exception:
                 pass
         current = settings.model_copy(update={"global_settings": settings.global_settings.model_copy(update={"deterministic": True})})
+        if drop_layers:
+            current = without_layers(current)
 
 if __name__ == "__main__":
     main(sys.argv[1])
