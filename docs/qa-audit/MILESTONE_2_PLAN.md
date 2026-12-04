@@ -6,7 +6,7 @@ Deferred: PR-20, PR-21 (with M1-N5), PR-22 (Milestone 3). Out of scope: PR-23 an
 The server (native gmsh) mesher is the main solver; the PWA/wasm build is reference/experimental. When a fix has to
 choose, the server behaviour leads and the PWA follows it as a twin.
 
-Status: **waiting for approval.** No application code has been changed.
+Status: **approved by Shubham 2026-12-04** as written, with D1 = proximity overrides the size floor (B01/B02 proximity budgets per §5.2).
 
 Pre-approved by Shubham (2026-12-04), carried into this plan unchanged:
 * **M1-N2 = option (b).** HXT stays the server's default 3D algorithm. PR-17 adds a deterministic mode
