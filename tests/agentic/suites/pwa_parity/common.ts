@@ -159,7 +159,9 @@ export async function runScenario(d: Driver, c: Case, opts: { mesh?: boolean } =
     writeFileSync(join(dir, `${c.id}.topology.json`), JSON.stringify(r.topology))
     if (opts.mesh === false) return r
     t = performance.now()
-    const settings = await d.getSettings(p.id)
+    // parity compares like with like: deterministic mode (one thread, Delaunay) in both modes (M2 plan §5.1, D6). The
+    // server default (HXT, 4 threads) stays covered by the perf rows and every other lane.
+    const settings = deterministic(await d.getSettings(p.id))
     const { job, mesh } = await d.meshAndWait(p.id, `2E ${c.id}`, settings, budget)
     r.mesh = { status: job.status as StepStatus, error: job.status === 'succeeded' ? null : jobErr(job), seconds: (performance.now() - t) / 1000, diagnostics: (job.result as { diagnostics?: unknown } | null)?.diagnostics ?? null }
     if (!mesh) return r
@@ -194,6 +196,11 @@ export async function runScenario(d: Driver, c: Case, opts: { mesh?: boolean } =
       r.crashed = r.crashed || errs.some((e) => e.kind === 'crash') || !!d.page?.isClosed()
     }
   }
+}
+
+/** The settings with deterministic meshing on (one thread, Delaunay for 3D tets): what parity runs mesh with. */
+export function deterministic<S extends { global_settings: object }>(s: S): S {
+  return { ...s, global_settings: { ...s.global_settings, deterministic: true } }
 }
 
 /** What the manifest says should happen for this case. */

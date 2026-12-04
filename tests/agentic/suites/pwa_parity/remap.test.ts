@@ -12,7 +12,7 @@ import {
   asTessellation, budgetFor, CORPUS, corpusFile, entry, laneResults, locate, runOracle, runRow, withBrowserLock,
   type Driver, type EntityRef, type GeometryTopology, type Locator, type MeshSettings,
 } from '../../harness/index.ts'
-import { closeBrowser, LANE, pwaSlot, rerun, round, serverSlot } from './common.ts'
+import { closeBrowser, deterministic, LANE, pwaSlot, rerun, round, serverSlot } from './common.ts'
 
 const results = laneResults(LANE)
 const server = serverSlot()
@@ -54,7 +54,8 @@ async function pairRun(d: Driver, gid: string): Promise<RemapRun> {
   const base = await d.getSettings(p.id)
   const healing = { ...base.healing, ...(raw.healing ?? {}), body_groups: [] }
   const ops = (raw.operations ?? []).map((op: Record<string, any>) => ({ enabled: true, ...op, body: refOf(topo, tess, op.body), scale: topo.scale_applied ?? 1 })) // eslint-disable-line @typescript-eslint/no-explicit-any
-  let s: MeshSettings = { ...base, global_settings: { ...base.global_settings, ...(raw.global_settings ?? {}) }, healing, operations: ops }
+  // deterministic mode for the after-replace mesh, like the v1 mesh of the parity scenario (M2 plan §5.1)
+  let s: MeshSettings = { ...base, global_settings: { ...base.global_settings, ...(raw.global_settings ?? {}), deterministic: true }, healing, operations: ops }
   await d.putSettings(p.id, s)
   const j2 = await d.waitJob((await d.reprocessGeometry(p.id, healing)).id, budget)
   out.steps.split = j2.status
@@ -88,7 +89,7 @@ async function pairRun(d: Driver, gid: string): Promise<RemapRun> {
   if (j4.status !== 'succeeded') { out.errors.push(`replace: ${j4.error}`); return out }
   out.topology = await d.topology(p.id)
   // 5. mesh v2 with the remapped settings
-  const { job, mesh } = await d.meshAndWait(p.id, `${gid} v2`, await d.getSettings(p.id), budget)
+  const { job, mesh } = await d.meshAndWait(p.id, `${gid} v2`, deterministic(await d.getSettings(p.id)), budget)
   out.steps.mesh_v2 = job.status
   out.mesh = mesh
   if (job.status !== 'succeeded') out.errors.push(`mesh v2: ${job.error}`)
