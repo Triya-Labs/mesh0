@@ -1,12 +1,14 @@
 import { clsx } from 'clsx'
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useWorkspace } from '../../store/workspace'
 import { Kbd } from '../ui'
 
 export function SelectionMenu({ at, onClose }: { at: { x: number; y: number }; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null)
   const selected = useWorkspace((s) => s.selected)
-  const pickStack = useWorkspace((s) => s.pickStack)
+  // the entities under the cursor when the menu opened: moving onto the menu leaves the canvas, and the viewport's
+  // pointerout clears the live pick stack before an item is clicked (F-34)
+  const [pickStack] = useState(() => useWorkspace.getState().pickStack)
   const mode = useWorkspace((s) => s.selectionMode)
   const { expandSelection, invertSelection, selectOther, clearSelection } = useWorkspace.getState()
   const hasFace = selected.some((e) => e.dim === 2)
@@ -32,7 +34,7 @@ export function SelectionMenu({ at, onClose }: { at: { x: number; y: number }; o
       {item(hasEdge && !hasFace ? 'Same length' : hasFace && hasEdge ? 'Same area / length' : 'Same area', () => expandSelection('size'), !hasFace && !hasEdge)}
       <div className="h-px bg-line-2 my-1" />
       {item(`Invert (${mode}s)`, invertSelection)}
-      {item('Select other', selectOther, pickStack.length < 2, <Kbd>N</Kbd>)}
+      {item('Select other', () => selectOther(pickStack), pickStack.length < 2, <Kbd>N</Kbd>)}
       {item('Clear selection', clearSelection, !selected.length, <Kbd>Esc</Kbd>)}
     </div>
   )

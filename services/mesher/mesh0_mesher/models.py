@@ -10,7 +10,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 def new_id(prefix: str) -> str:
@@ -467,6 +467,28 @@ class MappingReport(BaseModel):
     items: list[MappingItem] = []
 
 
+class BodyStyle(BaseModel):
+    """Display colour and opacity of one body, saved with the project (never part of MeshSettings, so a colour change
+    never marks a mesh out of date). The body is found again by its fingerprint after a re-heal or replace."""
+    entity: EntityRef
+    color: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    opacity: float = Field(default=1.0, ge=0.0, le=1.0)
+    # scale_applied of the geometry the fingerprint was taken on (it follows unit changes)
+    scale: float | None = None
+
+    @field_validator("entity")
+    @classmethod
+    def _body(cls, v: EntityRef) -> EntityRef:
+        if v.dim != 3:
+            raise ValueError("body_styles: entity must be a body reference")
+        return v
+
+
+class ProjectDisplay(BaseModel):
+    """Per-project display state that persists across reloads. Hidden bodies stay session-only on purpose."""
+    body_styles: list[BodyStyle] = []
+
+
 class Project(BaseModel):
     id: str = Field(default_factory=lambda: new_id("prj"))
     name: str
@@ -478,12 +500,14 @@ class Project(BaseModel):
     mesh_ids: list[str] = []
     credits_spent: float = 0.0
     tags: list[str] = []
+    display: ProjectDisplay = ProjectDisplay()
 
 
 class ProjectUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     description: str | None = Field(default=None, max_length=2000)
     tags: list[str] | None = None
+    display: ProjectDisplay | None = None
 
 
 class ProjectCreate(BaseModel):
