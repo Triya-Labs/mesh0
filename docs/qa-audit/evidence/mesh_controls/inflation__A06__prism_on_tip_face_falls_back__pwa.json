@@ -17,12 +17,13 @@
       "p90": 5.235,
       "max": 5.524
     },
-    "first_element_along_ray": 1.203,
+    "first_element_along_ray": 1.305,
     "prism_types": [],
     "fallback_warning": true,
     "warnings": [
+      "On this device the 3D mesh uses the Delaunay algorithm instead of HXT: HXT can crash the browser tab. Use the server for HXT.",
       "Body 1: inflation on a subset of faces uses graded near-wall refinement (extruded prism layers need the whole body surface)."
     ]
   },
-  "notes": "face median 4.794, first element 1.203 for a first layer of 0.5"
+  "notes": "face median 4.794, first element 1.305 for a first layer of 0.5"
 }

@@ -20,7 +20,9 @@
         "actual": 112576.92311034439
       }
     ],
-    "warnings": []
+    "warnings": [
+      "On this device the 3D mesh uses the Delaunay algorithm instead of HXT: HXT can crash the browser tab. Use the server for HXT."
+    ]
   },
   "notes": "confirms F-2: subdivided hexes do not follow curved faces"
 }

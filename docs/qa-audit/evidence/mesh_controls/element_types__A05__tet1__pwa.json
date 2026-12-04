@@ -9,7 +9,7 @@
   },
   "actual": {
     "deck_types": {
-      "C3D4": 2413
+      "C3D4": 2173
     },
     "volume": 112576.92311013848,
     "volume_rel_err": 0.04946,
@@ -20,7 +20,9 @@
         "actual": 112576.92311013848
       }
     ],
-    "warnings": []
+    "warnings": [
+      "On this device the 3D mesh uses the Delaunay algorithm instead of HXT: HXT can crash the browser tab. Use the server for HXT."
+    ]
   },
   "notes": ""
 }

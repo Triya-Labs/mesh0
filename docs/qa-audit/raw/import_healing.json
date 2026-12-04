@@ -1,8 +1,8 @@
 {
   "lane": "import_healing",
-  "commit": "de4a985e9786b72ffcbfede9670f1ce7133ff1d1",
-  "started": "2026-12-03T14:25:36.767Z",
-  "finished": "2026-12-03T14:26:14.954Z",
+  "commit": "c2b5ff253664bc069cb257a33608d45e3093ed43",
+  "started": "2026-12-03T22:16:53.489Z",
+  "finished": "2026-12-03T22:17:41.627Z",
   "env": {
     "gmsh_py": "4.15.2",
     "gmsh_wasm": "5.0.0 (WebAssembly)",
@@ -34,13 +34,16 @@
         "interfaces": [
           {
             "kind": "contact",
-            "faces": [],
-            "area": 0
+            "faces": [
+              6,
+              11
+            ],
+            "area": 2500
           }
         ]
       },
       "metrics": {
-        "seconds": 1.0383415590000005,
+        "seconds": 1.0461770780000006,
         "volume": 249999.99999999997
       },
       "evidence": [],
@@ -67,13 +70,16 @@
         "interfaces": [
           {
             "kind": "contact",
-            "faces": [],
-            "area": 0
+            "faces": [
+              6,
+              11
+            ],
+            "area": 2500
           }
         ]
       },
       "metrics": {
-        "seconds": 0.5198485310000015,
+        "seconds": 0.7753162770000017,
         "volume": 249999.99999999997
       },
       "evidence": [],
@@ -100,13 +106,15 @@
         "interfaces": [
           {
             "kind": "contact",
-            "faces": [],
-            "area": 0
+            "faces": [
+              6
+            ],
+            "area": 2500
           }
         ]
       },
       "metrics": {
-        "seconds": 1.040715449000003,
+        "seconds": 1.0354683699999951,
         "volume": 249999.99999999997
       },
       "evidence": [],
@@ -133,13 +141,15 @@
         "interfaces": [
           {
             "kind": "contact",
-            "faces": [],
-            "area": 0
+            "faces": [
+              6
+            ],
+            "area": 2500
           }
         ]
       },
       "metrics": {
-        "seconds": 0.5180470459999997,
+        "seconds": 0.5213373679999986,
         "volume": 249999.99999999997
       },
       "evidence": [],
@@ -173,7 +183,7 @@
         ]
       },
       "metrics": {
-        "seconds": 1.570807381000006
+        "seconds": 1.822263973000001
       },
       "evidence": [],
       "notes": "conformal on (default): the contact face is one shared face"
@@ -206,7 +216,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.5241047269999999
+        "seconds": 0.5224283619999988
       },
       "evidence": [],
       "notes": "conformal on (default): the contact face is one shared face"
@@ -217,7 +227,7 @@
       "geometry": "C04",
       "mode": "pwa",
       "command": "tests/agentic/run.sh import_healing --grep \"conformal C04 pwa\"",
-      "status": "fail",
+      "status": "pass",
       "expected": {
         "tied_interfaces": 2,
         "shared_contact_faces": 0,
@@ -227,9 +237,12 @@
         "why_blocks": "the blocks do not touch each other"
       },
       "actual": {
-        "tied_interfaces": 0,
+        "tied_interfaces": 2,
         "shared_contact_faces": 0,
-        "tie_areas": [],
+        "tie_areas": [
+          399.99999999999994,
+          399.99999999999994
+        ],
         "report": {
           "bodies": 3,
           "faces": 18,
@@ -246,13 +259,28 @@
           "units": "mm",
           "warnings": [],
           "small_features": 0,
-          "interfaces": [],
+          "interfaces": [
+            {
+              "kind": "contact",
+              "area": 399.99999999999994,
+              "volume": 0,
+              "tied": true,
+              "faces": 2
+            },
+            {
+              "kind": "contact",
+              "area": 399.99999999999994,
+              "volume": 0,
+              "tied": true,
+              "faces": 2
+            }
+          ],
           "gaps": [],
           "operations": []
         }
       },
       "metrics": {
-        "seconds": 1.0379192580000016
+        "seconds": 1.296989235000001
       },
       "evidence": [],
       "notes": "deck *TIE and solver load transfer are lane 2C"
@@ -263,7 +291,7 @@
       "geometry": "C04",
       "mode": "server",
       "command": "tests/agentic/run.sh import_healing --grep \"conformal C04 server\"",
-      "status": "fail",
+      "status": "pass",
       "expected": {
         "tied_interfaces": 2,
         "shared_contact_faces": 0,
@@ -273,9 +301,12 @@
         "why_blocks": "the blocks do not touch each other"
       },
       "actual": {
-        "tied_interfaces": 0,
+        "tied_interfaces": 2,
         "shared_contact_faces": 0,
-        "tie_areas": [],
+        "tie_areas": [
+          399.99999999999994,
+          399.99999999999994
+        ],
         "report": {
           "bodies": 3,
           "faces": 18,
@@ -292,13 +323,28 @@
           "units": "mm",
           "warnings": [],
           "small_features": 0,
-          "interfaces": [],
+          "interfaces": [
+            {
+              "kind": "contact",
+              "area": 399.99999999999994,
+              "volume": 0,
+              "tied": true,
+              "faces": 2
+            },
+            {
+              "kind": "contact",
+              "area": 399.99999999999994,
+              "volume": 0,
+              "tied": true,
+              "faces": 2
+            }
+          ],
           "gaps": [],
           "operations": []
         }
       },
       "metrics": {
-        "seconds": 0.5214506739999997
+        "seconds": 0.7820757319999994
       },
       "evidence": [],
       "notes": "deck *TIE and solver load transfer are lane 2C"
@@ -356,7 +402,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.0432432469999986
+        "seconds": 1.3173075519999984
       },
       "evidence": [],
       "notes": ""
@@ -414,7 +460,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.5228746260000007
+        "seconds": 0.523232258
       },
       "evidence": [],
       "notes": ""
@@ -499,7 +545,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.8995259069999992
+        "seconds": 2.6740678649999974
       },
       "evidence": [],
       "notes": ""
@@ -558,7 +604,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.8587106210000002
+        "seconds": 1.1286541220000008
       },
       "evidence": [],
       "notes": ""
@@ -617,7 +663,7 @@
         }
       },
       "metrics": {
-        "seconds": 2.3877376030000015
+        "seconds": 2.9324455119999984
       },
       "evidence": [],
       "notes": ""
@@ -676,7 +722,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.0998624810000002
+        "seconds": 1.153210932
       },
       "evidence": [],
       "notes": ""
@@ -735,7 +781,7 @@
         }
       },
       "metrics": {
-        "seconds": 2.147924920999998
+        "seconds": 2.6715865630000044
       },
       "evidence": [],
       "notes": ""
@@ -794,7 +840,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.1102912180000002
+        "seconds": 1.1504971449999994
       },
       "evidence": [],
       "notes": ""
@@ -826,7 +872,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 1.869322317000002
+        "seconds": 2.6609330410000003
       },
       "evidence": [],
       "notes": ""
@@ -858,7 +904,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 1.0296816669999993
+        "seconds": 1.2916921160000001
       },
       "evidence": [],
       "notes": ""
@@ -917,7 +963,7 @@
         }
       },
       "metrics": {
-        "seconds": 2.4252549639999996
+        "seconds": 2.915949439000004
       },
       "evidence": [],
       "notes": "a 1e-3 mm healing tolerance is below every feature of the part (smallest 0.02 mm), so nothing may change"
@@ -976,7 +1022,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.8451515639999998
+        "seconds": 1.1453563680000007
       },
       "evidence": [],
       "notes": "a 1e-3 mm healing tolerance is below every feature of the part (smallest 0.02 mm), so nothing may change"
@@ -1034,7 +1080,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.396151721999995
+        "seconds": 1.6568887719999985
       },
       "evidence": [],
       "notes": ""
@@ -1092,7 +1138,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.6121348570000009
+        "seconds": 0.6180402750000012
       },
       "evidence": [],
       "notes": ""
@@ -1150,7 +1196,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.6281507290000008
+        "seconds": 1.9194244719999989
       },
       "evidence": [],
       "notes": ""
@@ -1208,7 +1254,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.6141975129999991
+        "seconds": 0.6217412989999993
       },
       "evidence": [],
       "notes": ""
@@ -1266,7 +1312,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.3708239319999993
+        "seconds": 1.7013209180000048
       },
       "evidence": [],
       "notes": ""
@@ -1324,7 +1370,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.6599578490000003
+        "seconds": 0.6167452830000002
       },
       "evidence": [],
       "notes": ""
@@ -1356,7 +1402,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 1.5705918329999986
+        "seconds": 1.844714724999998
       },
       "evidence": [],
       "notes": ""
@@ -1388,7 +1434,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 0.5217191080000011
+        "seconds": 0.5242365800000007
       },
       "evidence": [],
       "notes": ""
@@ -1446,7 +1492,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.6651081609999965
+        "seconds": 1.9544811049999988
       },
       "evidence": [],
       "notes": "a 1e-3 mm healing tolerance is below every feature of the part (smallest 0.02 mm), so nothing may change"
@@ -1504,7 +1550,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.6286575389999998
+        "seconds": 0.8755900860000001
       },
       "evidence": [],
       "notes": "a 1e-3 mm healing tolerance is below every feature of the part (smallest 0.02 mm), so nothing may change"
@@ -1518,17 +1564,19 @@
       "status": "pass",
       "expected": "import succeeds",
       "actual": {
-        "bodies": 0,
+        "bodies": 1,
         "faces": 7,
         "edges": 15,
         "vertices": 10,
-        "volumes": [],
-        "area": 0,
+        "volumes": [
+          78429.20367
+        ],
+        "area": 17271.238898029485,
         "source_units": null,
         "scale_applied": 1,
         "units": "mm",
         "warnings": [
-          "No solid bodies found; geometry imported as surfaces (shell). Volume meshing is unavailable unless the surfaces form a closed shell."
+          "Surfaces were sewn into solid bodies during healing (sewing tolerance 2.0199e-05 mm)."
         ],
         "small_features": 0,
         "interfaces": [],
@@ -1536,7 +1584,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 0.797305969000001
+        "seconds": 0.8222127519999994
       },
       "evidence": [],
       "notes": ""
@@ -1550,17 +1598,19 @@
       "status": "pass",
       "expected": "import succeeds",
       "actual": {
-        "bodies": 0,
+        "bodies": 1,
         "faces": 7,
         "edges": 15,
         "vertices": 10,
-        "volumes": [],
-        "area": 0,
+        "volumes": [
+          78429.20367
+        ],
+        "area": 17271.23889802949,
         "source_units": null,
         "scale_applied": 1,
         "units": "mm",
         "warnings": [
-          "No solid bodies found; geometry imported as surfaces (shell). Volume meshing is unavailable unless the surfaces form a closed shell."
+          "Surfaces were sewn into solid bodies during healing (sewing tolerance 2.0199e-05 mm)."
         ],
         "small_features": 0,
         "interfaces": [],
@@ -1568,7 +1618,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 0.5186611630000002
+        "seconds": 0.525411873
       },
       "evidence": [],
       "notes": ""
@@ -1637,7 +1687,7 @@
           "scale_applied": 1,
           "units": "mm",
           "warnings": [
-            "Surfaces were sewn into solid bodies during healing."
+            "Surfaces were sewn into solid bodies during healing (sewing tolerance 0.0001 mm)."
           ],
           "small_features": 0,
           "interfaces": [],
@@ -1689,7 +1739,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.8736207039999973
+        "seconds": 0.8800235699999975
       },
       "evidence": [],
       "notes": "corpus: OpenCASCADE sews it into the solid at tolerance 1e-4 mm; at 1e-6 mm or tighter (the mesher's default healing tolerance is 1e-8) no solid forms"
@@ -1758,7 +1808,7 @@
           "scale_applied": 1,
           "units": "mm",
           "warnings": [
-            "Surfaces were sewn into solid bodies during healing."
+            "Surfaces were sewn into solid bodies during healing (sewing tolerance 0.0001 mm)."
           ],
           "small_features": 0,
           "interfaces": [],
@@ -1810,7 +1860,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.6070697279999999
+        "seconds": 0.6620884580000002
       },
       "evidence": [],
       "notes": "corpus: OpenCASCADE sews it into the solid at tolerance 1e-4 mm; at 1e-6 mm or tighter (the mesher's default healing tolerance is 1e-8) no solid forms"
@@ -1840,7 +1890,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.7828399790000004
+        "seconds": 0.7810981089999987
       },
       "evidence": [],
       "notes": "differs: edges 20 → 13, vertices 20 → 9\nhealing off: the five faces as written (unshared edges and vertices)"
@@ -1870,7 +1920,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.5176709210000001
+        "seconds": 0.5210017510000002
       },
       "evidence": [],
       "notes": "differs: edges 20 → 13, vertices 20 → 9\nhealing off: the five faces as written (unshared edges and vertices)"
@@ -1894,12 +1944,13 @@
         "edges": 12,
         "vertices": 8,
         "warnings": [
+          "Surfaces could not be sewn into a closed solid (tried sewing tolerances up to 0.00173205 mm).",
           "No solid bodies found; geometry imported as surfaces (shell). Volume meshing is unavailable unless the surfaces form a closed shell."
         ],
         "small_features": []
       },
       "metrics": {
-        "seconds": 0.7891719840000005
+        "seconds": 0.7863421249999992
       },
       "evidence": [],
       "notes": "tolerance 1e-5 ≥ the 0.000001 mm corner offset: fully sewn open box (4 free edges)"
@@ -1923,12 +1974,13 @@
         "edges": 12,
         "vertices": 8,
         "warnings": [
+          "Surfaces could not be sewn into a closed solid (tried sewing tolerances up to 0.00173205 mm).",
           "No solid bodies found; geometry imported as surfaces (shell). Volume meshing is unavailable unless the surfaces form a closed shell."
         ],
         "small_features": []
       },
       "metrics": {
-        "seconds": 0.2636283450000001
+        "seconds": 0.5233273009999998
       },
       "evidence": [],
       "notes": "tolerance 1e-5 ≥ the 0.000001 mm corner offset: fully sewn open box (4 free edges)"
@@ -1952,6 +2004,7 @@
         "edges": 13,
         "vertices": 9,
         "warnings": [
+          "Surfaces could not be sewn into a closed solid (tried sewing tolerances up to 0.00173205 mm).",
           "No solid bodies found; geometry imported as surfaces (shell). Volume meshing is unavailable unless the surfaces form a closed shell."
         ],
         "small_features": [
@@ -1959,7 +2012,7 @@
         ]
       },
       "metrics": {
-        "seconds": 1.1112763909999994
+        "seconds": 1.379373975999999
       },
       "evidence": [],
       "notes": "the mesher heals at 1e-8 mm, below the 1e-6 mm offset: the lifted corner may stay unsewn (an extra edge and vertex)"
@@ -1983,6 +2036,7 @@
         "edges": 13,
         "vertices": 9,
         "warnings": [
+          "Surfaces could not be sewn into a closed solid (tried sewing tolerances up to 0.00173205 mm).",
           "No solid bodies found; geometry imported as surfaces (shell). Volume meshing is unavailable unless the surfaces form a closed shell."
         ],
         "small_features": [
@@ -1990,7 +2044,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.535697546
+        "seconds": 0.542819633
       },
       "evidence": [],
       "notes": "the mesher heals at 1e-8 mm, below the 1e-6 mm offset: the lifted corner may stay unsewn (an extra edge and vertex)"
@@ -2049,8 +2103,8 @@
         "oracle_failures": []
       },
       "metrics": {
-        "seconds": 0.8829025319999928,
-        "import_s": 0.7684921899999899
+        "seconds": 1.197945448999999,
+        "import_s": 1.0295408380000008
       },
       "evidence": [],
       "notes": ""
@@ -2109,8 +2163,8 @@
         "oracle_failures": []
       },
       "metrics": {
-        "seconds": 0.3407028619999999,
-        "import_s": 0.2578558730000002
+        "seconds": 0.6613776940000002,
+        "import_s": 0.5137815960000003
       },
       "evidence": [],
       "notes": ""
@@ -2169,8 +2223,8 @@
         "oracle_failures": []
       },
       "metrics": {
-        "seconds": 0.9053221860000049,
-        "import_s": 0.7755126040000032
+        "seconds": 1.1615129929999966,
+        "import_s": 1.0311006690000069
       },
       "evidence": [],
       "notes": ""
@@ -2229,8 +2283,8 @@
         "oracle_failures": []
       },
       "metrics": {
-        "seconds": 0.36848156799999926,
-        "import_s": 0.2582849810000007
+        "seconds": 0.6674105300000011,
+        "import_s": 0.5146250220000002
       },
       "evidence": [],
       "notes": ""
@@ -2241,7 +2295,7 @@
       "geometry": "F05",
       "mode": "pwa",
       "command": "tests/agentic/run.sh import_healing --grep \"corrupt F05 iges_bad_units pwa\"",
-      "status": "fail",
+      "status": "pass",
       "expected": {
         "outcome": "clean 4xx or failed job with a message",
         "never": [
@@ -2252,21 +2306,21 @@
       },
       "actual": {
         "status": "failed",
-        "error": "null function",
+        "error": "The IGES file declares an invalid length unit (units flag 99 ('BOGUS')), so the size of the model is unknown. Set the source unit to the unit its coordinates are in, or export the file again (preferably as STEP).",
         "message": "Failed",
         "log_tail": [
-          "    at Module._gmshModelOccImportShapes (http://127.0.0.1:43669/gmsh/gmsh-core.mjs:9:195503)",
-          "    at Object.importShapes (http://127.0.0.1:43669/gmsh/runtime.mjs:211:15)",
-          "null function"
+          "    at runGeometry (http://127.0.0.1:40995/src/engine/geometry.ts:702:17)",
+          "    at self.onmessage (http://127.0.0.1:40995/src/engine/worker.ts?worker_file&type=module:72:19)",
+          "The IGES file declares an invalid length unit (units flag 99 ('BOGUS')), so the size of the model is unknown. Set the source unit to the unit its coordinates are in, or export the file again (preferably as STEP)."
         ],
         "page_errors": [],
         "after": "A01 after: succeeded"
       },
       "metrics": {
-        "seconds": 1.5636649439999966
+        "seconds": 1.8237163259999998
       },
       "evidence": [],
-      "notes": "the engine crashed instead of rejecting the file: \"null function\"\nFINDINGS_LOG F-6 (bad-units IGES crashes the geometry worker)"
+      "notes": ""
     },
     {
       "id": "import_healing/import.errors/F05/iges_bad_units/server",
@@ -2274,7 +2328,7 @@
       "geometry": "F05",
       "mode": "server",
       "command": "tests/agentic/run.sh import_healing --grep \"corrupt F05 iges_bad_units server\"",
-      "status": "fail",
+      "status": "pass",
       "expected": {
         "outcome": "clean 4xx or failed job with a message",
         "never": [
@@ -2285,21 +2339,21 @@
       },
       "actual": {
         "status": "failed",
-        "error": "Worker exited with code -11",
+        "error": "ValueError: The IGES file declares an invalid length unit (units flag 99 ('BOGUS')), so the size of the model is unknown. Set the source unit to the unit its coordinates are in, or export the file again (preferably as STEP).",
         "message": "Failed",
         "log_tail": [
-          "\u001b[32;1mTotal number of loaded entities 49.",
-          "\u001b[0m",
-          "Worker exited with code -11"
+          "ValueError: The IGES file declares an invalid length unit (units flag 99 ('BOGUS')), so the size of the model is unknown. Set the source unit to the unit its coordinates are in, or export the file again (preferably as STEP).",
+          "ValueError: The IGES file declares an invalid length unit (units flag 99 ('BOGUS')), so the size of the model is unknown. Set the source unit to the unit its coordinates are in, or export the file again (preferably as STEP).",
+          "ValueError: The IGES file declares an invalid length unit (units flag 99 ('BOGUS')), so the size of the model is unknown. Set the source unit to the unit its coordinates are in, or export the file again (preferably as STEP)."
         ],
         "page_errors": [],
         "after": "A01 after: succeeded"
       },
       "metrics": {
-        "seconds": 0.7888938590000002
+        "seconds": 0.7968024350000005
       },
       "evidence": [],
-      "notes": "the engine crashed instead of rejecting the file: \"Worker exited with code -11\"\nFINDINGS_LOG F-6 (bad-units IGES crashes the geometry worker)"
+      "notes": ""
     },
     {
       "id": "import_healing/import.errors/F05/png_as_step/pwa",
@@ -2321,15 +2375,15 @@
         "error": "gmshModelOccImportShapes: Could not read file 'source.step'",
         "message": "Failed",
         "log_tail": [
-          "    at runGeometry (http://127.0.0.1:43669/src/engine/geometry.ts:591:17)",
-          "    at self.onmessage (http://127.0.0.1:43669/src/engine/worker.ts?worker_file&type=module:71:19)",
+          "    at runGeometry (http://127.0.0.1:40995/src/engine/geometry.ts:702:17)",
+          "    at self.onmessage (http://127.0.0.1:40995/src/engine/worker.ts?worker_file&type=module:72:19)",
           "gmshModelOccImportShapes: Could not read file 'source.step'"
         ],
         "page_errors": [],
         "after": "A01 after: succeeded"
       },
       "metrics": {
-        "seconds": 1.5595011809999997
+        "seconds": 1.8310213510000013
       },
       "evidence": [],
       "notes": ""
@@ -2362,7 +2416,7 @@
         "after": "A01 after: succeeded"
       },
       "metrics": {
-        "seconds": 0.8065465890000001
+        "seconds": 0.790044809
       },
       "evidence": [],
       "notes": ""
@@ -2387,15 +2441,15 @@
         "error": "gmshModelOccImportShapes: Could not read file 'source.step'",
         "message": "Failed",
         "log_tail": [
-          "    at runGeometry (http://127.0.0.1:43669/src/engine/geometry.ts:591:17)",
-          "    at self.onmessage (http://127.0.0.1:43669/src/engine/worker.ts?worker_file&type=module:71:19)",
+          "    at runGeometry (http://127.0.0.1:40995/src/engine/geometry.ts:702:17)",
+          "    at self.onmessage (http://127.0.0.1:40995/src/engine/worker.ts?worker_file&type=module:72:19)",
           "gmshModelOccImportShapes: Could not read file 'source.step'"
         ],
         "page_errors": [],
         "after": "A01 after: succeeded"
       },
       "metrics": {
-        "seconds": 1.5919906679999984
+        "seconds": 1.8459303189999992
       },
       "evidence": [],
       "notes": ""
@@ -2428,7 +2482,7 @@
         "after": "A01 after: succeeded"
       },
       "metrics": {
-        "seconds": 0.7851853830000002
+        "seconds": 1.042566749
       },
       "evidence": [],
       "notes": ""
@@ -2453,15 +2507,15 @@
         "error": "gmshModelOccImportShapes: Could not read file 'source.step'",
         "message": "Failed",
         "log_tail": [
-          "    at runGeometry (http://127.0.0.1:43669/src/engine/geometry.ts:591:17)",
-          "    at self.onmessage (http://127.0.0.1:43669/src/engine/worker.ts?worker_file&type=module:71:19)",
+          "    at runGeometry (http://127.0.0.1:40995/src/engine/geometry.ts:702:17)",
+          "    at self.onmessage (http://127.0.0.1:40995/src/engine/worker.ts?worker_file&type=module:72:19)",
           "gmshModelOccImportShapes: Could not read file 'source.step'"
         ],
         "page_errors": [],
         "after": "A01 after: succeeded"
       },
       "metrics": {
-        "seconds": 1.580961626000004
+        "seconds": 1.8399503969999995
       },
       "evidence": [],
       "notes": ""
@@ -2494,7 +2548,7 @@
         "after": "A01 after: succeeded"
       },
       "metrics": {
-        "seconds": 0.8095217659999999
+        "seconds": 0.7969284030000001
       },
       "evidence": [],
       "notes": ""
@@ -2505,7 +2559,7 @@
       "geometry": "D01",
       "mode": "pwa",
       "command": "tests/agentic/run.sh import_healing --grep \"import D01 pwa\"",
-      "status": "fail",
+      "status": "pass",
       "expected": {
         "same_as_step": {
           "bodies": 1,
@@ -2523,17 +2577,19 @@
           "message": "Geometry ready"
         },
         "topology": {
-          "bodies": 0,
+          "bodies": 1,
           "faces": 7,
           "edges": 15,
           "vertices": 10,
-          "volumes": [],
-          "area": 0,
+          "volumes": [
+            78429.20367
+          ],
+          "area": 17271.238898029485,
           "source_units": null,
           "scale_applied": 1,
           "units": "mm",
           "warnings": [
-            "No solid bodies found; geometry imported as surfaces (shell). Volume meshing is unavailable unless the surfaces form a closed shell."
+            "Surfaces were sewn into solid bodies during healing (sewing tolerance 2.0199e-05 mm)."
           ],
           "small_features": 0,
           "interfaces": [],
@@ -2542,90 +2598,20 @@
         },
         "page_errors": [],
         "counts": {
-          "bodies": 0,
+          "bodies": 1,
           "faces": 7,
           "edges": 15,
           "vertices": 10,
-          "volume": 0
+          "volume": 78429.20367325898
         },
-        "oracle_failures": [
-          {
-            "name": "topology.bodies",
-            "status": "fail",
-            "expected": 1,
-            "actual": 0,
-            "detail": ""
-          },
-          {
-            "name": "volume",
-            "status": "fail",
-            "expected": 78429.2036732,
-            "actual": 0,
-            "detail": "rel err 1 (tol 0.0001)"
-          },
-          {
-            "name": "area",
-            "status": "fail",
-            "expected": 17271.238898,
-            "actual": 0,
-            "detail": "rel err 1 (tol 0.001)"
-          },
-          {
-            "name": "centroid",
-            "status": "fail",
-            "expected": [
-              100,
-              10,
-              10
-            ],
-            "actual": null,
-            "detail": ""
-          },
-          {
-            "name": "inertia",
-            "status": "fail",
-            "expected": [
-              [
-                5271155.97873,
-                0,
-                0
-              ],
-              [
-                0,
-                269313698.379,
-                0
-              ],
-              [
-                0,
-                0,
-                269271155.979
-              ]
-            ],
-            "actual": null,
-            "detail": "topology has no inertia for every body"
-          },
-          {
-            "name": "mass[steel]",
-            "status": "fail",
-            "expected": 0.615669248835,
-            "actual": 0,
-            "detail": "density 7850.0 kg/m^3 rel err 1 (tol 0.0001)"
-          },
-          {
-            "name": "mass[aluminium]",
-            "status": "fail",
-            "expected": 0.211758849918,
-            "actual": 0,
-            "detail": "density 2700.0 kg/m^3 rel err 1 (tol 0.0001)"
-          }
-        ]
+        "oracle_failures": []
       },
       "metrics": {
-        "seconds": 0.9068454959999944,
-        "import_s": 0.7707016279999952
+        "seconds": 0.9033713250000001,
+        "import_s": 0.7683999169999879
       },
       "evidence": [],
-      "notes": "differs from the STEP import: {\"bodies\":1,\"faces\":7,\"edges\":15,\"vertices\":10,\"volume\":78429.20367320503} vs {\"bodies\":0,\"faces\":7,\"edges\":15,\"vertices\":10,\"volume\":0}\ncorpus note: 7 trimmed faces, no solid; OpenCASCADE sews it into the solid at tolerance 1e-4 mm; at 1e-6 mm or tighter (the mesher's default healing tolerance is 1e-8) no solid forms"
+      "notes": "corpus note: 7 trimmed faces, no solid; OpenCASCADE sews it into the solid at tolerance 1e-4 mm; at 1e-6 mm or tighter (the mesher's default healing tolerance is 1e-8) no solid forms"
     },
     {
       "id": "import_healing/import.iges/D01/iges/server",
@@ -2633,7 +2619,7 @@
       "geometry": "D01",
       "mode": "server",
       "command": "tests/agentic/run.sh import_healing --grep \"import D01 server\"",
-      "status": "fail",
+      "status": "pass",
       "expected": {
         "same_as_step": {
           "bodies": 1,
@@ -2651,17 +2637,19 @@
           "message": "Geometry ready"
         },
         "topology": {
-          "bodies": 0,
+          "bodies": 1,
           "faces": 7,
           "edges": 15,
           "vertices": 10,
-          "volumes": [],
-          "area": 0,
+          "volumes": [
+            78429.20367
+          ],
+          "area": 17271.23889802949,
           "source_units": null,
           "scale_applied": 1,
           "units": "mm",
           "warnings": [
-            "No solid bodies found; geometry imported as surfaces (shell). Volume meshing is unavailable unless the surfaces form a closed shell."
+            "Surfaces were sewn into solid bodies during healing (sewing tolerance 2.0199e-05 mm)."
           ],
           "small_features": 0,
           "interfaces": [],
@@ -2670,90 +2658,20 @@
         },
         "page_errors": [],
         "counts": {
-          "bodies": 0,
+          "bodies": 1,
           "faces": 7,
           "edges": 15,
           "vertices": 10,
-          "volume": 0
+          "volume": 78429.20367325898
         },
-        "oracle_failures": [
-          {
-            "name": "topology.bodies",
-            "status": "fail",
-            "expected": 1,
-            "actual": 0,
-            "detail": ""
-          },
-          {
-            "name": "volume",
-            "status": "fail",
-            "expected": 78429.2036732,
-            "actual": 0,
-            "detail": "rel err 1 (tol 0.0001)"
-          },
-          {
-            "name": "area",
-            "status": "fail",
-            "expected": 17271.238898,
-            "actual": 0,
-            "detail": "rel err 1 (tol 0.001)"
-          },
-          {
-            "name": "centroid",
-            "status": "fail",
-            "expected": [
-              100,
-              10,
-              10
-            ],
-            "actual": null,
-            "detail": ""
-          },
-          {
-            "name": "inertia",
-            "status": "fail",
-            "expected": [
-              [
-                5271155.97873,
-                0,
-                0
-              ],
-              [
-                0,
-                269313698.379,
-                0
-              ],
-              [
-                0,
-                0,
-                269271155.979
-              ]
-            ],
-            "actual": null,
-            "detail": "topology has no inertia for every body"
-          },
-          {
-            "name": "mass[steel]",
-            "status": "fail",
-            "expected": 0.615669248835,
-            "actual": 0,
-            "detail": "density 7850.0 kg/m^3 rel err 1 (tol 0.0001)"
-          },
-          {
-            "name": "mass[aluminium]",
-            "status": "fail",
-            "expected": 0.211758849918,
-            "actual": 0,
-            "detail": "density 2700.0 kg/m^3 rel err 1 (tol 0.0001)"
-          }
-        ]
+        "oracle_failures": []
       },
       "metrics": {
-        "seconds": 0.5914364299999979,
-        "import_s": 0.5103865259999985
+        "seconds": 0.6224575330000007,
+        "import_s": 0.5120264480000005
       },
       "evidence": [],
-      "notes": "differs from the STEP import: {\"bodies\":1,\"faces\":7,\"edges\":15,\"vertices\":10,\"volume\":78429.20367320503} vs {\"bodies\":0,\"faces\":7,\"edges\":15,\"vertices\":10,\"volume\":0}\ncorpus note: 7 trimmed faces, no solid; OpenCASCADE sews it into the solid at tolerance 1e-4 mm; at 1e-6 mm or tighter (the mesher's default healing tolerance is 1e-8) no solid forms"
+      "notes": "corpus note: 7 trimmed faces, no solid; OpenCASCADE sews it into the solid at tolerance 1e-4 mm; at 1e-6 mm or tighter (the mesher's default healing tolerance is 1e-8) no solid forms"
     },
     {
       "id": "import_healing/import.ns_tags/D01/pwa",
@@ -2844,8 +2762,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.106384552000003,
-        "import_s": 1.0392210150000027
+        "seconds": 1.3705270900000033,
+        "import_s": 1.304145018000003
       },
       "evidence": [],
       "notes": ""
@@ -2887,8 +2805,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.2765982069999999,
-        "import_s": 0.2622151590000001
+        "seconds": 0.5449059800000001,
+        "import_s": 0.5228483870000001
       },
       "evidence": [],
       "notes": ""
@@ -2930,8 +2848,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7847021380000079,
-        "import_s": 0.7710288989999972
+        "seconds": 1.0497309700000041,
+        "import_s": 1.0281358229999968
       },
       "evidence": [],
       "notes": ""
@@ -2973,8 +2891,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.2637976530000001,
-        "import_s": 0.25679730900000003
+        "seconds": 0.5284427929999997,
+        "import_s": 0.517602641
       },
       "evidence": [],
       "notes": ""
@@ -2985,25 +2903,44 @@
       "geometry": "A03",
       "mode": "pwa",
       "command": "tests/agentic/run.sh import_healing --grep \"import A03 pwa\"",
-      "status": "fail",
+      "status": "pass",
       "expected": {
         "job": "succeeded"
       },
       "actual": {
         "job": {
-          "status": "failed",
-          "error": "gmshModelMeshGenerate: Impossible to mesh periodic surface 1",
-          "message": "Failed"
+          "status": "succeeded",
+          "error": null,
+          "message": "Geometry ready"
         },
-        "topology": null,
+        "topology": {
+          "bodies": 1,
+          "faces": 1,
+          "edges": 3,
+          "vertices": 2,
+          "volumes": [
+            523598.7756
+          ],
+          "area": 31415.926535897936,
+          "source_units": "mm",
+          "scale_applied": 1,
+          "units": "mm",
+          "warnings": [
+            "Healing left body 1 unhealed: it would remove the degenerated (pole) edges of periodic faces (spheres, cones, ...), which then cannot be meshed."
+          ],
+          "small_features": 2,
+          "interfaces": [],
+          "gaps": [],
+          "operations": []
+        },
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.2820448000000033,
-        "import_s": 1.278085733999993
+        "seconds": 1.0432407149999927,
+        "import_s": 1.0248602780000073
       },
       "evidence": [],
-      "notes": "import failed: gmshModelMeshGenerate: Impossible to mesh periodic surface 1"
+      "notes": ""
     },
     {
       "id": "import_healing/import.step/A03/server",
@@ -3011,25 +2948,44 @@
       "geometry": "A03",
       "mode": "server",
       "command": "tests/agentic/run.sh import_healing --grep \"import A03 server\"",
-      "status": "fail",
+      "status": "pass",
       "expected": {
         "job": "succeeded"
       },
       "actual": {
         "job": {
-          "status": "failed",
-          "error": "Exception: Impossible to mesh periodic surface 1",
-          "message": "Failed"
+          "status": "succeeded",
+          "error": null,
+          "message": "Geometry ready"
         },
-        "topology": null,
+        "topology": {
+          "bodies": 1,
+          "faces": 1,
+          "edges": 3,
+          "vertices": 2,
+          "volumes": [
+            523598.7756
+          ],
+          "area": 31415.926535897936,
+          "source_units": "mm",
+          "scale_applied": 1,
+          "units": "mm",
+          "warnings": [
+            "Healing left body 1 unhealed: it would remove the degenerated (pole) edges of periodic faces (spheres, cones, ...), which then cannot be meshed."
+          ],
+          "small_features": 2,
+          "interfaces": [],
+          "gaps": [],
+          "operations": []
+        },
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.01751642,
-        "import_s": 1.0148852099999999
+        "seconds": 0.523141415,
+        "import_s": 0.5128735770000002
       },
       "evidence": [],
-      "notes": "import failed: Exception: Impossible to mesh periodic surface 1"
+      "notes": ""
     },
     {
       "id": "import_healing/import.step/A04/pwa",
@@ -3068,8 +3024,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.2989002250000048,
-        "import_s": 1.2738261610000046
+        "seconds": 1.316069346000004,
+        "import_s": 1.2818246639999997
       },
       "evidence": [],
       "notes": ""
@@ -3111,8 +3067,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5235097119999996,
-        "import_s": 0.5130320410000004
+        "seconds": 0.7763170909999999,
+        "import_s": 0.7650096169999997
       },
       "evidence": [],
       "notes": ""
@@ -3154,8 +3110,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.3239320049999952,
-        "import_s": 1.2812217360000069
+        "seconds": 1.8498001449999866,
+        "import_s": 1.7858107339999987
       },
       "evidence": [],
       "notes": ""
@@ -3197,8 +3153,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7850277179999994,
-        "import_s": 0.7722833660000006
+        "seconds": 1.031132085,
+        "import_s": 1.0189950600000002
       },
       "evidence": [],
       "notes": ""
@@ -3240,8 +3196,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.0418572229999992,
-        "import_s": 1.0281931540000078
+        "seconds": 1.0501628839999904,
+        "import_s": 1.0259653340000077
       },
       "evidence": [],
       "notes": ""
@@ -3283,8 +3239,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5206301210000002,
-        "import_s": 0.5112169139999996
+        "seconds": 0.521379656,
+        "import_s": 0.512683102
       },
       "evidence": [],
       "notes": ""
@@ -3326,8 +3282,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.2945086489999957,
-        "import_s": 1.274961664000002
+        "seconds": 1.5676378419999966,
+        "import_s": 1.530587903000007
       },
       "evidence": [],
       "notes": ""
@@ -3369,8 +3325,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.520049067,
-        "import_s": 0.5107982419999998
+        "seconds": 0.5244187970000003,
+        "import_s": 0.5145026919999991
       },
       "evidence": [],
       "notes": ""
@@ -3412,8 +3368,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.3238477329999878,
-        "import_s": 1.2921086270000086
+        "seconds": 1.837454562999992,
+        "import_s": 1.8058523100000021
       },
       "evidence": [],
       "notes": ""
@@ -3455,8 +3411,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5178673749999998,
-        "import_s": 0.5106015200000001
+        "seconds": 0.777806466,
+        "import_s": 0.7662405259999996
       },
       "evidence": [],
       "notes": ""
@@ -3498,8 +3454,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 2.113961652999991,
-        "import_s": 2.0419442039999995
+        "seconds": 2.6590690460000044,
+        "import_s": 2.5609348440000033
       },
       "evidence": [],
       "notes": ""
@@ -3541,8 +3497,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7761079159999991,
-        "import_s": 0.7623140899999998
+        "seconds": 1.289954495,
+        "import_s": 1.2760254190000013
       },
       "evidence": [],
       "notes": ""
@@ -3584,8 +3540,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.575224715999997,
-        "import_s": 1.5426234110000077
+        "seconds": 1.8551134080000047,
+        "import_s": 1.795161798000001
       },
       "evidence": [],
       "notes": ""
@@ -3627,8 +3583,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5176543190000011,
-        "import_s": 0.5094468759999999
+        "seconds": 0.7766598450000002,
+        "import_s": 0.7662096720000009
       },
       "evidence": [],
       "notes": ""
@@ -3670,8 +3626,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 2.905693492999999,
-        "import_s": 2.8157549660000076
+        "seconds": 3.717123233000006,
+        "import_s": 3.5851404810000096
       },
       "evidence": [],
       "notes": ""
@@ -3713,8 +3669,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.0322698610000007,
-        "import_s": 1.0179949050000014
+        "seconds": 1.2857605130000012,
+        "import_s": 1.271707462999999
       },
       "evidence": [],
       "notes": ""
@@ -3765,8 +3721,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.597420935999995,
-        "import_s": 1.5716319719999883
+        "seconds": 1.8289524659999878,
+        "import_s": 1.796075754000005
       },
       "evidence": [],
       "notes": ""
@@ -3817,8 +3773,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5206625420000001,
-        "import_s": 0.511345389
+        "seconds": 0.5270636759999998,
+        "import_s": 0.5157693600000003
       },
       "evidence": [],
       "notes": ""
@@ -3870,8 +3826,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.0574627499999916,
-        "import_s": 1.0257858549999945
+        "seconds": 1.3237940430000017,
+        "import_s": 1.2815500239999964
       },
       "evidence": [],
       "notes": ""
@@ -3923,8 +3879,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5181101760000001,
-        "import_s": 0.5104651650000014
+        "seconds": 0.5253236510000006,
+        "import_s": 0.5148022430000001
       },
       "evidence": [],
       "notes": ""
@@ -3970,8 +3926,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.057252336999998,
-        "import_s": 1.0282194279999968
+        "seconds": 1.309852733000007,
+        "import_s": 1.2795276850000081
       },
       "evidence": [],
       "notes": ""
@@ -4017,8 +3973,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.521042660000001,
-        "import_s": 0.5129844990000001
+        "seconds": 0.522863444999999,
+        "import_s": 0.5133003270000008
       },
       "evidence": [],
       "notes": ""
@@ -4077,8 +4033,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.0505874710000063,
-        "import_s": 1.0281279700000014
+        "seconds": 1.0603836810000067,
+        "import_s": 1.0277703629999888
       },
       "evidence": [],
       "notes": ""
@@ -4137,8 +4093,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.517521639999999,
-        "import_s": 0.5101940650000015
+        "seconds": 0.5253821510000016,
+        "import_s": 0.5135226489999987
       },
       "evidence": [],
       "notes": ""
@@ -4184,8 +4140,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.0524157870000053,
-        "import_s": 1.0266742760000052
+        "seconds": 1.3249334910000035,
+        "import_s": 1.2773025819999893
       },
       "evidence": [],
       "notes": ""
@@ -4231,8 +4187,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5191133600000012,
-        "import_s": 0.5121259810000011
+        "seconds": 0.5260471330000001,
+        "import_s": 0.5151605660000023
       },
       "evidence": [],
       "notes": ""
@@ -4274,8 +4230,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7847629910000106,
-        "import_s": 0.7661964130000124
+        "seconds": 0.7998888230000012,
+        "import_s": 0.7758363130000071
       },
       "evidence": [],
       "notes": ""
@@ -4317,8 +4273,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.516539291000001,
-        "import_s": 0.509610686
+        "seconds": 0.5226048029999983,
+        "import_s": 0.5124268589999993
       },
       "evidence": [],
       "notes": ""
@@ -4348,7 +4304,7 @@
             1048772.096
           ],
           "area": 61935.359999999986,
-          "source_units": "mm",
+          "source_units": "in",
           "scale_applied": 1,
           "units": "mm",
           "warnings": [],
@@ -4360,8 +4316,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.033180389999994,
-        "import_s": 1.0165854779999937
+        "seconds": 1.3053153709999896,
+        "import_s": 1.281571796999997
       },
       "evidence": [],
       "notes": ""
@@ -4391,7 +4347,7 @@
             1048772.096
           ],
           "area": 61935.359999999986,
-          "source_units": "mm",
+          "source_units": "in",
           "scale_applied": 1,
           "units": "mm",
           "warnings": [],
@@ -4403,8 +4359,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5200277470000001,
-        "import_s": 0.5115247600000002
+        "seconds": 0.521045259999999,
+        "import_s": 0.5120401689999998
       },
       "evidence": [],
       "notes": ""
@@ -4446,8 +4402,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.0413924259999912,
-        "import_s": 1.0244356709999993
+        "seconds": 1.3091916329999949,
+        "import_s": 1.286156508
       },
       "evidence": [],
       "notes": ""
@@ -4489,8 +4445,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5204248129999978,
-        "import_s": 0.5119318500000009
+        "seconds": 0.5224444309999999,
+        "import_s": 0.5128699129999986
       },
       "evidence": [],
       "notes": ""
@@ -4522,6 +4478,7 @@
           "scale_applied": 1,
           "units": "mm",
           "warnings": [
+            "Surfaces could not be sewn into a closed solid (tried sewing tolerances up to 0.00173205 mm).",
             "No solid bodies found; geometry imported as surfaces (shell). Volume meshing is unavailable unless the surfaces form a closed shell."
           ],
           "small_features": 1,
@@ -4532,8 +4489,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.0448145340000046,
-        "import_s": 1.0268240739999892
+        "seconds": 1.0569012400000064,
+        "import_s": 1.0266636149999977
       },
       "evidence": [],
       "notes": ""
@@ -4565,6 +4522,7 @@
           "scale_applied": 1,
           "units": "mm",
           "warnings": [
+            "Surfaces could not be sewn into a closed solid (tried sewing tolerances up to 0.00173205 mm).",
             "No solid bodies found; geometry imported as surfaces (shell). Volume meshing is unavailable unless the surfaces form a closed shell."
           ],
           "small_features": 1,
@@ -4575,8 +4533,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5215325520000043,
-        "import_s": 0.5122308330000014
+        "seconds": 0.5215110180000011,
+        "import_s": 0.512663819999998
       },
       "evidence": [],
       "notes": ""
@@ -4619,8 +4577,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.8414398219999857,
-        "import_s": 1.8018819829999992
+        "seconds": 1.8989205490000023,
+        "import_s": 1.8419408229999972
       },
       "evidence": [],
       "notes": ""
@@ -4663,8 +4621,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7739760659999956,
-        "import_s": 0.7646629580000008
+        "seconds": 0.778134782000001,
+        "import_s": 0.7666448830000009
       },
       "evidence": [],
       "notes": ""
@@ -4708,8 +4666,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7933117740000016,
-        "import_s": 0.7722158380000037
+        "seconds": 1.0532180490000027,
+        "import_s": 1.0251938680000021
       },
       "evidence": [],
       "notes": ""
@@ -4753,8 +4711,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5213489790000021,
-        "import_s": 0.5119431079999995
+        "seconds": 0.7751449470000007,
+        "import_s": 0.7651613480000015
       },
       "evidence": [],
       "notes": ""
@@ -4797,8 +4755,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.0545754400000005,
-        "import_s": 1.0258313310000085
+        "seconds": 1.3154595240000053,
+        "import_s": 1.279592214999997
       },
       "evidence": [],
       "notes": ""
@@ -4841,8 +4799,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5212395060000053,
-        "import_s": 0.5117227700000003
+        "seconds": 0.5215894859999971,
+        "import_s": 0.511931099999998
       },
       "evidence": [],
       "notes": ""
@@ -4885,8 +4843,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7899605359999987,
-        "import_s": 0.7682654689999908
+        "seconds": 1.0675705719999968,
+        "import_s": 1.0435687329999928
       },
       "evidence": [],
       "notes": ""
@@ -4929,8 +4887,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5260192779999998,
-        "import_s": 0.515671027999997
+        "seconds": 0.5235924459999988,
+        "import_s": 0.513471622000001
       },
       "evidence": [],
       "notes": ""
@@ -4972,8 +4930,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7944474860000046,
-        "import_s": 0.7769953569999926
+        "seconds": 1.0550945489999868,
+        "import_s": 1.0313233270000055
       },
       "evidence": [],
       "notes": ""
@@ -5015,8 +4973,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5214225159999987,
-        "import_s": 0.5131234149999946
+        "seconds": 0.5202280269999974,
+        "import_s": 0.5118806409999997
       },
       "evidence": [],
       "notes": ""
@@ -5050,7 +5008,9 @@
           "source_units": "mm",
           "scale_applied": 1,
           "units": "mm",
-          "warnings": [],
+          "warnings": [
+            "Line contact (non-manifold edge): bodies 1 and 2 touch only along an edge (50 long). No contact face: a conformal mesh shares the edge's nodes, a tie or contact between them transfers no load there."
+          ],
           "small_features": 0,
           "interfaces": [],
           "gaps": [],
@@ -5059,8 +5019,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7892677900000126,
-        "import_s": 0.7683814229999844
+        "seconds": 1.0604804069999956,
+        "import_s": 1.0313016179999976
       },
       "evidence": [],
       "notes": ""
@@ -5094,7 +5054,9 @@
           "source_units": "mm",
           "scale_applied": 1,
           "units": "mm",
-          "warnings": [],
+          "warnings": [
+            "Line contact (non-manifold edge): bodies 1 and 2 touch only along an edge (50 long). No contact face: a conformal mesh shares the edge's nodes, a tie or contact between them transfers no load there."
+          ],
           "small_features": 0,
           "interfaces": [],
           "gaps": [],
@@ -5103,8 +5065,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5230619719999958,
-        "import_s": 0.5134572719999997
+        "seconds": 0.5215726910000013,
+        "import_s": 0.5121292889999968
       },
       "evidence": [],
       "notes": ""
@@ -5146,8 +5108,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 39.111266933,
-        "import_s": 37.28715149300001
+        "seconds": 54.53900399300001,
+        "import_s": 51.86465019100001
       },
       "evidence": [],
       "notes": ""
@@ -5189,8 +5151,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 19.889916602999996,
-        "import_s": 19.712494827000004
+        "seconds": 23.193897021999998,
+        "import_s": 23.025821708000002
       },
       "evidence": [],
       "notes": ""
@@ -5232,8 +5194,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.0348503809999965,
-        "import_s": 1.0204891599999975
+        "seconds": 0.7888185229999944,
+        "import_s": 0.7710512720000116
       },
       "evidence": [],
       "notes": ""
@@ -5275,8 +5237,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.519754359999999,
-        "import_s": 0.5113895980000016
+        "seconds": 0.5207357849999972,
+        "import_s": 0.5124461350000056
       },
       "evidence": [],
       "notes": ""
@@ -5287,7 +5249,7 @@
       "geometry": "D01",
       "mode": "pwa",
       "command": "tests/agentic/run.sh import_healing --grep \"import D01 pwa\"",
-      "status": "fail",
+      "status": "pass",
       "expected": {
         "vs_truth": {
           "bodies": 1,
@@ -5307,13 +5269,13 @@
         },
         "topology": {
           "bodies": 1,
-          "faces": 18,
-          "edges": 44,
-          "vertices": 29,
+          "faces": 24,
+          "edges": 59,
+          "vertices": 35,
           "volumes": [
-            0
+            78430.14972
           ],
-          "area": 0,
+          "area": 17271.272079928534,
           "source_units": null,
           "scale_applied": 1,
           "units": "mm",
@@ -5326,29 +5288,14 @@
           "operations": []
         },
         "page_errors": [],
-        "oracle": [
-          {
-            "name": "volume",
-            "status": "fail",
-            "expected": 78429.2036732,
-            "actual": 0,
-            "detail": "rel err 1 (tol 0.005)"
-          },
-          {
-            "name": "area",
-            "status": "fail",
-            "expected": 17271.238898,
-            "actual": 0,
-            "detail": "rel err 1 (tol 0.005)"
-          }
-        ]
+        "oracle": []
       },
       "metrics": {
-        "seconds": 13.633616140999992,
-        "import_s": 13.046692391999997
+        "seconds": 1.6389360200000083,
+        "import_s": 1.4454034390000015
       },
       "evidence": [],
-      "notes": "STL graded on body count and volume within 0.005: volume expected 78429.2036732 got 0; area expected 17271.238898 got 0"
+      "notes": ""
     },
     {
       "id": "import_healing/import.stl/D01/stl/server",
@@ -5356,7 +5303,7 @@
       "geometry": "D01",
       "mode": "server",
       "command": "tests/agentic/run.sh import_healing --grep \"import D01 server\"",
-      "status": "fail",
+      "status": "pass",
       "expected": {
         "vs_truth": {
           "bodies": 1,
@@ -5376,13 +5323,13 @@
         },
         "topology": {
           "bodies": 1,
-          "faces": 32,
-          "edges": 76,
-          "vertices": 46,
+          "faces": 24,
+          "edges": 59,
+          "vertices": 35,
           "volumes": [
-            0
+            78430.14972
           ],
-          "area": 0,
+          "area": 17271.272079928534,
           "source_units": null,
           "scale_applied": 1,
           "units": "mm",
@@ -5395,29 +5342,14 @@
           "operations": []
         },
         "page_errors": [],
-        "oracle": [
-          {
-            "name": "volume",
-            "status": "fail",
-            "expected": 78429.2036732,
-            "actual": 0,
-            "detail": "rel err 1 (tol 0.005)"
-          },
-          {
-            "name": "area",
-            "status": "fail",
-            "expected": 17271.238898,
-            "actual": 0,
-            "detail": "rel err 1 (tol 0.005)"
-          }
-        ]
+        "oracle": []
       },
       "metrics": {
-        "seconds": 12.573071741,
-        "import_s": 12.435396401999999
+        "seconds": 1.6496942729999973,
+        "import_s": 1.536330038
       },
       "evidence": [],
-      "notes": "STL graded on body count and volume within 0.005: volume expected 78429.2036732 got 0; area expected 17271.238898 got 0"
+      "notes": ""
     },
     {
       "id": "import_healing/import.stl/D05/leaky/pwa",
@@ -5425,7 +5357,7 @@
       "geometry": "D05",
       "mode": "pwa",
       "command": "tests/agentic/run.sh import_healing --grep \"corrupt D05 leaky pwa\"",
-      "status": "fail",
+      "status": "pass",
       "expected": "clean warning or error (not closed), never a hang or a 500",
       "actual": {
         "job": {
@@ -5434,18 +5366,17 @@
           "message": "Geometry ready"
         },
         "report": {
-          "bodies": 1,
-          "faces": 1,
-          "edges": 1,
-          "vertices": 1,
-          "volumes": [
-            0
-          ],
+          "bodies": 0,
+          "faces": 17,
+          "edges": 41,
+          "vertices": 25,
+          "volumes": [],
           "area": 0,
           "source_units": null,
           "scale_applied": 1,
           "units": "mm",
           "warnings": [
+            "Surface mesh is not closed (3 free edges (holes)): no volume was created, so the part has no volume, mass or solid mesh. The surface can still be displayed and surface-meshed; close the holes in the source to get a solid.",
             "STL files carry no length unit; numbers were read as millimetres."
           ],
           "small_features": 0,
@@ -5456,11 +5387,11 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 7.458332721999999,
-        "import_s": 7.200336173999997
+        "seconds": 1.4947894409999989,
+        "import_s": 1.4340937649999996
       },
       "evidence": [],
-      "notes": "imported without any warning that the surface is not closed"
+      "notes": ""
     },
     {
       "id": "import_healing/import.stl/D05/leaky/server",
@@ -5468,23 +5399,41 @@
       "geometry": "D05",
       "mode": "server",
       "command": "tests/agentic/run.sh import_healing --grep \"corrupt D05 leaky server\"",
-      "status": "timeout",
+      "status": "pass",
       "expected": "clean warning or error (not closed), never a hang or a 500",
       "actual": {
         "job": {
-          "status": "timeout",
-          "error": "budget of 30000 ms exceeded; cancelled (backend status cancelled)",
-          "message": "Cancelled"
+          "status": "succeeded",
+          "error": null,
+          "message": "Geometry ready"
         },
-        "report": null,
+        "report": {
+          "bodies": 0,
+          "faces": 17,
+          "edges": 41,
+          "vertices": 25,
+          "volumes": [],
+          "area": 0,
+          "source_units": null,
+          "scale_applied": 1,
+          "units": "mm",
+          "warnings": [
+            "Surface mesh is not closed (3 free edges (holes)): no volume was created, so the part has no volume, mass or solid mesh. The surface can still be displayed and surface-meshed; close the holes in the source to get a solid.",
+            "STL files carry no length unit; numbers were read as millimetres."
+          ],
+          "small_features": 0,
+          "interfaces": [],
+          "gaps": [],
+          "operations": []
+        },
         "page_errors": []
       },
       "metrics": {
-        "seconds": 30.027442726,
-        "import_s": 30.023897631000004
+        "seconds": 1.29771245,
+        "import_s": 1.2832228249999997
       },
       "evidence": [],
-      "notes": "a 19019-triangle STL with one missing triangle ran past the 30000 ms budget (cancelled: cancelled)"
+      "notes": ""
     },
     {
       "id": "import_healing/import.stl/D05/pwa",
@@ -5504,13 +5453,13 @@
         },
         "topology": {
           "bodies": 1,
-          "faces": 2,
-          "edges": 1,
-          "vertices": 1,
+          "faces": 8,
+          "edges": 12,
+          "vertices": 6,
           "volumes": [
-            0
+            267926.5203
           ],
-          "area": 0,
+          "area": 20099.713683478767,
           "source_units": null,
           "scale_applied": 1,
           "units": "mm",
@@ -5525,8 +5474,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 4.5474831459999985,
-        "import_s": 4.4057564790000034
+        "seconds": 1.4590100850000016,
+        "import_s": 1.40706863899999
       },
       "evidence": [],
       "notes": ""
@@ -5549,13 +5498,13 @@
         },
         "topology": {
           "bodies": 1,
-          "faces": 2,
-          "edges": 1,
-          "vertices": 1,
+          "faces": 8,
+          "edges": 12,
+          "vertices": 6,
           "volumes": [
-            0
+            267926.5203
           ],
-          "area": 0,
+          "area": 20099.713683478767,
           "source_units": null,
           "scale_applied": 1,
           "units": "mm",
@@ -5570,8 +5519,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 3.067330157999997,
-        "import_s": 3.0418167389999944
+        "seconds": 1.540529698000002,
+        "import_s": 1.5308391119999978
       },
       "evidence": [],
       "notes": ""
@@ -5632,7 +5581,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.0000350730000063777,
+        "seconds": 0.000052060000001802106,
         "faces": 6,
         "bodies": 1
       },
@@ -5695,7 +5644,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00006348899999989044,
+        "seconds": 0.00007342299999982061,
         "faces": 6,
         "bodies": 1
       },
@@ -5758,7 +5707,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000028734999999869616,
+        "seconds": 0.00002616199999465607,
         "faces": 3,
         "bodies": 1
       },
@@ -5821,7 +5770,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000031398999999964874,
+        "seconds": 0.00003459800000018731,
         "faces": 3,
         "bodies": 1
       },
@@ -5834,12 +5783,62 @@
       "geometry": "A03",
       "mode": "pwa",
       "command": "tests/agentic/run.sh import_healing --grep \"import A03 pwa\"",
-      "status": "fail",
-      "expected": "see manifest truth for A03",
-      "actual": null,
-      "metrics": {},
+      "status": "pass",
+      "expected": {
+        "centroid": [
+          0,
+          0,
+          0
+        ],
+        "inertia": [
+          [
+            523598775.598,
+            0,
+            0
+          ],
+          [
+            0,
+            523598775.598,
+            0
+          ],
+          [
+            0,
+            0,
+            523598775.598
+          ]
+        ]
+      },
+      "actual": {
+        "centroid": [
+          1.2487427454079107e-16,
+          -2.056300427162123e-15,
+          0
+        ],
+        "inertia": [
+          [
+            523598775.59829885,
+            1.8071715365969588e-8,
+            3.897996803382745e-24
+          ],
+          [
+            1.8071715365969588e-8,
+            523598775.5982989,
+            0
+          ],
+          [
+            3.897996803382745e-24,
+            0,
+            523598775.5982989
+          ]
+        ]
+      },
+      "metrics": {
+        "seconds": 0.000030360999997355976,
+        "faces": 1,
+        "bodies": 1
+      },
       "evidence": [],
-      "notes": "blocked_by: import.step step: failed gmshModelMeshGenerate: Impossible to mesh periodic surface 1"
+      "notes": ""
     },
     {
       "id": "import_healing/inertia/A03/server",
@@ -5847,12 +5846,62 @@
       "geometry": "A03",
       "mode": "server",
       "command": "tests/agentic/run.sh import_healing --grep \"import A03 server\"",
-      "status": "fail",
-      "expected": "see manifest truth for A03",
-      "actual": null,
-      "metrics": {},
+      "status": "pass",
+      "expected": {
+        "centroid": [
+          0,
+          0,
+          0
+        ],
+        "inertia": [
+          [
+            523598775.598,
+            0,
+            0
+          ],
+          [
+            0,
+            523598775.598,
+            0
+          ],
+          [
+            0,
+            0,
+            523598775.598
+          ]
+        ]
+      },
+      "actual": {
+        "centroid": [
+          -2.2014009669262615e-16,
+          -1.8387243999615466e-15,
+          0
+        ],
+        "inertia": [
+          [
+            523598775.5982989,
+            2.2681142713723188e-8,
+            3.248330669485621e-24
+          ],
+          [
+            2.2681142713723188e-8,
+            523598775.5982989,
+            -1.6241653347428105e-25
+          ],
+          [
+            3.248330669485621e-24,
+            -1.6241653347428105e-25,
+            523598775.598299
+          ]
+        ]
+      },
+      "metrics": {
+        "seconds": 0.00003530300000056741,
+        "faces": 1,
+        "bodies": 1
+      },
       "evidence": [],
-      "notes": "blocked_by: import.step step: failed Exception: Impossible to mesh periodic surface 1"
+      "notes": ""
     },
     {
       "id": "import_healing/inertia/A04/pwa",
@@ -5910,7 +5959,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00002686300000641495,
+        "seconds": 0.00003011500000138767,
         "faces": 4,
         "bodies": 1
       },
@@ -5973,7 +6022,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000034486000000470084,
+        "seconds": 0.000033725999999660416,
         "faces": 4,
         "bodies": 1
       },
@@ -6036,7 +6085,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000031889999998384154,
+        "seconds": 0.000028537999998661688,
         "faces": 1,
         "bodies": 1
       },
@@ -6099,7 +6148,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00012925499999983005,
+        "seconds": 0.00003243399999973917,
         "faces": 1,
         "bodies": 1
       },
@@ -6162,7 +6211,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000023480999996536412,
+        "seconds": 0.00003681700000015553,
         "faces": 6,
         "bodies": 1
       },
@@ -6225,7 +6274,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000028667999999925086,
+        "seconds": 0.000025201999999808324,
         "faces": 6,
         "bodies": 1
       },
@@ -6288,7 +6337,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000028193000005558135,
+        "seconds": 0.000027644000001600945,
         "faces": 11,
         "bodies": 1
       },
@@ -6351,7 +6400,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000025419999999940048,
+        "seconds": 0.00002314699999988079,
         "faces": 11,
         "bodies": 1
       },
@@ -6414,7 +6463,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00004576499998802319,
+        "seconds": 0.000032865999994101005,
         "faces": 11,
         "bodies": 1
       },
@@ -6477,7 +6526,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000021171000000322236,
+        "seconds": 0.00003389099999913014,
         "faces": 11,
         "bodies": 1
       },
@@ -6540,7 +6589,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000023474000001442618,
+        "seconds": 0.00002913599999737926,
         "faces": 10,
         "bodies": 1
       },
@@ -6603,7 +6652,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00002650499999981548,
+        "seconds": 0.000026158000000577886,
         "faces": 10,
         "bodies": 1
       },
@@ -6666,7 +6715,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003130000000237487,
+        "seconds": 0.00003295300000172574,
         "faces": 13,
         "bodies": 1
       },
@@ -6729,7 +6778,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000026225999999951454,
+        "seconds": 0.000024790999999822815,
         "faces": 13,
         "bodies": 1
       },
@@ -6792,7 +6841,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003271700000914279,
+        "seconds": 0.00003081600001314655,
         "faces": 31,
         "bodies": 1
       },
@@ -6855,7 +6904,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00001986899999974412,
+        "seconds": 0.0000311230000006617,
         "faces": 31,
         "bodies": 1
       },
@@ -6918,7 +6967,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00002992400000221096,
+        "seconds": 0.00003391899999405723,
         "faces": 11,
         "bodies": 2
       },
@@ -6981,7 +7030,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000019015000001672887,
+        "seconds": 0.00003076099999998405,
         "faces": 11,
         "bodies": 2
       },
@@ -7044,7 +7093,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00002661699999589473,
+        "seconds": 0.00003335299999162089,
         "faces": 16,
         "bodies": 3
       },
@@ -7107,7 +7156,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00002283800000077463,
+        "seconds": 0.00002599700000064331,
         "faces": 16,
         "bodies": 3
       },
@@ -7170,7 +7219,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000036764999997103586,
+        "seconds": 0.000029360000000451692,
         "faces": 18,
         "bodies": 3
       },
@@ -7233,7 +7282,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000023484999999709545,
+        "seconds": 0.00003606999999828986,
         "faces": 18,
         "bodies": 3
       },
@@ -7296,7 +7345,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00002899200000683777,
+        "seconds": 0.00003113000000303146,
         "faces": 18,
         "bodies": 3
       },
@@ -7359,7 +7408,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000020462000000406987,
+        "seconds": 0.00002894699999887962,
         "faces": 18,
         "bodies": 3
       },
@@ -7422,7 +7471,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003630400000838563,
+        "seconds": 0.000040351999996346424,
         "faces": 16,
         "bodies": 3
       },
@@ -7485,7 +7534,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000021975999999995112,
+        "seconds": 0.000026364000001194656,
         "faces": 16,
         "bodies": 3
       },
@@ -7548,7 +7597,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000039913000000524336,
+        "seconds": 0.00003061000000161585,
         "faces": 7,
         "bodies": 1
       },
@@ -7611,7 +7660,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00001984699999957229,
+        "seconds": 0.0003870169999972859,
         "faces": 7,
         "bodies": 1
       },
@@ -7674,7 +7723,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00002464699999836739,
+        "seconds": 0.00003511399999842979,
         "faces": 6,
         "bodies": 1
       },
@@ -7737,7 +7786,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000024890000000596047,
+        "seconds": 0.00002693400000134716,
         "faces": 6,
         "bodies": 1
       },
@@ -7800,7 +7849,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003097999999590684,
+        "seconds": 0.000033259000003454276,
         "faces": 6,
         "bodies": 1
       },
@@ -7863,7 +7912,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003137900000001537,
+        "seconds": 0.0000256859999972221,
         "faces": 6,
         "bodies": 1
       },
@@ -7926,7 +7975,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000029645000002346933,
+        "seconds": 0.000053735000008600765,
         "faces": 16,
         "bodies": 2
       },
@@ -7989,7 +8038,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000026907000006758606,
+        "seconds": 0.00002778000000034808,
         "faces": 16,
         "bodies": 2
       },
@@ -8052,7 +8101,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000029129999995348045,
+        "seconds": 0.00003273099999933038,
         "faces": 15,
         "bodies": 3
       },
@@ -8115,7 +8164,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003077099999791244,
+        "seconds": 0.00006679200000144191,
         "faces": 15,
         "bodies": 3
       },
@@ -8178,7 +8227,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000023058000006130897,
+        "seconds": 0.00003491400000348222,
         "faces": 14,
         "bodies": 2
       },
@@ -8241,7 +8290,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000026807000002008863,
+        "seconds": 0.00003473200000007637,
         "faces": 14,
         "bodies": 2
       },
@@ -8304,7 +8353,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00002924400000483729,
+        "seconds": 0.00003282799999578856,
         "faces": 12,
         "bodies": 2
       },
@@ -8367,7 +8416,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00002688499999931082,
+        "seconds": 0.0000567750000009255,
         "faces": 12,
         "bodies": 2
       },
@@ -8430,7 +8479,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.0000288509999809321,
+        "seconds": 0.00005670500000996981,
         "faces": 12,
         "bodies": 2
       },
@@ -8493,7 +8542,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000023281000001588837,
+        "seconds": 0.00002510700000129873,
         "faces": 12,
         "bodies": 2
       },
@@ -8556,7 +8605,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000018305000005057083,
+        "seconds": 0.00003086200001416728,
         "faces": 106,
         "bodies": 1
       },
@@ -8619,7 +8668,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000032809000003908295,
+        "seconds": 0.000021658000005118083,
         "faces": 106,
         "bodies": 1
       },
@@ -8682,7 +8731,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003243200000724755,
+        "seconds": 0.000032743000017944726,
         "faces": 6,
         "bodies": 1
       },
@@ -8745,7 +8794,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000018753999996988568,
+        "seconds": 0.0000562080000017886,
         "faces": 6,
         "bodies": 1
       },
@@ -8818,7 +8867,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.0003307129999884637
+        "seconds": 0.000380871000001207
       },
       "evidence": [],
       "notes": ""
@@ -8889,7 +8938,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.0002831150000001799
+        "seconds": 0.0006304089999994175
       },
       "evidence": [],
       "notes": ""
@@ -8965,7 +9014,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.000060159999993629757
+        "seconds": 0.00006481799999892245
       },
       "evidence": [],
       "notes": ""
@@ -9041,7 +9090,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.00007041600000047766
+        "seconds": 0.00008357999999861932
       },
       "evidence": [],
       "notes": ""
@@ -9059,7 +9108,7 @@
       },
       "actual": [],
       "metrics": {
-        "seconds": 1.1069391710000054
+        "seconds": 1.4028648410000024
       },
       "evidence": [],
       "notes": ""
@@ -9077,7 +9126,7 @@
       },
       "actual": [],
       "metrics": {
-        "seconds": 0.5891526909999993
+        "seconds": 0.6143266249999979
       },
       "evidence": [],
       "notes": ""
@@ -9101,7 +9150,7 @@
         0.5
       ],
       "metrics": {
-        "seconds": 1.1122650250000006
+        "seconds": 1.4135648740000033
       },
       "evidence": [],
       "notes": ""
@@ -9125,7 +9174,7 @@
         0.5
       ],
       "metrics": {
-        "seconds": 0.6108669249999984
+        "seconds": 0.6245763479999987
       },
       "evidence": [],
       "notes": ""
@@ -9188,7 +9237,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.00016854100000637118
+        "seconds": 0.0001481740000017453
       },
       "evidence": [],
       "notes": ""
@@ -9251,7 +9300,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.00017799600000034844
+        "seconds": 0.0002023589999989781
       },
       "evidence": [],
       "notes": ""
@@ -9287,7 +9336,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 1.063924162000003
+        "seconds": 1.3226398040000058
       },
       "evidence": [],
       "notes": ""
@@ -9323,7 +9372,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 0.5256047259999977
+        "seconds": 0.5206502340000007
       },
       "evidence": [],
       "notes": ""
@@ -9428,7 +9477,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.00007766399999673012
+        "seconds": 0.00006985499999427703
       },
       "evidence": [],
       "notes": ""
@@ -9533,7 +9582,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.00007002899999861256
+        "seconds": 0.00009832200000164449
       },
       "evidence": [],
       "notes": ""
@@ -9589,7 +9638,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.00007167999999364838
+        "seconds": 0.00006165099999634549
       },
       "evidence": [],
       "notes": ""
@@ -9645,7 +9694,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.00004589500000111002
+        "seconds": 0.000054225999996560855
       },
       "evidence": [],
       "notes": ""
@@ -9671,7 +9720,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.00014155800000298767
+        "seconds": 0.00017283599999791478
       },
       "evidence": [],
       "notes": "line contacts (manifest): a/b along 50 mm; reported interfaces: 0 (FINDINGS_LOG F-10: edge-only contact gives no interface; recorded, not graded)"
@@ -9697,7 +9746,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.00015364299999782815
+        "seconds": 0.00014102300000376998
       },
       "evidence": [],
       "notes": "line contacts (manifest): a/b along 50 mm; reported interfaces: 0 (FINDINGS_LOG F-10: edge-only contact gives no interface; recorded, not graded)"
@@ -9718,7 +9767,7 @@
         "mass[aluminium]": 2.7
       },
       "metrics": {
-        "seconds": 0.00003370700000959914,
+        "seconds": 0.00003124500000558328,
         "faces": 6,
         "bodies": 1
       },
@@ -9741,7 +9790,7 @@
         "mass[aluminium]": 2.7
       },
       "metrics": {
-        "seconds": 0.00007037900000000263,
+        "seconds": 0.00006994600000007267,
         "faces": 6,
         "bodies": 1
       },
@@ -9764,7 +9813,7 @@
         "mass[aluminium]": 0.5301437602932777
       },
       "metrics": {
-        "seconds": 0.00002287699999578763,
+        "seconds": 0.00003251599999202881,
         "faces": 3,
         "bodies": 1
       },
@@ -9787,7 +9836,7 @@
         "mass[aluminium]": 0.5301437602932777
       },
       "metrics": {
-        "seconds": 0.000036985000000186116,
+        "seconds": 0.00006495900000027177,
         "faces": 3,
         "bodies": 1
       },
@@ -9800,12 +9849,22 @@
       "geometry": "A03",
       "mode": "pwa",
       "command": "tests/agentic/run.sh import_healing --grep \"import A03 pwa\"",
-      "status": "fail",
-      "expected": "see manifest truth for A03",
-      "actual": null,
-      "metrics": {},
+      "status": "pass",
+      "expected": {
+        "mass[steel]": 4.11025038845,
+        "mass[aluminium]": 1.41371669412
+      },
+      "actual": {
+        "mass[steel]": 4.110250388446645,
+        "mass[aluminium]": 1.413716694115407
+      },
+      "metrics": {
+        "seconds": 0.000026719999994384126,
+        "faces": 1,
+        "bodies": 1
+      },
       "evidence": [],
-      "notes": "blocked_by: import.step step: failed gmshModelMeshGenerate: Impossible to mesh periodic surface 1"
+      "notes": "API volume x density (the UI mass panel is lane 2D)"
     },
     {
       "id": "import_healing/mass/A03/server",
@@ -9813,12 +9872,22 @@
       "geometry": "A03",
       "mode": "server",
       "command": "tests/agentic/run.sh import_healing --grep \"import A03 server\"",
-      "status": "fail",
-      "expected": "see manifest truth for A03",
-      "actual": null,
-      "metrics": {},
+      "status": "pass",
+      "expected": {
+        "mass[steel]": 4.11025038845,
+        "mass[aluminium]": 1.41371669412
+      },
+      "actual": {
+        "mass[steel]": 4.110250388446645,
+        "mass[aluminium]": 1.413716694115407
+      },
+      "metrics": {
+        "seconds": 0.000029668999999557856,
+        "faces": 1,
+        "bodies": 1
+      },
       "evidence": [],
-      "notes": "blocked_by: import.step step: failed Exception: Impossible to mesh periodic surface 1"
+      "notes": "API volume x density (the UI mass panel is lane 2D)"
     },
     {
       "id": "import_healing/mass/A04/pwa",
@@ -9836,7 +9905,7 @@
         "mass[aluminium]": 0.38170350741116826
       },
       "metrics": {
-        "seconds": 0.00003173200000310317,
+        "seconds": 0.000027696000004652888,
         "faces": 4,
         "bodies": 1
       },
@@ -9859,7 +9928,7 @@
         "mass[aluminium]": 0.38170350741116826
       },
       "metrics": {
-        "seconds": 0.000033787999999731256,
+        "seconds": 0.00003293500000017957,
         "faces": 4,
         "bodies": 1
       },
@@ -9882,7 +9951,7 @@
         "mass[aluminium]": 0.31977518259530796
       },
       "metrics": {
-        "seconds": 0.000035601000010501596,
+        "seconds": 0.0000317910000012489,
         "faces": 1,
         "bodies": 1
       },
@@ -9905,7 +9974,7 @@
         "mass[aluminium]": 0.31977518259530796
       },
       "metrics": {
-        "seconds": 0.00004247299999951792,
+        "seconds": 0.000026211000000330387,
         "faces": 1,
         "bodies": 1
       },
@@ -9928,7 +9997,7 @@
         "mass[aluminium]": 0.21599999999999997
       },
       "metrics": {
-        "seconds": 0.00002425000000221189,
+        "seconds": 0.00003130699999746866,
         "faces": 6,
         "bodies": 1
       },
@@ -9951,7 +10020,7 @@
         "mass[aluminium]": 0.21599999999999997
       },
       "metrics": {
-        "seconds": 0.00003578400000060356,
+        "seconds": 0.000026459000000613742,
         "faces": 6,
         "bodies": 1
       },
@@ -9974,7 +10043,7 @@
         "mass[aluminium]": 0.019255683197364967
       },
       "metrics": {
-        "seconds": 0.0000340520000027027,
+        "seconds": 0.00002906099999381695,
         "faces": 11,
         "bodies": 1
       },
@@ -9997,7 +10066,7 @@
         "mass[aluminium]": 0.019255683197364967
       },
       "metrics": {
-        "seconds": 0.000018267000000378176,
+        "seconds": 0.00003394500000104017,
         "faces": 11,
         "bodies": 1
       },
@@ -10020,7 +10089,7 @@
         "mass[aluminium]": 0.062163449999999995
       },
       "metrics": {
-        "seconds": 0.000036625000007916244,
+        "seconds": 0.00004153299999597948,
         "faces": 11,
         "bodies": 1
       },
@@ -10043,7 +10112,7 @@
         "mass[aluminium]": 0.062163449999999995
       },
       "metrics": {
-        "seconds": 0.000019693000000188478,
+        "seconds": 0.000026757999999972526,
         "faces": 11,
         "bodies": 1
       },
@@ -10066,7 +10135,7 @@
         "mass[aluminium]": 0.3374306661500824
       },
       "metrics": {
-        "seconds": 0.000026061999989906327,
+        "seconds": 0.000030438999994657934,
         "faces": 10,
         "bodies": 1
       },
@@ -10089,7 +10158,7 @@
         "mass[aluminium]": 0.3374306661500824
       },
       "metrics": {
-        "seconds": 0.00005000099999961094,
+        "seconds": 0.000025970000000597792,
         "faces": 10,
         "bodies": 1
       },
@@ -10112,7 +10181,7 @@
         "mass[aluminium]": 0.04316934574123147
       },
       "metrics": {
-        "seconds": 0.00003369999999995343,
+        "seconds": 0.00003218800001195632,
         "faces": 13,
         "bodies": 1
       },
@@ -10135,7 +10204,7 @@
         "mass[aluminium]": 0.04316934574123147
       },
       "metrics": {
-        "seconds": 0.000034999999999854483,
+        "seconds": 0.000020534999999654247,
         "faces": 13,
         "bodies": 1
       },
@@ -10158,7 +10227,7 @@
         "mass[aluminium]": 0.502858871940713
       },
       "metrics": {
-        "seconds": 0.00004057599999941885,
+        "seconds": 0.00005792500000097789,
         "faces": 31,
         "bodies": 1
       },
@@ -10181,7 +10250,7 @@
         "mass[aluminium]": 0.502858871940713
       },
       "metrics": {
-        "seconds": 0.000021490999999514316,
+        "seconds": 0.00003469799999948009,
         "faces": 31,
         "bodies": 1
       },
@@ -10204,7 +10273,7 @@
         "mass[aluminium]": 0.675
       },
       "metrics": {
-        "seconds": 0.00003143600000475999,
+        "seconds": 0.000030961000011302534,
         "faces": 11,
         "bodies": 2
       },
@@ -10227,7 +10296,7 @@
         "mass[aluminium]": 0.675
       },
       "metrics": {
-        "seconds": 0.00001843399999961548,
+        "seconds": 0.000031285000000934816,
         "faces": 11,
         "bodies": 2
       },
@@ -10250,7 +10319,7 @@
         "mass[aluminium]": 0.6615
       },
       "metrics": {
-        "seconds": 0.000026964000004227272,
+        "seconds": 0.00003963799998746253,
         "faces": 16,
         "bodies": 3
       },
@@ -10273,7 +10342,7 @@
         "mass[aluminium]": 0.6615
       },
       "metrics": {
-        "seconds": 0.00004532199999994191,
+        "seconds": 0.000024854999999661233,
         "faces": 16,
         "bodies": 3
       },
@@ -10296,7 +10365,7 @@
         "mass[aluminium]": 0.2187
       },
       "metrics": {
-        "seconds": 0.00004929499998979736,
+        "seconds": 0.000027820999996038153,
         "faces": 18,
         "bodies": 3
       },
@@ -10319,7 +10388,7 @@
         "mass[aluminium]": 0.2187
       },
       "metrics": {
-        "seconds": 0.00002756799999951909,
+        "seconds": 0.00003584699999919394,
         "faces": 18,
         "bodies": 3
       },
@@ -10342,7 +10411,7 @@
         "mass[aluminium]": 0.20520000000000002
       },
       "metrics": {
-        "seconds": 0.00005116699999780394,
+        "seconds": 0.00003422500001033768,
         "faces": 18,
         "bodies": 3
       },
@@ -10365,7 +10434,7 @@
         "mass[aluminium]": 0.20520000000000002
       },
       "metrics": {
-        "seconds": 0.000023139000000810485,
+        "seconds": 0.000029855000000679864,
         "faces": 18,
         "bodies": 3
       },
@@ -10388,7 +10457,7 @@
         "mass[aluminium]": 0.23269208098968405
       },
       "metrics": {
-        "seconds": 0.000027470000000903384,
+        "seconds": 0.0000316469999961555,
         "faces": 16,
         "bodies": 3
       },
@@ -10411,7 +10480,7 @@
         "mass[aluminium]": 0.23269208098968405
       },
       "metrics": {
-        "seconds": 0.000021974999999656574,
+        "seconds": 0.00002476100000058068,
         "faces": 16,
         "bodies": 3
       },
@@ -10434,7 +10503,7 @@
         "mass[aluminium]": 0.21175884991765362
       },
       "metrics": {
-        "seconds": 0.00005488399999740068,
+        "seconds": 0.000026591000001644714,
         "faces": 7,
         "bodies": 1
       },
@@ -10457,7 +10526,7 @@
         "mass[aluminium]": 0.21175884991765362
       },
       "metrics": {
-        "seconds": 0.00002087099999698694,
+        "seconds": 0.00003525799999988522,
         "faces": 7,
         "bodies": 1
       },
@@ -10480,7 +10549,7 @@
         "mass[aluminium]": 2.8316846592
       },
       "metrics": {
-        "seconds": 0.00003022400000190828,
+        "seconds": 0.000042262000002665446,
         "faces": 6,
         "bodies": 1
       },
@@ -10503,7 +10572,7 @@
         "mass[aluminium]": 2.8316846592
       },
       "metrics": {
-        "seconds": 0.000021356000001105714,
+        "seconds": 0.00003556399999797577,
         "faces": 6,
         "bodies": 1
       },
@@ -10526,7 +10595,7 @@
         "mass[aluminium]": 2.7
       },
       "metrics": {
-        "seconds": 0.00003075399999215733,
+        "seconds": 0.00003379299999505747,
         "faces": 6,
         "bodies": 1
       },
@@ -10549,7 +10618,7 @@
         "mass[aluminium]": 2.7
       },
       "metrics": {
-        "seconds": 0.00003210899999976391,
+        "seconds": 0.000030295999997179024,
         "faces": 6,
         "bodies": 1
       },
@@ -10572,7 +10641,7 @@
         "mass[aluminium]": 0.2273364168007219
       },
       "metrics": {
-        "seconds": 0.00002313099999446422,
+        "seconds": 0.00002982500000507571,
         "faces": 16,
         "bodies": 2
       },
@@ -10595,7 +10664,7 @@
         "mass[aluminium]": 0.2273364168007219
       },
       "metrics": {
-        "seconds": 0.000030101999996986705,
+        "seconds": 0.00003666400000292924,
         "faces": 16,
         "bodies": 2
       },
@@ -10618,7 +10687,7 @@
         "mass[aluminium]": 0.11454690049407734
       },
       "metrics": {
-        "seconds": 0.000021039999992353842,
+        "seconds": 0.000027922000008402392,
         "faces": 15,
         "bodies": 3
       },
@@ -10641,7 +10710,7 @@
         "mass[aluminium]": 0.11454690049407734
       },
       "metrics": {
-        "seconds": 0.000031824999998207205,
+        "seconds": 0.000027489000000059605,
         "faces": 15,
         "bodies": 3
       },
@@ -10664,7 +10733,7 @@
         "mass[aluminium]": 0.16855884991765366
       },
       "metrics": {
-        "seconds": 0.000026930000007268974,
+        "seconds": 0.0000325660000089556,
         "faces": 14,
         "bodies": 2
       },
@@ -10687,7 +10756,7 @@
         "mass[aluminium]": 0.16855884991765366
       },
       "metrics": {
-        "seconds": 0.00003722099999868078,
+        "seconds": 0.000029061000001092908,
         "faces": 14,
         "bodies": 2
       },
@@ -10710,7 +10779,7 @@
         "mass[aluminium]": 0.3402
       },
       "metrics": {
-        "seconds": 0.00003066799999214709,
+        "seconds": 0.000028032999995048158,
         "faces": 12,
         "bodies": 2
       },
@@ -10733,7 +10802,7 @@
         "mass[aluminium]": 0.3402
       },
       "metrics": {
-        "seconds": 0.00003055099999619415,
+        "seconds": 0.000026729000001068926,
         "faces": 12,
         "bodies": 2
       },
@@ -10756,7 +10825,7 @@
         "mass[aluminium]": 0.675
       },
       "metrics": {
-        "seconds": 0.000031907000025967135,
+        "seconds": 0.00002838399999018293,
         "faces": 12,
         "bodies": 2
       },
@@ -10779,7 +10848,7 @@
         "mass[aluminium]": 0.675
       },
       "metrics": {
-        "seconds": 0.000030376000002434012,
+        "seconds": 0.00002646999999706168,
         "faces": 12,
         "bodies": 2
       },
@@ -10802,7 +10871,7 @@
         "mass[aluminium]": 1.1471415986824613
       },
       "metrics": {
-        "seconds": 0.000026157000014791266,
+        "seconds": 0.00004780699999537319,
         "faces": 106,
         "bodies": 1
       },
@@ -10825,7 +10894,7 @@
         "mass[aluminium]": 1.1471415986824613
       },
       "metrics": {
-        "seconds": 0.000029961000000184867,
+        "seconds": 0.000024392000006628222,
         "faces": 106,
         "bodies": 1
       },
@@ -10848,7 +10917,7 @@
         "mass[aluminium]": 0.0026999999999999993
       },
       "metrics": {
-        "seconds": 0.00003661700000520796,
+        "seconds": 0.00003522099999827333,
         "faces": 6,
         "bodies": 1
       },
@@ -10871,7 +10940,7 @@
         "mass[aluminium]": 0.0026999999999999993
       },
       "metrics": {
-        "seconds": 0.000023738000003504567,
+        "seconds": 0.00002297700000053737,
         "faces": 6,
         "bodies": 1
       },
@@ -10914,7 +10983,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00008579100000497419
+        "seconds": 0.00005306199999904493
       },
       "evidence": [],
       "notes": ""
@@ -10955,7 +11024,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00006571899999994457
+        "seconds": 0.00007954999999992651
       },
       "evidence": [],
       "notes": ""
@@ -10982,7 +11051,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000020552000001771375
+        "seconds": 0.000026917000010143965
       },
       "evidence": [],
       "notes": ""
@@ -11009,7 +11078,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00013340599999992265
+        "seconds": 0.00015087399999993067
       },
       "evidence": [],
       "notes": ""
@@ -11036,7 +11105,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000052790000001550654
+        "seconds": 0.00003447499999310821
       },
       "evidence": [],
       "notes": ""
@@ -11063,7 +11132,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00004734499999995023
+        "seconds": 0.00013099599999986822
       },
       "evidence": [],
       "notes": ""
@@ -11098,7 +11167,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00006023000000277534
+        "seconds": 0.0000516899999929592
       },
       "evidence": [],
       "notes": ""
@@ -11133,7 +11202,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00005209399999966991
+        "seconds": 0.000057563000000300233
       },
       "evidence": [],
       "notes": ""
@@ -11160,7 +11229,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00005777800000214484
+        "seconds": 0.000053880999999819326
       },
       "evidence": [],
       "notes": ""
@@ -11187,7 +11256,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00005230699999992794
+        "seconds": 0.00003422500000124273
       },
       "evidence": [],
       "notes": ""
@@ -11214,7 +11283,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003246699999726843
+        "seconds": 0.000034960000004502946
       },
       "evidence": [],
       "notes": ""
@@ -11241,7 +11310,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000024100999999063786
+        "seconds": 0.000024380000000746806
       },
       "evidence": [],
       "notes": ""
@@ -11268,7 +11337,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00002934399999503512
+        "seconds": 0.00003134100000897888
       },
       "evidence": [],
       "notes": ""
@@ -11295,7 +11364,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000020185999999739578
+        "seconds": 0.00003926599999977043
       },
       "evidence": [],
       "notes": ""
@@ -11328,7 +11397,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00004550699998799246
+        "seconds": 0.000047057999996468424
       },
       "evidence": [],
       "notes": ""
@@ -11361,7 +11430,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000036104999999224674
+        "seconds": 0.00007796700000108104
       },
       "evidence": [],
       "notes": ""
@@ -11394,7 +11463,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000061010999997961337
+        "seconds": 0.000043965999997453764
       },
       "evidence": [],
       "notes": ""
@@ -11427,7 +11496,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003579600000011851
+        "seconds": 0.00004969400000118185
       },
       "evidence": [],
       "notes": ""
@@ -11454,7 +11523,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003900699999940116
+        "seconds": 0.000057959999990998765
       },
       "evidence": [],
       "notes": ""
@@ -11481,7 +11550,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000035964999999123394
+        "seconds": 0.00004123299999992014
       },
       "evidence": [],
       "notes": ""
@@ -11508,7 +11577,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000042981000005966053
+        "seconds": 0.00007160699999076315
       },
       "evidence": [],
       "notes": ""
@@ -11535,7 +11604,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003651299999910407
+        "seconds": 0.000028039000000717353
       },
       "evidence": [],
       "notes": ""
@@ -11562,7 +11631,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00002907299999787938
+        "seconds": 0.000034713999993982725
       },
       "evidence": [],
       "notes": ""
@@ -11589,7 +11658,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000028191000004881063
+        "seconds": 0.000026458000000275204
       },
       "evidence": [],
       "notes": ""
@@ -11616,7 +11685,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00005137199998716824
+        "seconds": 0.00005395400000270456
       },
       "evidence": [],
       "notes": ""
@@ -11643,7 +11712,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00004028600000310689
+        "seconds": 0.00003804800000216346
       },
       "evidence": [],
       "notes": ""
@@ -11754,7 +11823,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.0003295950000028824
+        "seconds": 0.00041615999999339694
       },
       "evidence": [],
       "notes": ""
@@ -11865,7 +11934,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.0010598250000002736
+        "seconds": 0.0014551310000006196
       },
       "evidence": [],
       "notes": ""
@@ -11978,7 +12047,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00012815799999225418
+        "seconds": 0.00020148200000403449
       },
       "evidence": [],
       "notes": ""
@@ -12091,7 +12160,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00015034000000014203
+        "seconds": 0.00012793100000089907
       },
       "evidence": [],
       "notes": ""
@@ -12123,7 +12192,7 @@
         "shared_faces": 1
       },
       "metrics": {
-        "seconds": 2.131526286
+        "seconds": 2.6798500840000017
       },
       "evidence": [],
       "notes": ""
@@ -12155,7 +12224,7 @@
         "shared_faces": 1
       },
       "metrics": {
-        "seconds": 1.0540235000000002
+        "seconds": 1.082788231
       },
       "evidence": [],
       "notes": ""
@@ -12184,7 +12253,7 @@
         "shared_faces": 0
       },
       "metrics": {
-        "seconds": 1.0630292489999993
+        "seconds": 1.5841402879999986
       },
       "evidence": [],
       "notes": "analytic: 100 × 100 × 30"
@@ -12213,7 +12282,7 @@
         "shared_faces": 0
       },
       "metrics": {
-        "seconds": 0.7916097370000003
+        "seconds": 1.0533642539999997
       },
       "evidence": [],
       "notes": "analytic: 100 × 100 × 30"
@@ -12242,7 +12311,7 @@
         "shared_faces": 0
       },
       "metrics": {
-        "seconds": 1.5719777299999986
+        "seconds": 1.5948494480000008
       },
       "evidence": [],
       "notes": ""
@@ -12271,7 +12340,7 @@
         "shared_faces": 0
       },
       "metrics": {
-        "seconds": 0.7873142909999999
+        "seconds": 1.0587127150000002
       },
       "evidence": [],
       "notes": ""
@@ -12303,7 +12372,7 @@
         "shared_faces": 1
       },
       "metrics": {
-        "seconds": 1.0553280180000002
+        "seconds": 1.5989817650000004
       },
       "evidence": [],
       "notes": "analytic: 20 × 20 section, 50 / 150 mm"
@@ -12335,7 +12404,7 @@
         "shared_faces": 1
       },
       "metrics": {
-        "seconds": 0.5285567570000003
+        "seconds": 1.048437766
       },
       "evidence": [],
       "notes": "analytic: 20 × 20 section, 50 / 150 mm"
@@ -12364,7 +12433,7 @@
         "shared_faces": 0
       },
       "metrics": {
-        "seconds": 1.0541993660000006
+        "seconds": 1.6001176230000018
       },
       "evidence": [],
       "notes": "analytic: the 150 mm on the -x side"
@@ -12393,7 +12462,7 @@
         "shared_faces": 0
       },
       "metrics": {
-        "seconds": 1.0420920610000002
+        "seconds": 1.04936863
       },
       "evidence": [],
       "notes": "analytic: the 150 mm on the -x side"
@@ -12422,7 +12491,7 @@
         "shared_faces": 0
       },
       "metrics": {
-        "seconds": 1.065133590999998
+        "seconds": 1.6020971569999964
       },
       "evidence": [],
       "notes": "analytic: an oblique plane through the centroid halves the bar (point symmetry)"
@@ -12451,7 +12520,7 @@
         "shared_faces": 0
       },
       "metrics": {
-        "seconds": 0.527776726
+        "seconds": 1.0544335950000003
       },
       "evidence": [],
       "notes": "analytic: an oblique plane through the centroid halves the bar (point symmetry)"
@@ -12483,7 +12552,7 @@
         "shared_faces": 1
       },
       "metrics": {
-        "seconds": 1.5901855240000005
+        "seconds": 1.6023437239999985
       },
       "evidence": [],
       "notes": "inch cube, split at mid-height (50.8 mm)"
@@ -12515,7 +12584,7 @@
         "shared_faces": 1
       },
       "metrics": {
-        "seconds": 1.0358107980000004
+        "seconds": 1.0631433080000006
       },
       "evidence": [],
       "notes": "inch cube, split at mid-height (50.8 mm)"
@@ -12545,7 +12614,7 @@
         "total_volume": 84198.67288915624
       },
       "metrics": {
-        "seconds": 2.6314039050000027
+        "seconds": 2.888854914000003
       },
       "evidence": [],
       "notes": ""
@@ -12575,7 +12644,7 @@
         "total_volume": 84198.67288915624
       },
       "metrics": {
-        "seconds": 1.045908034
+        "seconds": 1.550242875
       },
       "evidence": [],
       "notes": ""
@@ -12606,7 +12675,7 @@
         "total_volume": 42424.77796076938
       },
       "metrics": {
-        "seconds": 1.5681195909999988
+        "seconds": 2.4266668939999945
       },
       "evidence": [],
       "notes": ""
@@ -12637,7 +12706,7 @@
         "total_volume": 42424.77796076938
       },
       "metrics": {
-        "seconds": 1.0400944170000002
+        "seconds": 1.0459268179999999
       },
       "evidence": [],
       "notes": ""
@@ -12667,7 +12736,7 @@
         "total_volume": 62429.20367320505
       },
       "metrics": {
-        "seconds": 2.0921085260000036
+        "seconds": 2.630628515999997
       },
       "evidence": [],
       "notes": ""
@@ -12697,7 +12766,7 @@
         "total_volume": 62429.20367320505
       },
       "metrics": {
-        "seconds": 1.043365960000001
+        "seconds": 1.0460584799999997
       },
       "evidence": [],
       "notes": ""
@@ -12736,7 +12805,7 @@
         "operation_items": []
       },
       "metrics": {
-        "seconds": 0.5268917819999988
+        "seconds": 0.7845412639999995
       },
       "evidence": [],
       "notes": "re-heal with healing off: the split is replayed unchanged"
@@ -12775,7 +12844,7 @@
         "operation_items": []
       },
       "metrics": {
-        "seconds": 0.26595608900000023
+        "seconds": 0.5262967170000001
       },
       "evidence": [],
       "notes": "re-heal with healing off: the split is replayed unchanged"
@@ -12814,7 +12883,7 @@
         "operation_items": []
       },
       "metrics": {
-        "seconds": 0.7798843489999999
+        "seconds": 0.7954247269999978
       },
       "evidence": [],
       "notes": "re-heal with another tolerance: the split is replayed unchanged"
@@ -12853,7 +12922,7 @@
         "operation_items": []
       },
       "metrics": {
-        "seconds": 0.5164772460000003
+        "seconds": 0.5296856210000005
       },
       "evidence": [],
       "notes": "re-heal with another tolerance: the split is replayed unchanged"
@@ -12892,7 +12961,7 @@
         "operation_items": []
       },
       "metrics": {
-        "seconds": 0.7807278089999999
+        "seconds": 0.8010915000000023
       },
       "evidence": [],
       "notes": "scale 2: the split point follows (z = 100), halves of 8e6 mm³"
@@ -12931,7 +13000,7 @@
         "operation_items": []
       },
       "metrics": {
-        "seconds": 0.2625147440000001
+        "seconds": 0.5253033410000008
       },
       "evidence": [],
       "notes": "scale 2: the split point follows (z = 100), halves of 8e6 mm³"
@@ -12970,7 +13039,7 @@
         "operation_items": []
       },
       "metrics": {
-        "seconds": 0.7857639999999992
+        "seconds": 1.045879430000001
       },
       "evidence": [],
       "notes": "model unit metre: the split point follows the scale (z = 0.05 m), halves of 1e-3 m³"
@@ -13009,7 +13078,7 @@
         "operation_items": []
       },
       "metrics": {
-        "seconds": 0.26468716099999984
+        "seconds": 0.5395540619999992
       },
       "evidence": [],
       "notes": "model unit metre: the split point follows the scale (z = 0.05 m), halves of 1e-3 m³"
@@ -13042,7 +13111,7 @@
         "scale_applied": 2
       },
       "metrics": {
-        "seconds": 0.7821513840000007
+        "seconds": 0.7895201589999997
       },
       "evidence": [],
       "notes": "manifest override 1: the split point follows the unit change and still halves the cube"
@@ -13075,7 +13144,7 @@
         "scale_applied": 2
       },
       "metrics": {
-        "seconds": 0.5150316810000004
+        "seconds": 0.522724232999999
       },
       "evidence": [],
       "notes": "manifest override 1: the split point follows the unit change and still halves the cube"
@@ -13086,7 +13155,7 @@
       "geometry": "D02",
       "mode": "pwa",
       "command": "tests/agentic/run.sh import_healing --grep \"split D02 unit pwa\"",
-      "status": "fail",
+      "status": "pass",
       "expected": {
         "bodies": 2,
         "volumes": [
@@ -13099,19 +13168,19 @@
       "actual": {
         "bodies": 2,
         "volumes": [
-          524386.048,
-          524386.048
+          31.99999999999998,
+          31.99999999999998
         ],
         "op_status": "applied",
         "op_message": "",
         "shared_faces": 1,
-        "scale_applied": 1
+        "scale_applied": 0.03937007874015748
       },
       "metrics": {
-        "seconds": 0.779003273000002
+        "seconds": 0.7871642500000017
       },
       "evidence": [],
-      "notes": "volumes [524386.048,524386.048] ≠ [32,32]\nmanifest override 0: the split point follows the unit change and still halves the cube\nthe unit override itself did not take effect (scale_applied 1, expected 0.0393700787402); see units.scale/D02 override rows"
+      "notes": "manifest override 0: the split point follows the unit change and still halves the cube"
     },
     {
       "id": "import_healing/split.replay/D02/unit_source_unit=mm/server",
@@ -13119,7 +13188,7 @@
       "geometry": "D02",
       "mode": "server",
       "command": "tests/agentic/run.sh import_healing --grep \"split D02 unit server\"",
-      "status": "fail",
+      "status": "pass",
       "expected": {
         "bodies": 2,
         "volumes": [
@@ -13132,19 +13201,19 @@
       "actual": {
         "bodies": 2,
         "volumes": [
-          524386.048,
-          524386.048
+          31.99999999999998,
+          31.99999999999998
         ],
         "op_status": "applied",
         "op_message": "",
         "shared_faces": 1,
-        "scale_applied": 1
+        "scale_applied": 0.03937007874015748
       },
       "metrics": {
-        "seconds": 0.5169157309999991
+        "seconds": 0.5289027569999999
       },
       "evidence": [],
-      "notes": "volumes [524386.048,524386.048] ≠ [32,32]\nmanifest override 0: the split point follows the unit change and still halves the cube\nthe unit override itself did not take effect (scale_applied 1, expected 0.0393700787402); see units.scale/D02 override rows"
+      "notes": "manifest override 0: the split point follows the unit change and still halves the cube"
     },
     {
       "id": "import_healing/split.replay/E01/replace_v2/pwa",
@@ -13225,7 +13294,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.0423051720000003
+        "seconds": 1.3038123510000006
       },
       "evidence": [],
       "notes": ""
@@ -13309,7 +13378,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.5164425499999997
+        "seconds": 0.7723398180000004
       },
       "evidence": [],
       "notes": ""
@@ -13412,7 +13481,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.038611692999999
+        "seconds": 1.308735130000001
       },
       "evidence": [],
       "notes": ""
@@ -13515,7 +13584,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.5159272519999994
+        "seconds": 0.5220666180000008
       },
       "evidence": [],
       "notes": ""
@@ -13572,7 +13641,7 @@
             29214.60184
           ],
           "area": 18314.159265363014,
-          "source_units": "mm",
+          "source_units": "in",
           "scale_applied": 1,
           "units": "mm",
           "warnings": [],
@@ -13603,7 +13672,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.0428853630000012
+        "seconds": 1.3082397159999963
       },
       "evidence": [],
       "notes": ""
@@ -13660,7 +13729,7 @@
             29214.60184
           ],
           "area": 18314.159265363014,
-          "source_units": "mm",
+          "source_units": "in",
           "scale_applied": 1,
           "units": "mm",
           "warnings": [],
@@ -13691,7 +13760,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.5169117729999998
+        "seconds": 0.5189537799999998
       },
       "evidence": [],
       "notes": ""
@@ -13766,7 +13835,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.09190070600000036,
+        "seconds": 0.10081199500000367,
         "faces": 6,
         "bodies": 1
       },
@@ -13843,7 +13912,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.07247445299999981,
+        "seconds": 0.10255166899999994,
         "faces": 6,
         "bodies": 1
       },
@@ -13918,7 +13987,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.10208574799999769,
+        "seconds": 0.13087490299999627,
         "faces": 6,
         "bodies": 1
       },
@@ -13993,7 +14062,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.07374357299999997,
+        "seconds": 0.12649708100000043,
         "faces": 6,
         "bodies": 1
       },
@@ -14068,7 +14137,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.08089890599998761,
+        "seconds": 0.09978620200000296,
         "faces": 3,
         "bodies": 1
       },
@@ -14143,7 +14212,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.07498372899999958,
+        "seconds": 0.11156006499999967,
         "faces": 3,
         "bodies": 1
       },
@@ -14156,15 +14225,70 @@
       "geometry": "A03",
       "mode": "pwa",
       "command": "tests/agentic/run.sh import_healing --grep \"import A03 pwa\"",
-      "status": "fail",
+      "status": "pass",
       "expected": {
-        "counts": null,
-        "volume": 523598.775598
+        "topology.bodies": 1,
+        "volume": 523598.775598,
+        "area": 31415.9265359,
+        "centroid": [
+          0,
+          0,
+          0
+        ],
+        "bbox": [
+          -50,
+          -50,
+          -50,
+          50,
+          50,
+          50
+        ]
       },
-      "actual": null,
-      "metrics": {},
+      "actual": {
+        "topology.bodies": 1,
+        "volume": 523598.7755982988,
+        "area": 31415.926535897936,
+        "centroid": [
+          1.2487427454079107e-16,
+          -2.056300427162123e-15,
+          0
+        ],
+        "bbox": [
+          -50.0000001,
+          -50.0000001,
+          -50.0000001,
+          50.0000001,
+          50.0000001,
+          50.0000001
+        ],
+        "report": {
+          "bodies": 1,
+          "faces": 1,
+          "edges": 3,
+          "vertices": 2,
+          "volumes": [
+            523598.7756
+          ],
+          "area": 31415.926535897936,
+          "source_units": "mm",
+          "scale_applied": 1,
+          "units": "mm",
+          "warnings": [
+            "Healing left body 1 unhealed: it would remove the degenerated (pole) edges of periodic faces (spheres, cones, ...), which then cannot be meshed."
+          ],
+          "small_features": 2,
+          "interfaces": [],
+          "gaps": [],
+          "operations": []
+        }
+      },
+      "metrics": {
+        "seconds": 0.09886041099998692,
+        "faces": 1,
+        "bodies": 1
+      },
       "evidence": [],
-      "notes": "blocked_by: import.step step: failed gmshModelMeshGenerate: Impossible to mesh periodic surface 1"
+      "notes": ""
     },
     {
       "id": "import_healing/topology/A03/server",
@@ -14172,15 +14296,70 @@
       "geometry": "A03",
       "mode": "server",
       "command": "tests/agentic/run.sh import_healing --grep \"import A03 server\"",
-      "status": "fail",
+      "status": "pass",
       "expected": {
-        "counts": null,
-        "volume": 523598.775598
+        "topology.bodies": 1,
+        "volume": 523598.775598,
+        "area": 31415.9265359,
+        "centroid": [
+          0,
+          0,
+          0
+        ],
+        "bbox": [
+          -50,
+          -50,
+          -50,
+          50,
+          50,
+          50
+        ]
       },
-      "actual": null,
-      "metrics": {},
+      "actual": {
+        "topology.bodies": 1,
+        "volume": 523598.7755982988,
+        "area": 31415.926535897936,
+        "centroid": [
+          -2.2014009669262615e-16,
+          -1.8387243999615466e-15,
+          0
+        ],
+        "bbox": [
+          -50.0000001,
+          -50.0000001,
+          -50.0000001,
+          50.0000001,
+          50.0000001,
+          50.0000001
+        ],
+        "report": {
+          "bodies": 1,
+          "faces": 1,
+          "edges": 3,
+          "vertices": 2,
+          "volumes": [
+            523598.7756
+          ],
+          "area": 31415.926535897936,
+          "source_units": "mm",
+          "scale_applied": 1,
+          "units": "mm",
+          "warnings": [
+            "Healing left body 1 unhealed: it would remove the degenerated (pole) edges of periodic faces (spheres, cones, ...), which then cannot be meshed."
+          ],
+          "small_features": 2,
+          "interfaces": [],
+          "gaps": [],
+          "operations": []
+        }
+      },
+      "metrics": {
+        "seconds": 0.10184711100000005,
+        "faces": 1,
+        "bodies": 1
+      },
       "evidence": [],
-      "notes": "blocked_by: import.step step: failed Exception: Impossible to mesh periodic surface 1"
+      "notes": ""
     },
     {
       "id": "import_healing/topology/A04/pwa",
@@ -14250,7 +14429,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.07669747100000678,
+        "seconds": 0.1028998050000082,
         "faces": 4,
         "bodies": 1
       },
@@ -14325,7 +14504,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.09286125400000037,
+        "seconds": 0.12283636500000011,
         "faces": 4,
         "bodies": 1
       },
@@ -14394,7 +14573,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.12577604899999278,
+        "seconds": 0.09565573199999926,
         "faces": 1,
         "bodies": 1
       },
@@ -14463,7 +14642,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.12869348099999933,
+        "seconds": 0.14163453699999992,
         "faces": 1,
         "bodies": 1
       },
@@ -14538,7 +14717,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.0967105930000107,
+        "seconds": 0.09740704599999299,
         "faces": 6,
         "bodies": 1
       },
@@ -14613,7 +14792,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.09561945500000002,
+        "seconds": 0.09761625600000025,
         "faces": 6,
         "bodies": 1
       },
@@ -14682,7 +14861,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.12957257200000458,
+        "seconds": 0.10593415600000299,
         "faces": 11,
         "bodies": 1
       },
@@ -14751,7 +14930,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.0734359059999997,
+        "seconds": 0.13083424500000002,
         "faces": 11,
         "bodies": 1
       },
@@ -14826,7 +15005,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.11578469700001005,
+        "seconds": 0.12863342600000033,
         "faces": 11,
         "bodies": 1
       },
@@ -14901,7 +15080,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.08312961699999868,
+        "seconds": 0.11071197100000063,
         "faces": 11,
         "bodies": 1
       },
@@ -14976,7 +15155,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.11098771100000886,
+        "seconds": 0.13295836200000485,
         "faces": 10,
         "bodies": 1
       },
@@ -15051,7 +15230,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.09194612500000039,
+        "seconds": 0.1372849440000009,
         "faces": 10,
         "bodies": 1
       },
@@ -15120,7 +15299,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.08054466299999331,
+        "seconds": 0.114001231000002,
         "faces": 13,
         "bodies": 1
       },
@@ -15189,7 +15368,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.09403911199999856,
+        "seconds": 0.11197393700000066,
         "faces": 13,
         "bodies": 1
       },
@@ -15258,7 +15437,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.09523317900000257,
+        "seconds": 0.0964797569999937,
         "faces": 31,
         "bodies": 1
       },
@@ -15327,7 +15506,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.11140175399999862,
+        "seconds": 0.11213332600000103,
         "faces": 31,
         "bodies": 1
       },
@@ -15411,7 +15590,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.09320905200000561,
+        "seconds": 0.09638533400000597,
         "faces": 11,
         "bodies": 2
       },
@@ -15495,7 +15674,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.0728455329999997,
+        "seconds": 0.09794992099999945,
         "faces": 11,
         "bodies": 2
       },
@@ -15580,7 +15759,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.09126825200000895,
+        "seconds": 0.09626605600000766,
         "faces": 16,
         "bodies": 3
       },
@@ -15665,7 +15844,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.08023095699999976,
+        "seconds": 0.12376897499999905,
         "faces": 16,
         "bodies": 3
       },
@@ -15744,7 +15923,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.11031820900000457,
+        "seconds": 0.10211172299999452,
         "faces": 18,
         "bodies": 3
       },
@@ -15823,7 +16002,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.08385246300000108,
+        "seconds": 0.11167332999999781,
         "faces": 18,
         "bodies": 3
       },
@@ -15909,7 +16088,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.07711417899999651,
+        "seconds": 0.09974910299999465,
         "faces": 18,
         "bodies": 3
       },
@@ -15995,7 +16174,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.0809204809999992,
+        "seconds": 0.1324215089999998,
         "faces": 18,
         "bodies": 3
       },
@@ -16052,7 +16231,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.1129001419999986,
+        "seconds": 0.09623715699999594,
         "faces": 16,
         "bodies": 3
       },
@@ -16109,7 +16288,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.09811788199999864,
+        "seconds": 0.13747860799999762,
         "faces": 16,
         "bodies": 3
       },
@@ -16186,7 +16365,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.1037836440000101,
+        "seconds": 0.09844661199999973,
         "faces": 7,
         "bodies": 1
       },
@@ -16263,7 +16442,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.07543202500000189,
+        "seconds": 0.10091258499999822,
         "faces": 7,
         "bodies": 1
       },
@@ -16276,7 +16455,7 @@
       "geometry": "D01",
       "mode": "pwa",
       "command": "tests/agentic/run.sh import_healing --grep \"import D01 pwa\"",
-      "status": "fail",
+      "status": "pass",
       "expected": {
         "topology.bodies": 1,
         "topology.faces": 7,
@@ -16299,33 +16478,39 @@
         ]
       },
       "actual": {
-        "topology.bodies": 0,
+        "topology.bodies": 1,
         "topology.faces": 7,
         "topology.edges": 15,
         "topology.vertices": 10,
-        "volume": 0,
-        "area": 0,
-        "centroid": null,
+        "volume": 78429.20367325898,
+        "area": 17271.238898029485,
+        "centroid": [
+          100.00000000000001,
+          10.000000000005725,
+          9.999999999999169
+        ],
         "bbox": [
-          -0.000015382804797449125,
-          -0.000015382804797449125,
-          -0.000015382804797449125,
-          200.0000153828048,
-          20.000015382804797,
-          20.000015382804797
+          -0.000009728013526886304,
+          -0.00000972801403248187,
+          -0.000009728013526886304,
+          200.00000972801354,
+          20.000009728022615,
+          20.000009728013527
         ],
         "report": {
-          "bodies": 0,
+          "bodies": 1,
           "faces": 7,
           "edges": 15,
           "vertices": 10,
-          "volumes": [],
-          "area": 0,
+          "volumes": [
+            78429.20367
+          ],
+          "area": 17271.238898029485,
           "source_units": null,
           "scale_applied": 1,
           "units": "mm",
           "warnings": [
-            "No solid bodies found; geometry imported as surfaces (shell). Volume meshing is unavailable unless the surfaces form a closed shell."
+            "Surfaces were sewn into solid bodies during healing (sewing tolerance 2.0199e-05 mm)."
           ],
           "small_features": 0,
           "interfaces": [],
@@ -16334,12 +16519,12 @@
         }
       },
       "metrics": {
-        "seconds": 0.0816744400000025,
+        "seconds": 0.09999557299999287,
         "faces": 7,
-        "bodies": 0
+        "bodies": 1
       },
       "evidence": [],
-      "notes": "failed: topology.bodies; volume (rel err 1 (tol 0.0001)); area (rel err 1 (tol 0.001)); centroid"
+      "notes": ""
     },
     {
       "id": "import_healing/topology/D01/iges/server",
@@ -16347,7 +16532,7 @@
       "geometry": "D01",
       "mode": "server",
       "command": "tests/agentic/run.sh import_healing --grep \"import D01 server\"",
-      "status": "fail",
+      "status": "pass",
       "expected": {
         "topology.bodies": 1,
         "topology.faces": 7,
@@ -16370,33 +16555,39 @@
         ]
       },
       "actual": {
-        "topology.bodies": 0,
+        "topology.bodies": 1,
         "topology.faces": 7,
         "topology.edges": 15,
         "topology.vertices": 10,
-        "volume": 0,
-        "area": 0,
-        "centroid": null,
+        "volume": 78429.20367325898,
+        "area": 17271.23889802949,
+        "centroid": [
+          100.00000000000001,
+          10.000000000005725,
+          9.999999999999169
+        ],
         "bbox": [
-          -0.00001538280479922548,
-          -0.00001538280479922548,
-          -0.00001538280479922548,
-          200.0000153828048,
-          20.000015382804797,
-          20.0000153828048
+          -0.000009728013486884856,
+          -0.000009728013992480422,
+          -0.000009728013486884856,
+          200.00000972801348,
+          20.000009728022576,
+          20.000009728013488
         ],
         "report": {
-          "bodies": 0,
+          "bodies": 1,
           "faces": 7,
           "edges": 15,
           "vertices": 10,
-          "volumes": [],
-          "area": 0,
+          "volumes": [
+            78429.20367
+          ],
+          "area": 17271.23889802949,
           "source_units": null,
           "scale_applied": 1,
           "units": "mm",
           "warnings": [
-            "No solid bodies found; geometry imported as surfaces (shell). Volume meshing is unavailable unless the surfaces form a closed shell."
+            "Surfaces were sewn into solid bodies during healing (sewing tolerance 2.0199e-05 mm)."
           ],
           "small_features": 0,
           "interfaces": [],
@@ -16405,12 +16596,12 @@
         }
       },
       "metrics": {
-        "seconds": 0.07536337300000014,
+        "seconds": 0.1016754329999967,
         "faces": 7,
-        "bodies": 0
+        "bodies": 1
       },
       "evidence": [],
-      "notes": "failed: topology.bodies; volume (rel err 1 (tol 0.0001)); area (rel err 1 (tol 0.001)); centroid"
+      "notes": ""
     },
     {
       "id": "import_healing/topology/D01/pwa",
@@ -16480,7 +16671,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.08807390799999121,
+        "seconds": 0.11913583699999436,
         "faces": 7,
         "bodies": 1
       },
@@ -16555,7 +16746,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.09961057900000014,
+        "seconds": 0.1050735339999992,
         "faces": 7,
         "bodies": 1
       },
@@ -16568,7 +16759,7 @@
       "geometry": "D01",
       "mode": "pwa",
       "command": "tests/agentic/run.sh import_healing --grep \"import D01 pwa\"",
-      "status": "fail",
+      "status": "pass",
       "expected": {
         "topology.bodies": 1,
         "volume": 78429.2036732,
@@ -16576,17 +16767,17 @@
       },
       "actual": {
         "topology.bodies": 1,
-        "volume": 0,
-        "area": 0,
+        "volume": 78430.14971509112,
+        "area": 17271.272079928534,
         "report": {
           "bodies": 1,
-          "faces": 18,
-          "edges": 44,
-          "vertices": 29,
+          "faces": 24,
+          "edges": 59,
+          "vertices": 35,
           "volumes": [
-            0
+            78430.14972
           ],
-          "area": 0,
+          "area": 17271.272079928534,
           "source_units": null,
           "scale_applied": 1,
           "units": "mm",
@@ -16600,12 +16791,12 @@
         }
       },
       "metrics": {
-        "seconds": 0.07094254200000433,
-        "faces": 18,
+        "seconds": 0.09470236500000465,
+        "faces": 24,
         "bodies": 1
       },
       "evidence": [],
-      "notes": "failed: volume (rel err 1 (tol 0.005)); area (rel err 1 (tol 0.005))"
+      "notes": ""
     },
     {
       "id": "import_healing/topology/D01/stl/server",
@@ -16613,7 +16804,7 @@
       "geometry": "D01",
       "mode": "server",
       "command": "tests/agentic/run.sh import_healing --grep \"import D01 server\"",
-      "status": "fail",
+      "status": "pass",
       "expected": {
         "topology.bodies": 1,
         "volume": 78429.2036732,
@@ -16621,17 +16812,17 @@
       },
       "actual": {
         "topology.bodies": 1,
-        "volume": 0,
-        "area": 0,
+        "volume": 78430.14971509112,
+        "area": 17271.272079928534,
         "report": {
           "bodies": 1,
-          "faces": 32,
-          "edges": 76,
-          "vertices": 46,
+          "faces": 24,
+          "edges": 59,
+          "vertices": 35,
           "volumes": [
-            0
+            78430.14972
           ],
-          "area": 0,
+          "area": 17271.272079928534,
           "source_units": null,
           "scale_applied": 1,
           "units": "mm",
@@ -16645,12 +16836,12 @@
         }
       },
       "metrics": {
-        "seconds": 0.09695894599999884,
-        "faces": 32,
+        "seconds": 0.09810428700000193,
+        "faces": 24,
         "bodies": 1
       },
       "evidence": [],
-      "notes": "failed: volume (rel err 1 (tol 0.005)); area (rel err 1 (tol 0.005))"
+      "notes": ""
     },
     {
       "id": "import_healing/topology/D02/pwa",
@@ -16709,7 +16900,7 @@
             1048772.096
           ],
           "area": 61935.359999999986,
-          "source_units": "mm",
+          "source_units": "in",
           "scale_applied": 1,
           "units": "mm",
           "warnings": [],
@@ -16720,7 +16911,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.0777244570000039,
+        "seconds": 0.10779293500000495,
         "faces": 6,
         "bodies": 1
       },
@@ -16784,7 +16975,7 @@
             1048772.096
           ],
           "area": 61935.359999999986,
-          "source_units": "mm",
+          "source_units": "in",
           "scale_applied": 1,
           "units": "mm",
           "warnings": [],
@@ -16795,7 +16986,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.08360068799999863,
+        "seconds": 0.09841053000000102,
         "faces": 6,
         "bodies": 1
       },
@@ -16870,7 +17061,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.07414001599999029,
+        "seconds": 0.18515872099999978,
         "faces": 6,
         "bodies": 1
       },
@@ -16945,7 +17136,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.08615465199999744,
+        "seconds": 0.10062200500000108,
         "faces": 6,
         "bodies": 1
       },
@@ -16975,6 +17166,7 @@
           "scale_applied": 1,
           "units": "mm",
           "warnings": [
+            "Surfaces could not be sewn into a closed solid (tried sewing tolerances up to 0.00173205 mm).",
             "No solid bodies found; geometry imported as surfaces (shell). Volume meshing is unavailable unless the surfaces form a closed shell."
           ],
           "small_features": 1,
@@ -16984,7 +17176,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.09271612599999934,
+        "seconds": 0.10622507099999348,
         "faces": 5,
         "bodies": 0
       },
@@ -17014,6 +17206,7 @@
           "scale_applied": 1,
           "units": "mm",
           "warnings": [
+            "Surfaces could not be sewn into a closed solid (tried sewing tolerances up to 0.00173205 mm).",
             "No solid bodies found; geometry imported as surfaces (shell). Volume meshing is unavailable unless the surfaces form a closed shell."
           ],
           "small_features": 1,
@@ -17023,7 +17216,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.1276548729999995,
+        "seconds": 0.0996666409999998,
         "faces": 5,
         "bodies": 0
       },
@@ -17036,7 +17229,7 @@
       "geometry": "D05",
       "mode": "pwa",
       "command": "tests/agentic/run.sh import_healing --grep \"import D05 pwa\"",
-      "status": "fail",
+      "status": "pass",
       "expected": {
         "topology.bodies": 1,
         "volume": 268082.573106,
@@ -17044,17 +17237,17 @@
       },
       "actual": {
         "topology.bodies": 1,
-        "volume": 0,
-        "area": 0,
+        "volume": 267926.52025504044,
+        "area": 20099.713683478767,
         "report": {
           "bodies": 1,
-          "faces": 2,
-          "edges": 1,
-          "vertices": 1,
+          "faces": 8,
+          "edges": 12,
+          "vertices": 6,
           "volumes": [
-            0
+            267926.5203
           ],
-          "area": 0,
+          "area": 20099.713683478767,
           "source_units": null,
           "scale_applied": 1,
           "units": "mm",
@@ -17068,12 +17261,12 @@
         }
       },
       "metrics": {
-        "seconds": 0.08745574999999371,
-        "faces": 2,
+        "seconds": 0.11024218299999484,
+        "faces": 8,
         "bodies": 1
       },
       "evidence": [],
-      "notes": "failed: volume (rel err 1 (tol 0.01)); area (rel err 1 (tol 0.01))"
+      "notes": ""
     },
     {
       "id": "import_healing/topology/D05/server",
@@ -17081,7 +17274,7 @@
       "geometry": "D05",
       "mode": "server",
       "command": "tests/agentic/run.sh import_healing --grep \"import D05 server\"",
-      "status": "fail",
+      "status": "pass",
       "expected": {
         "topology.bodies": 1,
         "volume": 268082.573106,
@@ -17089,17 +17282,17 @@
       },
       "actual": {
         "topology.bodies": 1,
-        "volume": 0,
-        "area": 0,
+        "volume": 267926.52025504044,
+        "area": 20099.713683478767,
         "report": {
           "bodies": 1,
-          "faces": 2,
-          "edges": 1,
-          "vertices": 1,
+          "faces": 8,
+          "edges": 12,
+          "vertices": 6,
           "volumes": [
-            0
+            267926.5203
           ],
-          "area": 0,
+          "area": 20099.713683478767,
           "source_units": null,
           "scale_applied": 1,
           "units": "mm",
@@ -17113,12 +17306,12 @@
         }
       },
       "metrics": {
-        "seconds": 0.10249765100000513,
-        "faces": 2,
+        "seconds": 0.1395398299999979,
+        "faces": 8,
         "bodies": 1
       },
       "evidence": [],
-      "notes": "failed: volume (rel err 1 (tol 0.01)); area (rel err 1 (tol 0.01))"
+      "notes": ""
     },
     {
       "id": "import_healing/topology/E01/pwa",
@@ -17165,7 +17358,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.09943021599999338,
+        "seconds": 0.16322067400001106,
         "faces": 16,
         "bodies": 2
       },
@@ -17217,7 +17410,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.10252053700000396,
+        "seconds": 0.10928206399999908,
         "faces": 16,
         "bodies": 2
       },
@@ -17270,7 +17463,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.07595001500000945,
+        "seconds": 0.09886270199999854,
         "faces": 15,
         "bodies": 3
       },
@@ -17323,7 +17516,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.09425382900000114,
+        "seconds": 0.09891123999999764,
         "faces": 15,
         "bodies": 3
       },
@@ -17375,7 +17568,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.0834952639999974,
+        "seconds": 0.09902788799999689,
         "faces": 14,
         "bodies": 2
       },
@@ -17427,7 +17620,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.09395691100000113,
+        "seconds": 0.09756013800000074,
         "faces": 14,
         "bodies": 2
       },
@@ -17479,7 +17672,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.08299538100000063,
+        "seconds": 0.09694086800000513,
         "faces": 12,
         "bodies": 2
       },
@@ -17531,7 +17724,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.09342041199999948,
+        "seconds": 0.10068869600000108,
         "faces": 12,
         "bodies": 2
       },
@@ -17570,7 +17763,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.07846732899999188,
+        "seconds": 0.10486072299999069,
         "faces": 9,
         "bodies": 1
       },
@@ -17609,7 +17802,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.0919179890000014,
+        "seconds": 0.09930845699999918,
         "faces": 9,
         "bodies": 1
       },
@@ -17671,7 +17864,9 @@
           "source_units": "mm",
           "scale_applied": 1,
           "units": "mm",
-          "warnings": [],
+          "warnings": [
+            "Line contact (non-manifold edge): bodies 1 and 2 touch only along an edge (50 long). No contact face: a conformal mesh shares the edge's nodes, a tie or contact between them transfers no load there."
+          ],
           "small_features": 0,
           "interfaces": [],
           "gaps": [],
@@ -17679,7 +17874,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.10319032300001708,
+        "seconds": 0.13109527900000104,
         "faces": 12,
         "bodies": 2
       },
@@ -17741,7 +17936,9 @@
           "source_units": "mm",
           "scale_applied": 1,
           "units": "mm",
-          "warnings": [],
+          "warnings": [
+            "Line contact (non-manifold edge): bodies 1 and 2 touch only along an edge (50 long). No contact face: a conformal mesh shares the edge's nodes, a tie or contact between them transfers no load there."
+          ],
           "small_features": 0,
           "interfaces": [],
           "gaps": [],
@@ -17749,7 +17946,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.09436975299999904,
+        "seconds": 0.10896533700000145,
         "faces": 12,
         "bodies": 2
       },
@@ -17824,7 +18021,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.0812068380000128,
+        "seconds": 0.11195563100001892,
         "faces": 106,
         "bodies": 1
       },
@@ -17899,7 +18096,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.09004680399999779,
+        "seconds": 0.15409392699999444,
         "faces": 106,
         "bodies": 1
       },
@@ -17974,7 +18171,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.07884596999999485,
+        "seconds": 0.1172467680000118,
         "faces": 6,
         "bodies": 1
       },
@@ -18049,7 +18246,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.07851251100000081,
+        "seconds": 0.09733301800000481,
         "faces": 6,
         "bodies": 1
       },
@@ -18083,7 +18280,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 1.040013235999999
+        "seconds": 1.3040943210000113
       },
       "evidence": [],
       "notes": ""
@@ -18115,7 +18312,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 0.518919675000001
+        "seconds": 0.5225926710000022
       },
       "evidence": [],
       "notes": ""
@@ -18141,7 +18338,7 @@
         "scale_applied": 0.001
       },
       "metrics": {
-        "seconds": 1.0446134089999979
+        "seconds": 1.2918078289999977
       },
       "evidence": [],
       "notes": "analytic: model unit metre → lengths ×1e-3, volume ×1e-9, unit-density inertia ×1e-15"
@@ -18167,7 +18364,7 @@
         "scale_applied": 0.001
       },
       "metrics": {
-        "seconds": 0.5135382950000021
+        "seconds": 0.5175325730000004
       },
       "evidence": [],
       "notes": "analytic: model unit metre → lengths ×1e-3, volume ×1e-9, unit-density inertia ×1e-15"
@@ -18178,24 +18375,24 @@
       "geometry": "D02",
       "mode": "pwa",
       "command": "tests/agentic/run.sh import_healing --grep \"units D02 pwa\"",
-      "status": "fail",
+      "status": "pass",
       "expected": {
         "scale": 0.0393700787402,
         "edge": 4,
         "volume": 64
       },
       "actual": {
-        "scale_applied": 1,
-        "edge": 101.60000019999998,
-        "volume": 1048772.096,
-        "source_units": "mm",
+        "scale_applied": 0.03937007874015748,
+        "edge": 4.0000002,
+        "volume": 63.99999999999996,
+        "source_units": "in",
         "units": "mm"
       },
       "metrics": {
-        "seconds": 0.5189426600000007
+        "seconds": 0.7797025619999985
       },
       "evidence": [],
-      "notes": "differs: scale_applied, edge, volume\nmanifest override"
+      "notes": "manifest override"
     },
     {
       "id": "import_healing/units.scale/D02/override_0_source_unit=mm/server",
@@ -18203,24 +18400,24 @@
       "geometry": "D02",
       "mode": "server",
       "command": "tests/agentic/run.sh import_healing --grep \"units D02 server\"",
-      "status": "fail",
+      "status": "pass",
       "expected": {
         "scale": 0.0393700787402,
         "edge": 4,
         "volume": 64
       },
       "actual": {
-        "scale_applied": 1,
-        "edge": 101.60000019999998,
-        "volume": 1048772.096,
-        "source_units": "mm",
+        "scale_applied": 0.03937007874015748,
+        "edge": 4.0000002,
+        "volume": 63.99999999999996,
+        "source_units": "in",
         "units": "mm"
       },
       "metrics": {
-        "seconds": 0.5143809669999991
+        "seconds": 0.5174699
       },
       "evidence": [],
-      "notes": "differs: scale_applied, edge, volume\nmanifest override"
+      "notes": "manifest override"
     },
     {
       "id": "import_healing/units.scale/D02/override_1_scale_factor=2/pwa",
@@ -18238,11 +18435,11 @@
         "scale_applied": 2,
         "edge": 203.20000039999996,
         "volume": 8390176.768,
-        "source_units": "mm",
+        "source_units": "in",
         "units": "mm"
       },
       "metrics": {
-        "seconds": 0.5220641180000021
+        "seconds": 1.2960549849999952
       },
       "evidence": [],
       "notes": "manifest override"
@@ -18263,11 +18460,11 @@
         "scale_applied": 2,
         "edge": 203.20000039999996,
         "volume": 8390176.768,
-        "source_units": "mm",
+        "source_units": "in",
         "units": "mm"
       },
       "metrics": {
-        "seconds": 0.5141292200000007
+        "seconds": 0.5184564949999986
       },
       "evidence": [],
       "notes": "manifest override"
@@ -18278,7 +18475,7 @@
       "geometry": "D02",
       "mode": "pwa",
       "command": "tests/agentic/run.sh import_healing --grep \"import D02 pwa\"",
-      "status": "fail",
+      "status": "pass",
       "expected": {
         "volume": 1048772.096,
         "bbox": [
@@ -18302,16 +18499,16 @@
           101.60000009999999,
           101.60000009999999
         ],
-        "source_units": "mm",
+        "source_units": "in",
         "scale_applied": 1
       },
       "metrics": {
-        "seconds": 0.000029703000007430092,
+        "seconds": 0.000029947000002721323,
         "faces": 6,
         "bodies": 1
       },
       "evidence": [],
-      "notes": "failed: source_units\nOpenCASCADE converts declared STEP units to mm on import, so the mesher applies no further scale (geometry_io.resolve_scale)"
+      "notes": "OpenCASCADE converts declared STEP units to mm on import, so the mesher applies no further scale (geometry_io.resolve_scale)"
     },
     {
       "id": "import_healing/units.scale/D02/server",
@@ -18319,7 +18516,7 @@
       "geometry": "D02",
       "mode": "server",
       "command": "tests/agentic/run.sh import_healing --grep \"import D02 server\"",
-      "status": "fail",
+      "status": "pass",
       "expected": {
         "volume": 1048772.096,
         "bbox": [
@@ -18343,16 +18540,16 @@
           101.60000009999999,
           101.60000009999999
         ],
-        "source_units": "mm",
+        "source_units": "in",
         "scale_applied": 1
       },
       "metrics": {
-        "seconds": 0.00011198099999819533,
+        "seconds": 0.00011230799999975716,
         "faces": 6,
         "bodies": 1
       },
       "evidence": [],
-      "notes": "failed: source_units\nOpenCASCADE converts declared STEP units to mm on import, so the mesher applies no further scale (geometry_io.resolve_scale)"
+      "notes": "OpenCASCADE converts declared STEP units to mm on import, so the mesher applies no further scale (geometry_io.resolve_scale)"
     },
     {
       "id": "import_healing/units.scale/D02/source_unit=in/pwa",
@@ -18360,24 +18557,24 @@
       "geometry": "D02",
       "mode": "pwa",
       "command": "tests/agentic/run.sh import_healing --grep \"units D02 pwa\"",
-      "status": "fail",
+      "status": "pass",
       "expected": {
         "scale": 1,
         "edge": 101.6,
         "volume": 1048772.096
       },
       "actual": {
-        "scale_applied": 25.4,
-        "edge": 2580.64000508,
-        "volume": 17186295458.566143,
-        "source_units": "mm",
+        "scale_applied": 1,
+        "edge": 101.60000019999998,
+        "volume": 1048772.096,
+        "source_units": "in",
         "units": "mm"
       },
       "metrics": {
-        "seconds": 1.0292064089999986
+        "seconds": 1.296347735000003
       },
       "evidence": [],
-      "notes": "differs: scale_applied, edge, volume\ndeclaring the unit the file already declares (INCH) must change nothing (analytic: same as auto)"
+      "notes": "declaring the unit the file already declares (INCH) must change nothing (analytic: same as auto)"
     },
     {
       "id": "import_healing/units.scale/D02/source_unit=in/server",
@@ -18385,24 +18582,24 @@
       "geometry": "D02",
       "mode": "server",
       "command": "tests/agentic/run.sh import_healing --grep \"units D02 server\"",
-      "status": "fail",
+      "status": "pass",
       "expected": {
         "scale": 1,
         "edge": 101.6,
         "volume": 1048772.096
       },
       "actual": {
-        "scale_applied": 25.4,
-        "edge": 2580.64000508,
-        "volume": 17186295458.566143,
-        "source_units": "mm",
+        "scale_applied": 1,
+        "edge": 101.60000019999998,
+        "volume": 1048772.096,
+        "source_units": "in",
         "units": "mm"
       },
       "metrics": {
-        "seconds": 0.5172547460000005
+        "seconds": 0.5205301880000006
       },
       "evidence": [],
-      "notes": "differs: scale_applied, edge, volume\ndeclaring the unit the file already declares (INCH) must change nothing (analytic: same as auto)"
+      "notes": "declaring the unit the file already declares (INCH) must change nothing (analytic: same as auto)"
     },
     {
       "id": "import_healing/units.scale/D02/step_default/pwa",
@@ -18421,7 +18618,7 @@
           1048772.096
         ],
         "area": 61935.359999999986,
-        "source_units": "mm",
+        "source_units": "in",
         "scale_applied": 1,
         "units": "mm",
         "warnings": [],
@@ -18431,7 +18628,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 0.7878917989999973
+        "seconds": 0.796232809000001
       },
       "evidence": [],
       "notes": ""
@@ -18453,7 +18650,7 @@
           1048772.096
         ],
         "area": 61935.359999999986,
-        "source_units": "mm",
+        "source_units": "in",
         "scale_applied": 1,
         "units": "mm",
         "warnings": [],
@@ -18463,7 +18660,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 0.5182416219999996
+        "seconds": 0.5276370869999991
       },
       "evidence": [],
       "notes": ""
@@ -18502,7 +18699,7 @@
         "scale_applied": 1
       },
       "metrics": {
-        "seconds": 0.00003056400000059511,
+        "seconds": 0.000039501999999629334,
         "faces": 6,
         "bodies": 1
       },
@@ -18529,7 +18726,7 @@
         "units": "mm"
       },
       "metrics": {
-        "seconds": 1.3101207170000053
+        "seconds": 1.2897637830000022
       },
       "evidence": [],
       "notes": "analytic: scale 2 → edge ×2, volume ×8"
@@ -18554,7 +18751,7 @@
         "units": "mm"
       },
       "metrics": {
-        "seconds": 0.5136037669999969
+        "seconds": 0.5192178519999979
       },
       "evidence": [],
       "notes": "analytic: scale 2 → edge ×2, volume ×8"
@@ -18593,7 +18790,7 @@
         "scale_applied": 1
       },
       "metrics": {
-        "seconds": 0.00004218399999808753,
+        "seconds": 0.000037978000000293834,
         "faces": 6,
         "bodies": 1
       },
@@ -18620,7 +18817,7 @@
         "units": "mm"
       },
       "metrics": {
-        "seconds": 1.2906992279999976
+        "seconds": 1.291283669999997
       },
       "evidence": [],
       "notes": "declaring the unit the file already declares (METRE) must change nothing"
@@ -18645,7 +18842,7 @@
         "units": "mm"
       },
       "metrics": {
-        "seconds": 0.5143001619999995
+        "seconds": 0.5153083709999992
       },
       "evidence": [],
       "notes": "declaring the unit the file already declares (METRE) must change nothing"
@@ -18670,7 +18867,7 @@
         "units": "mm"
       },
       "metrics": {
-        "seconds": 1.0334735100000034
+        "seconds": 1.2963770070000027
       },
       "evidence": [],
       "notes": "numbers read as mm: the 0.1 (m) cube becomes a 0.1 mm cube, scale 1/1000 (same rule as the D02 manifest override)"
@@ -18695,7 +18892,7 @@
         "units": "mm"
       },
       "metrics": {
-        "seconds": 0.5143827349999992
+        "seconds": 0.517038536
       },
       "evidence": [],
       "notes": "numbers read as mm: the 0.1 (m) cube becomes a 0.1 mm cube, scale 1/1000 (same rule as the D02 manifest override)"
@@ -18727,7 +18924,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 1.3048576219999959
+        "seconds": 1.3015129190000008
       },
       "evidence": [],
       "notes": ""
@@ -18759,7 +18956,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 0.5212627219999977
+        "seconds": 0.5185214100000012
       },
       "evidence": [],
       "notes": ""
@@ -18780,7 +18977,7 @@
         "source_units": "mm"
       },
       "metrics": {
-        "seconds": 0.000025403999999980443,
+        "seconds": 0.00003847099999256898,
         "faces": 16,
         "bodies": 2
       },
@@ -18803,7 +19000,7 @@
         "source_units": "mm"
       },
       "metrics": {
-        "seconds": 0.000051900999998906626,
+        "seconds": 0.000035944999999628636,
         "faces": 16,
         "bodies": 2
       },
@@ -18826,7 +19023,7 @@
         "source_units": "mm"
       },
       "metrics": {
-        "seconds": 0.000019421999997575766,
+        "seconds": 0.000025626000002375804,
         "faces": 15,
         "bodies": 3
       },
@@ -18849,7 +19046,7 @@
         "source_units": "mm"
       },
       "metrics": {
-        "seconds": 0.00002834699999948498,
+        "seconds": 0.000023293000002013288,
         "faces": 15,
         "bodies": 3
       },
@@ -18872,7 +19069,7 @@
         "source_units": "mm"
       },
       "metrics": {
-        "seconds": 0.000030373000001418403,
+        "seconds": 0.00003146200001356192,
         "faces": 14,
         "bodies": 2
       },
@@ -18895,7 +19092,7 @@
         "source_units": "mm"
       },
       "metrics": {
-        "seconds": 0.0000803989999985788,
+        "seconds": 0.00004210800000146264,
         "faces": 14,
         "bodies": 2
       },
@@ -18908,7 +19105,7 @@
       "geometry": "E03",
       "mode": "pwa",
       "command": "tests/agentic/run.sh import_healing --grep \"units E03 v2 pwa\"",
-      "status": "fail",
+      "status": "pass",
       "expected": {
         "v2": {
           "same_geometry_as_v1": true,
@@ -18946,7 +19143,7 @@
             4000
           ],
           "area": 17114.15926536195,
-          "source_units": "mm",
+          "source_units": "in",
           "scale_applied": 1,
           "units": "mm",
           "warnings": [],
@@ -18957,10 +19154,10 @@
         }
       },
       "metrics": {
-        "seconds": 2.8669170319999977
+        "seconds": 3.39323352899999
       },
       "evidence": [],
-      "notes": "v2 reports source_units mm (FINDINGS_LOG F-5: inch STEP reported as mm)"
+      "notes": ""
     },
     {
       "id": "import_healing/units.scale/E03/v2_inch_equals_v1/server",
@@ -18968,7 +19165,7 @@
       "geometry": "E03",
       "mode": "server",
       "command": "tests/agentic/run.sh import_healing --grep \"units E03 v2 server\"",
-      "status": "fail",
+      "status": "pass",
       "expected": {
         "v2": {
           "same_geometry_as_v1": true,
@@ -19006,7 +19203,7 @@
             4000
           ],
           "area": 17114.159265361952,
-          "source_units": "mm",
+          "source_units": "in",
           "scale_applied": 1,
           "units": "mm",
           "warnings": [],
@@ -19017,10 +19214,10 @@
         }
       },
       "metrics": {
-        "seconds": 1.0310783200000004
+        "seconds": 1.0481635559999996
       },
       "evidence": [],
-      "notes": "v2 reports source_units mm (FINDINGS_LOG F-5: inch STEP reported as mm)"
+      "notes": ""
     },
     {
       "id": "import_healing/units.scale/E04/pwa",
@@ -19038,7 +19235,7 @@
         "source_units": "mm"
       },
       "metrics": {
-        "seconds": 0.00003152499999850989,
+        "seconds": 0.00006449000000429805,
         "faces": 12,
         "bodies": 2
       },
@@ -19061,7 +19258,7 @@
         "source_units": "mm"
       },
       "metrics": {
-        "seconds": 0.000025509999999485446,
+        "seconds": 0.000021754000001237727,
         "faces": 12,
         "bodies": 2
       },

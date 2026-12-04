@@ -1,0 +1,12 @@
+{
+  "id": "mesh_controls/size_floor/B03/on/server",
+  "expected": {
+    "floor": 0.3464,
+    "near_feature": "fillet r0.2",
+    "near_feature_median_edge": ">= 0.2078"
+  },
+  "actual": {
+    "error": "mesh failed: The meshing engine crashed (signal 6). Try other mesh settings, or simplify the geometry."
+  },
+  "notes": ""
+}

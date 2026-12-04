@@ -22,16 +22,16 @@
         "gap": "slot",
         "width": 0.6,
         "wall_median_edge": [
-          0.5618,
-          0.5612
+          0.561,
+          0.5603
         ],
-        "cells_across": 1.068
+        "cells_across": 1.07
       }
     ],
     "rays_crossed": [
       {
         "ray": "thickness",
-        "cells_crossed": 6
+        "cells_crossed": 5
       }
     ]
   },

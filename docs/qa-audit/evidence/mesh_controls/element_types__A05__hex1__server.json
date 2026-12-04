@@ -2,14 +2,14 @@
   "id": "mesh_controls/element_types/A05/hex1/server",
   "expected": {
     "deck_types": [
-      "C3D8I"
+      "C3D8"
     ],
     "volume": 118435.252813,
     "volume_rel": 0.03
   },
   "actual": {
     "deck_types": {
-      "C3D8I": 8692
+      "C3D8": 8692
     },
     "volume": 112576.90286736819,
     "volume_rel_err": 0.04946,
@@ -20,7 +20,9 @@
         "actual": 112576.90286736819
       }
     ],
-    "warnings": []
+    "warnings": [
+      "Linear hexes are written as C3D8 (full integration). Hexes made by subdividing tets are distorted and stiff in bending; quadratic hexes (C3D20R) are recommended."
+    ]
   },
   "notes": "confirms F-2: subdivided hexes do not follow curved faces"
 }
