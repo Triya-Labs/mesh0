@@ -1,8 +1,8 @@
 {
   "lane": "ui",
-  "commit": "c2b5ff253664bc069cb257a33608d45e3093ed43",
-  "started": "2026-12-03T23:25:46.200Z",
-  "finished": "2026-12-03T23:28:23.822Z",
+  "commit": "3dc13d5905e67cb6aa79af1f89a0443430477206",
+  "started": "2026-12-04T10:30:19.484Z",
+  "finished": "2026-12-04T10:33:22.455Z",
   "env": {
     "gmsh_py": "4.15.2",
     "gmsh_wasm": "5.0.0 (WebAssembly)",
@@ -49,7 +49,7 @@
         "localStorage": "{\"material\":\"aluminium\",\"kgm3\":2700}"
       },
       "metrics": {
-        "seconds": 3.6492025389999907
+        "seconds": 5.004802362999995
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A01-mass-aluminium.png"
@@ -92,7 +92,7 @@
         "localStorage": "{\"material\":\"aluminium\",\"kgm3\":2700}"
       },
       "metrics": {
-        "seconds": 2.92727180799999
+        "seconds": 3.635762565000012
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A02-mass-aluminium.png"
@@ -135,7 +135,7 @@
         "localStorage": "{\"material\":\"aluminium\",\"kgm3\":2700}"
       },
       "metrics": {
-        "seconds": 2.5647225800000015
+        "seconds": 3.118672829000017
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A03-mass-aluminium.png"
@@ -178,7 +178,7 @@
         "localStorage": "{\"material\":\"steel\",\"kgm3\":7850}"
       },
       "metrics": {
-        "seconds": 3.8428733479999937
+        "seconds": 4.0606361420000034
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A01-mass-steel.png"
@@ -221,7 +221,7 @@
         "localStorage": "{\"material\":\"steel\",\"kgm3\":7850}"
       },
       "metrics": {
-        "seconds": 3.245113000000012
+        "seconds": 3.8502451569999976
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A02-mass-steel.png"
@@ -264,7 +264,7 @@
         "localStorage": "{\"material\":\"steel\",\"kgm3\":7850}"
       },
       "metrics": {
-        "seconds": 2.761305416999996
+        "seconds": 3.122590041999996
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A03-mass-steel.png"
@@ -307,7 +307,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.7188141969999997
+        "seconds": 2.3039965680000023
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A06-preset-CFD-grade.png"
@@ -350,7 +350,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.7604744139999966
+        "seconds": 2.2350267729999906
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A06-preset-Mechanical.png"
@@ -393,7 +393,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.7466006739999866
+        "seconds": 2.163088690000004
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A06-preset-Nonlinear.png"
@@ -406,40 +406,65 @@
       "feature": "ui.diagnostics",
       "geometry": "F01",
       "command": "tests/agentic/run.sh ui --grep \"ui/quality/diagnostics/F01\"",
-      "status": "fail",
+      "status": "pass",
       "expected": {
         "mesh": "failed",
         "card": 1,
         "diagnostics_faces_include": 1,
-        "locate_selects_failing_faces": [],
+        "locate_selects_failing_faces": [
+          1,
+          8,
+          9
+        ],
         "retry_options": ">= 4"
       },
       "actual": {
         "mesh": "failed",
         "error": "Volume meshing failed: gmshModelMeshGenerate: PLC Error:  A segment and a facet intersect at point",
         "card": 1,
-        "card_text": "The surface mesh intersects itself, so the volume between the faces cannot be filled.\nUsually a thin region or a near-overlapping face is meshed too coarsely, or the face itself is self-intersecting. Try another 3D algorithm, a local size on the faces, a higher defeature threshold, or healing.\nLocate\nRetry",
+        "card_text": "The surface mesh intersects itself, so the volume between the faces cannot be filled. Failing entities: surface 1, surface 9, surface 8.\nUsually a thin region or a near-overlapping face is meshed too coarsely, or the face itself is self-intersecting. Try another 3D algorithm, a local size on the faces, a higher defeature threshold, or healing.\nSurface 1\nSurface 9\nSurface 8\nLocate\nRetry",
         "diagnostics": {
-          "message": "The surface mesh intersects itself, so the volume between the faces cannot be filled.",
+          "message": "The surface mesh intersects itself, so the volume between the faces cannot be filled. Failing entities: surface 1, surface 9, surface 8.",
           "category": "intersection",
-          "entities": [],
-          "point": null,
+          "entities": [
+            {
+              "dim": 2,
+              "tag": 1
+            },
+            {
+              "dim": 2,
+              "tag": 9
+            },
+            {
+              "dim": 2,
+              "tag": 8
+            }
+          ],
+          "point": [
+            6.25,
+            8.80832,
+            2.57056e-12
+          ],
           "hint": "Usually a thin region or a near-overlapping face is meshed too coarsely, or the face itself is self-intersecting. Try another 3D algorithm, a local size on the faces, a higher defeature threshold, or healing."
         },
         "locate": {
           "mode": "face",
-          "selected": []
+          "selected": [
+            1,
+            9,
+            8
+          ]
         },
         "retry_options": [
           "Retry with Delaunay",
           "Retry with Frontal",
+          "Refine the failing faces",
           "Coarsen the failing faces",
-          "Raise the defeature threshold",
           "Retry with stronger healing"
         ]
       },
       "metrics": {
-        "seconds": 34.902560582999996
+        "seconds": 8.017951541000002
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/F01-diagnostics-locate.png",
@@ -773,7 +798,7 @@
         "isolate_after_second_click": null
       },
       "metrics": {
-        "seconds": 34.375004557,
+        "seconds": 45.039531972,
         "metrics_checked": 9
       },
       "evidence": [
@@ -795,14 +820,65 @@
       "feature": "mesh.failure_retry",
       "geometry": "F01",
       "command": "tests/agentic/run.sh ui --grep \"ui/quality/retry-coarsen-the-failing-faces/F01\"",
-      "status": "skip",
-      "expected": "Coarsen the failing faces",
-      "actual": "option disabled for this failure",
-      "metrics": {
-        "seconds": 3.2485028290000044
+      "status": "pass",
+      "expected": {
+        "setting": {
+          "new_face_sizing_on": [
+            1,
+            8,
+            9
+          ]
+        },
+        "new_job": true
       },
-      "evidence": [],
-      "notes": "disabled in the menu (e.g. hex only, or nothing to raise)"
+      "actual": {
+        "setting_after": {
+          "algorithm_3d": "hxt",
+          "small_feature_fraction": 0.004,
+          "healing": {
+            "enabled": true,
+            "tolerance": 1e-8,
+            "fix_degenerated": true,
+            "fix_small_edges": true,
+            "fix_small_faces": true,
+            "sew_faces": true,
+            "make_solids": true,
+            "remove_duplicates": true,
+            "conformal_assembly": true,
+            "body_groups": [],
+            "small_feature_fraction": 0.004,
+            "source_unit": "auto",
+            "target_unit": "mm",
+            "scale_factor": 1,
+            "gap_tolerance": 0.1
+          },
+          "sizing": [
+            {
+              "name": "Coarsen failing faces",
+              "entities": [
+                1,
+                9,
+                8
+              ],
+              "element_size": 0.706
+            }
+          ]
+        },
+        "jobs_before": 2,
+        "jobs_after": 3,
+        "retried_mesh": {
+          "status": "failed",
+          "error": "Volume meshing failed: gmshModelMeshGenerate: PLC Error:  A segment and a facet intersect at point",
+          "seconds": 2.771
+        }
+      },
+      "metrics": {
+        "seconds": 7.739902888000011
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/F01-retry-coarsen-the-failing-faces.png"
+      ],
+      "notes": "retried mesh failed: Volume meshing failed: gmshModelMeshGenerate: PLC Error:  A segment and a facet intersect at point"
     },
     {
       "mode": "ui",
@@ -858,6 +934,75 @@
     },
     {
       "mode": "ui",
+      "id": "ui/quality/retry-refine-the-failing-faces/F01",
+      "feature": "mesh.failure_retry",
+      "geometry": "F01",
+      "command": "tests/agentic/run.sh ui --grep \"ui/quality/retry-refine-the-failing-faces/F01\"",
+      "status": "pass",
+      "expected": {
+        "setting": {
+          "new_face_sizing_on": [
+            1,
+            8,
+            9
+          ],
+          "element_size": 0.0706,
+          "growth_rate": 1.2,
+          "retried_mesh": "succeeded, or failed with diagnostics"
+        },
+        "new_job": true
+      },
+      "actual": {
+        "setting_after": {
+          "algorithm_3d": "hxt",
+          "small_feature_fraction": 0.004,
+          "healing": {
+            "enabled": true,
+            "tolerance": 1e-8,
+            "fix_degenerated": true,
+            "fix_small_edges": true,
+            "fix_small_faces": true,
+            "sew_faces": true,
+            "make_solids": true,
+            "remove_duplicates": true,
+            "conformal_assembly": true,
+            "body_groups": [],
+            "small_feature_fraction": 0.004,
+            "source_unit": "auto",
+            "target_unit": "mm",
+            "scale_factor": 1,
+            "gap_tolerance": 0.1
+          },
+          "sizing": [
+            {
+              "name": "Refine failing faces",
+              "entities": [
+                1,
+                9,
+                8
+              ],
+              "element_size": 0.0706
+            }
+          ]
+        },
+        "jobs_before": 2,
+        "jobs_after": 3,
+        "retried_mesh": {
+          "status": "failed",
+          "error": "Volume meshing failed: gmshModelMeshGenerate: PLC Error:  A segment and a facet intersect at point",
+          "seconds": 21.288
+        }
+      },
+      "metrics": {
+        "seconds": 26.165491471999996
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/F01-retry-refine-the-failing-faces.png"
+      ],
+      "notes": "retried mesh failed: Volume meshing failed: gmshModelMeshGenerate: PLC Error:  A segment and a facet intersect at point"
+    },
+    {
+      "mode": "ui",
       "id": "ui/quality/retry-retry-with-delaunay/F01",
       "feature": "mesh.failure_retry",
       "geometry": "F01",
@@ -897,11 +1042,11 @@
         "retried_mesh": {
           "status": "failed",
           "error": "Volume meshing failed: gmshModelMeshGenerate: PLC Error:  A segment and a facet intersect at point",
-          "seconds": 3
+          "seconds": 3.63
         }
       },
       "metrics": {
-        "seconds": 7.235484994999991
+        "seconds": 8.962177621999988
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/F01-retry-retry-with-delaunay.png"
@@ -949,11 +1094,11 @@
         "retried_mesh": {
           "status": "failed",
           "error": "Volume meshing failed: Volume 1 produced no elements (open shell or failed boundary recovery); check the geometry for gaps.",
-          "seconds": 3.164
+          "seconds": 4.57
         }
       },
       "metrics": {
-        "seconds": 7.031352809000018
+        "seconds": 10.003384820000006
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/F01-retry-retry-with-frontal.png"
@@ -1001,11 +1146,11 @@
         "retried_mesh": {
           "status": "failed",
           "error": "Volume meshing failed: gmshModelMeshGenerate: PLC Error:  A segment and a facet intersect at point",
-          "seconds": 5.149
+          "seconds": 4.434
         }
       },
       "metrics": {
-        "seconds": 9.161748404999992
+        "seconds": 8.710229891999974
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/F01-retry-retry-with-stronger-healing.png"
@@ -1039,7 +1184,7 @@
         "old_mesh": null
       },
       "metrics": {
-        "seconds": 14.225198737000007
+        "seconds": 17.117718518000007
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/E01-stale-after-replace.png",
@@ -1071,7 +1216,7 @@
         "remesh": "succeeded"
       },
       "metrics": {
-        "seconds": 9.092603872
+        "seconds": 11.996646479999995
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A01-stale-after-settings-change.png",
@@ -1085,7 +1230,7 @@
       "feature": "ui.select.behind",
       "geometry": "B05",
       "command": "tests/agentic/run.sh ui --grep \"ui/select/behind/B05\"",
-      "status": "fail",
+      "status": "pass",
       "expected": {
         "stack_head": [
           2,
@@ -1122,7 +1267,7 @@
         "menu": [
           {
             "dim": 2,
-            "tag": 2
+            "tag": 5
           }
         ],
         "menu_item_disabled": false,
@@ -1134,7 +1279,7 @@
         "toasts_after_menu": []
       },
       "metrics": {
-        "seconds": 9.261352444000018
+        "seconds": 10.698948685999989
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/B05-select-behind-menu.png",
@@ -1166,7 +1311,7 @@
         ]
       },
       "metrics": {
-        "seconds": 13.155327147000003
+        "seconds": 15.085230591999977
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/B05-box-crossing.png"
@@ -1191,7 +1336,7 @@
         ]
       },
       "metrics": {
-        "seconds": 12.859977321999992
+        "seconds": 14.855702305000014
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/B05-box-window.png"
@@ -1247,7 +1392,7 @@
         ]
       },
       "metrics": {
-        "seconds": 41.434068289,
+        "seconds": 51.50033754400001,
         "faces": 31
       },
       "evidence": [
@@ -1282,7 +1427,7 @@
         ]
       },
       "metrics": {
-        "seconds": 3.5258990570000024
+        "seconds": 4.203459900000016
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/C04-invert-bodies.png"
@@ -1319,7 +1464,7 @@
         ]
       },
       "metrics": {
-        "seconds": 9.711456353
+        "seconds": 11.585512190000008
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/B05-same_radius_from_fillet_00.png"
@@ -1356,7 +1501,7 @@
         ]
       },
       "metrics": {
-        "seconds": 9.307960664
+        "seconds": 11.546337674000002
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/B05-same_radius_from_hole10_0.png"
@@ -1387,7 +1532,7 @@
         ]
       },
       "metrics": {
-        "seconds": 27.479058522000003
+        "seconds": 34.474134082999996
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/B05-same_radius_from_hole6_0.png"
@@ -1421,7 +1566,7 @@
         ]
       },
       "metrics": {
-        "seconds": 5.862971430999991
+        "seconds": 7.330595295000006
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/B05-same_size_from_pad_top_0.png"
@@ -1458,7 +1603,7 @@
           28
         ],
         "saved": {
-          "named_selection": "sel_28lpr7fb",
+          "named_selection": "sel_nttfyja0",
           "entities": [
             11,
             12,
@@ -1478,7 +1623,7 @@
         ],
         "control_kind": "face",
         "bound": {
-          "named_selection": "sel_28lpr7fb",
+          "named_selection": "sel_nttfyja0",
           "entities": [
             11,
             13,
@@ -1495,7 +1640,7 @@
           28
         ],
         "saved": {
-          "named_selection": "sel_28lpr7fb",
+          "named_selection": "sel_nttfyja0",
           "entities": [
             11,
             12,
@@ -1507,7 +1652,7 @@
         }
       },
       "metrics": {
-        "seconds": 90.80740504
+        "seconds": 113.41623072300001
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/B05-saved-selection-before-add.png",
@@ -1557,7 +1702,7 @@
         ]
       },
       "metrics": {
-        "seconds": 6.011808717
+        "seconds": 7.450004377000001
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/B05-tangent_chain_from_side_ymin.png"
@@ -1579,7 +1724,7 @@
         "isLocal": false
       },
       "metrics": {
-        "seconds": 0.01213020000000006
+        "seconds": 0.008918382000000747
       },
       "evidence": [],
       "notes": ""
@@ -1594,13 +1739,13 @@
       "expected": {
         "metric": "element_quality",
         "bin": 15,
-        "count": 4555
+        "count": 4434
       },
       "actual": {
-        "recount": 4555
+        "recount": 4434
       },
       "metrics": {
-        "seconds": 1.1935700929999984
+        "seconds": 2.036437173000002
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/server-A01-histogram.png"
@@ -1630,7 +1775,7 @@
       "actual": {
         "picked": [
           {
-            "id": 4010,
+            "id": 4023,
             "xyz": [
               36.18760299682617,
               0,
@@ -1641,7 +1786,7 @@
         "distance_to_click": 2.3057528025718725
       },
       "metrics": {
-        "seconds": 3.2344797450000007
+        "seconds": 3.5306344659999995
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/server-A01-node-mode.png"
@@ -1676,7 +1821,7 @@
         10
       ],
       "metrics": {
-        "seconds": 5.5515653039999995
+        "seconds": 6.921388650999999
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/server-B05-tangent.png"
@@ -1710,7 +1855,7 @@
         ]
       },
       "metrics": {
-        "seconds": 2.9470901859999996
+        "seconds": 3.343644307999999
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/server-A01-front-ortho.png"
@@ -1767,7 +1912,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.636926827999996
+        "seconds": 0.7862749089999997
       },
       "evidence": [],
       "notes": ""
@@ -1824,7 +1969,7 @@
         }
       },
       "metrics": {
-        "seconds": 4.108971690999999
+        "seconds": 4.805373277999999
       },
       "evidence": [],
       "notes": ""
@@ -1918,7 +2063,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.1356804100000009
+        "seconds": 1.3795768749999988
       },
       "evidence": [],
       "notes": ""
@@ -1973,7 +2118,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.6302569499999954
+        "seconds": 0.7238364120000041
       },
       "evidence": [],
       "notes": ""
@@ -2028,7 +2173,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.5954566219999978
+        "seconds": 0.6737401370000007
       },
       "evidence": [],
       "notes": ""
@@ -2083,7 +2228,7 @@
         }
       },
       "metrics": {
-        "seconds": 7.440346665999997
+        "seconds": 9.657400162000005
       },
       "evidence": [],
       "notes": ""
@@ -2138,7 +2283,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.47751391700000384
+        "seconds": 0.5743522470000025
       },
       "evidence": [],
       "notes": ""
@@ -2195,7 +2340,7 @@
         }
       },
       "metrics": {
-        "seconds": 4.909519821000009
+        "seconds": 5.7001865859999965
       },
       "evidence": [],
       "notes": ""
@@ -2254,7 +2399,7 @@
         }
       },
       "metrics": {
-        "seconds": 3.6998711360000014
+        "seconds": 4.728847982000007
       },
       "evidence": [],
       "notes": "single-body model: only checks the key is handled; isolation itself is checked on C04"
@@ -2309,7 +2454,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.389518069999991
+        "seconds": 0.3913941990000021
       },
       "evidence": [],
       "notes": ""
@@ -2364,7 +2509,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.41883814999999597
+        "seconds": 0.53250533
       },
       "evidence": [],
       "notes": ""
@@ -2419,7 +2564,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.41056838300000525
+        "seconds": 0.47414227699999173
       },
       "evidence": [],
       "notes": ""
@@ -2474,7 +2619,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.3374310850000038
+        "seconds": 0.49410304700001145
       },
       "evidence": [],
       "notes": ""
@@ -2529,7 +2674,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.3742872579999967
+        "seconds": 0.5331090720000066
       },
       "evidence": [],
       "notes": ""
@@ -2588,7 +2733,7 @@
         }
       },
       "metrics": {
-        "seconds": 4.208280772000013
+        "seconds": 4.959526607000007
       },
       "evidence": [],
       "notes": ""
@@ -2647,7 +2792,7 @@
         }
       },
       "metrics": {
-        "seconds": 3.937147242000006
+        "seconds": 4.800868217999989
       },
       "evidence": [],
       "notes": ""
@@ -2702,7 +2847,7 @@
         }
       },
       "metrics": {
-        "seconds": 3.772586836000002
+        "seconds": 4.757579979000002
       },
       "evidence": [],
       "notes": ""
@@ -2757,7 +2902,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.4137036169999919
+        "seconds": 0.5308906999999891
       },
       "evidence": [],
       "notes": ""
@@ -2812,7 +2957,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.4466116500000062
+        "seconds": 0.4908579539999919
       },
       "evidence": [],
       "notes": ""
@@ -2867,7 +3012,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.39020178699999813
+        "seconds": 0.5464298909999925
       },
       "evidence": [],
       "notes": ""
@@ -2922,7 +3067,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.3994863919999916
+        "seconds": 0.6675422729999991
       },
       "evidence": [],
       "notes": ""
@@ -2977,7 +3122,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.529308766999995
+        "seconds": 0.6284451930000068
       },
       "evidence": [],
       "notes": ""
@@ -3032,7 +3177,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.6015944549999985
+        "seconds": 0.7463222370000003
       },
       "evidence": [],
       "notes": ""
@@ -3087,7 +3232,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.5622562820000021
+        "seconds": 0.6070222479999938
       },
       "evidence": [],
       "notes": "Numpad keys sent with their code (Playwright Numpad1 etc.)"
@@ -3181,7 +3326,7 @@
         }
       },
       "metrics": {
-        "seconds": 6.527340981000001
+        "seconds": 6.62864551100001
       },
       "evidence": [],
       "notes": ""
@@ -3236,7 +3381,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.5458464689999964
+        "seconds": 0.5615738980000023
       },
       "evidence": [],
       "notes": ""
@@ -3291,7 +3436,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.5465796880000126
+        "seconds": 0.510773445999992
       },
       "evidence": [],
       "notes": ""
@@ -3346,7 +3491,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.47357333499999366
+        "seconds": 0.6263401930000109
       },
       "evidence": [],
       "notes": ""
@@ -3357,7 +3502,7 @@
       "feature": "ui.body_color",
       "geometry": "C04",
       "command": "tests/agentic/run.sh ui --grep \"ui/view/body-colour/C04\"",
-      "status": "fail",
+      "status": "pass",
       "expected": {
         "style": {
           "color": "#ff0000",
@@ -3392,16 +3537,19 @@
           "color": "#ff0000",
           "opacity": 0.5
         },
-        "after_reload": null
+        "after_reload": {
+          "color": "#ff0000",
+          "opacity": 0.5
+        }
       },
       "metrics": {
-        "seconds": 14.175994299
+        "seconds": 17.802810957
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/C04-colour-before.png",
         "docs/qa-audit/evidence/ui/C04-colour-red-50pct.png"
       ],
-      "notes": "body colour / transparency are display-only store state (store/workspace.ts DisplayState.bodyStyles), reset by openProject: not persisted with the project or in localStorage"
+      "notes": ""
     },
     {
       "mode": "ui",
@@ -3468,7 +3616,7 @@
         }
       },
       "metrics": {
-        "seconds": 9.747237393999999
+        "seconds": 12.278583876
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/C04-hide-block1.png",
@@ -3534,7 +3682,7 @@
         "distance_shown": "50.7539"
       },
       "metrics": {
-        "seconds": 6.714937462000002
+        "seconds": 8.129816089
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A01-node-mode-ortho.png"
@@ -3599,7 +3747,7 @@
         "distance_shown": "50.7539"
       },
       "metrics": {
-        "seconds": 35.898642064
+        "seconds": 37.20244580699998
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A01-node-mode-perspective.png"
@@ -3645,7 +3793,7 @@
         "apparent_size_ratio": 0.9288014677567222
       },
       "metrics": {
-        "seconds": 7.944771582000001
+        "seconds": 9.091102320000006
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A01-ortho-home.png"
@@ -3703,7 +3851,7 @@
         ]
       },
       "metrics": {
-        "seconds": 9.266101867000005
+        "seconds": 11.242677183000007
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A01-render-reference-hidden.png",
@@ -3747,7 +3895,7 @@
         "ortho": false
       },
       "metrics": {
-        "seconds": 2.9313436050000017
+        "seconds": 3.16580285
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A01-view-back.png"
@@ -3787,7 +3935,7 @@
         "ortho": false
       },
       "metrics": {
-        "seconds": 3.06341663
+        "seconds": 3.262064309000001
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A01-view-bottom.png"
@@ -3827,7 +3975,7 @@
         "ortho": false
       },
       "metrics": {
-        "seconds": 2.9093691120000003
+        "seconds": 3.2943567179999955
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A01-view-front.png"
@@ -3863,7 +4011,7 @@
         "ortho": false
       },
       "metrics": {
-        "seconds": 2.239957556000001
+        "seconds": 2.4118483950000007
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A01-view-home.png"
@@ -3903,7 +4051,7 @@
         "ortho": false
       },
       "metrics": {
-        "seconds": 2.785174761999995
+        "seconds": 3.339201004000002
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A01-view-left.png"
@@ -3943,7 +4091,7 @@
         "ortho": false
       },
       "metrics": {
-        "seconds": 3.062725295000004
+        "seconds": 3.296445374999996
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A01-view-right.png"
@@ -3983,7 +4131,7 @@
         "ortho": false
       },
       "metrics": {
-        "seconds": 2.890675623999996
+        "seconds": 3.3408917639999998
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/A01-view-top.png"
