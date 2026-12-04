@@ -45,6 +45,22 @@ export function sizeFloor(gs: GlobalMeshSettings, diag: number, settings?: MeshS
 
 /** meshSource: the geometry is a triangle mesh (STL, ...). Curvature sizing is off there: every facet crease of a
  * discrete face reads as curvature and drives the size to the floor (F-38). Twin of sizing.apply_global. */
+/** Threads gmsh meshes with: one in deterministic mode (gmsh's parallel 1D/2D/HXT meshers are not reproducible, F-37). */
+export function threadsFor(gs: GlobalMeshSettings): number {
+  return gs.deterministic ? 1 : gs.threads
+}
+
+/** 3D algorithm gmsh meshes with: hex subdivision always uses Delaunay, and so does deterministic mode (D6). */
+export function algorithm3dFor(gs: GlobalMeshSettings): GlobalMeshSettings['algorithm_3d'] {
+  return gs.deterministic || gs.element_type === 'hexahedral' ? 'delaunay' : gs.algorithm_3d
+}
+
+/** Whether the mesh is reproducible run to run: deterministic mode, or one thread without HXT (the PWA always meshes this
+ * way, see local/browserMesh.ts). Reported as MeshResultSummary.deterministic (twin of sizing.runs_deterministic). */
+export function runsDeterministic(gs: GlobalMeshSettings): boolean {
+  return !!gs.deterministic || (threadsFor(gs) === 1 && algorithm3dFor(gs) !== 'hxt')
+}
+
 export function applyGlobal(gmsh: Gmsh, gs: GlobalMeshSettings, diag: number, wantVolume: boolean, settings?: MeshSettings, compounds = 0, meshSource = false): Sizes {
   const [hmax, hmin0] = resolveSizes(gs, diag)
   const floor = sizeFloor(gs, diag, settings)
@@ -68,7 +84,7 @@ export function applyGlobal(gmsh: Gmsh, gs: GlobalMeshSettings, diag: number, wa
   // growth rate: gmsh smooths the size field with this ratio between neighbouring nodes
   o('Mesh.SmoothRatio', Math.max(1.05, gs.growth_rate))
   o('Mesh.Algorithm', ALGO_2D[gs.algorithm_2d])
-  o('Mesh.Algorithm3D', ALGO_3D[gs.algorithm_3d])
+  o('Mesh.Algorithm3D', ALGO_3D[algorithm3dFor(gs)])
   o('Mesh.Optimize', gs.optimize ? 1 : 0)
   o('Mesh.OptimizeNetgen', gs.optimize_netgen ? 1 : 0)
   o('Mesh.OptimizeThreshold', gs.optimize_threshold)
@@ -79,11 +95,12 @@ export function applyGlobal(gmsh: Gmsh, gs: GlobalMeshSettings, diag: number, wa
   o('Mesh.HighOrderOptimize', gs.element_order === 2 ? HO_OPT[gs.high_order_optimize] : 0)
   o('Mesh.HighOrderThresholdMin', 0.1)
   o('Mesh.HighOrderThresholdMax', 2.0)
-  o('General.NumThreads', gs.threads)
-  o('Mesh.MaxNumThreads1D', gs.threads)
+  const threads = threadsFor(gs)
+  o('General.NumThreads', threads)
+  o('Mesh.MaxNumThreads1D', threads)
   // the multithreaded 2D mesher races on compounds (F-18, worker segfault on B05): one 2D thread while any exist
-  o('Mesh.MaxNumThreads2D', compounds ? 1 : gs.threads)
-  o('Mesh.MaxNumThreads3D', gs.threads)
+  o('Mesh.MaxNumThreads2D', compounds ? 1 : threads)
+  o('Mesh.MaxNumThreads3D', threads)
   // gmsh classifies a compound's mesh back onto the original faces (CompoundClassify=1); curved mid-side nodes are
   // then placed on the original faces, which inverts the elements that straddle a dissolved edge (B05 tangent pair:
   // 394 of 11 690 quadratic tets) and sends the high-order optimiser into a stall or an abort (F-19, F-42). While

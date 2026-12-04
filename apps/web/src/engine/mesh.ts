@@ -9,7 +9,7 @@ import { writeSource } from './geometry.ts'
 import { renamed, writeInp, type InpBlock } from './inpWriter.ts'
 import type { Tie } from './groups.ts'
 import { computeMetrics, evaluateGates, gateMasks, gateSummary, nodeChecks, summarize, worstElements, type MetricArrays } from './quality.ts'
-import { applyGlobal, buildFields, findProximity, layerHeights, proximityLimit, type ProximityPair, type Sizes } from './sizing.ts'
+import { algorithm3dFor, applyGlobal, buildFields, runsDeterministic, threadsFor, findProximity, layerHeights, proximityLimit, type ProximityPair, type Sizes } from './sizing.ts'
 
 export const EXPORTS = { inp: 'mesh.inp', msh: 'mesh.msh', vtk: 'mesh.vtk', unv: 'mesh.unv', bdf: 'mesh.bdf' } as const
 export type ExportFormat = keyof typeof EXPORTS
@@ -22,6 +22,22 @@ export const SLIVER_GAMMA = 0.01
 
 /** The 3D mesher failed (or left slivers); gmsh's internal state must be rebuilt before another attempt. */
 export class VolumeMeshError extends Error {}
+
+/** The collected mesh has nodes with NaN/inf coordinates (M1-N1): nothing may be written from it. */
+export class NonFiniteNodesError extends Error {
+  readonly count: number
+  constructor(count: number) {
+    super(`${count.toLocaleString('en-US')} node${count !== 1 ? 's' : ''} ${count !== 1 ? 'have' : 'has'} non-finite coordinates; no deck was written`)
+    this.count = count
+  }
+}
+
+/** Number of nodes (xyz triples) with a NaN or infinite coordinate. */
+export function nonFiniteNodes(coords: ArrayLike<number>): number {
+  let bad = 0
+  for (let i = 0; i + 2 < coords.length; i += 3) if (!(Number.isFinite(coords[i]) && Number.isFinite(coords[i + 1]) && Number.isFinite(coords[i + 2]))) bad++
+  return bad
+}
 
 // ----------------------------------------------------------------------------------------------
 // virtual topology (compounds), twin of the block in worker/mesh_worker.py
@@ -314,6 +330,8 @@ export interface MeshResultSummary {
   quality: QualityMetric[]; gates: MeshGates; dof: number; worst_elements: WorstElement[]; wall_seconds: number; mesh_seconds: number; cpu_cores: number; exports: string[]
   warnings: string[]; bbox: number[]; dim: number; order: number; sizes: Sizes; skin_triangles: number
   selections: { name: string; dim: number; count: number }[]
+  /** what actually ran (parity metadata, F-37 / D6) */
+  deterministic: boolean; threads_used: number; algorithm_3d_used: string | null; gmsh_version: string; retries: string[]
 }
 export interface RawEstimate { surface_elements: number; elements: number; nodes: number; volume: number; area: number; hmax: number; hmin: number }
 
@@ -687,7 +705,7 @@ function uniquePairs(list: [number, number][]): [number, number][] {
 // ----------------------------------------------------------------------------------------------
 // main
 // ----------------------------------------------------------------------------------------------
-function run(gmsh: Gmsh, input: MeshInput, settingsIn: MeshSettings, warnings: string[], tStart: number, emit: Emitter, checkSlivers: boolean): MeshOutput {
+function run(gmsh: Gmsh, input: MeshInput, settingsIn: MeshSettings, warnings: string[], tStart: number, emit: Emitter, checkSlivers: boolean, retries: string[] = []): MeshOutput {
   let settings = settingsIn
   const gs = settings.global_settings
   gmsh.model.add('mesh')
@@ -800,6 +818,9 @@ function run(gmsh: Gmsh, input: MeshInput, settingsIn: MeshSettings, warnings: s
   emit.progress(72, 'quality', 'Computing quality metrics')
 
   const { coords, lut, blocks, dim } = collectMesh(gmsh)
+  // never write a deck, .msh or viewer buffer from NaN/inf coordinates (M1-N1); runMesh retries once deterministically
+  const bad = nonFiniteNodes(coords)
+  if (bad) throw new NonFiniteNodesError(bad)
   const hexWarning = hexFormulationWarning(blocks.map((b) => b.ccx), gs.hex_formulation ?? 'default')
   if (hexWarning) warnings.push(hexWarning)
   for (const b of blocks) b.ccx = solverType(b.ccx, gs.hex_formulation ?? 'default') // solver formulation names the block everywhere
@@ -969,8 +990,10 @@ function run(gmsh: Gmsh, input: MeshInput, settingsIn: MeshSettings, warnings: s
   const buffer = pack(buffers, meta)
   const summary: MeshResultSummary = {
     num_nodes: coords.length / 3, num_elements: nElem, element_counts: elementCounts, per_body: perBody, quality, gates, dof: 3 * (coords.length / 3), worst_elements: worst,
-    wall_seconds: round3(wall), mesh_seconds: round3(meshSeconds), cpu_cores: gs.threads, exports, warnings, bbox: box, dim, order, sizes,
+    wall_seconds: round3(wall), mesh_seconds: round3(meshSeconds), cpu_cores: threadsFor(gs), exports, warnings, bbox: box, dim, order, sizes,
     skin_triangles: sk.tris.length / 3, selections: groups.selections.map((s) => ({ name: s.name, dim: s.dim, count: s.tags.length })),
+    deterministic: runsDeterministic(gs), threads_used: threadsFor(gs), algorithm_3d_used: dim === 3 ? algorithm3dFor(gs) : null,
+    gmsh_version: gmsh.option.getString('General.Version').value, retries: [...retries],
   }
   emit.progress(100, 'done', `${nElem.toLocaleString('en-US')} elements, ${(coords.length / 3).toLocaleString('en-US')} nodes`)
   return { mode: 'mesh', summary, buffer, inp: deck.text, msh, seconds: wall }
@@ -980,37 +1003,46 @@ function round3(x: number): number {
   return Math.round(x * 1000) / 1000
 }
 
-/** Run a mesh or estimate job. HXT is fastest but strict: when it fails, or leaves slivers, the job is retried once with
- * Delaunay (hex subdivision always meshes with Delaunay, see sizing.applyGlobal, so it has nothing to retry). */
+/** Run a mesh or estimate job (twin of mesh_worker.main). At most one automatic retry per job, and it is deterministic
+ * (one thread, Delaunay; D6): for an HXT volume failure or slivers (HXT is fastest but strict), or for nodes with
+ * non-finite coordinates (M1-N1). A deterministic run would give the same result again, so it is not retried. */
 export function runMesh(gmsh: Gmsh, input: MeshInput, emit: Emitter): MeshOutput {
   const tStart = performance.now()
   const settings = input.settings
   const warnings: string[] = []
-  const gs0 = settings.global_settings
-  const attempts: (MeshSettings['global_settings']['algorithm_3d'] | null)[] = gs0.algorithm_3d === 'hxt' && gs0.element_type === 'tetrahedral' ? [null, 'delaunay'] : [null]
-  for (const [i, override] of attempts.entries()) {
-    const current = override === null ? settings : { ...settings, global_settings: { ...settings.global_settings, algorithm_3d: override } }
-    initGmsh(gmsh, current.global_settings.threads, 4)
+  const retries: string[] = []
+  let current = settings
+  for (;;) {
+    const gs = current.global_settings
+    initGmsh(gmsh, threadsFor(gs), 4)
     gmsh.option.setNumber('General.Terminal', 1) // gmsh's own log lines are relayed to the job log
+    const canRetry = !retries.length && !gs.deterministic
+    const hxtTets = gs.element_type === 'tetrahedral' && algorithm3dFor(gs) === 'hxt'
+    let msg: string
     try {
-      return run(gmsh, input, current, warnings, tStart, emit, i + 1 < attempts.length && input.mode === 'mesh')
+      return run(gmsh, input, current, warnings, tStart, emit, canRetry && hxtTets && input.mode === 'mesh', retries)
     } catch (e) {
-      if (e instanceof VolumeMeshError && i + 1 < attempts.length) {
-        const msg = `HXT could not mesh this geometry (${e.message}); retrying with the Delaunay algorithm.`
-        // warnings collected by the failed attempt are re-collected by the next one
-        warnings.length = 0
-        warnings.push(msg)
-        emit.log(msg, 'warning')
-        emit.progress(10, 'meshing', 'Retrying with Delaunay')
-        continue
+      if (e instanceof VolumeMeshError && canRetry && hxtTets) {
+        msg = `HXT could not mesh this geometry (${e.message}); retrying with the Delaunay algorithm on one thread (deterministic).`
+        retries.push(`hxt_volume_failure: ${e.message}`)
+      } else if (e instanceof NonFiniteNodesError && canRetry) {
+        msg = `${e.count.toLocaleString('en-US')} node(s) came out with non-finite coordinates; retrying once deterministically (one thread, Delaunay).`
+        retries.push(`non_finite_nodes: ${e.count}`)
+      } else if (e instanceof VolumeMeshError) {
+        throw new Error(`Volume meshing failed: ${e.message}`)
+      } else {
+        throw e
       }
-      if (e instanceof VolumeMeshError) throw new Error(`Volume meshing failed: ${e.message}`)
-      throw e
     } finally {
       try { gmsh.finalize() } catch { /* already finalised */ }
     }
+    // warnings collected by the failed attempt are re-collected by the retry
+    warnings.length = 0
+    warnings.push(msg)
+    emit.log(msg, 'warning')
+    emit.progress(10, 'meshing', retries[0].startsWith('hxt') ? 'Retrying with Delaunay' : 'Retrying deterministically')
+    current = { ...settings, global_settings: { ...settings.global_settings, deterministic: true } }
   }
-  throw new Error('unreachable')
 }
 
 /** Derive vtk/unv/bdf from the binary .msh master (twin of worker/export_worker.py). */

@@ -44,6 +44,22 @@ def size_floor(gs: GlobalMeshSettings, diag: float, settings: MeshSettings | Non
     return settings.healing.small_feature_fraction * diag
 
 
+def threads_for(gs: GlobalMeshSettings) -> int:
+    """Threads gmsh meshes with: one in deterministic mode (gmsh's parallel 1D/2D/HXT meshers are not reproducible, F-37)."""
+    return 1 if gs.deterministic else gs.threads
+
+
+def algorithm_3d_for(gs: GlobalMeshSettings) -> str:
+    """3D algorithm gmsh meshes with: hex subdivision always uses Delaunay, and so does deterministic mode (D6)."""
+    return "delaunay" if gs.deterministic or gs.element_type == "hexahedral" else gs.algorithm_3d
+
+
+def runs_deterministic(gs: GlobalMeshSettings) -> bool:
+    """Whether the mesh is reproducible run to run: deterministic mode, or one thread without HXT (the PWA always meshes
+    this way, see apps/web/src/local/browserMesh.ts). Reported as MeshSummary.deterministic."""
+    return gs.deterministic or (threads_for(gs) == 1 and algorithm_3d_for(gs) != "hxt")
+
+
 def apply_global(gs: GlobalMeshSettings, diag: float, want_volume: bool, settings: MeshSettings | None = None,
                  compounds: int = 0, mesh_source: bool = False) -> dict[str, Any]:
     """mesh_source: the geometry is a triangle mesh (STL, ...). Curvature sizing is off there: every facet crease of a
@@ -69,7 +85,7 @@ def apply_global(gs: GlobalMeshSettings, diag: float, want_volume: bool, setting
     # growth rate: gmsh smooths the size field with this ratio between neighbouring nodes
     o("Mesh.SmoothRatio", max(1.05, gs.growth_rate))
     o("Mesh.Algorithm", ALGO_2D[gs.algorithm_2d])
-    o("Mesh.Algorithm3D", ALGO_3D[gs.algorithm_3d])
+    o("Mesh.Algorithm3D", ALGO_3D[algorithm_3d_for(gs)])
     o("Mesh.Optimize", 1 if gs.optimize else 0)
     o("Mesh.OptimizeNetgen", 1 if gs.optimize_netgen else 0)
     o("Mesh.OptimizeThreshold", gs.optimize_threshold)
@@ -80,11 +96,12 @@ def apply_global(gs: GlobalMeshSettings, diag: float, want_volume: bool, setting
     o("Mesh.HighOrderOptimize", HO_OPT[gs.high_order_optimize] if gs.element_order == 2 else 0)
     o("Mesh.HighOrderThresholdMin", 0.1)
     o("Mesh.HighOrderThresholdMax", 2.0)
-    o("General.NumThreads", gs.threads)
-    o("Mesh.MaxNumThreads1D", gs.threads)
+    threads = threads_for(gs)
+    o("General.NumThreads", threads)
+    o("Mesh.MaxNumThreads1D", threads)
     # the multithreaded 2D mesher races on compounds (F-18, worker segfault on B05): one 2D thread while any exist
-    o("Mesh.MaxNumThreads2D", 1 if compounds else gs.threads)
-    o("Mesh.MaxNumThreads3D", gs.threads)
+    o("Mesh.MaxNumThreads2D", 1 if compounds else threads)
+    o("Mesh.MaxNumThreads3D", threads)
     # gmsh classifies a compound's mesh back onto the original faces (CompoundClassify=1); curved mid-side nodes are
     # then placed on the original faces, which inverts the elements that straddle a dissolved edge (B05 tangent pair:
     # 394 of 11 690 quadratic tets) and sends the high-order optimiser into a stall or an abort (F-19, F-42). While

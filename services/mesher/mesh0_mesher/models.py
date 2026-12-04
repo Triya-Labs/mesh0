@@ -229,6 +229,9 @@ class GlobalMeshSettings(BaseModel):
     # not resolve features below the defeaturing threshold (explicit local controls still go below it)
     size_floor_from_defeature: bool = True
     quad_recombine_surface: bool = False  # recombine surface triangles into quads (for surface meshes / hex)
+    # reproducible meshing (parity checks, audits): one thread for 1D/2D/3D and Delaunay for 3D tets, so the same
+    # input gives the same mesh on every run. Off by default: HXT on `threads` threads is faster (F-37, D6)
+    deterministic: bool = False
 
 
 class SizingControl(BaseModel):
@@ -417,6 +420,12 @@ class MeshSummary(BaseModel):
     metered_credits: float = 0.0  # before the per-job minimum
     # sha256 of the source file + healing settings the mesh was made from (see remap.geometry_hash)
     geometry_hash: str | None = None
+    # what the mesher actually ran with (optional, so older summaries still load): parity metadata (F-37, D6)
+    deterministic: bool | None = None
+    threads_used: int | None = None
+    algorithm_3d_used: str | None = None  # gmsh 3D algorithm of the attempt that succeeded (None for surface meshes)
+    gmsh_version: str | None = None
+    retries: list[str] = []  # reason of the (at most one) automatic retry
 
 
 # --------------------------------------------------------------------------------------

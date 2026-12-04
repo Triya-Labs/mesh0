@@ -164,6 +164,8 @@ export interface GlobalMeshSettings {
   /** min size = max(min size, defeaturing threshold); local controls may still go below it */
   size_floor_from_defeature?: boolean
   quad_recombine_surface: boolean
+  /** reproducible meshing (parity, audits): one thread for 1D/2D/3D and Delaunay for 3D tets (F-37, D6) */
+  deterministic?: boolean
 }
 
 export interface SizingControl {
@@ -317,6 +319,14 @@ export interface MeshSummary {
   metered_credits?: number
   /** sha256 of the source file + healing settings the mesh was made from */
   geometry_hash?: string | null
+  /** what the mesher actually ran with (parity metadata, F-37 / D6); absent on older meshes */
+  deterministic?: boolean | null
+  threads_used?: number | null
+  /** gmsh 3D algorithm of the attempt that succeeded (null for surface meshes) */
+  algorithm_3d_used?: string | null
+  gmsh_version?: string | null
+  /** reason of the (at most one) automatic retry */
+  retries?: string[]
 }
 
 export interface GeometryState {
@@ -443,6 +453,7 @@ export const DEFAULT_GLOBAL: GlobalMeshSettings = {
   threads: 4,
   extend_size_from_boundary: true,
   size_floor_from_defeature: true,
+  deterministic: false,
   quad_recombine_surface: false,
 }
 

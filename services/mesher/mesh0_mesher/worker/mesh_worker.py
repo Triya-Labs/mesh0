@@ -22,7 +22,7 @@ from .elements import CCX_SUPPORTED, FAMILY, GMSH_TYPES, PYRAMID_TYPES, WEDGE_QU
 from .geometry_io import init_gmsh, load_geometry, model_bbox
 from .inp_writer import renamed, write_inp
 from .quality import compute_metrics, evaluate_gates, gate_masks, gate_summary, node_checks, summarize, worst_elements
-from .sizing import apply_global, build_fields, find_proximity, layer_heights, proximity_limit
+from .sizing import algorithm_3d_for, apply_global, build_fields, runs_deterministic, threads_for, find_proximity, layer_heights, proximity_limit
 
 EXPORTS = {"inp": "mesh.inp", "msh": "mesh.msh", "vtk": "mesh.vtk", "unv": "mesh.unv", "bdf": "mesh.bdf"}
 
@@ -462,6 +462,19 @@ class VolumeMeshError(RuntimeError):
     """The 3D mesher failed; gmsh's internal lock stays set, so the whole process state must be rebuilt."""
 
 
+class NonFiniteNodesError(RuntimeError):
+    """The collected mesh has nodes with NaN/inf coordinates (M1-N1): nothing may be written from it."""
+
+    def __init__(self, count: int):
+        super().__init__(f"{count:,} node{'s' if count != 1 else ''} {'have' if count != 1 else 'has'} non-finite coordinates; no deck was written")
+        self.count = count
+
+
+def non_finite_nodes(coords: np.ndarray) -> int:
+    """Number of nodes with a NaN or infinite coordinate."""
+    return int((~np.isfinite(coords).all(axis=1)).sum()) if len(coords) else 0
+
+
 # ----------------------------------------------------------------------------------------------
 # virtual topology (compounds)
 # ----------------------------------------------------------------------------------------------
@@ -712,7 +725,8 @@ def _split_pyramids_in_model(order: int, warnings: list[str]) -> tuple[int, list
     return count, equations
 
 
-def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, body_names: dict[int, str], warnings: list[str], t_start: float) -> None:
+def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, body_names: dict[int, str], warnings: list[str], t_start: float,
+         retries: list[str] | None = None) -> None:
     import gmsh
 
     gs = settings.global_settings
@@ -832,6 +846,10 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     ipc.progress(72, "quality", "Computing quality metrics")
 
     coords, lut, blocks, dim = _collect_mesh(order)
+    # never write a deck, .msh or viewer buffer from NaN/inf coordinates (M1-N1); main() retries once deterministically
+    bad = non_finite_nodes(coords)
+    if bad:
+        raise NonFiniteNodesError(bad)
     hex_warning = hex_formulation_warning([b["ccx"] for b in blocks], gs.hex_formulation)
     if hex_warning:
         warnings.append(hex_warning)
@@ -977,9 +995,12 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     summary = {
         "num_nodes": int(len(coords)), "num_elements": int(n_elem), "element_counts": element_counts, "per_body": per_body,
         "quality": quality, "gates": gates, "dof": 3 * int(len(coords)), "worst_elements": worst, "wall_seconds": round(wall, 3), "mesh_seconds": round(mesh_seconds, 3),
-        "cpu_cores": gs.threads, "exports": exports, "warnings": warnings, "bbox": [float(v) for v in bbox],
+        "cpu_cores": threads_for(gs), "exports": exports, "warnings": warnings, "bbox": [float(v) for v in bbox],
         "dim": dim, "order": order, "sizes": sizes, "skin_triangles": int(len(skin["tris"])),
         "selections": [{"name": s["name"], "dim": s["dim"], "count": len(s["tags"])} for s in groups["selections"]],
+        # what actually ran (parity metadata, F-37 / D6)
+        "deterministic": runs_deterministic(gs), "threads_used": threads_for(gs), "algorithm_3d_used": algorithm_3d_for(gs) if dim == 3 else None,
+        "gmsh_version": gmsh.__version__, "retries": list(retries or []),
     }
     (out_dir / "summary.json").write_text(json.dumps(summary))
     ipc.progress(100, "done", f"{n_elem:,} elements, {len(coords):,} nodes")
@@ -998,27 +1019,39 @@ def main(job_dir: str) -> None:
     body_names = {int(k): v for k, v in (inp.get("body_names") or {}).items()}
     warnings: list[str] = []
 
-    # HXT is fastest but strict; when it fails the job is retried once with the classic Delaunay kernel
-    # (hex subdivision always meshes with Delaunay, see sizing.apply_global, so it has nothing to retry)
-    gs0 = settings.global_settings
-    attempts: list[str | None] = [None, "delaunay"] if gs0.algorithm_3d == "hxt" and gs0.element_type == "tetrahedral" else [None]
-    for i, override in enumerate(attempts):
-        current = settings if override is None else settings.model_copy(
-            update={"global_settings": settings.global_settings.model_copy(update={"algorithm_3d": override})})
-        init_gmsh(threads=current.global_settings.threads, verbosity=4)
+    # At most one automatic retry per job, and it is deterministic (one thread, Delaunay; D6): for an HXT volume failure
+    # (HXT is fastest but strict) or for nodes with non-finite coordinates (M1-N1). A deterministic run would give the
+    # same result again, so it is not retried.
+    current = settings
+    retries: list[str] = []
+    while True:
+        gs = current.global_settings
+        init_gmsh(threads=threads_for(gs), verbosity=4)
         gmsh.option.setNumber("General.Terminal", 1)  # gmsh's own log lines are relayed by the service
+        can_retry = not retries and not gs.deterministic
         try:
-            _run(inp, current, mode, out_dir, body_names, warnings, t_start)
+            _run(inp, current, mode, out_dir, body_names, warnings, t_start, retries)
             return
         except VolumeMeshError as e:
-            if i + 1 < len(attempts):
-                msg = f"HXT could not mesh this geometry ({e}); retrying with the Delaunay algorithm."
-                warnings.append(msg)
+            if can_retry and gs.element_type == "tetrahedral" and algorithm_3d_for(gs) == "hxt":
+                msg = f"HXT could not mesh this geometry ({e}); retrying with the Delaunay algorithm on one thread (deterministic)."
+                retries.append(f"hxt_volume_failure: {e}")
+                warnings[:] = [msg]  # warnings of the failed attempt are collected again by the retry
                 ipc.log(msg, "warning")
                 ipc.progress(10, "meshing", "Retrying with Delaunay")
-                continue
-            ipc.error(f"Volume meshing failed: {e}", traceback=traceback.format_exc(), warnings=warnings)
-            sys.exit(2)
+            else:
+                ipc.error(f"Volume meshing failed: {e}", traceback=traceback.format_exc(), warnings=warnings)
+                sys.exit(2)
+        except NonFiniteNodesError as e:
+            if can_retry:
+                msg = f"{e.count:,} node(s) came out with non-finite coordinates; retrying once deterministically (one thread, Delaunay)."
+                retries.append(f"non_finite_nodes: {e.count}")
+                warnings[:] = [msg]
+                ipc.log(msg, "warning")
+                ipc.progress(10, "meshing", "Retrying deterministically")
+            else:
+                ipc.error(str(e), traceback=traceback.format_exc(), warnings=warnings)
+                sys.exit(2)
         except Exception as e:
             ipc.error(f"{type(e).__name__}: {e}", traceback=traceback.format_exc(), warnings=warnings)
             sys.exit(2)
@@ -1027,7 +1060,7 @@ def main(job_dir: str) -> None:
                 gmsh.finalize()
             except Exception:
                 pass
-
+        current = settings.model_copy(update={"global_settings": settings.global_settings.model_copy(update={"deterministic": True})})
 
 if __name__ == "__main__":
     main(sys.argv[1])
