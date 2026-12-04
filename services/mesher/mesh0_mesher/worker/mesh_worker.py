@@ -838,15 +838,20 @@ def _purge_unused_gmsh_nodes() -> int:
 
     all_nodes = np.asarray(gmsh.model.mesh.getNodes()[0], dtype=np.int64)
     used_parts = [np.asarray(nd, dtype=np.int64) for _, _, ndl in [gmsh.model.mesh.getElements()] for nd in ndl]
-    used = np.unique(np.concatenate(used_parts)) if used_parts else np.zeros(0, dtype=np.int64)
-    unused = np.setdiff1d(all_nodes, used)
+    # a mask indexed by node tag instead of np.unique / setdiff1d / isin: those sorted and hashed 10-20 M tags and took
+    # ~19 s of a 105 s F03 x0.15 job (PR-20 profiling); the mask is linear and gives the same sets
+    top = max([int(all_nodes.max()) if len(all_nodes) else 0] + [int(p.max()) for p in used_parts if len(p)])
+    used = np.zeros(top + 1, dtype=bool)
+    for part in used_parts:
+        used[part] = True
+    unused = np.unique(all_nodes[~used[all_nodes]])
     if not len(unused):
         return 0
     nodes, elements = [], []
     for d, t in gmsh.model.getEntities():
         nt, xyz, par = gmsh.model.mesh.getNodes(d, t, includeBoundary=False, returnParametricCoord=True)
         nt = np.asarray(nt, dtype=np.int64)
-        keep = np.isin(nt, used)
+        keep = used[nt]
         xyz = np.asarray(xyz, dtype=float).reshape(-1, 3)[keep]
         par = np.asarray(par, dtype=float)
         par = par.reshape(len(nt), -1)[keep] if d in (1, 2) and len(nt) and len(par) == len(nt) * d else np.zeros((0, 0))
