@@ -3,11 +3,12 @@
  *      failing faces); the named faces are the bottom face or a side face that pierces it (z < 0), checked by geometry,
  *      not tag. Each retry the Diagnostics card offers is replayed through the API exactly as the card builds it
  *      (components/workspace/Diagnostics.tsx): other 3D algorithms, a face sizing at the suggested size on the failing
- *      faces, a raised defeature threshold (re-heal), stronger healing (re-heal). A retry passes when it ends in a
- *      terminal state within budget and either meshes a valid deck or fails again with diagnostics.
+ *      faces, a finer face sizing on them for intersections ("local_size"), stronger healing (re-heal). A retry passes when it ends in a terminal state within budget and either
+ *      meshes a valid deck or fails again with diagnostics. The "raise the defeature threshold" retry is withdrawn from
+ *      the card (Milestone 2 D2, F-28): its rows report "not offered".
  *  F02 (edge-only contact), F04 (1000:1 needle): default mesh must not fail; if it does, diagnostics must be present.
- *  B04 (pin hole + sliver): the defeature and healing retries rebuild the geometry and mesh; the raised threshold
- *      must not make the smallest element smaller (size floor follows small_feature_fraction). */
+ *  B04 (pin hole + sliver): the re-heal retries the card offers rebuild the geometry and mesh, and must not make the
+ *      working default mesh fail; a withdrawn retry reports "not offered". */
 import { describe, test as it } from 'node:test'
 import type { JobDiagnostics } from '../../../../apps/web/src/lib/types.ts'
 import { budgetFor, entry, type DriverJob, type GeometryTopology, type MeshSettings, type Mode } from '../../harness/index.ts'
@@ -45,8 +46,15 @@ function retryPlans(s: MeshSettings, topo: GeometryTopology, d: JobDiagnostics |
   const coarsen = structuredClone(s)
   coarsen.sizing_controls.push({ id: 'siz_qa_coarsen', name: 'Coarsen failing faces', enabled: true, kind: 'face', entities: faces.map((f) => ({ dim: 2, tag: f.tag })), element_size: Number(Number(size).toPrecision(3)), growth_rate: 1.2 } as MeshSettings['sizing_controls'][number])
   plans.push({ key: 'coarsen', kind: 'mesh', settings: coarsen, disabled: !faces.length ? 'no failing faces named' : !size ? 'no suggested size' : undefined })
-  const frac = Math.min(0.1, h.small_feature_fraction * 2.5)
-  plans.push({ key: 'defeature', kind: 'reheal', healing: { ...h, small_feature_fraction: frac }, disabled: frac <= h.small_feature_fraction ? 'already at the cap' : undefined })
+  // the card's replacement for the defeature retry on intersections: a finer face sizing on the named faces
+  // (Diagnostics.tsx "Refine the failing faces": global size / LOCAL_SIZE_DIVISOR = 10, growth 1.2)
+  if (d?.category === 'intersection') {
+    const local = structuredClone(s)
+    local.sizing_controls.push({ id: 'siz_qa_local', name: 'Refine failing faces', enabled: true, kind: 'face', entities: faces.map((f) => ({ dim: 2, tag: f.tag })), element_size: Number((Number(size) / 10).toPrecision(3)), growth_rate: 1.2 } as MeshSettings['sizing_controls'][number])
+    plans.push({ key: 'local_size', kind: 'mesh', settings: local, disabled: !faces.length ? 'no failing faces named' : !size ? 'no suggested size' : undefined })
+  }
+  // D2: the card no longer offers "Raise the defeature threshold" (it only raised the size floor; F-28)
+  plans.push({ key: 'defeature', kind: 'reheal', disabled: 'withdrawn from the Diagnostics card (no real defeaturing; it only raised the size floor)' })
   const allOn = h.enabled && h.fix_degenerated && h.fix_small_edges && h.fix_small_faces && h.sew_faces && h.make_solids
   const tol = allOn ? Math.min(1e-3, h.tolerance * 10) : h.tolerance
   plans.push({ key: 'heal', kind: 'reheal', healing: { ...h, enabled: true, fix_degenerated: true, fix_small_edges: true, fix_small_faces: true, sew_faces: true, make_solids: true, tolerance: tol }, disabled: allOn && tol <= h.tolerance ? 'tolerance already at the cap' : undefined })
@@ -144,6 +152,10 @@ async function mustMesh(mode: Mode, geo: string, test: string): Promise<Rows> {
     const base = mesh ? await validateMesh(d, im.pid, mesh, `${test}-default`) : null
     const before = base ? minEdge(base) : null
     for (const plan of retryPlans(s, im.topo!, diag(job)).filter((p) => p.kind === 'reheal')) {
+      if (plan.disabled) {
+        rows[`mesh.failure_retry/${plan.key}`] = { status: 'pass', expected: 'option offered or disabled with a reason', actual: { offered: false, disabled: plan.disabled } }
+        continue
+      }
       const fresh = await importEntry(d, e)
       const o = await runRetry(mode, fresh, await d.getSettings(fresh.pid), plan, geo, test)
       const after = (o.actual as { min_edge?: number | null })?.min_edge ?? null

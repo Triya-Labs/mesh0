@@ -24,7 +24,7 @@ from .geometry_io import init_gmsh, load_geometry, model_bbox
 from .inp_writer import renamed, write_inp
 from .quality import compute_metrics, evaluate_gates, gate_masks, gate_summary, node_checks, summarize, worst_elements
 from .scoped_controls import resolve_scoped_controls
-from .sizing import PROXIMITY_PARALLEL, _face_normal, algorithm_3d_for, apply_global, build_fields, find_proximity, layer_heights, proximity_limit, resolve_sizes, runs_deterministic, size_floor, threads_for
+from .sizing import PROXIMITY_PARALLEL, _face_normal, algorithm_3d_for, apply_global, build_fields, find_proximity, layer_heights, proximity_floor_notes, proximity_limit, resolve_sizes, runs_deterministic, size_floor, threads_for
 
 EXPORTS = {"inp": "mesh.inp", "msh": "mesh.msh", "vtk": "mesh.vtk", "unv": "mesh.unv", "bdf": "mesh.bdf"}
 
@@ -976,9 +976,12 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         proximity = find_proximity(proximity_limit(gs, sizes["hmax"]), diag)
         if proximity:
             ipc.log(f"Proximity: {len(proximity)} narrow face pair(s), smallest gap {min(p[2] for p in proximity):.4g}")
+            for line in proximity_floor_notes(proximity, face_tags, sizes, gs.proximity_cells_across):
+                ipc.log(line)
 
     if mode == "estimate":
-        notes_f = build_fields(settings, sizes["hmax"], sizes["hmin"], face_tags, edge_tags, vol_tags, vertex_tags, proximity=proximity)
+        notes_f = build_fields(settings, sizes["hmax"], sizes["hmin"], face_tags, edge_tags, vol_tags, vertex_tags, proximity=proximity,
+                               floor=sizes["floor"], hmin_free=sizes["hmin_free"])
         warnings += notes_f
         ipc.progress(20, "estimate", "Surface meshing for estimate")
         gmsh.option.setNumber("Mesh.ElementOrder", 1)
@@ -993,7 +996,8 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     order = gs.element_order
     if plan:
         # every size field exists before the surface pre-mesh: gmsh does not remesh meshed surfaces (F-20, F-21)
-        warnings += build_fields(settings, sizes["hmax"], sizes["hmin"], face_tags, edge_tags, vol_tags, vertex_tags, proximity=proximity)
+        warnings += build_fields(settings, sizes["hmax"], sizes["hmin"], face_tags, edge_tags, vol_tags, vertex_tags, proximity=proximity,
+                                floor=sizes["floor"], hmin_free=sizes["hmin_free"])
         ipc.progress(8, "surface", "Surface meshing before inflation layers")
         gmsh.option.setNumber("Mesh.ElementOrder", 1)
         gmsh.model.mesh.generate(2)
@@ -1009,7 +1013,8 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
 
     # size fields (rebuilt after the layer step) so that body-scoped controls follow the replacement volumes
     face_tags, edge_tags, vol_tags, vertex_tags = _entity_sets()
-    notes_f = build_fields(settings, sizes["hmax"], sizes["hmin"], face_tags, edge_tags, vol_tags, vertex_tags, volume_map=replaced, proximity=proximity)
+    notes_f = build_fields(settings, sizes["hmax"], sizes["hmin"], face_tags, edge_tags, vol_tags, vertex_tags, volume_map=replaced, proximity=proximity,
+                           floor=sizes["floor"], hmin_free=sizes["hmin_free"])
     warnings += [n for n in notes_f if n not in warnings]
 
     groups = _physical_groups(settings, body_names, replaced, warnings)
