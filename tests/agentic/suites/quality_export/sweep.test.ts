@@ -4,7 +4,8 @@
  *  - quality.dof       dof = 3 x nodes of the deck's *NODE block
  *  - quality.stats     min / max / mean / std / p99.9 and histogram of every metric recomputed from the .msh
  * plus hex_formulation variants on A06 / A01 (export.hex_default) and QUALITY_FAIL / QUALITY_WARN on B03 / F04
- * (export.quality_sets). A geometry that does not import or mesh still gets its rows (status fail, blocked_by). */
+ * (export.quality_sets). A geometry that does not import or mesh still gets its rows (status fail, blocked_by).
+ * D05_stl_leaky's four rows expect a clean refusal instead (REFUSE, plan §5.3). */
 import { describe, test as it } from 'node:test'
 import { budgetFor, entries, type CorpusEntry, type DriverJob, type MeshSummary, type Mode } from '../../harness/index.ts'
 import { addRow, driver, failedChecks, importEntry, MODES, oracleStatus, resetDriver, validateMesh, withGlobal, type Validation } from './common.ts'
@@ -14,7 +15,41 @@ const KNOWN: Record<string, string> = {
   D01_iges: 'F-7: IGES imports as faces only',
   D01_stl: 'F-8: STL volume reported as 0',
   D05_stl_closed: 'F-8: STL volume reported as 0',
-  D05_stl_leaky: 'F-16: leaky STL import times out on the server / no warning in the PWA',
+}
+
+/** Milestone 2 plan §5.3 (D05, decision D3): a leaky STL has no volume, so solid meshing must refuse cleanly. The four
+ * rows of these cases expect the job to fail within budget, write no mesh (so no .inp), and say what is wrong and how
+ * to fix it. */
+const REFUSE: Record<string, { says: RegExp[]; why: string }> = {
+  D05_stl_leaky: { says: [/not closed/i, /close the holes|mesh it as a surface/i], why: 'leaky STL: no closed volume, so no solid deck (plan D05 / D3)' },
+}
+
+async function refusalRows(mode: Mode, test: string, c: Case, base: string, features: string[]): Promise<void> {
+  const r = REFUSE[c.key]
+  const t0 = performance.now()
+  const d = await driver(mode)
+  const im = await importEntry(d, c.e, c.format)
+  let actual: Record<string, unknown>
+  let ok: boolean
+  if (im.job.status !== 'succeeded') {
+    actual = { import: im.job.status, error: im.job.error }
+    ok = false
+  } else {
+    const { job, mesh } = await d.meshAndWait(im.pid, test, await d.getSettings(im.pid), budgetFor(mode, c.e))
+    const error = String(job.error ?? '')
+    const meshes = (await d.project(im.pid)).mesh_ids?.length ?? 0
+    const said = r.says.map((re) => re.test(error))
+    actual = { status: job.status, error: error.slice(0, 400), mesh_written: !!mesh || meshes > 0, message_checks: said }
+    ok = job.status === 'failed' && !mesh && meshes === 0 && said.every(Boolean)
+  }
+  const seconds = (performance.now() - t0) / 1000
+  for (const f of features) {
+    addRow({ test, id: `${base}/${f}`, feature: f, geometry: c.key, mode }, {
+      status: ok ? 'pass' : 'fail',
+      expected: { status: 'failed within budget (not timeout, not succeeded)', inp: 'none written', message: r.says.map(String), why: r.why },
+      actual, metrics: { seconds },
+    }, seconds)
+  }
 }
 
 interface Case { key: string; e: CorpusEntry; format?: string; settings?: Partial<MeshSummary['settings']['global_settings']>; volume: number | null; volumeRel?: number }
@@ -95,6 +130,9 @@ for (const mode of MODES) {
         const base = `quality_export/${c.key}/${mode}`
         const features = ['export.inp', 'quality.verdict', 'quality.dof', 'quality.stats']
         const expect: Record<string, unknown> = c.volume != null ? { volume: c.volume, ...(c.volumeRel ? { volume_rel: c.volumeRel } : {}) } : {}
+        if (REFUSE[c.key]) {
+          try { return await refusalRows(mode, test, c, base, features) } catch (e) { await resetDriver(mode); return errorRows(test, base, c.key, mode, features, e) }
+        }
         let r: MeshRun
         try { r = await meshAndValidate(mode, test, c, c.settings ?? {}, expect) } catch (e) { return errorRows(test, base, c.key, mode, features, e) }
         const known = KNOWN[c.key] ?? KNOWN[c.e.id]

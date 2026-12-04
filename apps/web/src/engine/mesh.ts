@@ -1,14 +1,15 @@
 /** Mesh job: geometry -> settings -> gmsh -> quality/statistics -> viewer buffers -> solver exports
  * (twin of worker/mesh_worker.py). */
-import type { MeshGates, MeshSettings, QualityMetric, WorstElement } from '../lib/types.ts'
+import type { EntityRef, MeshGates, MeshSettings, QualityMetric, WorstElement } from '../lib/types.ts'
 import { pack, type PackBuffer } from './binary.ts'
 import { CCX_SUPPORTED, FACES, FAMILY, FaceTable, GMSH_TYPES, PYRAMID_TYPES, WEDGE_QUADS, bilinearCentreEquation, diagonalRotation, faceCentreEquation, hexFormulationWarning, solverType, sortedKey, splitPyramidsCentre, splitPyramidsQuadratic, toAbaqus, unsupportedTypes } from './elements.ts'
 import { bbox, boundary, entities, flatten, mass, tagsOf, uniqueAbsTags, type DimTag, type Emitter, type Gmsh } from './gmsh.ts'
-import { errorText, initGmsh, loadGeometry, modelBbox } from './geometryIo.ts'
+import { errorText, initGmsh, loadGeometry, modelBbox, type ImportNotes } from './geometryIo.ts'
 import { writeSource } from './geometry.ts'
 import { renamed, writeInp, type InpBlock } from './inpWriter.ts'
 import type { Tie } from './groups.ts'
 import { computeMetrics, evaluateGates, gateMasks, gateSummary, nodeChecks, summarize, worstElements, type MetricArrays } from './quality.ts'
+import { reportIntersections } from './intersect.ts'
 import { resolveScopedControls } from './scopedControls.ts'
 import { algorithm3dFor, applyGlobal, buildFields, runsDeterministic, threadsFor, findProximity, layerHeights, proximityFloorNotes, proximityLimit, resolveSizes, sizeFloor, type ProximityPair, type Sizes } from './sizing.ts'
 
@@ -41,6 +42,70 @@ export class NonFiniteNodesError extends Error {
     super(`${count.toLocaleString('en-US')} node${count !== 1 ? 's' : ''} ${count !== 1 ? 'have' : 'has'} non-finite coordinates; no deck was written`)
     this.count = count
   }
+}
+
+/** A solid mesh was asked of a mesh-source (STL/OBJ/OFF/PLY) import that has no closed volume (D05, D3). */
+export class NoVolumeError extends Error {}
+
+/** The refusal for a mesh source with no volume: what is wrong (open or non-manifold edges) and how to fix it
+ * (twin of no_volume_message). */
+export function noVolumeMessage(notes: Pick<ImportNotes, 'format' | 'mesh_shell'>): string {
+  const st = notes.mesh_shell?.stats
+  const fmt = (notes.format || '.stl').replace(/^\./, '').toUpperCase()
+  const free = st?.free_edges ?? 0, nonman = st?.nonmanifold_edges ?? 0
+  const why = free ? ` (${free.toLocaleString('en-US')} open edge${free !== 1 ? 's' : ''})`
+    : nonman ? ` (${nonman.toLocaleString('en-US')} non-manifold edge${nonman !== 1 ? 's' : ''})` : ''
+  return `The ${fmt} surface is not closed${why}, so it has no volume to fill with solid elements. Close the holes in the source, or mesh it as a surface.`
+}
+
+/** The volumes and every face, curve and point on their boundaries, as "dim:tag" keys. */
+function ownedEntities(gmsh: Gmsh, volumes: DimTag[]): Set<string> {
+  const out = new Set(volumes.map(([d, t]) => `${d}:${t}`))
+  let level = volumes
+  while (level.length && level[0][0] > 0) {
+    const next = new Map<string, DimTag>()
+    for (const [d, t] of boundary(gmsh, level, false, false)) next.set(`${d}:${Math.abs(t)}`, [d, Math.abs(t)])
+    level = [...next.values()]
+    for (const k of next.keys()) out.add(k)
+  }
+  return out
+}
+
+/** Take the entities of suppressed bodies (left out by settings.bodies) out of the sizing and inflation controls and the
+ * named selections, with an "applies to a suppressed body" warning, so the stale-reference check and the field builder
+ * do not report them as entities that no longer exist (C-8). A control left with no entity is switched off; a named
+ * selection left empty is not written. Twin of drop_suppressed. */
+export function dropSuppressed(settings: MeshSettings, suppressed: Set<string>, warnings: string[]): MeshSettings {
+  if (!suppressed.size) return settings
+  const split = (ents: EntityRef[]) => {
+    const kept = ents.filter((e) => !suppressed.has(`${e.dim}:${e.tag}`))
+    return { kept, gone: ents.length - kept.length }
+  }
+  const note = (kind: string, name: string, gone: number, left: number) => warnings.push(left
+    ? `${kind} '${name}' partly applies to a suppressed body: ${gone} entit${gone === 1 ? 'y' : 'ies'} skipped.`
+    : `${kind} '${name}' applies to a suppressed body; it is skipped.`)
+  const sizing = settings.sizing_controls.map((c) => {
+    const { kept, gone } = split(c.entities)
+    if (!c.enabled || !gone) return c
+    note('Sizing', c.name, gone, kept.length)
+    return { ...c, entities: kept, enabled: kept.length > 0 }
+  })
+  const inflation = settings.inflation_controls.map((c) => {
+    const { kept, gone } = split(c.entities)
+    if (!c.enabled || !gone) return c
+    note('Inflation', c.name, gone, kept.length)
+    return { ...c, entities: kept, enabled: kept.length > 0 }
+  })
+  const selections: MeshSettings['named_selections'] = []
+  for (const sel of settings.named_selections) {
+    const { kept, gone } = split(sel.entities)
+    if (gone) {
+      note('Named selection', sel.name, gone, kept.length)
+      if (!kept.length) continue
+      selections.push({ ...sel, entities: kept })
+    } else selections.push(sel)
+  }
+  return { ...settings, sizing_controls: sizing, inflation_controls: inflation, named_selections: selections }
 }
 
 /** Number of nodes (xyz triples) with a NaN or infinite coordinate. */
@@ -898,15 +963,25 @@ function run(gmsh: Gmsh, input: MeshInput, settingsIn: MeshSettings, warnings: s
   warnings.push(...notes.warnings)
   const { bbox: box, diag } = modelBbox(gmsh)
 
-  // restrict to selected bodies
+  const solid = gs.element_type === 'tetrahedral' || gs.element_type === 'hexahedral'
+  // D05 (D3): a triangle-mesh import without a closed volume cannot give a solid deck; CAD surface models keep the
+  // warned surface fallback below
+  if (solid && notes.source_kind === 'mesh' && !entities(gmsh, 3).length) throw new NoVolumeError(noVolumeMessage(notes))
+
+  // restrict to selected bodies; controls on the bodies left out are reported as suppressed, not stale (C-8)
   if (settings.bodies.length) {
     const keep = new Set(settings.bodies)
     const drop = entities(gmsh, 3).filter(([, t]) => !keep.has(t))
-    if (drop.length) gmsh.model.removeEntities(flatten(drop), true)
+    if (drop.length) {
+      const owned = ownedEntities(gmsh, drop)
+      gmsh.model.removeEntities(flatten(drop), true)
+      const left = new Set(entities(gmsh).map(([d, t]) => `${d}:${t}`))
+      settings = dropSuppressed(settings, new Set([...owned].filter((k) => !left.has(k))), warnings)
+    }
   }
   const hasVolume = entities(gmsh, 3).length > 0
-  const wantVolume = (gs.element_type === 'tetrahedral' || gs.element_type === 'hexahedral') && hasVolume
-  if ((gs.element_type === 'tetrahedral' || gs.element_type === 'hexahedral') && !hasVolume) warnings.push('No solid body available; generating a surface mesh instead.')
+  const wantVolume = solid && hasVolume
+  if (solid && !hasVolume) warnings.push('No solid body available; generating a surface mesh instead.')
 
   const compounds = applyVirtualTopology(gmsh, settings, warnings, emit)
 
@@ -995,7 +1070,11 @@ function run(gmsh: Gmsh, input: MeshInput, settingsIn: MeshSettings, warnings: s
     gmsh.model.mesh.generate(wantVolume ? 3 : 2)
   } catch (e) {
     // gmsh reports HXT failures ("HXT 3D mesh failed", PLC errors) as plain errors; the caller rebuilds gmsh and may retry
-    if (wantVolume) throw new VolumeMeshError(errorText(e), failedLayeredBodies(gmsh, replaced))
+    if (wantVolume) {
+      // name the crossing faces ourselves while the surface mesh is still in the model (F-29, M1-N3)
+      reportIntersections(gmsh, (t, l) => emit.log(t, l))
+      throw new VolumeMeshError(errorText(e), failedLayeredBodies(gmsh, replaced))
+    }
     throw e
   }
   let pyramidEquations: [number, number][][] = []
@@ -1003,6 +1082,7 @@ function run(gmsh: Gmsh, input: MeshInput, settingsIn: MeshSettings, warnings: s
     // a volume without elements is a failed volume mesh, never a surface-only "success" (F-27)
     const empty = emptyVolumes(gmsh)
     if (empty.length) {
+      reportIntersections(gmsh, (t, l) => emit.log(t, l))
       throw new VolumeMeshError(`Volume${empty.length > 1 ? 's' : ''} ${empty.join(', ')} produced no elements (open shell or failed boundary recovery); check the geometry for gaps.`)
     }
     // folded layers (offsets crossing at a rim) give inverted prisms: a layer failure, retried without layers (D01)
