@@ -166,14 +166,14 @@ export function computeMetrics(gmsh: Gmsh, blocks: TypeBlock[], order: number, c
     const measure = safe(gmsh, tags, 'volume')
     const eq = ansysElementQuality(blk.gmshType, blk.corners, blk.nc, coords, measure)
     const sicn = safe(gmsh, tags, 'minSICN')
-    let gamma = safe(gmsh, tags, 'gamma')
     const emin = safe(gmsh, tags, 'minEdge')
     const emax = safe(gmsh, tags, 'maxEdge')
-    const sj = safe(gmsh, tags, 'minSJ')
     const aspect = new Float64Array(n)
     for (let i = 0; i < n; i++) aspect[i] = emin[i] > 0 ? emax[i] / emin[i] : Infinity
     const isTet = blk.gmshType === 4 || blk.gmshType === 11
     const isTri = blk.gmshType === 2 || blk.gmshType === 9
+    // gamma only means something for simplices; skip the gmsh call otherwise (it is costly on hex20)
+    const gamma = isTet || isTri ? safe(gmsh, tags, 'gamma') : nanArr()
     let skew: Float64Array
     if (isTet || isTri) {
       // tets: equivolume skewness (Ansys/Fluent definition); triangles: equiarea skewness
@@ -186,7 +186,6 @@ export function computeMetrics(gmsh: Gmsh, blocks: TypeBlock[], order: number, c
     } else {
       skew = nanArr() // no equivolume definition for hex/prism/quad: not reported
     }
-    if (!(isTet || isTri)) gamma = nanArr() // gmsh's gamma is only meaningful for simplices
     let jac: Float64Array
     if (order === 2 && (isTet || isTri)) {
       // Jacobian ratio of the curved element (1 = straight-sided ideal; inverse of Ansys' >=1 ratio)
@@ -199,7 +198,7 @@ export function computeMetrics(gmsh: Gmsh, blocks: TypeBlock[], order: number, c
     } else if (FAMILY_Q[blk.gmshType] === 'hex') {
       jac = hexCornerScaledJacobian(blk.corners, blk.nc, coords) // min corner scaled Jacobian (C-1)
     } else {
-      jac = sj // scaled Jacobian of prisms / quads
+      jac = safe(gmsh, tags, 'minSJ') // scaled Jacobian of prisms / quads (only fetched when used)
     }
     parts.element_quality.push(eq)
     parts.sicn.push(sicn)

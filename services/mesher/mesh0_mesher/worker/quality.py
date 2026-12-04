@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import math
+import os
 import warnings
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import gmsh
@@ -45,13 +47,37 @@ NODE_TOL = 1e-9  # coincident-node tolerance as a fraction of the bounding-box d
 BINS = 20
 
 
+# gmsh's getElementQualities is single threaded; on large blocks we split it with its task/numTasks
+# arguments (ctypes releases the GIL), so 127k hex20 volumes take ~6 s instead of ~23 s. Only "volume" is split:
+# it is the only costly measure, and the Jacobian-bound measures (minDetJac, ...) share static buffers in gmsh
+# and fail or crash when called from several threads.
+_PARALLEL_MIN = 20000
+_PARALLEL_SAFE = {"volume"}
+
+
+def _quality_tasks(n: int, name: str) -> int:
+    return max(1, min(4, os.cpu_count() or 1)) if n >= _PARALLEL_MIN and name in _PARALLEL_SAFE else 1
+
+
 def _safe(tags: np.ndarray, name: str) -> np.ndarray:
-    if len(tags) == 0:
+    n = len(tags)
+    if n == 0:
         return np.zeros(0)
     try:
-        return np.asarray(gmsh.model.mesh.getElementQualities(tags, name), dtype=np.float64)
+        k = _quality_tasks(n, name)
+        if k == 1:
+            return np.asarray(gmsh.model.mesh.getElementQualities(tags, name), dtype=np.float64)
+        # one serial call first: gmsh builds its per-type Jacobian/basis caches lazily, and that is not thread safe
+        gmsh.model.mesh.getElementQualities(tags[:1], name)
+        with ThreadPoolExecutor(k) as ex:
+            parts = list(ex.map(lambda t: gmsh.model.mesh.getElementQualities(tags, name, t, k), range(k)))
+        out = np.empty(n, dtype=np.float64)
+        for t, part in enumerate(parts):  # each task fills its own [t*n/k, (t+1)*n/k) slice
+            lo, hi = t * n // k, (t + 1) * n // k
+            out[lo:hi] = np.asarray(part, dtype=np.float64)[lo:hi]
+        return out
     except Exception:
-        return np.full(len(tags), np.nan)
+        return np.full(n, np.nan)
 
 
 # Ansys Element Quality: 2D  C * area / sum(L^2);  3D  C * volume / sqrt(sum(L^2))^3
@@ -158,14 +184,14 @@ def compute_metrics(type_blocks: list[dict[str, Any]], order: int, coords: np.nd
         else:
             eq = np.full(len(tags), np.nan)
         sicn = _safe(tags, "minSICN")
-        gamma = _safe(tags, "gamma")
         emin = _safe(tags, "minEdge")
         emax = _safe(tags, "maxEdge")
-        sj = _safe(tags, "minSJ")
         with np.errstate(divide="ignore", invalid="ignore"):
             aspect = np.where(emin > 0, emax / emin, np.inf)
         is_tet = blk["gmsh_type"] in (4, 11)
         is_tri = blk["gmsh_type"] in (2, 9)
+        # gamma only means something for simplices; skip the gmsh call otherwise (it is costly on hex20)
+        gamma = _safe(tags, "gamma") if (is_tet or is_tri) else np.full(len(tags), np.nan)
         if is_tet:  # tets: equivolume skewness (Ansys/Fluent definition)
             vol = measure
             rout = _safe(tags, "outerRadius")
@@ -180,8 +206,6 @@ def compute_metrics(type_blocks: list[dict[str, Any]], order: int, coords: np.nd
                 skew = np.clip(1.0 - np.abs(area) / aideal, 0.0, 1.0)
         else:  # no equivolume definition for hex/prism/quad: not reported
             skew = np.full(len(tags), np.nan)
-        if not (is_tet or is_tri):
-            gamma = np.full(len(tags), np.nan)  # gmsh's gamma is only meaningful for simplices
         if order == 2 and (is_tet or is_tri):
             # Jacobian ratio of the curved element (1 = straight-sided ideal; inverse of Ansys' >=1 ratio)
             dmin = _safe(tags, "minDetJac")
@@ -193,7 +217,7 @@ def compute_metrics(type_blocks: list[dict[str, Any]], order: int, coords: np.nd
         elif _FAMILY.get(blk["gmsh_type"]) == "hex" and coords is not None and "corners" in blk:
             jac = hex_corner_scaled_jacobian(blk["corners"], coords)  # min corner scaled Jacobian (C-1)
         else:
-            jac = sj  # scaled Jacobian of prisms / quads
+            jac = _safe(tags, "minSJ")  # scaled Jacobian of prisms / quads (only fetched when used)
         out["element_quality"].append(eq)
         out["sicn"].append(sicn)
         out["gamma"].append(gamma)
