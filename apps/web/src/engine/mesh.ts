@@ -10,7 +10,7 @@ import { renamed, writeInp, type InpBlock } from './inpWriter.ts'
 import type { Tie } from './groups.ts'
 import { computeMetrics, evaluateGates, gateMasks, gateSummary, nodeChecks, summarize, worstElements, type MetricArrays } from './quality.ts'
 import { resolveScopedControls } from './scopedControls.ts'
-import { algorithm3dFor, applyGlobal, buildFields, runsDeterministic, threadsFor, findProximity, layerHeights, proximityLimit, type ProximityPair, type Sizes } from './sizing.ts'
+import { algorithm3dFor, applyGlobal, buildFields, runsDeterministic, threadsFor, findProximity, layerHeights, proximityFloorNotes, proximityLimit, type ProximityPair, type Sizes } from './sizing.ts'
 
 export const EXPORTS = { inp: 'mesh.inp', msh: 'mesh.msh', vtk: 'mesh.vtk', unv: 'mesh.unv', bdf: 'mesh.bdf' } as const
 export type ExportFormat = keyof typeof EXPORTS
@@ -751,11 +751,14 @@ function run(gmsh: Gmsh, input: MeshInput, settingsIn: MeshSettings, warnings: s
   let proximity: ProximityPair[] = []
   if (gs.capture_proximity) {
     proximity = findProximity(gmsh, proximityLimit(gs, sizes.hmax), diag)
-    if (proximity.length) emit.log(`Proximity: ${proximity.length} narrow face pair(s), smallest gap ${fmt4(Math.min(...proximity.map((p) => p[2])))}`)
+    if (proximity.length) {
+      emit.log(`Proximity: ${proximity.length} narrow face pair(s), smallest gap ${fmt4(Math.min(...proximity.map((p) => p[2])))}`)
+      for (const line of proximityFloorNotes(proximity, sets.face, sizes, gs.proximity_cells_across)) emit.log(line)
+    }
   }
 
   if (input.mode === 'estimate') {
-    warnings.push(...buildFields(gmsh, settings, sizes.hmax, sizes.hmin, sets.face, sets.edge, sets.vol, sets.vertex, new Map(), proximity))
+    warnings.push(...buildFields(gmsh, settings, sizes.hmax, sizes.hmin, sets.face, sets.edge, sets.vol, sets.vertex, new Map(), proximity, sizes.floor, sizes.hmin_free))
     emit.progress(20, 'estimate', 'Surface meshing for estimate')
     gmsh.option.setNumber('Mesh.ElementOrder', 1)
     gmsh.model.mesh.generate(2)
@@ -791,7 +794,7 @@ function run(gmsh: Gmsh, input: MeshInput, settingsIn: MeshSettings, warnings: s
 
   // size fields after the layer step so that body-scoped controls follow the replacement volumes
   sets = entitySets(gmsh)
-  warnings.push(...buildFields(gmsh, settings, sizes.hmax, sizes.hmin, sets.face, sets.edge, sets.vol, sets.vertex, replaced, proximity))
+  warnings.push(...buildFields(gmsh, settings, sizes.hmax, sizes.hmin, sets.face, sets.edge, sets.vol, sets.vertex, replaced, proximity, sizes.floor, sizes.hmin_free))
   const groups = physicalGroups(gmsh, settings, input.bodyNames, replaced, warnings)
 
   emit.progress(10, 'meshing', 'Meshing')

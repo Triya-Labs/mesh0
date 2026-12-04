@@ -35,7 +35,7 @@ export function smallestLocalSize(settings: MeshSettings): number | null {
   return sizes.length ? Math.min(...sizes) : null
 }
 
-export interface Sizes { hmax: number; hmin: number; effective_min: number; floor: number | null }
+export interface Sizes { hmax: number; hmin: number; effective_min: number; floor: number | null; hmin_free: number }
 
 /** Small-feature size floor: the defeaturing threshold (fraction of the diagonal), or null when off. */
 export function sizeFloor(gs: GlobalMeshSettings, diag: number, settings?: MeshSettings): number | null {
@@ -131,7 +131,7 @@ export function applyGlobal(gmsh: Gmsh, gs: GlobalMeshSettings, diag: number, wa
   }
   // NOTE: quad_recombine_surface is ignored for volume meshes: quads on the boundary force Delaunay to insert
   // pyramids, which CalculiX cannot read (the worker reports this in its warnings).
-  return { hmax, hmin, effective_min: effectiveMin, floor }
+  return { hmax, hmin, effective_min: effectiveMin, floor, hmin_free: hmin0 }
 }
 
 /** Python's round(): half to even, so option values match the service exactly. */
@@ -227,23 +227,58 @@ export function proximityLimit(gs: GlobalMeshSettings, hmax: number): number {
   return hmax * gs.proximity_cells_across
 }
 
-/** Group proximity faces into [faces, size, gap] for one Distance + Threshold field each (twin of
- * sizing.proximity_groups). Each face takes gap / cellsAcross of its narrowest pair (never below hmin); faces whose
- * sizes fall in the same PROXIMITY_BUCKET band share a field with the band's smallest size and widest gap. */
-export function proximityGroups(proximity: ProximityPair[], faceTags: Set<number>, hmax: number, hmin: number, cellsAcross: number): [number[], number, number][] {
-  const best = new Map<number, [number, number]>()
+/** Target size of each proximity face, [size, gap, limited] for its narrowest pair (twin of sizing.proximity_sizes).
+ * A gap at least as wide as the size floor is a real wall or slot, not a small feature: its size is gap / cellsAcross
+ * down to the unfloored minimum hminFree (D1, F-22), and buildFields lowers Mesh.MeshSizeMin to it like an explicit
+ * control. A gap narrower than the floor stays floored at hmin; limited marks the faces that get fewer than cellsAcross
+ * elements across because of that. Faces whose size reaches hmax need no field. */
+export function proximitySizes(proximity: ProximityPair[], faceTags: Set<number>, hmax: number, hmin: number, cellsAcross: number,
+  floor: number | null = null, hminFree: number | null = null): Map<number, [number, number, boolean]> {
+  const best = new Map<number, [number, number, boolean]>()
   for (const [a, b, gap] of proximity) {
     if (!faceTags.has(a) || !faceTags.has(b)) continue
-    const size = Math.max(gap / cellsAcross, hmin)
+    const want = gap / cellsAcross
+    const free = hminFree !== null && (floor === null || gap >= floor)
+    const lo = free && hminFree !== null ? hminFree : hmin
+    const size = Math.max(want, lo)
     if (size >= hmax) continue
+    const limited = want < lo * (1 - 1e-9)
     for (const f of [a, b]) {
       const cur = best.get(f)
-      if (!cur || size < cur[0]) best.set(f, [size, gap])
+      if (!cur || size < cur[0]) best.set(f, [size, gap, limited])
     }
   }
+  return best
+}
+
+/** Log lines for the size floor's effect on proximity: faces it limits, and the lowered minimum size (twin of
+ * sizing.proximity_floor_notes). */
+export function proximityFloorNotes(proximity: ProximityPair[], faceTags: Set<number>, sizes: Sizes, cellsAcross: number): string[] {
+  const best = proximitySizes(proximity, faceTags, sizes.hmax, sizes.hmin, cellsAcross, sizes.floor, sizes.hmin_free)
+  const out: string[] = []
+  const limited = [...best.values()].filter((v) => v[2]).map(([size, gap]) => gap / size)
+  if (limited.length) out.push(`Proximity limited by the size floor to ${pyG2(Math.min(...limited))} cells across on ${limited.length} face(s)`)
+  const smallest = best.size ? Math.min(...[...best.values()].map((v) => v[0])) : null
+  if (smallest !== null && smallest < sizes.effective_min * (1 - 1e-9)) out.push(`Minimum size lowered to ${String(Number(smallest.toPrecision(4)))} so that proximity refinement is honoured`)
+  return out
+}
+
+/** Python's "{:.2g}" for the numbers this module logs (no exponent below 1e-4). */
+function pyG2(x: number): string {
+  return String(Number(x.toPrecision(2)))
+}
+
+/** Group proximity faces into [faces, size, gap] for one Distance + Threshold field each (twin of
+ * sizing.proximity_groups). Each face takes its proximitySizes target; faces whose sizes fall in the same
+ * PROXIMITY_BUCKET band share a field with the band's smallest size and widest gap. */
+export function proximityGroups(proximity: ProximityPair[], faceTags: Set<number>, hmax: number, hmin: number, cellsAcross: number,
+  floor: number | null = null, hminFree: number | null = null): [number[], number, number][] {
+  const best = proximitySizes(proximity, faceTags, hmax, hmin, cellsAcross, floor, hminFree)
+  if (!best.size) return []
+  const base = Math.min(hmin, ...[...best.values()].map((v) => v[0])) // bands as before when no size goes below hmin
   const bands = new Map<number, number[]>()
   for (const [f, [size]] of best) {
-    const k = Math.floor(Math.log(size / hmin) / Math.log(PROXIMITY_BUCKET) + 1e-9)
+    const k = Math.floor(Math.log(size / base) / Math.log(PROXIMITY_BUCKET) + 1e-9)
     bands.set(k, [...(bands.get(k) ?? []), f])
   }
   return [...bands.keys()].sort((x, y) => x - y).map((k) => {
@@ -254,9 +289,11 @@ export function proximityGroups(proximity: ProximityPair[], faceTags: Set<number
 
 /** Create Distance/Threshold/Box/Ball/Constant fields for all local controls. Returns notes.
  * volumeMap maps original body tags to the volumes that replaced them (prism layers + core).
- * proximity holds the face pairs of findProximity (used when capture_proximity is on). */
+ * proximity holds the face pairs of findProximity (used when capture_proximity is on); floor and hminFree (from
+ * applyGlobal) let proximity sizes of gaps at least as wide as the size floor go below it (proximitySizes). */
 export function buildFields(gmsh: Gmsh, settings: MeshSettings, hmax: number, hmin: number, faceTags: Set<number>, edgeTags: Set<number>,
-  volTags: Set<number>, vertexTags: Set<number>, volumeMap: Map<number, number[]> = new Map(), proximity: ProximityPair[] = []): string[] {
+  volTags: Set<number>, vertexTags: Set<number>, volumeMap: Map<number, number[]> = new Map(), proximity: ProximityPair[] = [],
+  floor: number | null = null, hminFree: number | null = null): string[] {
   const notes: string[] = []
   const field = gmsh.model.mesh.field
   const ids: number[] = []
@@ -353,7 +390,13 @@ export function buildFields(gmsh: Gmsh, settings: MeshSettings, hmax: number, hm
 
   const gs = settings.global_settings
   if (gs.capture_proximity && proximity.length) {
-    for (const [faces, size, gap] of proximityGroups(proximity, faceTags, hmax, hmin, gs.proximity_cells_across)) {
+    const groups = proximityGroups(proximity, faceTags, hmax, hmin, gs.proximity_cells_across, floor, hminFree)
+    if (groups.length) {
+      // gmsh clamps every size field value to Mesh.MeshSizeMin: lower it like applyGlobal does for explicit controls
+      const smallest = Math.min(...groups.map((g) => g[1]))
+      if (smallest < gmsh.option.getNumber('Mesh.MeshSizeMin').value) gmsh.option.setNumber('Mesh.MeshSizeMin', smallest)
+    }
+    for (const [faces, size, gap] of groups) {
       const d = field.add('Distance')
       field.setNumbers(d, 'SurfacesList', faces)
       field.setNumber(d, 'Sampling', 100)
