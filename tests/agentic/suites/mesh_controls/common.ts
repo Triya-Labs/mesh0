@@ -158,7 +158,7 @@ export async function meshFiles(d: Driver, g: Geo, name: string, s: MeshSettings
   let msh: string | null = null
   if (opts.msh !== false) {
     msh = resolve(dir, `${safe}.msh`)
-    const bytes = await exportBinary(d, g.pid, mesh.id, 'msh')
+    const bytes = await d.exportBytes(g.pid, mesh.id, 'msh')
     if (mshSizeT(bytes) === 4) {
       // gmsh-wasm (32-bit) writes size_t as 4 bytes; 64-bit gmsh refuses such a file (see the msh_export rows), so the
       // probe reads an ASCII copy written by gmsh-wasm itself
@@ -194,33 +194,6 @@ export async function wasmMshToAscii(bytes: Uint8Array): Promise<Uint8Array> {
   } finally {
     g.finalize()
   }
-}
-
-/** A binary export. The harness's exportText decodes as text, which corrupts mesh0's binary .msh; the server is read
- * over HTTP and the PWA through the app's own download() with the Blob's bytes. */
-export async function exportBinary(d: Driver, pid: string, mid: string, fmt: string): Promise<Uint8Array> {
-  if (d.mode === 'server') {
-    const r = await fetch(`${d.target.url}/api/projects/${pid}/meshes/${mid}/export/${fmt}`)
-    if (!r.ok) throw new Error(`export ${fmt}: HTTP ${r.status} ${await r.text()}`)
-    return new Uint8Array(await r.arrayBuffer())
-  }
-  const b64 = await d.page!.evaluate(async ({ pid, mid, fmt }) => {
-    const w = window as unknown as { __mesh0QA?: { api: { download(p: string, m: string, f: string): Promise<void> } } }
-    const src = '/src/lib/api.ts'
-    const api = w.__mesh0QA?.api ?? (await import(/* @vite-ignore */ src)).api
-    const create = URL.createObjectURL
-    const click = HTMLAnchorElement.prototype.click
-    let blob: Blob | null = null
-    URL.createObjectURL = (b: Blob | MediaSource) => { if (b instanceof Blob) blob = b; return create.call(URL, b) }
-    HTMLAnchorElement.prototype.click = function () { /* no file dialog */ }
-    try { await api.download(pid, mid, fmt) } finally { URL.createObjectURL = create; HTMLAnchorElement.prototype.click = click }
-    if (!blob) throw new Error('download() produced no Blob')
-    const u = new Uint8Array(await (blob as Blob).arrayBuffer())
-    let s = ''
-    for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000))
-    return btoa(s)
-  }, { pid, mid, fmt })
-  return new Uint8Array(Buffer.from(b64, 'base64'))
 }
 
 // ---- local probe (probe.py) ------------------------------------------------------------------------------

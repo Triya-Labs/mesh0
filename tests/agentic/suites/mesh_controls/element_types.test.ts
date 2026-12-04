@@ -7,7 +7,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { test } from 'node:test'
 import { budgetFor, type Driver } from '../../harness/index.ts'
-import { blocked, defaults, eachMode, exportBinary, geometry, meshFiles, mshSizeT, probe, r4, rel, row, SCRATCH, validateDeck, type Geo } from './common.ts'
+import { blocked, defaults, eachMode, geometry, meshFiles, mshSizeT, probe, r4, rel, row, SCRATCH, validateDeck, type Geo } from './common.ts'
 
 type Variant = { name: string; type: 'tetrahedral' | 'hexahedral' | 'surface_tri' | 'surface_quad'; order: 1 | 2 }
 const TET: Variant[] = [{ name: 'tet1', type: 'tetrahedral', order: 1 }, { name: 'tet2', type: 'tetrahedral', order: 2 }]
@@ -90,7 +90,7 @@ test('msh_export/A06', { timeout: 10 * 60_000 }, async () => {
       if (!g.ok) return blocked(g, expected)
       const { job, mesh } = await d.meshAndWait(g.pid, 'msh_export', await defaults(d, g), budgetFor(d.mode, g.e))
       if (!mesh) return { status: job.status === 'timeout' ? 'timeout' : 'fail', expected, actual: { error: job.error } }
-      const bytes = await exportBinary(d, g.pid, mesh.id, 'msh')
+      const bytes = await d.exportBytes(g.pid, mesh.id, 'msh')
       const dir = resolve(SCRATCH, d.label, 'A06')
       mkdirSync(dir, { recursive: true })
       const path = resolve(dir, 'raw_export.msh')

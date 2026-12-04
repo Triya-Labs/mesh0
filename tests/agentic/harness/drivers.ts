@@ -38,6 +38,9 @@ export interface Driver {
   createMesh(pid: string, name: string, s: MeshSettings): Promise<Job>
   mesh(pid: string, mid: string): Promise<MeshSummary>
   exportText(pid: string, mid: string, fmt: 'inp' | 'msh' | 'vtk'): Promise<string>
+  /** Raw bytes of an export (H-1): mesh0's .msh is binary, which exportText would corrupt. Server: the export
+   * endpoint over HTTP. PWA: the app's own download() with the Blob's bytes. */
+  exportBytes(pid: string, mid: string, fmt: ExportFormat): Promise<Uint8Array>
   /** Resolves when the job is succeeded/failed/cancelled; on budget it cancels the job and returns status 'timeout'. */
   waitJob(jobId: string, budgetMs: number): Promise<DriverJob>
   close(): Promise<void>
@@ -174,6 +177,7 @@ export async function serverDriver(opts: { api?: ApiTarget } = {}): Promise<Driv
     createMesh: (pid, name, s) => startJob(() => request<Job>(`/api/projects/${pid}/meshes`, json({ name, settings: s }))),
     mesh: (pid, mid) => request<MeshSummary>(`/api/projects/${pid}/meshes/${mid}`),
     exportText: (pid, mid, fmt) => request<string>(`/api/projects/${pid}/meshes/${mid}/export/${fmt}`, {}, 'text'),
+    exportBytes: async (pid, mid, fmt) => new Uint8Array(await request<ArrayBuffer>(`/api/projects/${pid}/meshes/${mid}/export/${fmt}`, {}, 'buffer')),
     job,
     cancelJob,
     async waitJob(jobId, budgetMs) {
@@ -269,6 +273,33 @@ export function pwaFromPage(page: Page, watcher: Watcher, target: Target, o: { o
   }
   const job = (id: string) => call<Job>('job', [id])
   const cancelJob = (id: string) => call<Job>('cancelJob', [id])
+  /** Bytes of the Blob the app's download() hands to URL.createObjectURL (anchor click suppressed: no file dialog). */
+  async function downloadBlob(pid: string, mid: string, fmt: string): Promise<Uint8Array> {
+    const r = await page.evaluate(async ({ getApi, pid, mid, fmt }) => {
+      const api = await (eval(`(${getApi})`) as () => Promise<{ download(p: string, m: string, f: string): Promise<void> }>)()
+      const create = URL.createObjectURL
+      const click = HTMLAnchorElement.prototype.click
+      let blob: Blob | null = null
+      URL.createObjectURL = (b: Blob | MediaSource) => { if (b instanceof Blob) blob = b; return create.call(URL, b) }
+      HTMLAnchorElement.prototype.click = function () { /* suppressed: no file dialog in the audit */ }
+      try {
+        await api.download(pid, mid, fmt)
+      } catch (e) {
+        const err = e as { status?: number; detail?: unknown; message?: string }
+        return { ok: false as const, status: err.status ?? 0, detail: err.detail ?? err.message ?? String(e) }
+      } finally {
+        URL.createObjectURL = create
+        HTMLAnchorElement.prototype.click = click
+      }
+      if (!blob) return { ok: false as const, status: 0, detail: 'download() produced no Blob' }
+      const u = new Uint8Array(await (blob as Blob).arrayBuffer())
+      let s = ''
+      for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000))
+      return { ok: true as const, v: btoa(s) }
+    }, { getApi, pid, mid, fmt })
+    if (!r.ok) throw new ApiError(r.status, r.detail)
+    return new Uint8Array(Buffer.from(r.v, 'base64'))
+  }
 
   return withHelpers({
     mode: 'pwa',
@@ -314,28 +345,9 @@ export function pwaFromPage(page: Page, watcher: Watcher, target: Target, o: { o
     /** The app has no text accessor for exports in local mode: run its own download() and catch the Blob it hands
      * to URL.createObjectURL (the anchor click is suppressed for the call). */
     async exportText(pid, mid, fmt) {
-      const r = await page.evaluate(async ({ getApi, pid, mid, fmt }) => {
-        const api = await (eval(`(${getApi})`) as () => Promise<{ download(p: string, m: string, f: string): Promise<void> }>)()
-        const create = URL.createObjectURL
-        const click = HTMLAnchorElement.prototype.click
-        let blob: Blob | null = null
-        URL.createObjectURL = (b: Blob | MediaSource) => { if (b instanceof Blob) blob = b; return create.call(URL, b) }
-        HTMLAnchorElement.prototype.click = function () { /* suppressed: no file dialog in the audit */ }
-        try {
-          await api.download(pid, mid, fmt)
-        } catch (e) {
-          const err = e as { status?: number; detail?: unknown; message?: string }
-          return { ok: false as const, status: err.status ?? 0, detail: err.detail ?? err.message ?? String(e) }
-        } finally {
-          URL.createObjectURL = create
-          HTMLAnchorElement.prototype.click = click
-        }
-        if (!blob) return { ok: false as const, status: 0, detail: 'download() produced no Blob' }
-        return { ok: true as const, v: await (blob as Blob).text() }
-      }, { getApi, pid, mid, fmt })
-      if (!r.ok) throw new ApiError(r.status, r.detail)
-      return r.v
+      return new TextDecoder().decode(await downloadBlob(pid, mid, fmt))
     },
+    exportBytes: (pid, mid, fmt) => downloadBlob(pid, mid, fmt),
     job,
     cancelJob,
     waitJob: (jobId, budgetMs) => pollJob(job, cancelJob, jobId, budgetMs),
