@@ -28,7 +28,7 @@ export function tmp(prefix = 'mesh0-'): string {
 }
 
 let pythonOk: boolean | null = null
-/** True when the Python service and native gmsh are importable (parity tests are skipped otherwise). */
+/** True when the Python service and native gmsh are importable. */
 export function hasPython(): boolean {
   if (pythonOk === null) {
     const r = spawnSync('python3', ['-c', 'import gmsh, numpy, pydantic'], { cwd: MESHER })
@@ -36,7 +36,11 @@ export function hasPython(): boolean {
   }
   return pythonOk
 }
-export const PYTHON_SKIP = hasPython() ? false : 'python3 with gmsh/numpy/pydantic is not available'
+/** Python <-> TypeScript parity tests: the browser engine is frozen at a2251b8 (src/engine/README.md) while the server
+ * moves on, so they run only on request (MESH0_WASM_PARITY=1) and when Python is available. */
+export const PYTHON_SKIP = process.env.MESH0_WASM_PARITY !== '1'
+  ? 'browser engine frozen at a2251b8: Python parity runs only with MESH0_WASM_PARITY=1'
+  : hasPython() ? false : 'python3 with gmsh/numpy/pydantic is not available'
 
 /** Run a native worker (mesh0_mesher.worker.<module>) and return its result event and output directory. */
 export function runPythonWorker(module: string, payload: Record<string, unknown>): { result: Record<string, unknown>; out: string; events: Record<string, unknown>[] } {

@@ -1,6 +1,6 @@
 # Milestone 3 plan (Phase 0): server-first
 
-Status: **draft for Shubham's approval.** No application code was changed in Phase 0.
+Status: **approved by Shubham 2026-12-04** with PR-24a only (24b deferred to Milestone 4); D-F9 = (a) product fix; D-CI = weekday nightly + manual dispatch, budgets unchanged.
 
 Mission (Shubham, 2026-12-04): FastAPI + native gmsh (`services/mesher/`) is the production mesher. The browser WASM engine (`apps/web/src/engine/`, `apps/web/src/local/`) is frozen at `a2251b8` for reference. Milestone 3 work, audit runs and CI target the server and the React UI only (`MESH0_QA_MODES=server`). `pwa_parity` is not run.
 
