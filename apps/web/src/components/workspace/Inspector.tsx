@@ -505,6 +505,8 @@ function GlobalPanel() {
   const floorOn = gs.size_floor_from_defeature !== false
   const floorSize = smallFeatureFraction * diag
   const autoMin = effectiveSizes({ ...gs, size_mode: 'auto' }, diag, smallFeatureFraction).min
+  // jobs with prism layers keep the set angle and minimum (worker/sizing.for_prism_layers): layer stacks fold on finer facets
+  const prismLayers = useWorkspace((s) => s.settings.inflation_controls.some((c) => c.enabled && c.method === 'prism_layers' && (c.entities.length > 0 || !!c.named_selection)))
   const curvAuto = curvatureAuto(gs)
   const curvAngle = effectiveCurvatureAngle(gs)
   const presets: { label: string; title: string; p: Partial<GlobalMeshSettings> }[] = [
@@ -548,7 +550,7 @@ function GlobalPanel() {
         <Field label="Growth rate" hint="Ratio between adjacent element sizes when transitioning from fine to coarse regions (Ansys: 1.2 CFD, 1.5 nonlinear, 1.85 Mechanical fast transition)" inline><NumberField value={gs.growth_rate} onChange={(v) => updateGlobal({ growth_rate: v })} step={0.05} min={1.05} max={3} width="w-28" /></Field>
         <Toggle checked={gs.capture_curvature} onChange={(v) => updateGlobal({ capture_curvature: v })} label="Capture curvature" hint="Refine elements on curved faces so that each element spans at most the normal angle" />
         {gs.capture_curvature && (
-          <Field label="Curvature normal angle" hint={`${Math.round(360 / curvAngle)} elements per full circle${curvAuto ? ` · Auto: ${gs.element_order === 1 ? 18 : 36}° for ${gs.element_order === 1 ? 'linear' : 'quadratic'} elements at medium fineness, finer with the fineness slider (the minimum size follows)` : ''}`} inline>
+          <Field label="Curvature normal angle" hint={`${Math.round(360 / curvAngle)} elements per full circle${curvAuto ? ` · Auto: ${gs.element_order === 1 ? 18 : 36}° for ${gs.element_order === 1 ? 'linear' : 'quadratic'} elements at medium fineness, finer with the fineness slider (the minimum size follows)${prismLayers && gs.element_type === 'tetrahedral' ? `. Not applied while prism inflation layers are active: those jobs use the set angle (${gs.curvature_normal_angle}°)` : ''}` : ''}`} inline>
             <div className="flex items-center gap-2">
               <label className="flex items-center gap-1 text-[11.5px] text-fg-3" title="Derive the angle from element order and fineness"><input type="checkbox" aria-label="Automatic curvature angle" checked={curvAuto} onChange={(e) => updateGlobal(e.target.checked ? { curvature_auto: true } : { curvature_auto: false, curvature_normal_angle: Number(curvAngle.toPrecision(3)) })} />Auto</label>
               {curvAuto ? <span className="w-28 text-right tabular-nums text-fg-2" aria-label="Curvature normal angle (automatic)">{Number(curvAngle.toPrecision(3))}°</span> : <NumberField value={gs.curvature_normal_angle} onChange={(v) => updateGlobal({ curvature_normal_angle: v })} unit="°" step={1} min={3} max={90} width="w-28" />}

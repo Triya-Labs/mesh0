@@ -11,9 +11,9 @@ import numpy as np
 import pytest
 
 from mesh0_mesher.models import GlobalMeshSettings, MeshSettings
-from mesh0_mesher.worker.sizing import (PRISM_DETERMINISTIC_LOG, algorithm_3d_for, apply_global, curvature_angle,
-                                        fineness_factor, prism_layers_requested, resolve_sizes, runs_deterministic,
-                                        threads_for, with_prism_determinism)
+from mesh0_mesher.worker.sizing import (PRISM_CURVATURE_LOG, PRISM_DETERMINISTIC_LOG, algorithm_3d_for, apply_global,
+                                        curvature_angle, fineness_factor, for_prism_layers, prism_layers_requested,
+                                        resolve_sizes, runs_deterministic, threads_for)
 from test_pipeline import result_of, run_worker
 
 CORPUS = Path(__file__).resolve().parents[3] / "tests" / "corpus"
@@ -144,13 +144,24 @@ def _layers(enabled=True, method="prism_layers") -> dict:
 ])
 def test_prism_layers_force_one_thread_and_delaunay(gs, controls, forced):
     s = MeshSettings.model_validate({"global_settings": gs, "inflation_controls": controls})
-    out = with_prism_determinism(s)
+    out = for_prism_layers(s)
     assert prism_layers_requested(s) is forced
     assert (out is not s) is forced
     if forced:
         g = out.global_settings
         assert (threads_for(g), algorithm_3d_for(g), runs_deterministic(g)) == (1, "delaunay", True)
         assert s.global_settings.deterministic is False  # the request itself is not changed
+
+
+@pytest.mark.parametrize("gs,angle", [({"element_order": 1}, 36.0), ({"element_order": 1, "fineness": 0.3}, 36.0),
+                                      ({"curvature_auto": False, "curvature_normal_angle": 50}, 50.0)])
+def test_prism_layers_keep_the_set_curvature_angle(gs, angle):
+    """Layer stacks fold on finer (or differently placed) facets, so layered jobs keep the set angle and /20 minimum."""
+    s = MeshSettings.model_validate({"global_settings": gs, "inflation_controls": [_layers()]})
+    g = for_prism_layers(s).global_settings
+    assert g.curvature_auto is False and curvature_angle(g) == angle
+    hmax, hmin = resolve_sizes(g, 100.0)
+    assert hmin == pytest.approx(hmax / 20)
 
 
 def _mesh_a01_prism(tmp: Path) -> tuple[dict, list[str]]:
@@ -165,7 +176,7 @@ def test_a01_prism_body_is_reproducible(tmp_path):
     the job meshes on one thread with Delaunay, says so, and two runs give the same mesh."""
     a, log_a = _mesh_a01_prism(tmp_path / "a")
     b, _ = _mesh_a01_prism(tmp_path / "b")
-    assert PRISM_DETERMINISTIC_LOG in log_a
+    assert PRISM_DETERMINISTIC_LOG in log_a and PRISM_CURVATURE_LOG.format(angle=36) in log_a
     assert (a["threads_used"], a["algorithm_3d_used"], a["deterministic"]) == (1, "delaunay", True)
     assert a["retries"] == []
     assert a["element_counts"].get("C3D6", 0) > 0

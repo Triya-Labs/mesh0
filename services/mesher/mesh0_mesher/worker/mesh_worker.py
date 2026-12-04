@@ -24,7 +24,7 @@ from .geometry_io import init_gmsh, load_geometry, model_bbox
 from .inp_writer import renamed, write_inp
 from .quality import compute_metrics, evaluate_gates, gate_masks, gate_summary, node_checks, summarize, worst_elements
 from .scoped_controls import resolve_scoped_controls
-from .sizing import PROXIMITY_PARALLEL, _face_normal, algorithm_3d_for, apply_global, build_fields, find_proximity, layer_heights, proximity_floor_notes, PRISM_DETERMINISTIC_LOG, proximity_limit, resolve_sizes, runs_deterministic, size_floor, threads_for, with_prism_determinism
+from .sizing import PROXIMITY_PARALLEL, _face_normal, algorithm_3d_for, apply_global, build_fields, find_proximity, layer_heights, proximity_floor_notes, PRISM_CURVATURE_LOG, PRISM_DETERMINISTIC_LOG, for_prism_layers, proximity_limit, resolve_sizes, runs_deterministic, size_floor, threads_for
 
 EXPORTS = {"inp": "mesh.inp", "msh": "mesh.msh", "vtk": "mesh.vtk", "unv": "mesh.unv", "bdf": "mesh.bdf"}
 
@@ -1313,12 +1313,16 @@ def main(job_dir: str) -> None:
     # mesh with inflation layers (the retry has no layers on any body, PR-11 / D7), for an HXT volume failure (HXT is
     # fastest but strict) or for nodes with non-finite coordinates (M1-N1). Without layers, a deterministic run would
     # give the same result again, so it is not retried.
-    # prism layers mesh deterministically (one thread, Delaunay): HXT on several threads gave an intermittent
-    # negative-Jacobian layer stack (M2-N3). The retry policy below is unchanged (the layer-removal retry still applies)
-    prism_det = with_prism_determinism(settings)
-    if prism_det is not settings:
-        ipc.log(PRISM_DETERMINISTIC_LOG)
-        settings = prism_det
+    # prism layers mesh deterministically (one thread, Delaunay; M2-N3) with the set curvature angle (sizing.for_prism_layers).
+    # The retry policy below is unchanged (the layer-removal retry still applies)
+    layered = for_prism_layers(settings)
+    if layered is not settings:
+        before, after = settings.global_settings, layered.global_settings
+        if after.deterministic and not before.deterministic:
+            ipc.log(PRISM_DETERMINISTIC_LOG)
+        if before.curvature_auto and not after.curvature_auto:
+            ipc.log(PRISM_CURVATURE_LOG.format(angle=after.curvature_normal_angle))
+        settings = layered
     current = settings
     retries: list[str] = []
     drop_layers = False

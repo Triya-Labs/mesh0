@@ -81,15 +81,30 @@ def prism_layers_requested(settings: MeshSettings) -> bool:
 
 
 PRISM_DETERMINISTIC_LOG = "prism layers: meshing single-threaded for a reproducible layer stack"
+PRISM_CURVATURE_LOG = ("prism layers: automatic curvature angle off, the set angle ({angle:g} deg) and minimum size are used "
+                       "(layer stacks fold on finer facets)")
 
 
-def with_prism_determinism(settings: MeshSettings) -> MeshSettings:
-    """Prism layers mesh deterministically (one thread, Delaunay, M2-N3): HXT on several threads gave an intermittent
-    negative-Jacobian prism stack (A01 prism_body, F-37). The copy is what threads_used / algorithm_3d_used report."""
+def for_prism_layers(settings: MeshSettings) -> MeshSettings:
+    """Global settings of a job that grows prism layers (the original request; retries and fallbacks keep them):
+
+    * deterministic: one thread, Delaunay (M2-N3). HXT on several threads gave an intermittent negative-Jacobian layer
+      stack (A01 prism_body, F-37). threads_used / algorithm_3d_used report it.
+    * curvature_auto off: gmsh's extruded stack folds where surface elements are under ~1.4x its height (PR-11 L scope),
+      and changing the facet size on fillets and hole rims either way (18 deg linear, or a coarser angle at low fineness)
+      turned working stacks (bracket, D01) into PLC failures and layer-free retries. Layered jobs keep the set angle
+      (36 deg by default) and the /20 minimum until collision-aware growth lands (Milestone 4)."""
     gs = settings.global_settings
-    if gs.deterministic or not prism_layers_requested(settings):
+    if not prism_layers_requested(settings):
         return settings
-    return settings.model_copy(update={"global_settings": gs.model_copy(update={"deterministic": True})})
+    upd: dict[str, Any] = {}
+    if not gs.deterministic:
+        upd["deterministic"] = True
+    if gs.curvature_auto:
+        upd["curvature_auto"] = False
+    if not upd:
+        return settings
+    return settings.model_copy(update={"global_settings": gs.model_copy(update=upd)})
 
 
 def algorithm_3d_for(gs: GlobalMeshSettings) -> str:
