@@ -141,6 +141,8 @@ def _layers(enabled=True, method="prism_layers") -> dict:
     ({}, [], False),
     ({"element_type": "hexahedral"}, [_layers()], False),  # layers are skipped for hex subdivision
     ({"element_type": "surface_tri"}, [_layers()], False),
+    # face-scoped prism controls fall back to graded refinement (whole-body coverage is caught in mesh_worker._run)
+    ({}, [{**_layers(), "scope": "faces", "entities": [{"dim": 2, "tag": 2}]}], False),
 ])
 def test_prism_layers_force_one_thread_and_delaunay(gs, controls, forced):
     s = MeshSettings.model_validate({"global_settings": gs, "inflation_controls": controls})

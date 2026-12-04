@@ -16,7 +16,7 @@ from typing import Any
 
 import numpy as np
 
-from ..models import MeshSettings
+from ..models import GlobalMeshSettings, MeshSettings
 from . import intersect, ipc
 from .binary import pack
 from .elements import CCX_SUPPORTED, FAMILY, GMSH_TYPES, PYRAMID_TYPES, WEDGE_QUADS, bilinear_centre_equation, diagonal_rotation, face_centre_equation, face_keys, hash_keys, hex_formulation_warning, solver_type, split_pyramids_centre, split_pyramids_quadratic, to_abaqus, unsupported_types
@@ -1026,6 +1026,11 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
             plan, fallbacks = _plan_inflation(settings, diag, hmin0, warnings)
             if fallbacks:
                 settings = with_graded(settings, fallbacks)
+            if plan:  # face-scoped controls that cover a whole body extrude too (main() handled body-scoped ones)
+                layered = for_prism_layers(settings, force=True)
+                if layered is not settings:
+                    _log_prism_settings(settings.global_settings, layered.global_settings)
+                    settings, gs = layered, layered.global_settings
 
     sizes = apply_global(gs, diag, want_volume, settings, compounds=len(compounds), mesh_source=notes.get("source_kind") == "mesh")
     if compounds and gs.element_order == 2:
@@ -1297,6 +1302,13 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     ipc.result(summary=summary, seconds=round(wall, 3))
 
 
+def _log_prism_settings(before: GlobalMeshSettings, after: GlobalMeshSettings) -> None:
+    if after.deterministic and not before.deterministic:
+        ipc.log(PRISM_DETERMINISTIC_LOG)
+    if before.curvature_auto and not after.curvature_auto:
+        ipc.log(PRISM_CURVATURE_LOG.format(angle=after.curvature_normal_angle))
+
+
 def main(job_dir: str) -> None:
     import gmsh
 
@@ -1317,11 +1329,7 @@ def main(job_dir: str) -> None:
     # The retry policy below is unchanged (the layer-removal retry still applies)
     layered = for_prism_layers(settings)
     if layered is not settings:
-        before, after = settings.global_settings, layered.global_settings
-        if after.deterministic and not before.deterministic:
-            ipc.log(PRISM_DETERMINISTIC_LOG)
-        if before.curvature_auto and not after.curvature_auto:
-            ipc.log(PRISM_CURVATURE_LOG.format(angle=after.curvature_normal_angle))
+        _log_prism_settings(settings.global_settings, layered.global_settings)
         settings = layered
     current = settings
     retries: list[str] = []

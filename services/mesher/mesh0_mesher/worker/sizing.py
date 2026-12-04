@@ -74,10 +74,13 @@ def threads_for(gs: GlobalMeshSettings) -> int:
 
 
 def prism_layers_requested(settings: MeshSettings) -> bool:
-    """Whether the job grows prism inflation layers: a tet volume mesh with an enabled prism_layers control on entities."""
+    """Whether the job asks for extruded prism layers: a tet volume mesh with an enabled body-scoped prism_layers control.
+    Face-scoped prism controls fall back to graded refinement unless they cover a whole body surface; mesh_worker._run
+    applies for_prism_layers(force=True) when its inflation plan extrudes such a body."""
     gs = settings.global_settings
     return gs.element_type == "tetrahedral" and any(
-        c.enabled and c.method == "prism_layers" and (c.entities or c.named_selection) for c in settings.inflation_controls)
+        c.enabled and c.method == "prism_layers" and c.scope == "body" and (c.entities or c.named_selection)
+        for c in settings.inflation_controls)
 
 
 PRISM_DETERMINISTIC_LOG = "prism layers: meshing single-threaded for a reproducible layer stack"
@@ -85,7 +88,7 @@ PRISM_CURVATURE_LOG = ("prism layers: automatic curvature angle off, the set ang
                        "(layer stacks fold on finer facets)")
 
 
-def for_prism_layers(settings: MeshSettings) -> MeshSettings:
+def for_prism_layers(settings: MeshSettings, force: bool = False) -> MeshSettings:
     """Global settings of a job that grows prism layers (the original request; retries and fallbacks keep them):
 
     * deterministic: one thread, Delaunay (M2-N3). HXT on several threads gave an intermittent negative-Jacobian layer
@@ -95,7 +98,7 @@ def for_prism_layers(settings: MeshSettings) -> MeshSettings:
       turned working stacks (bracket, D01) into PLC failures and layer-free retries. Layered jobs keep the set angle
       (36 deg by default) and the /20 minimum until collision-aware growth lands (Milestone 4)."""
     gs = settings.global_settings
-    if not prism_layers_requested(settings):
+    if not force and not prism_layers_requested(settings):
         return settings
     upd: dict[str, Any] = {}
     if not gs.deterministic:
