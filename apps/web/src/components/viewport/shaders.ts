@@ -168,7 +168,8 @@ export const SKIN_FRAG = /* glsl */ `
     vec3 v = normalize(vView);
     if (dot(n, v) < 0.0) n = -n;
     vec3 albedo = baseColor;
-    if (useQuality > 0.5) {
+    // an element whose metric is undefined (NaN in q_*, e.g. Jacobian of a straight tet next to layer wedges) keeps the base colour
+    if (useQuality > 0.5 && !isnan(vQuality)) {
       float t = clamp((vQuality - qMin) / max(qMax - qMin, 1e-9), 0.0, 1.0);
       if (qFlip > 0.5) t = 1.0 - t;
       albedo = texture(lut, vec2(t, 0.5)).rgb;

@@ -22,7 +22,7 @@ from .binary import pack
 from .elements import CCX_SUPPORTED, FAMILY, GMSH_TYPES, PYRAMID_TYPES, WEDGE_QUADS, bilinear_centre_equation, diagonal_rotation, face_centre_equation, face_keys, hash_keys, hex_formulation_warning, solver_type, split_pyramids_centre, split_pyramids_quadratic, to_abaqus, unsupported_types
 from .geometry_io import init_gmsh, load_geometry, model_bbox
 from .inp_writer import renamed, write_inp
-from .quality import compute_metrics, evaluate_gates, gate_masks, gate_summary, node_checks, summarize, worst_elements
+from .quality import compute_metrics, evaluate_gates, gate_masks, gate_summary, node_checks, summarize, viewer_values, worst_elements
 from .scoped_controls import resolve_scoped_controls
 from .sizing import PROXIMITY_PARALLEL, _face_normal, algorithm_3d_for, apply_global, build_fields, find_proximity, layer_heights, proximity_floor_notes, proximity_limit, resolve_sizes, runs_deterministic, size_floor, threads_for
 
@@ -1264,7 +1264,7 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         type_meta.append({"gmsh_type": b["gmsh_type"], "ccx": b["ccx"], "count": int(len(b["tags"])), "corners": int(b["corners"]),
                           "nodes_per_element": int(b["nodes"]), "offset": int(b["offset"]), "buffer": name, "dim": b["dim"]})
     for k, a in arrays.items():
-        buffers[f"q_{k}"] = np.nan_to_num(a, nan=0.0, posinf=1e6, neginf=-1e6).astype(np.float32)
+        buffers[f"q_{k}"] = viewer_values(k, a)  # same bins as the summary histogram; NaN stays NaN (F-35)
     # gate status as a colour-by value: 1 pass, 0.5 warn, 0 fail (higher is better)
     buffers["q_gate"] = np.choose(gate_status, [1.0, 0.5, 0.0]).astype(np.float32)
     buffers["elemBody"] = elem_body
