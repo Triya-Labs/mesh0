@@ -8024,7 +8024,285 @@
     "import.errors",
     "perf.budget"
    ]
+  },
+  {
+   "id": "D06",
+   "slug": "named_assembly",
+   "tier": "D",
+   "files": {
+    "step": {
+     "path": "D/D06_named_assembly.step",
+     "sha256": "0564c83661f4c53288080641e08279b7afe901d9258ff8b4aaf488e2df3ff3dd",
+     "bytes": 41738
+    }
+   },
+   "source_unit": "mm",
+   "truth": {
+    "bodies": 3,
+    "volume": 29225.2211349,
+    "centroid": [
+     44.9805444581,
+     20.0,
+     5.46404935105
+    ],
+    "inertia_unit_density": [
+     [
+      4367829.96812,
+      -3.72529029846e-09,
+      -174931.926554
+     ],
+     [
+      -3.72529029846e-09,
+      32899688.1514,
+      0.0
+     ],
+     [
+      -174931.926554,
+      0.0,
+      36007619.7607
+     ]
+    ],
+    "mass_kg": {
+     "steel": 0.229417985909,
+     "aluminium": 0.0789080970642
+    },
+    "area": 10250.3538761,
+    "bbox": [
+     0,
+     0,
+     0,
+     120,
+     40,
+     30
+    ],
+    "faces": 16,
+    "edges": 30,
+    "vertices": 20,
+    "body_list": [
+     {
+      "name": "Bracket",
+      "locator": {
+       "dim": 3,
+       "point": [
+        10.0,
+        10.0,
+        5.0
+       ]
+      },
+      "volume": 22869.0266447,
+      "centroid": [
+       30.0,
+       20.0,
+       5.0
+      ],
+      "inertia_unit_density": [
+       [
+        3380396.46184,
+        -3.72529029846e-09,
+        -9.31322574615e-10
+       ],
+       [
+        -3.72529029846e-09,
+        7380396.46184,
+        0.0
+       ],
+       [
+        -9.31322574615e-10,
+        0.0,
+        10379642.4796
+       ]
+      ],
+      "area": 6950.79644737
+     },
+     {
+      "name": "Pin",
+      "locator": {
+       "dim": 3,
+       "point": [
+        80.0,
+        20.0,
+        15.0
+       ]
+      },
+      "volume": 2356.19449019,
+      "centroid": [
+       80.0,
+       20.0,
+       15.0
+      ],
+      "inertia_unit_density": [
+       [
+        191440.802328,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        191440.802328,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        29452.4311274
+       ]
+      ],
+      "area": 1099.55742876
+     },
+     {
+      "name": "NS_fixed_support",
+      "locator": {
+       "dim": 3,
+       "point": [
+        110.0,
+        20.0,
+        2.5
+       ]
+      },
+      "volume": 4000.0,
+      "centroid": [
+       110.0,
+       20.0,
+       2.5
+      ],
+      "inertia_unit_density": [
+       [
+        541666.666667,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        141666.666667,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        666666.666667
+       ]
+      ],
+      "area": 2200
+     }
+    ],
+    "topology": {
+     "bodies": 3,
+     "faces": 16,
+     "edges": 30,
+     "vertices": 20
+    },
+    "interfaces": [],
+    "gaps": [],
+    "gaps_not_reported": [],
+    "small_features": {
+     "items": [],
+     "counts": {}
+    },
+    "measurements": [],
+    "units": {
+     "source_unit": null,
+     "model_unit": "mm"
+    },
+    "remap": null,
+    "truth_source": {
+     "mass_properties": "analytic",
+     "area": "analytic",
+     "topology": "analytic"
+    },
+    "cad_names": {
+     "bodies": [
+      {
+       "name": "Bracket",
+       "locator": "bracket"
+      },
+      {
+       "name": "Pin",
+       "locator": "pin"
+      },
+      {
+       "name": "NS_fixed_support",
+       "locator": "support"
+      }
+     ],
+     "named_selections": [
+      {
+       "name": "fixed_support",
+       "dim": 3,
+       "bodies": [
+        "support"
+       ]
+      }
+     ],
+     "note": "STEP PRODUCT names written by the generator (name_step_products); a body product named NS_<x> is a named-selection tag <x>"
+    }
+   },
+   "locators": {
+    "bracket": {
+     "dim": 3,
+     "point": [
+      10.0,
+      10.0,
+      5.0
+     ]
+    },
+    "pin": {
+     "dim": 3,
+     "point": [
+      80.0,
+      20.0,
+      15.0
+     ]
+    },
+    "support": {
+     "dim": 3,
+     "point": [
+      110.0,
+      20.0,
+      2.5
+     ]
+    },
+    "support_bottom": {
+     "dim": 2,
+     "point": [
+      110.0,
+      20.0,
+      0.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      -1.0
+     ]
+    }
+   },
+   "tolerances": {
+    "volume_rel": 0.0001,
+    "area_rel": 0.001,
+    "centroid_abs_frac_diag": 1e-05,
+    "inertia_rel": 0.001,
+    "distance_abs": 0.0001,
+    "angle_deg": 0.05,
+    "mesh_volume_rel": {
+     "order1": 0.03,
+     "order2": 0.005
+    }
+   },
+   "mesh_expect": {
+    "should_mesh": true,
+    "hex_sweepable": false,
+    "proximity_rays": []
+   },
+   "budget_s": {
+    "server": 30,
+    "browser": 60
+   },
+   "features": [
+    "import.step",
+    "import.step_names",
+    "import.ns_tags",
+    "mesh.tet"
+   ]
   }
  ],
- "total_bytes": 4591326
+ "total_bytes": 4633064
 }

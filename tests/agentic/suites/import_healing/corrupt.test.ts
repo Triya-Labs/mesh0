@@ -3,9 +3,11 @@
  * F05 (zero-byte, truncated, PNG renamed .step, IGES with bad units): a clean 4xx or a failed job whose message says
  * what is wrong, inside the budget; never a hang, an HTTP 500 or a worker crash. After each one the same backend must
  * still import A01 (the crash did not take the engine down). D05 leaky STL: a clean warning or error that the surface
- * is not closed, never a hang. Known gaps (STEP body names, NS_ tags, BRepCheck) are recorded as `known_gap`. */
+ * is not closed, never a hang. D06 (server): STEP product names become body names, and a body named NS_<x> becomes a
+ * named selection <x> holding that body on the first import (PR-24a). Known gaps (BRepCheck, Milestone 4; every
+ * CAD-name row on the frozen PWA) are recorded as `known_gap`. */
 import { test } from 'node:test'
-import { ApiError, budgetFor, corpusFile, entry, type Outcome } from '../../harness/index.ts'
+import { ApiError, budgetFor, corpusFile, entry, locate, type Outcome } from '../../harness/index.ts'
 import { driver, importFile, jobSummary, knownGap, meta, MODES, pageErrors, row, topoSummary, type Mode } from './common.ts'
 
 /** Messages that mean the engine crashed rather than rejected the file. */
@@ -82,13 +84,55 @@ function leakyCase(mode: Mode) {
   })
 }
 
+/** D06 (server): body names equal the STEP product names; the NS_ body becomes a named selection of that body. */
+function cadNameCases(mode: Mode) {
+  const D06 = entry('D06')
+  const cad = (D06.truth as Record<string, any>).cad_names as { bodies: { name: string; locator: string }[]; named_selections: { name: string; dim: number; bodies: string[] }[] }
+  const name = `cad names D06 ${mode}`
+  test(name, { timeout: 5 * 60_000 }, async () => {
+    const d = await driver(mode)
+    let i: Awaited<ReturnType<typeof importFile>> | null = null
+    const tagOf = (loc: string) => locate(i!.topo!, D06.locators![loc], i!.tess).tag
+    await row(meta('import.step_names', 'D06', mode, name), d, async (): Promise<Outcome> => {
+      i = await importFile(d, D06, 'step', budgetFor(mode, D06))
+      const expected = Object.fromEntries(cad.bodies.map((b) => [b.locator, b.name]))
+      if (i.job.status === 'timeout') return { status: 'timeout', expected, actual: jobSummary(i.job), metrics: { import_s: i.seconds } }
+      if (i.job.status !== 'succeeded') return { status: 'fail', expected, actual: jobSummary(i.job), metrics: { import_s: i.seconds }, notes: `import failed: ${i.job.error}` }
+      const actual = Object.fromEntries(cad.bodies.map((b) => [b.locator, i!.topo!.bodies.find((x) => x.tag === tagOf(b.locator))?.name ?? null]))
+      const wrong = cad.bodies.filter((b) => actual[b.locator] !== b.name)
+      return { status: wrong.length ? 'fail' : 'pass', expected, actual: { ...actual, report: topoSummary(i.topo) }, metrics: { import_s: i.seconds },
+               notes: wrong.map((b) => `${b.locator}: "${actual[b.locator]}" instead of "${b.name}"`).join('\n') }
+    })
+    await row(meta('import.ns_tags', 'D06', mode, name), d, async (): Promise<Outcome> => {
+      if (!i?.topo) return { status: 'fail', expected: cad.named_selections, actual: null, notes: 'blocked_by: import.step_names/D06 (no geometry)' }
+      const settings = await d.getSettings(i.pid)
+      const expected = cad.named_selections.map((s) => ({ name: s.name, entities: s.bodies.map((b) => ({ dim: s.dim, tag: tagOf(b) })) }))
+      const sels = (settings.named_selections ?? []).map((s) => ({ name: s.name, entities: s.entities.map((e) => ({ dim: e.dim, tag: e.tag })), fingerprinted: s.entities.every((e) => !!e.fingerprint) }))
+      const problems: string[] = []
+      for (const want of expected) {
+        const got = sels.filter((s) => s.name === want.name)
+        const key = (es: { dim: number; tag: number }[]) => JSON.stringify([...es].sort((a, b) => a.dim - b.dim || a.tag - b.tag))
+        if (got.length !== 1) problems.push(`${got.length} selections named "${want.name}"`)
+        else if (key(got[0].entities) !== key(want.entities)) problems.push(`"${want.name}" holds ${key(got[0].entities)}, expected ${key(want.entities)}`)
+        else if (!got[0].fingerprinted) problems.push(`"${want.name}" has references without a fingerprint (would not follow a geometry change)`)
+      }
+      if (sels.length !== expected.length) problems.push(`${sels.length} named selections, expected ${expected.length}`)
+      return { status: problems.length ? 'fail' : 'pass', expected, actual: { named_selections: sels, cad_named_selections: i.topo.cad_named_selections ?? null }, notes: problems.join('\n') }
+    })
+  })
+}
+
 for (const mode of MODES) {
   corruptCases(mode)
   leakyCase(mode)
+  if (mode === 'server') cadNameCases(mode)
   test(`known gaps ${mode}`, () => {
-    const why = 'known gap (brief): the OCCT/XDE stage waits on the server-vs-browser system-of-record decision'
-    knownGap(meta('import.step_names', 'D01', mode, `known gaps ${mode}`), `STEP body names are not read; ${why}`)
-    knownGap(meta('import.ns_tags', 'D01', mode, `known gaps ${mode}`), `NS_ named-selection tags in STEP are not read; ${why}`)
-    knownGap(meta('healing.brepcheck', 'D04', mode, `known gaps ${mode}`), `no BRepCheck validity report; ${why}`)
+    const m4 = 'known gap: BRepCheck needs OCP (about 500 MB) beside gmsh; deferred to Milestone 4 (PR-24b, MILESTONE_3_PLAN.md section 4)'
+    const frozen = 'known gap: the browser engine is frozen at a2251b8 (Milestone 3); the server reads it (PR-24a, D06 server rows)'
+    if (mode !== 'server') {
+      knownGap(meta('import.step_names', 'D01', mode, `known gaps ${mode}`), `STEP body names are not read in the PWA; ${frozen}`)
+      knownGap(meta('import.ns_tags', 'D01', mode, `known gaps ${mode}`), `NS_ named-selection tags in STEP are not read in the PWA; ${frozen}`)
+    }
+    knownGap(meta('healing.brepcheck', 'D04', mode, `known gaps ${mode}`), `no BRepCheck validity report; ${m4}`)
   })
 }

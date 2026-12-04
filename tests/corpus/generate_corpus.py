@@ -272,7 +272,7 @@ def entry(gid: str, slug: str, files: dict[str, str], *, bodies: list[dict], are
                          "topology": topology_source, **extra.pop("truth_source", {})},
     })
     for k in list(extra):
-        if k in ("selection_sets", "scenarios", "solver", "formats", "stl", "expect_import", "notes", "line_contacts"):
+        if k in ("selection_sets", "scenarios", "solver", "formats", "stl", "expect_import", "notes", "line_contacts", "cad_names"):
             truth[k] = extra.pop(k)
     e = {
         "id": gid, "slug": slug, "tier": gid[0], "files": files, "source_unit": truth["units"]["source_unit"] or "mm",
@@ -836,6 +836,60 @@ def D01(w: Writer) -> dict:
                            "export.inp", "pwa.offline"])
 
 
+def name_step_products(text: str, names: list[str], root: str) -> str:
+    """gmsh writes each solid as a STEP product called 'Open CASCADE STEP translator <ver> 1.<k>' (k = 1, 2, ... in
+    entity order; the assembly root is '... 1') and ignores entity names on export. Rename the products, as a CAD
+    exporter would, so that the file carries part names that XDE (gmsh Geometry.OCCImportLabels) reads back."""
+    pat = re.compile(r"'Open CASCADE STEP translator [0-9]+\.[0-9]+ [0-9]+(?:\.([0-9]+))?'")
+    seen: set[int] = set()
+
+    def sub(m: re.Match) -> str:
+        if m.group(1) is None:
+            return f"'{root}'"
+        k = int(m.group(1))
+        seen.add(k)
+        return f"'{names[k - 1]}'"
+
+    text = pat.sub(sub, text)
+    if seen != set(range(1, len(names) + 1)):
+        raise RuntimeError(f"STEP products 1..{len(names)} not all found (got {sorted(seen)})")
+    return text
+
+
+def D06(w: Writer) -> dict:
+    """Three disjoint parts whose STEP products are named (CAD part names and a body-level NS_ named-selection tag)."""
+    occ = model("D06")
+    bracket = occ.addBox(0, 0, 0, 60, 40, 10)
+    hole = occ.addCylinder(30, 20, -1, 0, 0, 12, 6)
+    occ.cut([(3, bracket)], [(3, hole)])
+    occ.addCylinder(80, 20, 0, 0, 0, 30, 5)
+    occ.addBox(100, 0, 0, 20, 40, 5)
+    sync()
+    names = ["Bracket", "Pin", "NS_fixed_support"]
+    rel = w.step("D/D06_named_assembly.step")
+    p = w.path(rel)
+    p.write_text(name_step_products(p.read_text(encoding="latin-1"), names, "D06_named_assembly"), encoding="latin-1", newline="\n")
+    files = {"step": rel}
+    done()
+    br = mp.box(0, 0, 0, 60, 40, 10) - mp.cylinder("z", 30, 20, 6, 0, 10)
+    pin = mp.cylinder("z", 80, 20, 5, 0, 30)
+    sup = mp.box(100, 0, 0, 20, 40, 5)
+    a_br = 2 * (60 * 40 + 60 * 10 + 40 * 10) - 2 * PI * 36 + 2 * PI * 6 * 10
+    a_pin = 2 * PI * 25 + 2 * PI * 5 * 30
+    a_sup = 2 * (20 * 40 + 20 * 5 + 40 * 5)
+    loc = {"bracket": F(3, [10, 10, 5]), "pin": F(3, [80, 20, 15]), "support": F(3, [110, 20, 2.5]),
+           "support_bottom": F(2, [110, 20, 0], [0, 0, -1])}
+    return entry("D06", "named_assembly", files,
+                 bodies=[B(br, loc["bracket"], a_br, "Bracket"), B(pin, loc["pin"], a_pin, "Pin"),
+                         B(sup, loc["support"], a_sup, "NS_fixed_support")],
+                 area=a_br + a_pin + a_sup, topology=topo(3, 16, 30, 20), bbox=[0, 0, 0, 120, 40, 30], locators=loc,
+                 cad_names={"bodies": [{"name": "Bracket", "locator": "bracket"}, {"name": "Pin", "locator": "pin"},
+                                       {"name": "NS_fixed_support", "locator": "support"}],
+                            "named_selections": [{"name": "fixed_support", "dim": 3, "bodies": ["support"]}],
+                            "note": "STEP PRODUCT names written by the generator (name_step_products); a body product named NS_<x> is a named-selection tag <x>"},
+                 features=["import.step", "import.step_names", "import.ns_tags", "mesh.tet"])
+
+
 def D02(w: Writer) -> dict:
     a_in = 4.0
     occ = model("D02")
@@ -1323,7 +1377,8 @@ def F05(w: Writer) -> dict:
 
 GEOMETRIES: dict[str, Callable[[Writer], dict]] = {f.__name__: f for f in (
     A01, A02, A03, A04, A05, A06, B01, B02, B03, B04, B05, C01, C02, C03, C04, C05,
-    D01, D02, D03, D04, D05, E01, E02, E03, E04, F01, F02, F03, F04, F05)}
+    D01, D02, D03, D04, D05, E01, E02, E03, E04, F01, F02, F03, F04, F05,
+    D06)}  # D06 last: OCC numbers the STEP products of a session, so inserting it earlier would change later files
 
 
 # ================================================================================================
@@ -1457,6 +1512,8 @@ def check_geometry(e: dict, root: Path) -> list[str]:
                     errs.append(f"{label}: bbox occ {bb} vs truth {t['bbox']}")
             if "expect_import" in t and "sewn_exactly" in t["expect_import"]:
                 errs += _check_open_shell(e, t["expect_import"])
+            if fmt == "step" and t.get("cad_names"):
+                errs += _check_cad_names(e, diag)
             if fmt == cad[0]:
                 errs += _check_locators_measurements(e, diag)
                 errs += _check_small_features(e, diag)
@@ -1469,6 +1526,17 @@ def check_geometry(e: dict, root: Path) -> list[str]:
             tol = e["truth"]["formats"]["stl"]["volume_rel_vs_truth"] if key == "stl" else e["truth"]["stl"]["closed"]["volume_rel_vs_truth"]
             if not _close(vol, t["volume"], tol):
                 errs.append(f"{e['id']}[{key}]: STL triangle volume {vol} vs analytic {t['volume']} (> {tol})")
+    return errs
+
+
+def _check_cad_names(e: dict, diag: float) -> list[str]:
+    """The STEP product names read back through XDE (Geometry.OCCImportLabels, as the mesher imports) on each body."""
+    errs = []
+    for b in e["truth"]["cad_names"]["bodies"]:
+        hit = resolve_locator(e["locators"][b["locator"]], diag)
+        got = [gmsh.model.getEntityName(3, h).split("/")[-1] for h in hit]
+        if got != [b["name"]]:
+            errs.append(f"{e['id']}: body {b['locator']} STEP name {got} vs {b['name']!r}")
     return errs
 
 

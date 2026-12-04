@@ -18,8 +18,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from .. import store
 from ..config import settings
 from ..jobs import manager
-from ..models import GeometryState, HealingSettings, Job, MappingReport, MeasureRequest, Measurement, MeshSettings, Project, ProjectCreate, ProjectUpdate, utcnow
-from ..remap import geometry_hash, remap_settings
+from ..models import EntityRef, GeometryState, HealingSettings, Job, MappingReport, MeasureRequest, Measurement, MeshSettings, NamedSelection, Project, ProjectCreate, ProjectUpdate, utcnow
+from ..remap import fingerprint_of, geometry_hash, remap_settings
 from ..worker.geometry_io import SUPPORTED, detect_format
 
 router = APIRouter(prefix="/api", tags=["projects"])
@@ -182,8 +182,22 @@ def _reattach(proj: Project, old_topo: dict | None, topo_path: Path, job_id: str
     proj.mesh_settings = MeshSettings.model_validate(settings)
     if old_topo is None:
         proj.geometry.mapping = None  # first import: nothing to re-attach
+        _cad_selections(proj, new_topo)
         return
     proj.geometry.mapping = MappingReport(job_id=job_id, reason=reason, previous_filename=previous_filename, filename=proj.geometry.filename, **report)
+
+
+def _cad_selections(proj: Project, topo: dict) -> None:
+    """First import only: each NS_ tag read from the CAD file becomes a named selection, unless the project already has
+    one with that name. Later imports leave them to the remap (a user may have edited or deleted them)."""
+    taken = {s.name for s in proj.mesh_settings.named_selections}
+    for cs in topo.get("cad_named_selections") or []:
+        if cs["name"] in taken:
+            continue
+        dim = int(cs.get("dim", 3))
+        refs = [EntityRef.model_validate({"dim": dim, "tag": t, "fingerprint": fingerprint_of(topo, dim, t)}) for t in cs["tags"]]
+        proj.mesh_settings.named_selections.append(NamedSelection(name=cs["name"], entities=refs))
+        taken.add(cs["name"])
 
 
 @router.post("/projects/{pid}/geometry", status_code=202)

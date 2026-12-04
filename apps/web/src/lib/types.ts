@@ -104,6 +104,8 @@ export interface GeometryTopology {
   small_features: SmallFeature[]
   interfaces: Interface[]
   gaps: Gap[]
+  /** NS_ tags read from the CAD file (server): body named NS_<name> -> selection <name>. */
+  cad_named_selections?: { name: string; dim: number; tags: number[] }[]
   healing_applied: HealingSettings
   stats: Record<string, number | string | boolean>
   suggested: { max_size: number; min_size: number; curvature_normal_angle: number; growth_rate: number; estimated_elements_default: number }

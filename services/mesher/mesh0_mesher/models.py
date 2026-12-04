@@ -168,6 +168,13 @@ class MeasureRequest(BaseModel):
     b: EntityRef
 
 
+class CadNamedSelection(BaseModel):
+    """A named-selection tag read from the CAD file: a body whose STEP product name is NS_<name>."""
+    name: str
+    dim: int = 3
+    tags: list[int]
+
+
 class GeometryTopology(BaseModel):
     source_filename: str
     format: str
@@ -183,6 +190,7 @@ class GeometryTopology(BaseModel):
     small_features: list[SmallFeature]
     interfaces: list[Interface] = []
     gaps: list[Gap] = []
+    cad_named_selections: list[CadNamedSelection] = []  # NS_ tags in the CAD file (body level)
     healing_applied: HealingSettings
     stats: dict[str, Any]
     suggested: dict[str, Any]  # suggested default sizing (max/min size) etc.

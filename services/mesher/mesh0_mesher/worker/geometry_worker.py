@@ -60,6 +60,20 @@ def unique_body_names(bodies: list[dict]) -> None:
             taken.add(b["name"])
 
 
+NS_PREFIX = "NS_"
+
+
+def cad_named_selections(bodies: list[dict]) -> list[dict]:
+    """Bodies whose CAD (STEP product) name starts with NS_ are named-selection tags: NS_<x> -> selection <x> holding
+    every body tagged with it. Read before unique_body_names, so repeated tags group instead of getting suffixes."""
+    out: dict[str, list[int]] = {}
+    for b in bodies:
+        name = b["name"]
+        if name.startswith(NS_PREFIX) and name[len(NS_PREFIX):].strip():
+            out.setdefault(name[len(NS_PREFIX):].strip(), []).append(int(b["tag"]))
+    return [{"name": k, "dim": 3, "tags": v} for k, v in out.items()]
+
+
 def tight_model_bbox(fallback: list[float]) -> list[float]:
     """Model box for the topology report from OCC's triangulation-based bounds (F-9).
 
@@ -129,6 +143,7 @@ def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: d
             "face_tags": ftags,
             "edge_tags": etags,
         })
+    cad_selections = cad_named_selections(bodies)
     unique_body_names(bodies)
 
     for d, t in gmsh.model.getEntities(2):
@@ -241,6 +256,7 @@ def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: d
         "small_features": small,
         "interfaces": interfaces,
         "gaps": gaps,
+        "cad_named_selections": cad_selections,
         "healing_applied": healing.model_dump(),
         "stats": {
             "bodies": len(bodies), "faces": len(faces), "edges": len(edges), "vertices": len(vertices),
