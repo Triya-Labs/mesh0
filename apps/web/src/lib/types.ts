@@ -375,7 +375,22 @@ export interface Project {
   mesh_ids: string[]
   credits_spent: number
   tags: string[]
+  /** display state saved with the project (absent on projects made before it existed) */
+  display?: ProjectDisplay
 }
+
+/** Colour and opacity of one body, saved with the project. Never part of MeshSettings, so a colour change never marks a
+ * mesh out of date. The body is found again by its fingerprint after a re-heal or a replace (lib/bodyStyles.ts). */
+export interface SavedBodyStyle {
+  entity: EntityRef
+  color: string | null
+  opacity: number
+  /** scale_applied of the geometry the fingerprint was taken on (it follows unit changes) */
+  scale?: number | null
+}
+
+/** Per-project display state that persists across reloads. Hidden bodies stay session-only on purpose. */
+export interface ProjectDisplay { body_styles: SavedBodyStyle[] }
 
 export interface LedgerEntry {
   id: string

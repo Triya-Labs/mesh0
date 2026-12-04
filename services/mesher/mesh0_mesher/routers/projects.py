@@ -95,8 +95,10 @@ def update_project(pid: str, body: ProjectUpdate) -> Project:
     _project_or_404(pid)
 
     def mutate(p: Project) -> None:
-        for k, v in body.model_dump(exclude_none=True).items():
+        for k, v in body.model_dump(exclude_none=True, exclude={"display"}).items():
             setattr(p, k, v.strip() if isinstance(v, str) else v)
+        if body.display is not None:  # replaced as a whole (the client sends every style)
+            p.display = body.display
 
     return store.update_project(pid, mutate) or _project_or_404(pid)
 
