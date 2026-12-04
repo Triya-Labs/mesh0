@@ -100,9 +100,14 @@ def split_body(op: dict[str, Any], scale: float = 1.0) -> dict[str, Any]:
     bb = gmsh.model.getBoundingBox(3, tag)
     half = math.sqrt((bb[3] - bb[0]) ** 2 + (bb[4] - bb[1]) ** 2 + (bb[5] - bb[2]) ** 2) or 1.0
     face = _plane_face(p, n, [(bb[0] + bb[3]) / 2, (bb[1] + bb[4]) / 2, (bb[2] + bb[5]) / 2], half)
+    cad_name = gmsh.model.getEntityName(3, tag)
     _, out_map = occ.fragment([(3, tag)], [(2, face)])
     occ.synchronize()
     pieces = [t for d, t in out_map[0] if d == 3]
+    # OCC keeps the STEP part name on one piece only: every piece is still that part (and keeps its NS_ tag)
+    for t in pieces:
+        if cad_name and not gmsh.model.getEntityName(3, t):
+            gmsh.model.setEntityName(3, t, cad_name)
     # the parts of the plane outside the body are not geometry
     leftovers = [(2, t) for d, t in out_map[1] if d == 2 and len(gmsh.model.getAdjacencies(2, t)[0]) == 0]
     if leftovers:
