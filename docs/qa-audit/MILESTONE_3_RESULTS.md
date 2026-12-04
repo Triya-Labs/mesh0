@@ -84,7 +84,7 @@ Server rows only (mode `server`; the ui lane counted whole). Counts are pass / f
 * **Nightly** (`nightly.yml`): weekdays 02:00 UTC + manual dispatch. It runs one job per lane with `MESH0_QA_MODES=server`, plus `web-unit` (full `npm test`), uploads raw json and failing evidence, and writes a summary table.
   * The dry run on PR #57 used about 46 runner-minutes, all jobs green: import_healing 3.1 min, mesh_controls 13.1, quality_export 12.3, ui 17.0. The rows that failed were the known ones, since fixed.
   * That is about 1,000 min/month on weekdays, or about 1,400 every night. Both are well inside the included minutes, so daily is affordable if you want it.
-  * A dispatch on `main` `f019461` (run 47400607610) was in progress when this was written; its result is posted in the thread.
+  * A dispatch on `main` `f019461` (run 47400607610) completed with every job green: import_healing 5 min, quality_export 14, ui 15, mesh_controls 16.5, web-unit (full `npm test`) 28 min.
 
 All P0–P3 server and UI findings in `FINDINGS_LOG.md` are closed or owned by Milestone 4 R&D (PR-23, PR-11 L, PR-24b). The new items M3-N1 to M3-N3 are listed above.
 
