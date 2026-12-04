@@ -30,6 +30,17 @@ jobs:
           json=$(printf '%s\n' $LANES | grep -E '^(import_healing|mesh_controls|quality_export|ui)$' | jq -R . | jq -cs .)
           echo "lanes=$json" >> "$GITHUB_OUTPUT"
 
+  web-unit:
+    name: Web unit tests (full npm test, incl. the frozen engine's meshing suites)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: apps/web/package-lock.json }
+      - run: cd apps/web && npm ci --no-audit --no-fund
+      - run: cd apps/web && npm test
+
   lane:
     needs: plan
     name: ${{ matrix.lane }} (server)

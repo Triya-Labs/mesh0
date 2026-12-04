@@ -40,8 +40,11 @@ jobs:
       - run: cd apps/web && npm ci --no-audit --no-fund
       - run: cd apps/web && npx tsc -b
       - run: cd apps/web && npm run lint
-      # Python <-> WASM parity tests skip (frozen engine, MESH0_WASM_PARITY unset)
-      - run: cd apps/web && npm test
+      # Python <-> WASM parity tests skip (frozen engine, MESH0_WASM_PARITY unset). The three frozen-engine meshing
+      # suites below take ~26 of the ~38 CPU-minutes of `npm test` on a 2 vCPU runner (m2-pr11-inflation alone ~15 min),
+      # so the PR gate leaves them to the nightly `web-unit` job, which runs the whole `npm test`.
+      - name: Unit tests (npm test without the frozen engine's slow meshing suites)
+        run: cd apps/web && node --test --test-concurrency=4 $(ls tests/*.test.ts | grep -vE '^tests/(m2-pr11-inflation|mesh|m2-pr13-scoped-controls)\.test\.ts$')
       - run: cd apps/web && npm run build:server
       - run: cd apps/web && npm run build
 
