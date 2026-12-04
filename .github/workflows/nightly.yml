@@ -6,8 +6,6 @@ name: Nightly server audit
 on:
   schedule:
     - cron: "0 2 * * 1-5"
-  push:  # TEMPORARY: one dry run of this workflow from the PR-22 branch (workflow_dispatch needs the file on main); reverted in the next commit
-    branches: [claude/project-thread-5zsqc0]
   workflow_dispatch:
     inputs:
       lanes:
