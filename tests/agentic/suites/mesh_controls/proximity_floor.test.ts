@@ -10,7 +10,7 @@
  * curvature refinement goes below it (median < floor) and the mesh has more elements. With size_mode manual and a
  * min_size below the floor, the documented rule min = max(min_size, floor) must hold the same way. */
 import { test } from 'node:test'
-import { runOracle, type Driver, type Outcome } from '../../harness/index.ts'
+import { budgetScale, runOracle, type Driver, type Outcome } from '../../harness/index.ts'
 import { blocked, brief, defaults, eachMode, geometry, meshFiles, probe, r4, row, tagOf, type Geo, type Stats } from './common.ts'
 
 type Ray = { name: string; origin: number[]; direction: number[]; length: number }
@@ -19,16 +19,23 @@ type Gap = { name: string; faces: [string, string]; gap: number }
 /** Cells across a gap, estimated as gap / median edge length of the elements on its two walls. The mesh_metrics ray
  * (cells crossed along a segment through the wall) is reported too, but not graded: a straight segment through a
  * tetrahedral layer crosses two or three tets even when the wall is one element thick. */
+/** D1 (Milestone 2 plan §5.2): proximity overrides the size floor, so B01/B02 with proximity on mesh ~1.2 M quadratic
+ * tets at 3 cells across. That is the cost of the request, not a hang: those variants get 120 s (server) / 300 s (PWA)
+ * instead of the corpus budget. */
+const PROXIMITY_BUDGET_S: Record<string, { server: number; browser: number }> = { B01: { server: 120, browser: 300 }, B02: { server: 120, browser: 300 } }
+
 async function proximityRows(d: Driver, g: Geo, gaps: Gap[], rays: Ray[], variants: { v: string; on: boolean; floor?: boolean }[] = [{ v: 'on', on: true }, { v: 'off', on: false }]) {
   const cells = 3
+  const own = PROXIMITY_BUDGET_S[g.e.id]
   const est: Record<string, Record<string, number | null>> = {}
   for (const { v, on, floor } of variants) {
     const expected = { cells_across: Object.fromEntries(gaps.map((x) => [x.name, on ? `>= ${0.75 * cells} (gap ${x.gap} / median wall edge)` : 'fewer than with proximity on'])), proximity_cells_across: cells, ...(floor === false ? { size_floor_from_defeature: false } : {}) }
     await row('proximity', g.e.id, v, d, 'mesh.proximity', async (): Promise<Outcome> => {
       if (!g.ok) return blocked(g, expected)
       const s = await defaults(d, g, { capture_proximity: on, proximity_cells_across: cells, ...(floor === false ? { size_floor_from_defeature: false } : {}) })
-      const m = await meshFiles(d, g, `proximity_${v}`, s)
-      if (!m.mesh) return { status: m.job.status === 'timeout' ? 'timeout' : 'fail', expected, actual: { error: m.error }, metrics: { seconds_mesh: r4(m.seconds) } }
+      const budgetMs = on && own ? Math.round(own[d.mode === 'server' ? 'server' : 'browser'] * 1000 * budgetScale()) : undefined
+      const m = await meshFiles(d, g, `proximity_${v}`, s, { budgetMs })
+      if (!m.mesh) return { status: m.job.status === 'timeout' ? 'timeout' : 'fail', expected, actual: { error: m.error }, metrics: { seconds_mesh: r4(m.seconds), ...(budgetMs ? { budget_s: budgetMs / 1000 } : {}) } }
       const walls = await probe(m.msh!, gaps.flatMap((x) => x.faces.map((f) => ({ kind: 'entity_h', dim: 2, tag: tagOf(g, f) }))))
       const per = gaps.map((x, i) => {
         const meds = [walls[2 * i], walls[2 * i + 1]].map((w) => (w.edge_length as Stats | null)?.median ?? null)
@@ -50,7 +57,7 @@ async function proximityRows(d: Driver, g: Geo, gaps: Gap[], rays: Ray[], varian
         ok = per.every((p) => p.cells_across != null && ref[p.gap] != null && p.cells_across < (ref[p.gap] as number))
       }
       if (on && !ok && floor !== false) notes.push(`size floor on (default): min size = max(hmin, ${g.topo ? r4(0.004 * g.topo.diagonal) : '?'} floor) caps proximity refinement`)
-      return { status: ok ? 'pass' : 'fail', expected, actual: { gaps: per, rays_crossed: mm }, metrics: { elements: m.mesh.num_elements, seconds_mesh: r4(m.seconds) }, notes: notes.join('\n') }
+      return { status: ok ? 'pass' : 'fail', expected, actual: { gaps: per, rays_crossed: mm }, metrics: { elements: m.mesh.num_elements, seconds_mesh: r4(m.seconds), ...(budgetMs ? { budget_s: budgetMs / 1000 } : {}) }, notes: notes.join('\n') }
     })
   }
 }
