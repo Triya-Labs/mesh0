@@ -3,7 +3,7 @@
  * (topology, tessellation, M0B mesh buffer and the .inp deck over HTTP). */
 import { after, test } from 'node:test'
 import { entry, withBrowserLock } from '../../harness/index.ts'
-import { ImportFailed, blockedRows, camera, clearSelection, loadCorpus, openUi, pickFace, row, selected, setView, shot, sorted, store, toScreen, uiResults, waitCameraStill, type Loaded, type UiSession, openQualityTab, parseNodes, waitMeshLoaded } from './ui_lib.ts'
+import { ImportFailed, blockedRows, camera, clearSelection, loadCorpus, openUi, pickFace, row, selected, setView, shot, sorted, store, toScreen, uiResults, waitCameraStill, type Loaded, type UiSession, openQualityTab, parseNodes, waitMeshLoaded, tid } from './ui_lib.ts'
 
 let s = null as unknown as UiSession
 let release: (() => void) | null = null
@@ -32,7 +32,7 @@ T('ui/server/select-tangent/B05', async () => {
     await s.page.keyboard.press('2')
     await clearSelection(s.page)
     await pickFace(s, L, L.tag(spec.seed))
-    await s.page.getByRole('button', { name: 'Tangent chain', exact: true }).click()
+    await s.page.locator(tid('select-tangent')).click()
     const got = sorted((await selected(s.page)).map((e) => e.tag))
     const want = sorted(spec.expect.map((n) => L.tag(n)))
     return { status: got.join() === want.join() ? 'pass' : 'fail', expected: want, actual: got, evidence: [await shot(s.page, 'server-B05-tangent')] }
@@ -56,7 +56,7 @@ T('ui/server/mesh-views-histogram-node/A01', async () => {
     const ok = Math.abs(c.direction[1] - 1) < 2e-3 && o.ortho && !c.ortho
     return { status: ok ? 'pass' : 'fail', expected: { front_forward: [0, 1, 0], ortho_after_numpad5: true }, actual: { forward: c.direction, ortho: [c.ortho, o.ortho] }, evidence: [await shot(s.page, 'server-A01-front-ortho')] }
   })
-  await s.page.getByRole('button', { name: /Generate mesh/ }).click()
+  await s.page.locator(tid('generate-mesh')).click()
   await waitMeshLoaded(s.page).catch(() => undefined)
   const mid = await store<string | null>(s.page, `(s) => s.meshBuffers ? s.activeMeshId : null`)
   if (!mid) { await blockedRows(metas.slice(1), new Error('A01 mesh did not load in server mode')); return }
@@ -64,10 +64,11 @@ T('ui/server/mesh-views-histogram-node/A01', async () => {
     await openQualityTab(s.page)
     const q = await store<{ name: string; label: string; counts: number[] }>(s.page, `(s) => s.meshes.find((m) => m.id === s.activeMeshId).quality[0]`)
     const i = q.counts.indexOf(Math.max(...q.counts))
-    await s.page.getByRole('button').filter({ hasText: q.label }).first().locator('svg rect').nth(i).click()
+    const bin = s.page.locator(tid('hist-bin', { metric: q.name, bin: i }))
+    await bin.click()
     const r = await store<{ count: number }>(s.page, `(s) => { const iso = s.display.isolate; const b = s.meshBuffers.buffers['q_' + iso.metric]; let count = 0; for (let e = 0; e < b.length; e++) if (b[e] >= iso.lo && (b[e] < iso.hi || iso.hi === Infinity)) count++; return { count } }`)
     const ev = await shot(s.page, 'server-A01-histogram')
-    await s.page.getByRole('button').filter({ hasText: q.label }).first().locator('svg rect').nth(i).click()
+    await bin.click()
     return { status: r.count === q.counts[i] ? 'pass' : 'fail', expected: { metric: q.name, bin: i, count: q.counts[i] }, actual: { recount: r.count }, evidence: [ev] }
   })
   await row(s, metas[2], async () => {

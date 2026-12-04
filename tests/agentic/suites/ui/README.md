@@ -1,13 +1,16 @@
 # Lane 2D: UI selection, viewing and quality panels
 
-Playwright specs on the PWA **Vite dev server** (local in-browser engine) plus one server-mode smoke
-(`VITE_BACKEND=server` against a fresh FastAPI). Results: `docs/qa-audit/raw/ui.json`; screenshots and failure logs:
-`docs/qa-audit/evidence/ui/`.
+Playwright specs on the **Vite dev server**. Since Milestone 3 (PR-22) the lane reads `MESH0_QA_MODES` and opens the
+app with the **FastAPI backend by default** (`VITE_BACKEND=server` against a fresh service, the production mesher);
+`MESH0_QA_MODES=pwa` opens the frozen in-browser engine instead. Row ids are the same in both modes; each row records
+its backend in `metrics.ui_backend` and in its rerun `command`. Results: `docs/qa-audit/raw/ui.json`; screenshots and
+failure logs: `docs/qa-audit/evidence/ui/`.
 
 ```bash
-tests/agentic/run.sh ui                          # everything (~25 min, takes the browser lock)
-tests/agentic/run.sh ui --grep "ui/select/behind" # one row
-apps/web/node_modules/.bin/tsc -p tests/agentic/suites/ui   # type-check
+MESH0_QA_MODES=server tests/agentic/run.sh ui                           # everything (takes the browser lock)
+MESH0_QA_MODES=server tests/agentic/run.sh ui --grep "ui/select/behind" # one row
+MESH0_QA_MODES=pwa tests/agentic/run.sh ui                              # the frozen PWA engine
+apps/web/node_modules/.bin/tsc -p tests/agentic/suites/ui               # type-check
 ```
 
 | File | Rows |
@@ -15,7 +18,7 @@ apps/web/node_modules/.bin/tsc -p tests/agentic/suites/ui   # type-check
 | `selection.test.ts` | B05 tangent chain, same radius (×3), same area, invert; C04 invert in body mode; select behind (N and the right-click menu); box select window (real Shift+drag) and crossing (box mode, B); saved selection bound to a face sizing control |
 | `viewing.test.ts` | C04 hide / isolate / show all (H, I, Shift+A, outline, chip) and body colour + transparency incl. persistence; A01 seven standard views (camera forward and up vectors), ortho toggle, render-mode cycle with pixel checks, every entry of `lib/shortcuts.ts`, Node mode vs the deck's `*NODE` lines |
 | `quality.test.ts` | A01 histogram bin isolation for every metric, out-of-date mark after a settings change and after Replace (E01); F01 diagnostics card, Locate and every Retry option; mass panel for steel and aluminium (A01–A03); physics presets (A06) |
-| `server_smoke.test.ts` | the same UI with the FastAPI backend: tangent chain (B05), front view + ortho, histogram bin, Node mode (A01) |
+| `server_smoke.test.ts` | always the FastAPI backend (the CI PR gate runs these, `--grep "server/"`): tangent chain (B05), front view + ortho, histogram bin, Node mode (A01) |
 
 How the specs work:
 
@@ -29,24 +32,34 @@ How the specs work:
 * **Oracles**: manifest `selection_sets` and locators (B05, C04), analytic masses and inertia (A01–A03), the deck's
   `*NODE` lines (Node mode), a recount of the mesh buffer's per-element quality values (histogram), camera matrices
   (views), and screenshot pixels against a body-hidden reference frame (render modes, body colour).
-* **Missing selectors** worked around are listed in `ui_lib.ts` `MISSING_SELECTORS` (P3 testability gap).
+* **Selectors** are `data-testid`s (table below); `ui_lib.ts` `tid(id, attrs)` builds them and `MISSING_SELECTORS` is empty.
 
-## Missing stable selectors (P3 testability gap)
+## Stable selectors (PR-22)
 
-The app has three `data-testid`s (`active-mesh-stale`, `mesh-out-of-date`, `diagnostics-card`). Everything else was reached this way:
+The P3 testability gap from the audit is closed: every element the specs act on has a `data-testid`.
 
-| UI element | Workaround |
+| UI element | Selector |
 | --- | --- |
-| histogram bins | SVG <rect> children of the metric card button, picked by index; no data-bin attribute |
-| quality metric card | button containing the metric label text |
-| body colour / transparency | input[aria-label="Body colour"] and the unlabeled range slider after the "Transparency" text |
-| outline body rows | tree rows found by body name text; no data-body-tag |
-| physics preset buttons | button by visible label (Mechanical / Nonlinear / CFD-grade) |
-| mass properties rows | Row label text "Mass"; value parsed from text, no data attribute |
-| expand / invert tools | buttons by visible text in the Inspector SelectionTools, or the right-click menu |
-| diagnostics retry menu | role=menuitem by label text |
-| out-of-date marks | data-testid="mesh-out-of-date" / "active-mesh-stale" exist; mesh list rows have none |
-| canvas entity picking | world point projected through the live camera (viewBridge) and clicked; no DOM per entity |
+| quality metric card (dock) | `quality-metric-card` + `data-metric` |
+| histogram bins | `hist-bin` + `data-metric`, `data-bin`, `data-count`, `data-picked` |
+| isolate chip | `isolate-chip` (+ `data-metric`), label `isolate-label` |
+| dock tabs | `dock-tab-<tab>` (e.g. `dock-tab-quality`) |
+| outline body rows | `outline-body` + `data-body-tag`, `data-hidden`; buttons `outline-body-visibility`, `outline-body-isolate` |
+| outline geometry file, global settings, add buttons | `outline-geometry-file`, `outline-global-settings`, `outline-add-<group>` (e.g. `outline-add-sizing-controls`) |
+| named selection rows | `outline-named-selection` + `data-id` |
+| mesh list rows | `mesh-row` + `data-mesh-id`, `data-active`, `data-out-of-date`; `mesh-row-failed` |
+| body colour / transparency | `body-colour`, `body-transparency` (`aria-label="Body transparency"`), `body-transparency-value` |
+| mass properties | `mass-panel`, `mass-material` (select), rows `mass-mass`, `mass-inertia-diag`, `mass-inertia-offdiag` with `data-value` (model units; inertia as a JSON array) |
+| physics presets | `preset-mechanical`, `preset-nonlinear`, `preset-cfd-grade` |
+| selection tools (Inspector) | `select-tangent`, `select-same-radius`, `select-same-size`, `select-invert` |
+| selection right-click menu | `selection-menu`, items `selection-menu-<tangent \| same-radius \| same-size \| invert \| select-other \| clear>` |
+| diagnostics card | `diagnostics-card`, `diagnostics-locate`, `diagnostics-retry`, `diagnostics-retry-menu`, items `retry-option` + `data-retry-key`, label `retry-option-label` |
+| generate, quick named selection, scope, add to set | `generate-mesh`, `quick-named-selection`, `scope-from`, `entities-add` |
+| hidden-bodies chip, replace geometry | `hidden-bodies-chip` (+ `data-count`), `replace-geometry-input` |
+| out-of-date marks | `mesh-out-of-date`, `active-mesh-stale` (existing) |
+
+Picking an entity on the canvas stays a real pointer click at a world point projected through the live camera
+(`viewBridge`): a WebGL canvas has no DOM per entity, by design.
 
 Before committing evidence, run `python3 tests/agentic/suites/ui/shrink_evidence.py` (needs Pillow): it scales the
 screenshots to 2/3 and palettises them (~24 MB → ~7 MB). Pixel checks use the full-size frames during the run.

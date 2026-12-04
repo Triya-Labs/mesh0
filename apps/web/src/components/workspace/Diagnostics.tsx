@@ -143,16 +143,16 @@ export function DiagnosticsCard({ job }: { job: Job }) {
           {where.length > 0 && <div className="flex flex-wrap gap-1">{where.map((w) => <span key={w} className="chip mono">{w}</span>)}{d.entities.length > 8 && <span className="chip">+{d.entities.length - 8}</span>}</div>}
         </div>
         <div className="flex flex-col gap-1.5 shrink-0 items-end">
-          <button className="btn-secondary btn-sm" disabled={!hasTopology || (!d.entities.length && !d.point)} onClick={() => locate(d)} title="Select and frame the failing entities"><Crosshair size={11} /> Locate</button>
-          <button className="btn-primary btn-sm" disabled={busy} onClick={() => setMenu(!menu)} aria-haspopup="menu" aria-expanded={menu}><RotateCcw size={11} /> Retry <ChevronDown size={11} className={menu ? 'rotate-180' : ''} /></button>
+          <button className="btn-secondary btn-sm" disabled={!hasTopology || (!d.entities.length && !d.point)} onClick={() => locate(d)} title="Select and frame the failing entities" data-testid="diagnostics-locate"><Crosshair size={11} /> Locate</button>
+          <button className="btn-primary btn-sm" disabled={busy} onClick={() => setMenu(!menu)} aria-haspopup="menu" aria-expanded={menu} data-testid="diagnostics-retry"><RotateCcw size={11} /> Retry <ChevronDown size={11} className={menu ? 'rotate-180' : ''} /></button>
         </div>
       </div>
       {menu && (
-        <div role="menu" className="grid grid-cols-2 gap-1 pl-6">
+        <div role="menu" className="grid grid-cols-2 gap-1 pl-6" data-testid="diagnostics-retry-menu">
           {retries(d).map((r) => (
-            <button key={r.key} role="menuitem" disabled={r.disabled} className="text-left px-2 py-1.5 rounded border border-line-1 bg-bg-1 hover:bg-bg-3 disabled:opacity-40 disabled:hover:bg-bg-1"
+            <button key={r.key} role="menuitem" disabled={r.disabled} data-testid="retry-option" data-retry-key={r.key} className="text-left px-2 py-1.5 rounded border border-line-1 bg-bg-1 hover:bg-bg-3 disabled:opacity-40 disabled:hover:bg-bg-1"
               onClick={() => { setMenu(false); void r.run() }} onKeyDown={(e) => { if (e.key === 'Escape') setMenu(false) }}>
-              <div className="text-[12px] text-fg-1">{r.label}</div>
+              <div className="text-[12px] text-fg-1" data-testid="retry-option-label">{r.label}</div>
               <div className="text-[10.5px] text-fg-4">{r.detail}</div>
             </button>
           ))}

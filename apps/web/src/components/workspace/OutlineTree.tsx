@@ -7,13 +7,15 @@ import { lastFailedMeshJob, meshStaleness } from '../../lib/meshStatus'
 import { displayBodyName, entityKey, sameEntity, useWorkspace, type InspectorTarget } from '../../store/workspace'
 import { Badge, Spinner } from '../ui'
 
-function Node({ depth = 0, icon, label, right, selected, hovered, onClick, onHover, expandable, open, onToggle, muted, className }: {
+function Node({ depth = 0, icon, label, right, selected, hovered, onClick, onHover, expandable, open, onToggle, muted, className, data }: {
   depth?: number; icon?: ReactNode; label: ReactNode; right?: ReactNode; selected?: boolean; hovered?: boolean; onClick?: () => void; onHover?: (h: boolean) => void
   expandable?: boolean; open?: boolean; onToggle?: () => void; muted?: boolean; className?: string
+  /** data-* attributes (data-testid and friends): stable selectors for tests */
+  data?: Record<`data-${string}`, string | number | undefined>
 }) {
   return (
     <div className={clsx('tree-row group', selected && 'selected', hovered && !selected && 'hovered', muted && 'opacity-50', className)} style={{ paddingLeft: 6 + depth * 14 }}
-      role="button" tabIndex={0} aria-selected={selected} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick?.() } }}
+      role="button" tabIndex={0} aria-selected={selected} {...data} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick?.() } }}
       onClick={onClick} onMouseEnter={() => onHover?.(true)} onMouseLeave={() => onHover?.(false)}>
       <button className={clsx('size-4 flex items-center justify-center text-fg-4 hover:text-fg-1 rounded', !expandable && 'invisible')} onClick={(e) => { e.stopPropagation(); onToggle?.() }}>
         <ChevronRight size={11} className={clsx('transition-transform', open && 'rotate-90')} />
@@ -62,7 +64,7 @@ export function OutlineTree() {
         {geometryLoading && <div className="px-4 py-2 flex items-center gap-2 text-fg-3"><Spinner /> Loading…</div>}
         {topology && (
           <>
-            <Node depth={1} icon={<Settings2 size={12} />} label={healWarnings.length ? <StatusLabel name={topology.source_filename} tone="warning" why={`Geometry healing reported ${healWarnings.length} warning${healWarnings.length > 1 ? 's' : ''}:\n${healWarnings.join('\n')}`} /> : topology.source_filename} right={<span className="text-fg-4 text-[11px]">{topology.units}</span>} selected={is({ kind: 'geometry' })} onClick={() => inspect({ kind: 'geometry' })} />
+            <Node depth={1} icon={<Settings2 size={12} />} label={healWarnings.length ? <StatusLabel name={topology.source_filename} tone="warning" why={`Geometry healing reported ${healWarnings.length} warning${healWarnings.length > 1 ? 's' : ''}:\n${healWarnings.join('\n')}`} /> : topology.source_filename} right={<span className="text-fg-4 text-[11px]">{topology.units}</span>} data={{ 'data-testid': 'outline-geometry-file' }} selected={is({ kind: 'geometry' })} onClick={() => inspect({ kind: 'geometry' })} />
             {(settings.operations ?? []).length > 0 && (
               <Group label="Geometry operations" icon={<Scissors size={12} />} count={(settings.operations ?? []).length} onAdd={() => { const t = topology.bodies[0]?.tag; if (t !== undefined) addSplit(t) }}>
                 {(settings.operations ?? []).map((o) => (
@@ -82,13 +84,14 @@ export function OutlineTree() {
                 <div key={b.tag}>
                   <Node depth={1} icon={<Boxes size={12} />} label={label} expandable open={openBody[b.tag]} onToggle={() => setOpenBody((o) => ({ ...o, [b.tag]: !o[b.tag] }))}
                     selected={isSel(ref) || is({ kind: 'body', tag: b.tag })} hovered={sameEntity(hovered, ref)} muted={hidden}
+                    data={{ 'data-testid': 'outline-body', 'data-body-tag': b.tag, 'data-hidden': hidden ? 'true' : 'false' }}
                     onClick={() => { setSelectionMode('body'); select(ref); inspect({ kind: 'body', tag: b.tag }) }} onHover={(h) => hover(h ? ref : null)}
                     right={
                       <span className="flex items-center gap-1">
                         {bodyStyles[b.tag] && <span className="size-2.5 rounded-full border border-line-2" title="Display colour" style={{ background: bodyStyles[b.tag].color ?? '#9fb0c3', opacity: Math.max(0.3, bodyStyles[b.tag].opacity) }} />}
                         <button className="icon-btn size-5 opacity-0 group-hover:opacity-100" title="Zoom to body" onClick={(e) => { e.stopPropagation(); focus(b.bbox) }}><Crosshair size={11} /></button>
-                        <button className="icon-btn size-5 opacity-0 group-hover:opacity-100" title="Isolate (I)" onClick={(e) => { e.stopPropagation(); useWorkspace.getState().isolateBodies([b.tag]) }}><Focus size={11} /></button>
-                        <button className={clsx('icon-btn size-5', hidden ? 'opacity-100 text-fg-4' : 'opacity-0 group-hover:opacity-100')} title={hidden ? 'Show body' : 'Hide body'} onClick={(e) => { e.stopPropagation(); toggleBodyHidden(b.tag) }}>{hidden ? <EyeOff size={11} /> : <Eye size={11} />}</button>
+                        <button className="icon-btn size-5 opacity-0 group-hover:opacity-100" title="Isolate (I)" data-testid="outline-body-isolate" onClick={(e) => { e.stopPropagation(); useWorkspace.getState().isolateBodies([b.tag]) }}><Focus size={11} /></button>
+                        <button className={clsx('icon-btn size-5', hidden ? 'opacity-100 text-fg-4' : 'opacity-0 group-hover:opacity-100')} title={hidden ? 'Show body' : 'Hide body'} data-testid="outline-body-visibility" onClick={(e) => { e.stopPropagation(); toggleBodyHidden(b.tag) }}>{hidden ? <EyeOff size={11} /> : <Eye size={11} />}</button>
                       </span>
                     } />
                   {openBody[b.tag] && (
@@ -112,7 +115,7 @@ export function OutlineTree() {
       </Section>
 
       <Section id="mesh" title="Mesh" icon={<Hexagon size={12} />} open={open} toggle={toggle}>
-        <Node depth={1} icon={<Settings2 size={12} />} label="Global settings" selected={is({ kind: 'global' })} onClick={() => inspect({ kind: 'global' })}
+        <Node depth={1} icon={<Settings2 size={12} />} label="Global settings" data={{ 'data-testid': 'outline-global-settings' }} selected={is({ kind: 'global' })} onClick={() => inspect({ kind: 'global' })}
           right={<span className="text-fg-4 text-[10.5px] capitalize">{settings.global_settings.element_type.replace('_', ' ')} · {settings.global_settings.element_order === 2 ? 'quadratic' : 'linear'}</span>} />
         <Node depth={1} icon={<Wrench size={12} />} label="Healing & units" selected={is({ kind: 'healing' })} onClick={() => inspect({ kind: 'healing' })} />
 
@@ -136,7 +139,7 @@ export function OutlineTree() {
         </Group>
         <Group label="Named selections" icon={<Tag size={12} />} count={settings.named_selections.length} onAdd={() => addNamedSelection()}>
           {settings.named_selections.map((c) => (
-            <Node key={c.id} depth={2} label={<ControlLabel name={c.name} outdated={c.outdated} />} selected={is({ kind: 'selection', id: c.id })} onClick={() => { inspect({ kind: 'selection', id: c.id }); useWorkspace.getState().setSelected(c.entities) }}
+            <Node key={c.id} depth={2} label={<ControlLabel name={c.name} outdated={c.outdated} />} data={{ 'data-testid': 'outline-named-selection', 'data-id': c.id }} selected={is({ kind: 'selection', id: c.id })} onClick={() => { inspect({ kind: 'selection', id: c.id }); useWorkspace.getState().setSelected(c.entities) }}
               right={<span className="text-fg-4 text-[10.5px] mono">{c.entities.length}</span>} />
           ))}
         </Group>
@@ -145,11 +148,12 @@ export function OutlineTree() {
       <Section id="meshes" title="Generated meshes" icon={<Hexagon size={12} />} open={open} toggle={toggle} right={meshes.length ? <Badge>{meshes.length}</Badge> : null}>
         {meshes.length === 0 && <div className="px-4 py-2 text-fg-4 text-[12px]">No meshes yet.</div>}
         {failedMesh && (
-          <Node depth={1} icon={<Hexagon size={12} />} label={<StatusLabel name="Last mesh job failed" tone="danger" why={`${failedMesh.error ?? 'Meshing failed'}\nOpen the log for details.`} />}
+          <Node depth={1} icon={<Hexagon size={12} />} data={{ 'data-testid': 'mesh-row-failed' }} label={<StatusLabel name="Last mesh job failed" tone="danger" why={`${failedMesh.error ?? 'Meshing failed'}\nOpen the log for details.`} />}
             onClick={() => setDock(true, 'log')} />
         )}
         {meshes.map((m) => (
           <Node key={m.id} depth={1} icon={<Hexagon size={12} className={m.id === activeMeshId ? 'text-accent' : ''} />}
+            data={{ 'data-testid': 'mesh-row', 'data-mesh-id': m.id, 'data-active': m.id === activeMeshId ? 'true' : 'false', 'data-out-of-date': stale[m.id]?.outOfDate ? 'true' : 'false' }}
             label={stale[m.id]?.outOfDate ? <StatusLabel name={m.name} tone="warning" why={`Out of date:\n${stale[m.id].reasons.join('\n')}`} /> : m.name}
             selected={is({ kind: 'mesh', id: m.id })} onClick={() => { inspect({ kind: 'mesh', id: m.id }); if (m.id !== activeMeshId) void openMesh(m.id) }}
             right={<span className="inline-flex items-center gap-1.5 text-fg-4 text-[10.5px] mono">{m.gates && m.gates.verdict !== 'pass' && <span title={`Quality gates: ${m.gates.verdict}`} className={clsx('inline-block size-1.5 rounded-full', m.gates.verdict === 'fail' ? 'bg-danger' : 'bg-warning')} />}{fmtInt(m.num_elements)} el</span>} />
@@ -211,7 +215,7 @@ function Group({ label, icon, count, onAdd, children }: { label: string; icon: R
         <span className="text-fg-3">{icon}</span>
         <span className="flex-1 truncate">{label}</span>
         {count > 0 && <span className="text-fg-4 text-[11px] mono">{count}</span>}
-        <button className="icon-btn size-5" title={`Add ${label.toLowerCase()}`} onClick={(e) => { e.stopPropagation(); onAdd() }}><Plus size={12} /></button>
+        <button className="icon-btn size-5" title={`Add ${label.toLowerCase()}`} data-testid={`outline-add-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`} onClick={(e) => { e.stopPropagation(); onAdd() }}><Plus size={12} /></button>
       </div>
       {open && children}
     </div>
