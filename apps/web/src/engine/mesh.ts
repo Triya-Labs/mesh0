@@ -1151,7 +1151,7 @@ function run(gmsh: Gmsh, input: MeshInput, settingsIn: MeshSettings, warnings: s
   exports.push('inp')
   warnings.push(...solverNameWarnings(deck.names, groups))
   if (deck.skippedTypes.length) throw new Error(`Element types not supported by CalculiX were left out of the .inp: ${deck.skippedTypes.join(', ')}`)
-  // --- gmsh master file (binary); vtk/unv/bdf are derived from it on demand (see exportMesh) ---
+  // --- gmsh master file (binary, internal); the user's msh/vtk/unv/bdf are derived from it on demand (see exportMesh) ---
   gmsh.option.setNumber('Mesh.SaveAll', 1)
   gmsh.option.setNumber('Mesh.Binary', 1)
   gmsh.option.setNumber('Mesh.MshFileVersion', 4.1)
@@ -1255,16 +1255,20 @@ export function runMesh(gmsh: Gmsh, input: MeshInput, emit: Emitter): MeshOutput
   }
 }
 
-/** Derive vtk/unv/bdf from the binary .msh master (twin of worker/export_worker.py). */
-export function exportMesh(gmsh: Gmsh, msh: Uint8Array, format: Exclude<ExportFormat, 'inp' | 'msh'>): Uint8Array {
+/** Derive the user's downloads from the binary .msh master (twin of worker/export_worker.py): vtk/unv/bdf, and the
+ * user's .msh itself (F-24/F-31). The master is written by wasm32 gmsh, so binary MSH 4.1 records sizeof(size_t) = 4 and
+ * 64-bit gmsh, its Python API and meshio refuse it; the download is re-encoded here as ASCII MSH 4.1, which has no
+ * size_t fields. The binary master stays internal (smaller, and the source of every derived format). */
+export function exportMesh(gmsh: Gmsh, msh: Uint8Array, format: Exclude<ExportFormat, 'inp'>): Uint8Array {
   gmsh.initialize()
   gmsh.option.setNumber('General.Terminal', 0)
   try {
     try { gmsh.FS.mkdirTree('/job') } catch { /* exists */ }
-    gmsh.FS.writeFile('/job/mesh.msh', msh)
-    gmsh.open('/job/mesh.msh')
+    gmsh.FS.writeFile('/job/master.msh', msh)
+    gmsh.open('/job/master.msh')
     gmsh.option.setNumber('Mesh.SaveAll', 1)
     gmsh.option.setNumber('Mesh.Binary', 0)
+    if (format === 'msh') gmsh.option.setNumber('Mesh.MshFileVersion', 4.1)
     gmsh.write(`/job/${EXPORTS[format]}`)
     return gmsh.FS.readFile(`/job/${EXPORTS[format]}`) as Uint8Array
   } finally {

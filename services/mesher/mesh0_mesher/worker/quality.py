@@ -172,13 +172,38 @@ def hex_corner_scaled_jacobian(corners: np.ndarray, coords: np.ndarray) -> np.nd
     return out
 
 
+# gmsh corner order (0-3 bottom, 4-7 top, counter-clockwise) -> the binary labels of Grandy's closed form (label
+# i + 2j + 4k is the corner at parametric (i, j, k))
+_HEX_BINARY = (0, 1, 3, 2, 4, 5, 7, 6)
+
+
+def hex_volume(corners: np.ndarray, coords: np.ndarray) -> np.ndarray:
+    """Exact volume of trilinear hexes from their 8 corners (M1-N4): the closed form of the integral of det J that
+    Grandy 1997 ("Efficient computation of volume of hexahedral cells") gives after Davies & Salmond 1985. Exact for
+    linear hexes and for quadratic hexes with straight mid-side nodes (all of mesh0's), so it replaces gmsh's
+    "volume", which integrates the hex20/hex27 Jacobian numerically and dominates quality time on hex2 meshes.
+    (E, >=8) gmsh-ordered corner indices; signed (negative for an inverted element). Twin of quality.ts hexVolume."""
+    if len(corners) == 0:
+        return np.zeros(0)
+    x = [coords[corners[:, g]] for g in _HEX_BINARY]
+
+    def triple(a: np.ndarray, b: np.ndarray, c: np.ndarray) -> np.ndarray:
+        return np.einsum("ij,ij->i", a, np.cross(b, c))
+
+    return (triple(x[7] - x[1] + x[6] - x[0], x[7] - x[2], x[3] - x[0])
+            + triple(x[6] - x[0], x[7] - x[2] + x[5] - x[0], x[7] - x[4])
+            + triple(x[7] - x[1], x[5] - x[0], x[7] - x[4] + x[3] - x[0])) / 12.0
+
+
 def compute_metrics(type_blocks: list[dict[str, Any]], order: int, coords: np.ndarray | None = None) -> tuple[dict[str, np.ndarray], list[str]]:
     """type_blocks: [{gmsh_type, tags(np.ndarray), dim, corners?}]. Returns per-element arrays in global order."""
     warnings: list[str] = []
     out = {k: [] for k in METRICS}
     for blk in type_blocks:
         tags = blk["tags"]
-        measure = _safe(tags, "volume")
+        is_hex = _FAMILY.get(blk["gmsh_type"]) == "hex" and coords is not None and "corners" in blk
+        # hexes: exact corner formula (M1-N4, D8); every other type keeps gmsh's measure
+        measure = hex_volume(blk["corners"], coords) if is_hex else _safe(tags, "volume")
         if coords is not None and "corners" in blk:
             eq = ansys_element_quality(blk["gmsh_type"], blk["corners"], coords, measure)
         else:
