@@ -1,6 +1,6 @@
 # Pilot hardening plan: MIT pilot to 8/8 (Phase 0 profiling)
 
-Status: **Phase 0, waiting for approval.** No application code changed. Baseline `main` = `de23bd9` (Wave 2 pilot
+Status: **approved by Shubham 2026-12-05** (D1-D5 as recommended, plus the per-part element cap in section 2.4). Baseline `main` = `de23bd9` (Wave 2 pilot
 report: 5/8 meshed; `krc_actuator` import timeout, `impeller_gmn50` C3D10 timeout, `knight` C3D10 SIGABRT,
 `gt2_pulley_20t` / `chess_clock` inflation blow-ups).
 
@@ -202,6 +202,24 @@ Files: `worker/mesh_worker.py` (`_plan_inflation`, `with_graded`, `main()`), `wo
 4. `pilot_session.ts`: click Locate only when enabled (short timeout), always capture the failure screenshot.
 5. Tests: `_plan_inflation` + budget on a small body whose fallback would exceed the budget (estimate below the cap,
    warning text), and settings stay non-deterministic when nothing extrudes.
+
+### 2.4 Per-part element cap (added at approval, owned by PR-P3)
+
+Shubham, at approval: cap the mesh size per part, because a million tets already needs too much RAM; **1 M tets is
+the ceiling, the beta runs at 500 k**.
+
+* Two settings in `config.py`, environment-overridable: `max_tets_per_part` (default **500,000** for the beta) and
+  `max_nodes_per_part` (default derived: 1.45 x the tet cap for C3D10, 0.27 x for C3D4, the ratios `_estimate`
+  already uses). Hard ceiling 1,000,000 tets whatever the environment says. The existing workspace
+  `max_elements` (12 M) stays as the whole-job limit.
+* Checked **before the 3D mesh**, from the surface mesh of each body (`_estimate`'s calibrated
+  `1.13 V (T/A)^1.5` per volume): a body over the cap stops the job before the expensive step with a clear message
+  naming the body, its estimate, the cap, and the max size that would fit. Hex counts 4 tets per hex as in
+  `_estimate`.
+* Checked again **after the linear 3D mesh and before `setOrder(2)`** (the RAM-heavy step: 182 s and +1.4 GB on
+  the pulley) against the real count per volume, so a bad estimate cannot slip through.
+* The inflation fallback budget (D4) is taken from the same cap: the wall size grows until the body's estimate fits.
+* The pilot report shows a capped model as `CAPPED` with the message, not as a crash or a timeout.
 
 ## 3. Decisions for Shubham
 
