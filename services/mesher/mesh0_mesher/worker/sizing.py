@@ -13,7 +13,6 @@ ALGO_2D = {
     "packing_parallelograms": 9, "quasi_structured_quad": 11,
 }
 ALGO_3D = {"delaunay": 1, "frontal": 4, "hxt": 10}
-HO_OPT = {"none": 0, "optimization": 1, "elastic_optimization": 2, "elastic": 3, "fast_curving": 4}  # gmsh: 2 = elastic+optimization, 3 = elastic
 
 
 CURVATURE_BASE_ANGLE = {1: 18.0, 2: 36.0}  # degrees at the default fineness 0.5: linear elements need finer facets (F-25)
@@ -159,9 +158,13 @@ def apply_global(gs: GlobalMeshSettings, diag: float, want_volume: bool, setting
     o("Mesh.ElementOrder", gs.element_order)
     o("Mesh.SecondOrderIncomplete", 1 if gs.serendipity else 0)
     o("Mesh.SecondOrderLinear", 0)
-    o("Mesh.HighOrderOptimize", HO_OPT[gs.high_order_optimize] if gs.element_order == 2 else 0)
+    # PR-P2: gmsh never runs its high-order optimiser inside generate(): the worker makes quadratic elements in explicit
+    # steps (worker/high_order.make_quadratic: setOrder(2), the optimiser only when chosen and bounded, then the invalid
+    # elements straightened). The optimiser aborted the process (signal 6) or ran for minutes on thin curved parts.
+    o("Mesh.HighOrderOptimize", 0)
     o("Mesh.HighOrderThresholdMin", 0.1)
     o("Mesh.HighOrderThresholdMax", 2.0)
+    o("Mesh.HighOrderPassMax", 5)
     threads = threads_for(gs)
     o("General.NumThreads", threads)
     o("Mesh.MaxNumThreads1D", threads)
@@ -177,7 +180,6 @@ def apply_global(gs: GlobalMeshSettings, diag: float, want_volume: bool, setting
     # accuracy, and the high-order optimiser aborts on them ("Failed to reach critical value", D05 sphere): straight too.
     if (compounds or mesh_source) and gs.element_order == 2:
         o("Mesh.SecondOrderLinear", 1)
-        o("Mesh.HighOrderOptimize", 0)
     o("Mesh.RecombineAll", 0)
     o("Mesh.Recombine3DAll", 0)
     o("Mesh.SubdivisionAlgorithm", 0)
@@ -189,7 +191,6 @@ def apply_global(gs: GlobalMeshSettings, diag: float, want_volume: bool, setting
         o("Mesh.Algorithm3D", 1)
         o("Mesh.Algorithm", 6)
         # high-order optimisation of subdivided hexes is prohibitively slow and brings little: straight mid-side nodes
-        o("Mesh.HighOrderOptimize", 0)
         o("Mesh.SecondOrderLinear", 1)
     elif gs.element_type == "surface_quad" or (gs.quad_recombine_surface and not want_volume):
         o("Mesh.RecombineAll", 1)
@@ -201,8 +202,13 @@ def apply_global(gs: GlobalMeshSettings, diag: float, want_volume: bool, setting
             o("Mesh.Algorithm", 8)
     # NOTE: quad_recombine_surface is ignored for volume meshes: quads on the boundary force Delaunay to
     # insert pyramids, which CalculiX cannot read (the worker reports this in its warnings).
+    straight = gs.element_order == 2 and gmsh.option.getNumber("Mesh.SecondOrderLinear") == 1
+    high_order = None
+    if gs.element_order == 2:
+        high_order = {"straight": straight, "optimiser": "none" if straight else gs.high_order_optimize}
     return {"hmax": hmax, "hmin": hmin, "effective_min": effective_min, "floor": floor, "hmin_free": hmin_free,
-            "curvature_angle": angle if gs.capture_curvature and not mesh_source else None, "recombination": recombination}
+            "curvature_angle": angle if gs.capture_curvature and not mesh_source else None, "recombination": recombination,
+            "high_order": high_order}
 
 
 def _blend_distance(h_local: float, h_far: float, growth: float, explicit: float | None) -> float:

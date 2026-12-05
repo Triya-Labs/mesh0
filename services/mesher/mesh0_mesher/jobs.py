@@ -60,6 +60,26 @@ def blossom_failed_message(rc: int) -> str:
             "curvature angle back to automatic.")
 
 
+# PR-P2: the worker announces risky stages ({"event": "stage", "stage", "fallback", "budget_s"}). A worker that dies on a
+# signal inside such a stage, or overruns the stage's budget (killed here), is relaunched once with input.json
+# "stage_fallback" = {"stage", "fallback", "reason"}: high_order -> straighten only (or straight mid-side nodes),
+# mesh_2d / mesh_3d of a non-deterministic run -> deterministic. Blossom recombination keeps its own flag (M3-N1).
+STAGE_LABELS = {"mesh_2d": "surface meshing", "mesh_3d": "volume meshing", "high_order": "quadratic element curving"}
+FALLBACK_LABELS = {"straighten": "curved mid-side nodes and the invalid elements straightened (no optimiser)",
+                   "straight": "straight mid-side nodes", "deterministic": "deterministic meshing (one thread, Delaunay)"}
+STAGE_RETRY_LOG = "The meshing engine {what} during {stage}; retrying once with {fallback}."
+
+
+def stage_retry_log(stage: str, fallback: str, rc: int, overrun: float | None) -> str:
+    what = f"ran over its {overrun:g} s budget" if overrun else f"crashed (signal {-rc})"
+    return STAGE_RETRY_LOG.format(what=what, stage=STAGE_LABELS.get(stage, stage), fallback=FALLBACK_LABELS.get(fallback, fallback))
+
+
+def stage_failed_message(stage: str, rc: int) -> str:
+    return (f"The meshing engine crashed (signal {-rc}) during {STAGE_LABELS.get(stage, stage)}, and again after the "
+            "automatic retry. Try linear elements, another fineness, or simplify the geometry around the failing region.")
+
+
 class JobManager:
     def __init__(self) -> None:
         self.jobs: dict[str, Job] = {}
@@ -74,6 +94,10 @@ class JobManager:
         self.launches: dict[str, tuple[str, Path, dict[str, Any]]] = {}  # module, job dir, payload (for a relaunch)
         self.blossom: set[str] = set()  # the running attempt recombines quads with Blossom (M3-N1)
         self.fallback: set[str] = set()  # the job was relaunched with simple recombination
+        self.stage: dict[str, dict[str, Any]] = {}  # risky stage the running attempt is in (PR-P2 crash guard)
+        self.stage_timers: dict[str, threading.Timer] = {}
+        self.overrun: dict[str, float] = {}  # job killed for overrunning its stage budget (budget in s)
+        self.relaunched: dict[str, str] = {}  # job -> stage of its (single) crash-guard relaunch
         self.lock = threading.RLock()
 
     # ---- public ------------------------------------------------------------------------------
@@ -154,6 +178,52 @@ class JobManager:
         job.message = "Retrying with simple quad recombination"
         self._bump(job)
         return self._spawn(job, module, job_dir, {**payload, "recombination_fallback": True})
+
+    def _stage_relaunch(self, job: Job, rc: int) -> subprocess.Popen | None:
+        """PR-P2: relaunch once a worker that died on a signal (or was killed for overrunning its stage budget) inside an
+        announced stage with a fallback. Called with the lock held; returns the new process or None."""
+        st = self.stage.get(job.id)
+        if (rc >= 0 or not st or not st.get("fallback") or job.id in self.relaunched or job.id in self.fallback
+                or job.id in self.cancelling or job.status == "cancelled"):
+            return None
+        launch = self.launches.get(job.id)
+        if not launch:
+            return None
+        module, job_dir, payload = launch
+        overrun = self.overrun.pop(job.id, None)
+        self._clear_stage(job.id)
+        self.relaunched[job.id] = st["stage"]
+        self._log(job, stage_retry_log(st["stage"], st["fallback"], rc, overrun), "warning")
+        job.error = None
+        job.result = None
+        job.phase = "retrying"
+        job.message = f"Retrying with {FALLBACK_LABELS.get(st['fallback'], st['fallback'])}"
+        self._bump(job)
+        reason = "overrun" if overrun else f"signal {-rc}"
+        return self._spawn(job, module, job_dir, {**payload, "stage_fallback": {"stage": st["stage"], "fallback": st["fallback"], "reason": reason}})
+
+    def _clear_stage(self, job_id: str) -> None:
+        self.stage.pop(job_id, None)
+        t = self.stage_timers.pop(job_id, None)
+        if t:
+            t.cancel()
+
+    def _stage_overrun(self, job: Job, token: object, budget: float) -> None:
+        """Kill the worker when it is still in the same announced stage after its budget (a native call that never
+        returns, e.g. gmsh's high-order optimiser); the pump then relaunches it with the stage fallback."""
+        with self.lock:
+            st = self.stage.get(job.id)
+            if not st or st.get("token") is not token:
+                return
+            proc = self.procs.get(job.id)
+            if proc is None or proc.poll() is not None:
+                return
+            self.overrun[job.id] = budget
+            self._log(job, f"{STAGE_LABELS.get(st['stage'], st['stage']).capitalize()} exceeded its {budget:g} s budget; stopping the worker", "warning")
+        try:
+            os.killpg(proc.pid, 9)
+        except Exception:
+            proc.kill()
 
     def _timeout(self, job: Job) -> None:
         proc = self.procs.get(job.id)
@@ -287,7 +357,9 @@ class JobManager:
             if reader:
                 reader.join(timeout=5)  # the last gmsh errors arrive on stderr
             with self.lock:
-                retry = None if timed_out or job.id in self.timed_out else self._blossom_relaunch(job, rc)
+                retry = None
+                if not (timed_out or job.id in self.timed_out):
+                    retry = self._blossom_relaunch(job, rc) or self._stage_relaunch(job, rc)
             if retry is None:
                 break
             proc = retry
@@ -295,6 +367,9 @@ class JobManager:
             fell_back = job.id in self.fallback
             self.blossom.discard(job.id)
             self.fallback.discard(job.id)
+            failed_stage = self.relaunched.pop(job.id, None)
+            self.overrun.pop(job.id, None)
+            self._clear_stage(job.id)
             self.launches.pop(job.id, None)
             wd = self.watchdogs.pop(job.id, None)
             if wd:
@@ -314,7 +389,11 @@ class JobManager:
                 job.message = "Timed out"
             elif rc != 0 or job.error:
                 job.status = "failed"
-                job.error = job.error or (blossom_failed_message(rc) if fell_back and rc < 0 else exit_message(job.kind, rc))
+                if not job.error and rc < 0 and fell_back:
+                    job.error = blossom_failed_message(rc)
+                elif not job.error and rc < 0 and failed_stage:
+                    job.error = stage_failed_message(failed_stage, rc)
+                job.error = job.error or exit_message(job.kind, rc)
                 job.message = "Failed"
                 self._log(job, job.error, "error")
                 if job.kind == "mesh":
@@ -373,6 +452,17 @@ class JobManager:
         elif kind == "recombination":
             if ev.get("algorithm") == "blossom":
                 self.blossom.add(job.id)
+        elif kind == "stage":
+            self._clear_stage(job.id)
+            if ev.get("stage"):
+                token = object()
+                self.stage[job.id] = {"stage": ev["stage"], "fallback": ev.get("fallback"), "token": token}
+                budget = ev.get("budget_s")
+                if budget and ev.get("fallback"):
+                    t = threading.Timer(float(budget), self._stage_overrun, args=(job, token, float(budget)))
+                    t.daemon = True
+                    t.start()
+                    self.stage_timers[job.id] = t
         elif kind == "result":
             job.result = {k: v for k, v in ev.items() if k not in ("event", "t")}
         elif kind == "error":
