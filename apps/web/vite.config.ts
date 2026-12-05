@@ -26,8 +26,12 @@ const TYPES: Record<string, string> = { '.mjs': 'text/javascript', '.wasm': 'app
 const typeOf = (f: string) => TYPES[f.slice(f.lastIndexOf('.'))] ?? 'application/octet-stream'
 
 const PUBLIC_DIR = resolve(import.meta.dirname, 'public')
+/** Public folders the service worker does not precache: the Help screenshots (~2 MB) load on demand. */
+const NOT_PRECACHED = new Set(['docs/'])
 function publicFiles(dir = PUBLIC_DIR, prefix = ''): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? publicFiles(resolve(dir, e.name), `${prefix}${e.name}/`) : [`${prefix}${e.name}`]))
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory()
+    ? (NOT_PRECACHED.has(`${prefix}${e.name}/`) ? [] : publicFiles(resolve(dir, e.name), `${prefix}${e.name}/`))
+    : [`${prefix}${e.name}`]))
 }
 
 /**

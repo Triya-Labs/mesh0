@@ -1,5 +1,5 @@
 import { clsx } from 'clsx'
-import { ArrowLeft, Coins, Cpu, PanelLeft, PanelRight, Share2, Zap } from 'lucide-react'
+import { ArrowLeft, BookOpen, Coins, Cpu, PanelLeft, PanelRight, Share2, Zap } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { api, isLocal } from '../../lib/api'
@@ -7,6 +7,7 @@ import { fmtCredits, fmtDuration } from '../../lib/format'
 import type { Account } from '../../lib/types'
 import { activeJob, useWorkspace } from '../../store/workspace'
 import { Badge, Spinner, Tooltip } from '../ui'
+import { useHelpParam } from '../help/useHelpParam'
 
 export function TopBar() {
   const project = useWorkspace((s) => s.project)
@@ -15,6 +16,7 @@ export function TopBar() {
   const leftOpen = useWorkspace((s) => s.leftOpen)
   const rightOpen = useWorkspace((s) => s.rightOpen)
   const meshes = useWorkspace((s) => s.meshes)
+  const { open: openHelp } = useHelpParam()
   const [account, setAccount] = useState<Account | null>(null)
   const [name, setName] = useState(project?.name ?? '')
   useEffect(() => { setName(project?.name ?? '') }, [project?.name])
@@ -62,6 +64,7 @@ export function TopBar() {
           <span className="mono">{account ? fmtCredits(account.balance_credits) : '…'}</span>
         </Link>
       </Tooltip>}
+      <button className="btn-secondary btn-sm" onClick={() => openHelp()} title="Help & user guide" data-testid="open-help"><BookOpen size={13} /> Help</button>
       <button className="btn-secondary btn-sm" onClick={() => navigator.clipboard?.writeText(window.location.href)} title="Copy link"><Share2 size={13} /> Share</button>
       <div className="w-px h-5 bg-line-2 mx-1" />
       <button className={clsx('icon-btn', leftOpen && 'active')} onClick={() => togglePanel('left')} title="Toggle outline"><PanelLeft size={15} /></button>

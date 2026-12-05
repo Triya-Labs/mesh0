@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "test": "node --test --test-concurrency=4 tests/*.test.ts",
     "test:e2e": "node --test --test-concurrency=1 tests/e2e/*.e2e.ts",
-    "build:server": "VITE_BACKEND=server tsc -b && VITE_BACKEND=server vite build"
+    "build:server": "VITE_BACKEND=server tsc -b && VITE_BACKEND=server vite build",
+    "docs:screenshots": "node scripts/capture_help_screenshots.ts"
   },
   "dependencies": {
     "@fontsource/inter": "5.2.8",
