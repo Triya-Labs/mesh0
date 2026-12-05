@@ -425,18 +425,21 @@ def _generate_display_mesh(faces: list[int], retry: bool = True) -> tuple[set[in
 
 # Display tessellation budget: models up to this many faces keep the full-detail settings; above it the curvature
 # resolution and the minimum size coarsen with sqrt(faces / DISPLAY_FULL_DETAIL_FACES). Measured on krc_actuator
-# (27,798 faces): full detail 421 s, 10.05 M triangles, 2.8 GB; budgeted <see PR> (aim: about 2 M triangles).
+# (27,798 faces): full detail 421 s, 10.05 M triangles, 2.8 GB; budgeted (16 per circle, min diag / 503) 121 s,
+# 2.80 M triangles, 1.3 GB. Coarser settings (12 / diag / 400) crashed gmsh's parallel 2D meshing on that model (not on
+# one thread): main() announces the stage so the job is relaunched once on one thread if it dies there.
 DISPLAY_FULL_DETAIL_FACES = 2000
 
 
 def display_tessellation_sizes(diag: float, n_faces: int) -> dict[str, float]:
     """Curvature resolution (elements per 2 pi) and min / max sizes of the display tessellation for a model of n_faces
-    faces: the full-detail settings up to DISPLAY_FULL_DETAIL_FACES faces, coarser above (never below 8 elements per
-    circle or above a minimum size of diag / 200)."""
+    faces: the full-detail settings up to DISPLAY_FULL_DETAIL_FACES faces, coarser above with k = sqrt(faces / budget):
+    40 / k^0.7 elements per circle (at least 8) and a minimum size of diag / (1500 / k^0.83) (at most diag / 200)."""
     k = math.sqrt(max(n_faces, 1) / DISPLAY_FULL_DETAIL_FACES)
     if k <= 1:
         return {"curvature": 40, "max_size": diag / 30, "min_size": diag / 1500}
-    return {"curvature": max(8, round(40 / k)), "max_size": diag / 30, "min_size": diag / max(200.0, 1500.0 / k)}
+    return {"curvature": max(8, round(40 / k ** 0.7)), "max_size": diag / 30,
+            "min_size": diag / max(200.0, 1500.0 / k ** 0.83)}
 
 
 def tessellate(diag: float, warnings: list[str] | None = None, mesh_source: bool = False) -> tuple[dict[str, np.ndarray], dict]:
@@ -642,8 +645,20 @@ def main(job_dir: str) -> None:
         ipc.log(f"Topology: {topo['stats']['bodies']} bodies, {topo['stats']['faces']} faces, {topo['stats']['edges']} edges, "
                 f"{topo['stats']['small_features']} small features flagged")
         ipc.progress(55, "tessellate", "Tessellating for display")
+        fb = inp.get("stage_fallback") or {}
+        single = fb.get("stage") == "display_tessellation"
+        if single:
+            # the first attempt crashed in gmsh's parallel 2D meshing (jobs.py relaunched the job)
+            gmsh.option.setNumber("General.NumThreads", 1)
+            topo["warnings"].append("The display tessellation crashed with parallel surface meshing and was redone on one "
+                                    "thread (slower). The geometry itself is not affected.")
+        large_display = len(topo["faces"]) > DISPLAY_FULL_DETAIL_FACES and notes.get("source_kind") != "mesh"
+        if large_display and not single and int(inp.get("threads", 2)) > 1:
+            ipc.emit("stage", stage="display_tessellation", fallback="single_thread", budget_s=None)
         with stages("tessellate", "Tessellating for display"):
             buffers, meta = tessellate(topo["diagonal"], topo["warnings"], mesh_source=notes.get("source_kind") == "mesh")
+        if large_display and not single:
+            ipc.emit("stage", stage=None, fallback=None, budget_s=None)
         if notes.get("large_assembly") and len(buffers["positions"]):
             # tight box from the display triangles (their nodes lie on the faces) instead of tight_model_bbox
             topo["bbox"] = tessellation_bbox(buffers["positions"], topo["bbox"])

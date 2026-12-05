@@ -64,9 +64,11 @@ def blossom_failed_message(rc: int) -> str:
 # signal inside such a stage, or overruns the stage's budget (killed here), is relaunched once with input.json
 # "stage_fallback" = {"stage", "fallback", "reason"}: high_order -> straighten only (or straight mid-side nodes),
 # mesh_2d / mesh_3d of a non-deterministic run -> deterministic. Blossom recombination keeps its own flag (M3-N1).
-STAGE_LABELS = {"mesh_2d": "surface meshing", "mesh_3d": "volume meshing", "high_order": "quadratic element curving"}
+STAGE_LABELS = {"mesh_2d": "surface meshing", "mesh_3d": "volume meshing", "high_order": "quadratic element curving",
+                "display_tessellation": "the display tessellation"}
 FALLBACK_LABELS = {"straighten": "curved mid-side nodes and the invalid elements straightened (no optimiser)",
-                   "straight": "straight mid-side nodes", "deterministic": "deterministic meshing (one thread, Delaunay)"}
+                   "straight": "straight mid-side nodes", "deterministic": "deterministic meshing (one thread, Delaunay)",
+                   "single_thread": "surface meshing on one thread"}
 STAGE_RETRY_LOG = "The meshing engine {what} during {stage}; retrying once with {fallback}."
 
 

@@ -239,3 +239,24 @@ def test_below_threshold_import_is_unchanged(tmp_path, sample):
 def test_c01_default_still_fragments(tmp_path):
     topo, _ = geometry(tmp_path, C01, {}, "d")
     assert not topo["stats"]["large_assembly"] and topo["stats"]["fragmented"] and shared_faces(topo) == 1
+
+
+def test_display_tessellation_single_thread_fallback(tmp_path):
+    """A relaunch after a crash in the display tessellation (jobs.py stage_fallback) tessellates on one thread and
+    says so."""
+    path = SAMPLES / "housing.step"
+    ev = run_worker("mesh0_mesher.worker.geometry_worker", tmp_path / "fb",
+                    {"source_path": str(path), "filename": path.name, "healing": {}, "out_dir": str(tmp_path / "fb" / "out"),
+                     "threads": 4, "stage_fallback": {"stage": "display_tessellation", "fallback": "single_thread", "reason": "signal 11"}})
+    topo = json.loads((tmp_path / "fb" / "out" / "topology.json").read_text())
+    assert any("redone on one thread" in w for w in topo["warnings"])
+    assert result_of(ev)["triangles"] > 0
+    # small models announce no risky stage
+    assert not any(e["event"] == "stage" for e in ev)
+
+
+def test_jobs_labels_the_display_tessellation_retry():
+    from mesh0_mesher.jobs import stage_retry_log
+
+    msg = stage_retry_log("display_tessellation", "single_thread", -11, None)
+    assert msg == "The meshing engine crashed (signal 11) during the display tessellation; retrying once with surface meshing on one thread."

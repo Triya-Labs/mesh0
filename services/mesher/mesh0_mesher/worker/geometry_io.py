@@ -281,7 +281,8 @@ def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_inter
                 notes["interference"] = detect_interference([t for _, t in gmsh.model.getEntities(3)], healing,
                                                             notes["warnings"], budget=budget)
             if budget is not None:
-                notes["interface_budget"] = budget
+                # contact areas (build_interfaces) get what is left of the same budget, at least 10 s
+                notes["interface_budget"] = max(10.0, budget - st.seconds.get("interfaces", 0.0))
         from .groups import active_groups, apply_groups
 
         groups = active_groups(healing) if nvol > 0 else []
