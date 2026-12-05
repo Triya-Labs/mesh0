@@ -22,10 +22,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with: { python-version: "3.12", cache: pip, cache-dependency-path: services/mesher/requirements.txt }
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: services/mesher/requirements.lock }
       - name: System libraries for gmsh
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends $GMSH_LIBS
-      - run: pip install -r services/mesher/requirements.txt
+      - run: pip install --require-hashes -r services/mesher/requirements.lock
+      # the lock must match requirements.txt: recompile on top of a copy of it (uv keeps the locked versions that still
+      # satisfy requirements.txt) and compare everything but comments. Fix: `make lock`
+      - name: Lockfile is up to date
+        run: |
+          pip install -q uv
+          cp services/mesher/requirements.lock "$RUNNER_TEMP/requirements.lock"
+          uv pip compile -q services/mesher/requirements.txt --universal --python-version 3.11 --generate-hashes -o "$RUNNER_TEMP/requirements.lock"
+          diff <(grep -v '^ *#' services/mesher/requirements.lock) <(grep -v '^ *#' "$RUNNER_TEMP/requirements.lock") \
+            || { echo "::error::services/mesher/requirements.lock is out of date with requirements.txt; run make lock"; exit 1; }
       - run: cd services/mesher && python samples/make_samples.py
       - run: cd services/mesher && python -m pytest -q
 
@@ -57,7 +66,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
-        with: { python-version: "3.12", cache: pip, cache-dependency-path: services/mesher/requirements.txt }
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: services/mesher/requirements.lock }
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm, cache-dependency-path: apps/web/package-lock.json }
       - name: Environment (apt gmsh libs + CalculiX, pip, npm ci)
@@ -78,10 +87,9 @@ jobs:
       - name: Server smoke, import_healing
         if: ${{ !cancelled() }}
         run: tests/agentic/run.sh import_healing --grep "import A01 server|corrupt F05"
-      # regions/A01 is left to the nightly: its inside median sits on the 2.8 band edge under HXT threads (F-37)
       - name: Server smoke, mesh_controls
         if: ${{ !cancelled() }}
-        run: tests/agentic/run.sh mesh_controls --grep "sizing/B05|suppression/C04|inflation/A01"
+        run: tests/agentic/run.sh mesh_controls --grep "sizing/B05|suppression/C04|inflation/A01|regions/A01"
       - name: Server smoke, quality_export
         if: ${{ !cancelled() }}
         run: tests/agentic/run.sh quality_export --grep "sweep/A01/server|failure/F01/server"

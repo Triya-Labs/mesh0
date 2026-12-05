@@ -122,9 +122,12 @@ def runs_deterministic(gs: GlobalMeshSettings) -> bool:
 
 
 def apply_global(gs: GlobalMeshSettings, diag: float, want_volume: bool, settings: MeshSettings | None = None,
-                 compounds: int = 0, mesh_source: bool = False) -> dict[str, Any]:
+                 compounds: int = 0, mesh_source: bool = False, recombination_fallback: bool = False) -> dict[str, Any]:
     """mesh_source: the geometry is a triangle mesh (STL, ...). Curvature sizing is off there: every facet crease of a
-    discrete face reads as curvature and drives the size to the floor (F-38)."""
+    discrete face reads as curvature and drives the size to the floor (F-38).
+    recombination_fallback: the job manager relaunched this job after the worker crashed in Blossom quad recombination
+    (M3-N1); recombine with the simple algorithm instead. The result's "recombination" says which algorithm runs
+    ("blossom", "simple" or None when nothing is recombined)."""
     hmax, hmin = resolve_sizes(gs, diag)
     hmin_free = hmin  # before the floor: proximity sizes for gaps at least as wide as the floor go down to it (D1)
     floor = size_floor(gs, diag, settings)
@@ -179,6 +182,7 @@ def apply_global(gs: GlobalMeshSettings, diag: float, want_volume: bool, setting
     o("Mesh.Recombine3DAll", 0)
     o("Mesh.SubdivisionAlgorithm", 0)
     o("Mesh.AngleToleranceFacetOverlap", 0.1)
+    recombination = None
     if gs.element_type == "hexahedral":
         # all-hex through tet/tri subdivision (robust on arbitrary CAD); Delaunay 3D is required here
         o("Mesh.SubdivisionAlgorithm", 2)
@@ -189,13 +193,16 @@ def apply_global(gs: GlobalMeshSettings, diag: float, want_volume: bool, setting
         o("Mesh.SecondOrderLinear", 1)
     elif gs.element_type == "surface_quad" or (gs.quad_recombine_surface and not want_volume):
         o("Mesh.RecombineAll", 1)
-        o("Mesh.RecombinationAlgorithm", 1)  # Blossom
+        # Blossom gives the best quads but segfaults inside gmsh on some faces (M3-N1: bracket face 14, surface_quad
+        # linear at fineness 0.5 with a fixed curvature angle); the retry after such a crash uses the simple algorithm
+        recombination = "simple" if recombination_fallback else "blossom"
+        o("Mesh.RecombinationAlgorithm", 0 if recombination_fallback else 1)
         if gs.algorithm_2d in ("auto", "frontal_delaunay", "delaunay", "meshadapt"):
             o("Mesh.Algorithm", 8)
     # NOTE: quad_recombine_surface is ignored for volume meshes: quads on the boundary force Delaunay to
     # insert pyramids, which CalculiX cannot read (the worker reports this in its warnings).
     return {"hmax": hmax, "hmin": hmin, "effective_min": effective_min, "floor": floor, "hmin_free": hmin_free,
-            "curvature_angle": angle if gs.capture_curvature and not mesh_source else None}
+            "curvature_angle": angle if gs.capture_curvature and not mesh_source else None, "recombination": recombination}
 
 
 def _blend_distance(h_local: float, h_far: float, growth: float, explicit: float | None) -> float:

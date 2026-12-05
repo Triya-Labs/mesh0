@@ -3,12 +3,15 @@ PY ?= python3
 API_PORT ?= 8000
 WEB_PORT ?= 5173
 
-.PHONY: setup setup-api setup-web api web web-server build build-server test test-api test-web test-e2e typecheck samples docker
+.PHONY: setup setup-api setup-web lock api web web-server build build-server test test-api test-web test-e2e typecheck samples docker
 
 setup: setup-api setup-web samples   ## install everything
 
-setup-api:                            ## python deps (gmsh needs libGLU + libX* on Linux)
-	$(PY) -m pip install -r services/mesher/requirements.txt
+setup-api:                            ## python deps, pinned with hashes (gmsh needs libGLU + libX* on Linux)
+	$(PY) -m pip install --require-hashes -r services/mesher/requirements.lock
+
+lock:                                 ## regenerate services/mesher/requirements.lock after editing requirements.txt (needs uv)
+	uv pip compile services/mesher/requirements.txt --universal --python-version 3.11 --generate-hashes -o services/mesher/requirements.lock
 
 setup-web:
 	cd apps/web && npm install
