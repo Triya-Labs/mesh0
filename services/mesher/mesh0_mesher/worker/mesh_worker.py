@@ -1190,6 +1190,8 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
                 part_cap.check_surface(cap_tets, gs.element_order, gs.element_type, sizes["hmax"], sizes["effective_min"],
                                        _body_labels(body_names), growth=gs.growth_rate)
             except part_cap.PartCapError as e:
+                e = part_cap.verify_suggestion(e, cap_tets, gs.element_order, gs.element_type, sizes["hmax"], sizes["effective_min"],
+                                               _body_labels(body_names), gs.growth_rate, ipc.log)
                 warnings.append(str(e).replace(" No mesh was written.", " Meshing with these settings will stop before the volume mesh."))
         ipc.progress(100, "done", "Estimate ready")
         ipc.result(estimate=est, seconds=round(time.time() - t_start, 3), warnings=warnings)
@@ -1244,8 +1246,15 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
             # per-part cap (PR-P3): from the surface mesh before the volume mesh, and on the real linear count before
             # the quadratic step (the RAM-heavy setOrder(2)). Layered meshes take gmsh's own straight order-2 pass:
             # made here explicitly after the check, the same elements as generate(3) at order 2 gave.
-            part_cap.check_surface(cap_tets, order, gs.element_type, sizes["hmax"], sizes["effective_min"], names, replaced,
-                                   ipc.log, gs.growth_rate)
+            try:
+                part_cap.check_surface(cap_tets, order, gs.element_type, sizes["hmax"], sizes["effective_min"], names, replaced,
+                                       ipc.log, gs.growth_rate)
+            except part_cap.PartCapError as e:
+                if replaced:
+                    raise
+                # the job stops: try the suggestion on that body so that the error names what fits
+                raise part_cap.verify_suggestion(e, cap_tets, order, gs.element_type, sizes["hmax"], sizes["effective_min"],
+                                                 names, gs.growth_rate, ipc.log) from None
             if order == 2 and plan:
                 gmsh.option.setNumber("Mesh.ElementOrder", 1)
             announce("mesh_3d", mesh_fb)

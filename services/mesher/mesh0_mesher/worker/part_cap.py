@@ -43,6 +43,7 @@ BAND_K = 5.0
 FIT_MARGIN = 1.3  # sizes suggested for a part over the cap aim ~25 % under it (the estimate is good to ~15 %)
 ENV = "MESH0_MAX_TETS_PER_PART"
 MARKER = "per-part element cap"
+EXTEND_PHRASE = "'Extend sizes from boundary'"
 
 
 def tet_cap(value: Any = None) -> int:
@@ -113,9 +114,16 @@ def message(rows: list[dict[str, Any]], stage: str) -> str:
     head = (f"{who} {what} {r['elements']:,} {unit} ({r['nodes']:,} nodes) exceeds the {MARKER} of "
             f"{r['cap']:,} {unit} ({r['node_cap']:,} nodes).")
     fit = ""
-    if r.get("max_size"):
+    if r.get("extend_off"):
+        fit = (f" Its small edges set tiny element sizes across its faces: with {EXTEND_PHRASE} off it is about "
+               f"{r['extend_off_elements']:,} {unit} (maximum element size of about {_fmt(r['max_size'])} and a minimum "
+               f"size of about {_fmt(r['min_size'])}, as now); or coarsen the local controls on this body.")
+    elif r.get("max_size"):
         fit = (f" A maximum element size of about {_fmt(r['max_size'])} and a minimum size of about {_fmt(r['min_size'])} "
                f"({_fmt(r['factor'])}x coarser) would fit; or coarsen the local controls on this body.")
+    elif r.get("no_fit"):
+        fit = (" Coarser global sizes do not bring it under the cap: coarsen the local controls on this body, turn off "
+               "curvature sizing, or split the part.")
     more = f" {len(rows) - 1} more bod{'y is' if len(rows) == 2 else 'ies are'} over the cap." if len(rows) > 1 else ""
     return head + fit + more + " No mesh was written."
 
@@ -290,18 +298,97 @@ def precheck(cap_tets: int, order: int, element_type: str, hmax: float, hmin: fl
     gmsh.model.setVisibility(everything, 0, recursive=True)
     gmsh.model.setVisibility([(3, v) for v in cands], 1, recursive=True)
     gmsh.option.setNumber("Mesh.MeshOnlyVisible", 1)
+    tripped: PartCapError | None = None
     try:
         gmsh.model.mesh.generate(2)
         counts = check_surface(cap_tets, order, element_type, hmax, hmin, names, None, None, growth, only=cands)
+    except PartCapError as e:
+        tripped = e
     finally:
         gmsh.option.setNumber("Mesh.MeshOnlyVisible", 0)
         gmsh.model.setVisibility(everything, 1, recursive=True)
         gmsh.model.mesh.clear()
+    if tripped is not None:
+        raise verify_suggestion(tripped, cap_tets, order, element_type, hmax, hmin, names, growth, log)
     if log:
         b = max(counts, key=lambda k: counts[k]) if counts else None
         log(f"Per-part cap pre-check: {len(cands)} largest bodies surface-meshed first in {time.time() - t0:.1f} s; "
             f"largest estimate {counts.get(b, 0):,}" + (f" (body {b})" if b is not None else ""))
     return counts
+
+
+def _remesh_surfaces(bodies: list[int]) -> None:
+    """Surface-mesh these bodies alone (the rest hidden); the caller clears the mesh."""
+    import gmsh
+
+    everything = gmsh.model.getEntities(3)
+    gmsh.model.mesh.clear()
+    gmsh.model.setVisibility(everything, 0, recursive=True)
+    gmsh.model.setVisibility([(3, b) for b in bodies], 1, recursive=True)
+    gmsh.option.setNumber("Mesh.MeshOnlyVisible", 1)
+    try:
+        gmsh.model.mesh.generate(2)
+    finally:
+        gmsh.option.setNumber("Mesh.MeshOnlyVisible", 0)
+        gmsh.model.setVisibility(everything, 1, recursive=True)
+
+
+def verify_suggestion(err: PartCapError, cap_tets: int, order: int, element_type: str, hmax: float, hmin: float,
+                      names: dict[int, str] | None = None, growth: float = 1.5, log=None) -> PartCapError:
+    """The suggestion of a surface-estimate cap error, tried on the largest body over the cap (surface mesh of that body
+    alone, seconds): coarser global sizes do nothing for a body whose surface size comes from many small edges through
+    'Extend sizes from boundary' (krc_actuator's board: 315 holes, 1.6 M tets at the default and at 1.6x coarser sizes,
+    58 k with the option off). Tries the option off at the current sizes first, then the coarser sizes; the error names
+    what fits, or that neither does. Clears the mesh. Rows of bodies that were checked without a volume (inflation
+    layers) are left as they are."""
+    import gmsh
+
+    rows = [dict(r) for r in err.rows]
+    r = rows[0]
+    body = r["body"]
+    if not any(v == body for _, v in gmsh.model.getEntities(3)):
+        return err
+    cap = element_cap(cap_tets, element_type)
+    ncap = node_cap(cap_tets, order)
+
+    def fits(n: int) -> bool:
+        per_tet = n / HEX_PER_TET if element_type == "hexahedral" else n
+        return n <= cap and node_cap(int(per_tet), order) <= ncap
+
+    def estimate(h: float) -> int:
+        n = surface_estimates(None, h, growth, only=[body]).get(body, 0)
+        return n * HEX_PER_TET if element_type == "hexahedral" else n
+
+    opts = {k: gmsh.option.getNumber(k) for k in ("Mesh.MeshSizeExtendFromBoundary", "Mesh.MeshSizeMax", "Mesh.MeshSizeMin")}
+    try:
+        if opts["Mesh.MeshSizeExtendFromBoundary"] != 0:
+            gmsh.option.setNumber("Mesh.MeshSizeExtendFromBoundary", 0)
+            _remesh_surfaces([body])
+            n = estimate(hmax)
+            gmsh.option.setNumber("Mesh.MeshSizeExtendFromBoundary", opts["Mesh.MeshSizeExtendFromBoundary"])
+            if log:
+                log(f"Per-part cap: body {body} with 'Extend sizes from boundary' off: about {n:,} elements")
+            if fits(n):
+                r.update(extend_off=True, extend_off_elements=n, max_size=hmax, min_size=hmin, factor=1.0)
+                return PartCapError(message(rows, "estimate"), rows)
+        if r.get("max_size"):
+            gmsh.option.setNumber("Mesh.MeshSizeMax", r["max_size"])
+            gmsh.option.setNumber("Mesh.MeshSizeMin", r["min_size"])
+            _remesh_surfaces([body])
+            n = estimate(r["max_size"])
+            if log:
+                log(f"Per-part cap: body {body} at max {r['max_size']:.4g} / min {r['min_size']:.4g}: about {n:,} elements")
+            if not fits(n):
+                r.update(max_size=None, min_size=None, no_fit=True)
+    except Exception as e:  # the suggestion is advice: a failed check keeps the error as it was
+        if log:
+            log(f"Per-part cap: could not check the suggestion ({e})")
+        return err
+    finally:
+        for k, v in opts.items():
+            gmsh.option.setNumber(k, v)
+        gmsh.model.mesh.clear()
+    return PartCapError(message(rows, "estimate"), rows)
 
 
 def check_linear(cap_tets: int, order: int, element_type: str, hmax: float, hmin: float,
@@ -345,6 +432,11 @@ def diagnostics(error: str) -> dict[str, Any]:
     }
     if m:
         out["fit_sizes"] = {"max_size": float(m.group(1)), "min_size": float(m.group(2))}
+        if f"with {EXTEND_PHRASE} off" in error:
+            out["fit_sizes"]["extend_size_from_boundary"] = False
+            out["hint"] = ("Every part is limited to a number of elements that keeps the solver's memory bounded. This "
+                           "part's many small edges (holes, pads) set tiny sizes across its faces: mesh with 'Extend "
+                           "sizes from boundary' off, coarsen the local controls on this body, or split the part.")
     return out
 
 
