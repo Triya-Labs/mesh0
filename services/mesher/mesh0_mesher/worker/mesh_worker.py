@@ -17,7 +17,7 @@ from typing import Any
 import numpy as np
 
 from ..models import GlobalMeshSettings, MeshSettings
-from . import intersect, ipc
+from . import high_order, intersect, ipc
 from .binary import pack
 from .elements import CCX_SUPPORTED, FAMILY, GMSH_TYPES, PYRAMID_TYPES, WEDGE_QUADS, bilinear_centre_equation, diagonal_rotation, face_centre_equation, face_keys, hash_keys, hex_formulation_warning, solver_type, split_pyramids_centre, split_pyramids_quadratic, to_abaqus, unsupported_types
 from .geometry_io import init_gmsh, load_geometry, model_bbox
@@ -29,6 +29,15 @@ from .sizing import PROXIMITY_PARALLEL, _face_normal, algorithm_3d_for, apply_gl
 # M3-N1: the job manager relaunches a job whose worker crashed in Blossom quad recombination with this flag set
 BLOSSOM_FALLBACK_WARNING = "Blossom quad recombination crashed; meshed with simple recombination instead."
 BLOSSOM_RETRY = "blossom_recombination_crash: remeshed with simple recombination"
+STAGE_LABELS = {"mesh_2d": "surface meshing", "mesh_3d": "volume meshing", "high_order": "quadratic element curving",
+                "recombination": "quad recombination"}
+
+
+def announce(stage: str | None, fallback: str | None = None, budget_s: float | None = None) -> None:
+    """Tell the job manager which risky stage runs now (PR-P2 crash guard): if the worker dies on a signal, or the stage
+    overruns budget_s, the job is relaunched once with input.json "stage_fallback" = {"stage", "fallback", "reason"}.
+    fallback None: the stage has no fallback (a crash fails the job). stage None: no risky stage is running."""
+    ipc.emit("stage", stage=stage, fallback=fallback, budget_s=budget_s)
 
 EXPORTS = {"inp": "mesh.inp", "msh": "mesh.msh", "vtk": "mesh.vtk", "unv": "mesh.unv", "bdf": "mesh.bdf"}
 
@@ -1042,6 +1051,7 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
                     settings, gs = layered, layered.global_settings
 
     fallback = bool(inp.get("recombination_fallback"))
+    stage_fb = inp.get("stage_fallback") or {}
     sizes = apply_global(gs, diag, want_volume, settings, compounds=len(compounds), mesh_source=notes.get("source_kind") == "mesh",
                          recombination_fallback=fallback)
     if sizes["recombination"]:
@@ -1126,8 +1136,21 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
 
     ipc.progress(10, "meshing", "Meshing")
     t_mesh = time.time()
+    # PR-P2: quadratic elements are made after the linear mesh in explicit steps (high_order.make_quadratic). Inflation
+    # layers keep gmsh's own order-2 pass (straight mid-side nodes, pyramids split as quadratic elements below)
+    quad_steps = order == 2 and not plan
+    if quad_steps:
+        gmsh.option.setNumber("Mesh.ElementOrder", 1)
+    # a crash (signal) or an overrun in 2D / 3D meshing of a non-deterministic run is relaunched deterministically
+    mesh_fb = None if runs_deterministic(gs) or stage_fb else "deterministic"
     try:
-        gmsh.model.mesh.generate(3 if want_volume else 2)
+        if not plan:  # with inflation layers the surface mesh exists already
+            announce("mesh_2d", mesh_fb)
+            gmsh.model.mesh.generate(2)
+        if want_volume:
+            announce("mesh_3d", mesh_fb)
+            gmsh.model.mesh.generate(3)
+        announce(None)
     except Exception as e:
         # gmsh raises a plain Exception ("HXT 3D mesh failed", PLC errors); main() rebuilds gmsh and may retry
         if want_volume:
@@ -1151,6 +1174,13 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         _, pyramid_equations = _split_pyramids_in_model(order, warnings)
     else:
         pyramid_equations = []
+    if want_volume:
+        # a flat linear tet makes ccx stop with "nonpositive jacobian" whatever the mid-side nodes do (impeller, 1 run
+        # in 4 with HXT): repair pass, else ZeroVolumeError (main() retries once deterministically)
+        high_order.guard_zero_volume(ipc.log, warnings, repair=order == 1 or quad_steps)
+    ho_summary = None
+    if order == 2:
+        ho_summary = _quadratic_step(sizes, stage_fb, 3 if want_volume else 2, quad_steps, warnings, retries)
     if compounds:
         _dissolve_internal_edges(compounds)
     dropped = _purge_unused_gmsh_nodes()
@@ -1314,11 +1344,45 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         "selections": [{"name": s["name"], "dim": s["dim"], "count": len(s["tags"])} for s in groups["selections"]],
         # what actually ran (parity metadata, F-37 / D6)
         "deterministic": runs_deterministic(gs), "threads_used": threads_for(gs), "algorithm_3d_used": algorithm_3d_for(gs) if dim == 3 else None,
-        "gmsh_version": gmsh.__version__, "retries": list(retries or []),
+        "gmsh_version": gmsh.__version__, "retries": list(retries or []), "high_order": ho_summary,
     }
     (out_dir / "summary.json").write_text(json.dumps(summary))
     ipc.progress(100, "done", f"{n_elem:,} elements, {len(coords):,} nodes")
     ipc.result(summary=summary, seconds=round(wall, 3))
+
+
+HIGH_ORDER_RETRY = {"straighten": "high_order_crash: remeshed with curved mid-side nodes and invalid elements straightened",
+                    "straight": "high_order_crash: remeshed with straight mid-side nodes"}
+
+
+def _quadratic_step(sizes: dict[str, Any], stage_fb: dict[str, Any], dim: int, quad_steps: bool, warnings: list[str],
+                    retries: list[str] | None) -> dict[str, Any]:
+    """Quadratic elements (PR-P2): the explicit setOrder(2) / bounded optimiser / straightening step, or, when the mesh
+    is already of order 2 (inflation layers: straight mid-side nodes), only its summary entry."""
+    import gmsh
+
+    ho = sizes.get("high_order") or {"straight": False, "optimiser": "none"}
+    straight = bool(gmsh.option.getNumber("Mesh.SecondOrderLinear") == 1)
+    optimiser = ho["optimiser"]
+    fb = stage_fb.get("fallback") if stage_fb.get("stage") == "high_order" else None
+    if fb:
+        why = stage_fb.get("reason") or "crash"
+        if fb == "straight":
+            straight = True
+            gmsh.option.setNumber("Mesh.SecondOrderLinear", 1)
+            warnings.append(high_order.STRAIGHT_FALLBACK_WARNING)
+        else:
+            optimiser = "none"
+            warnings.append(high_order.OPTIMISER_FALLBACK_WARNING)
+        if retries is not None and HIGH_ORDER_RETRY[fb] not in retries:
+            retries.append(HIGH_ORDER_RETRY[fb] + f" ({why})")
+    if not quad_steps:
+        return {"mode": "straight", "straightened": 0, "optimiser": None}
+    ipc.progress(66, "high_order", "Quadratic elements")
+    res = high_order.make_quadratic(dim, optimiser, straight, ipc.log, warnings, announce=announce,
+                                    budget_s=high_order.optimiser_budget())
+    announce(None)
+    return res
 
 
 def _log_prism_settings(before: GlobalMeshSettings, after: GlobalMeshSettings) -> None:
@@ -1353,6 +1417,16 @@ def main(job_dir: str) -> None:
     current = settings
     retries: list[str] = []
     drop_layers = False
+    stage_fb = inp.get("stage_fallback") or {}
+    if stage_fb.get("fallback") == "deterministic":
+        # the job manager relaunched this job after a crash or an overrun in 2D / 3D meshing (PR-P2 crash guard)
+        why = stage_fb.get("reason") or "crash"
+        msg = (f"The meshing engine {'ran over its time budget' if why == 'overrun' else 'crashed'} during "
+               f"{STAGE_LABELS.get(stage_fb.get('stage'), 'meshing')}; remeshed once deterministically (one thread, Delaunay).")
+        warnings.append(msg)
+        retries.append(f"{stage_fb.get('stage')}_{'overrun' if why == 'overrun' else 'crash'}: remeshed deterministically ({why})")
+        settings = settings.model_copy(update={"global_settings": settings.global_settings.model_copy(update={"deterministic": True})})
+        current = settings
     while True:
         gs = current.global_settings
         init_gmsh(threads=threads_for(gs), verbosity=4)
@@ -1383,6 +1457,16 @@ def main(job_dir: str) -> None:
         except NoVolumeError as e:
             ipc.error(str(e), warnings=warnings)
             sys.exit(2)
+        except high_order.ZeroVolumeError as e:
+            if can_retry and not retries:
+                msg = f"{e} Retrying once deterministically (one thread, Delaunay)."
+                retries.append(f"zero_volume_tets: {len(e.elements)}")
+                warnings[:] = [msg]
+                ipc.log(msg, "warning")
+                ipc.progress(10, "meshing", "Retrying deterministically")
+            else:
+                ipc.error(str(e), warnings=warnings)
+                sys.exit(2)
         except NonFiniteNodesError as e:
             if can_retry:
                 msg = f"{e.count:,} node(s) came out with non-finite coordinates; retrying once deterministically (one thread, Delaunay)."

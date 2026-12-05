@@ -240,7 +240,10 @@ class GlobalMeshSettings(BaseModel):
     optimize: bool = True
     optimize_netgen: bool = False
     optimize_threshold: float = Field(default=0.3, ge=0, le=1)
-    high_order_optimize: HighOrderOptimize = "optimization"
+    # curved-element optimiser run after setOrder(2) (PR-P2, decision D2): "none" = curved mid-side nodes with the invalid
+    # elements straightened (fast, deterministic, passes inp_validate / ccx); the gmsh optimisers are bounded (passes,
+    # time budget) and are always followed by the same straightening pass
+    high_order_optimize: HighOrderOptimize = "none"
     smoothing_steps: int = Field(default=1, ge=0, le=20)
     threads: int = Field(default=4, ge=1, le=64)
     extend_size_from_boundary: bool = True
@@ -456,6 +459,9 @@ class MeshSummary(BaseModel):
     algorithm_3d_used: str | None = None  # gmsh 3D algorithm of the attempt that succeeded (None for surface meshes)
     gmsh_version: str | None = None
     retries: list[str] = []  # reason of the (at most one) automatic retry
+    # how quadratic elements were made (PR-P2): {"mode": "curved" | "curved_straightened" | "optimized" |
+    # "optimized_straightened" | "straight", "straightened": n, "optimiser": name | None, ...}; None for linear meshes
+    high_order: dict[str, Any] | None = None
 
 
 # --------------------------------------------------------------------------------------
