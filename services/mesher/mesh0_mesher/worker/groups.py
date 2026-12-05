@@ -241,10 +241,14 @@ def find_ties(parts: list[dict[str, Any]], touch: float, diag: float) -> list[di
     return ties
 
 
-def apply_groups(groups: list[dict[str, Any]], scale: float, touch: float, diag: float, warnings: list[str], log) -> dict[str, Any]:
-    """Fragment per group and find the tie pairs between groups. Returns {groups: [{name, volumes}], ties}."""
+def apply_groups(groups: list[dict[str, Any]], scale: float, touch: float, diag: float, warnings: list[str], log,
+                 fragment_ungrouped: bool = True) -> dict[str, Any]:
+    """Fragment per group and find the tie pairs between groups. Returns {groups: [{name, volumes}], ties}.
+
+    fragment_ungrouped=False (large-assembly mode): the bodies in no group keep their own faces (each is meshed on its
+    own) instead of being fragmented together; ties are still found."""
     parts = partition(groups, scale, warnings)
-    fragment_parts(parts, warnings)
+    fragment_parts([p for p in parts if fragment_ungrouped or p["name"] != UNGROUPED], warnings)
     ties = find_ties(parts, touch, diag)
     log(f"Shared topology in {len(parts)} group(s); {len(ties)} tied interface(s) between groups")
     return {"groups": parts, "ties": ties}

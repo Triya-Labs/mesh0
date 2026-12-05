@@ -6,7 +6,9 @@ import math
 import os
 import re
 import tempfile
-from typing import Any
+import time
+from contextlib import contextmanager
+from typing import Any, Callable, Iterator
 
 import gmsh
 
@@ -90,18 +92,81 @@ def unit_warnings(ext: str, declared: str | None, healing: HealingSettings) -> l
             + ". Use source unit auto unless the file's declared unit is wrong."]
 
 
+# Large-assembly mode (decision D1 of the pilot hardening plan): switched on after importShapes above these counts.
+LARGE_ASSEMBLY_BODIES = 250
+LARGE_ASSEMBLY_FACES = 10_000
+# wall-clock budget of the interface checks in large-assembly mode (on top of MAX_INTERFERENCE_PAIRS)
+INTERFACE_BUDGET_S = 60.0
+
+
+def large_assembly_mode(healing: HealingSettings, bodies: int, faces: int) -> bool:
+    """Whether the import runs in large-assembly mode: healing.large_assembly "on" / "off", or "auto" above
+    LARGE_ASSEMBLY_BODIES bodies or LARGE_ASSEMBLY_FACES faces."""
+    mode = getattr(healing, "large_assembly", "auto")
+    if mode in ("on", "off"):
+        return mode == "on"
+    return bodies > LARGE_ASSEMBLY_BODIES or faces > LARGE_ASSEMBLY_FACES
+
+
+class Stages:
+    """Wall time of each import stage: `with stages("heal", "Healing"):` logs the label and the elapsed seconds and adds
+    them to stages.seconds[name] (a stage entered twice accumulates). on_start(name, label) is called on entry, so a
+    worker can report progress before a long stage."""
+
+    def __init__(self, log=ipc.log, on_start: Callable[[str, str], None] | None = None):
+        self.seconds: dict[str, float] = {}
+        self.log = log
+        self.on_start = on_start
+
+    @contextmanager
+    def __call__(self, name: str, label: str) -> Iterator[None]:
+        if self.on_start is not None:
+            self.on_start(name, label)
+        t0 = time.monotonic()
+        try:
+            yield
+        finally:
+            dt = time.monotonic() - t0
+            self.seconds[name] = round(self.seconds.get(name, 0.0) + dt, 3)
+            self.log(f"Stage {name}: {label} took {dt:.1f} s")
+
+
+def large_assembly_warning(bodies: int, faces: int, healing: HealingSettings) -> str:
+    """Warning naming what large-assembly mode changed (the parts the user turned back on are left out)."""
+    what = []
+    if healing.enabled and not healing.large_assembly_small_feature_fixes:
+        what.append("healing skipped the small-feature fixes (degenerated edges, small edges, small faces)")
+    if not healing.large_assembly_full_interfaces:
+        what.append(f"interface detection ran under a {INTERFACE_BUDGET_S:g} s budget")
+    if healing.conformal_assembly and not healing.large_assembly_conformal:
+        what.append("bodies were not fragmented into one conformal assembly: each body is meshed on its own and "
+                    "touching bodies are listed as contacts. Put bodies that must share nodes in a share-topology "
+                    "group")
+    head = f"Large assembly ({bodies:,} bodies, {faces:,} faces): imported in large-assembly mode"
+    if not what:
+        return head + " (every part of it turned off in Healing & units)."
+    return head + ". " + "; ".join(what) + ". Each can be turned back on in Healing & units."
+
+
 def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_interfaces: bool = False,
-                  operations: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+                  operations: list[dict[str, Any]] | None = None,
+                  stages: Stages | None = None) -> dict[str, Any]:
     """Import CAD or mesh geometry into the current gmsh model. Returns import notes;
     notes["operations"] holds one status per replayed geometry operation (see operations.py).
 
     detect_interfaces: check body pairs for overlaps, contacts and gaps before the assembly is fragmented
-    (notes["interference"]). The checks leave the model and its entity tags exactly as without them."""
+    (notes["interference"]). The checks leave the model and its entity tags exactly as without them.
+
+    stages: records the wall time of each stage (notes["stage_seconds"] is its dict either way).
+    notes["large_assembly"]: whether large-assembly mode was on (see large_assembly_mode)."""
+    st = stages or Stages(log)
     ext = detect_format(path)
-    notes: dict[str, Any] = {"format": ext, "warnings": [], "source_kind": "cad" if ext in CAD_FORMATS else "mesh", "operations": []}
+    notes: dict[str, Any] = {"format": ext, "warnings": [], "source_kind": "cad" if ext in CAD_FORMATS else "mesh", "operations": [],
+                             "stage_seconds": st.seconds, "large_assembly": False}
     operations = [o for o in (operations or [])]
     apply_healing_options(healing)
-    declared = detect_step_units(path) if ext in (".step", ".stp") else None
+    with st("units", "Reading the declared unit"):
+        declared = detect_step_units(path) if ext in (".step", ".stp") else None
     scale, source_unit = resolve_scale(ext, declared, healing)
     notes.update(declared_units=declared, source_unit=source_unit, units=healing.target_unit, scale=scale)
     notes["warnings"].extend(unit_warnings(ext, declared, healing))
@@ -122,25 +187,74 @@ def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_inter
                                          f"were read as {healing.source_unit}, the source unit you set.")
         else:
             fixed = None
-        _import_cad(path, ext, fixed)
+        with st("import", "Reading the CAD file (importShapes)"):
+            _import_cad(path, ext, fixed, sync=False)
+        # counts from the OpenCASCADE model: the gmsh model is not synchronized yet
+        nvol = len(gmsh.model.occ.getEntities(3))
+        nfaces = len(gmsh.model.occ.getEntities(2))
+        large = large_assembly_mode(healing, nvol, nfaces)
+        notes["large_assembly"] = large
+        if large:
+            w = large_assembly_warning(nvol, nfaces, healing)
+            log(w)
+            notes["warnings"].append(w)
+        # Large assemblies are healed before the first synchronize: synchronizing after a heal rebinds every entity
+        # (65 s on 1,607 bodies) while the first synchronize after it binds them once (5 s).
+        light = large and healing.enabled and not healing.large_assembly_small_feature_fixes
+        if not light:
+            with st("synchronize", "Binding the imported shapes"):
+                gmsh.model.occ.synchronize()
         if abs(scale - 1.0) > 1e-12:
             log(f"Scaled geometry by {scale:g} ({source_unit} -> {healing.target_unit})")
-        nvol = len(gmsh.model.getEntities(3))
-        if healing.enabled:
+        if healing.enabled and light:
+            # one whole-model ShapeFix pass without the three small-feature fixes: they cost 174 s on 1,607 bodies, and
+            # they are what removes the pole edges, so no pole check or keep path (re-import + per-body heal) is needed
+            surface_only = nvol == 0 and nfaces > 0
+            base = healing.tolerance if healing.tolerance > 0 else 1e-8
+            keep: list[int] = []
+            lite = healing.model_copy(update={"fix_degenerated": False, "fix_small_edges": False, "fix_small_faces": False})
+            with st("heal", "Healing (large assembly: no small-feature fixes)"):
+                _heal(lite, base, surface_only)
+            if surface_only and healing.sew_faces and healing.make_solids and not gmsh.model.getEntities(3):
+                def restore_lite() -> None:
+                    gmsh.clear()
+                    _import_cad(path, ext, fixed)
+                    _heal(lite, base, surface_only)
+
+                with st("sew", "Sewing surfaces"):
+                    _sew_surfaces(base, healing.target_unit, notes, restore_lite, log)
+            elif surface_only and gmsh.model.getEntities(3):
+                notes["warnings"].append(f"Surfaces were sewn into solid bodies during healing (sewing tolerance "
+                                         f"{base:g} {healing.target_unit}).")
+                notes["sew_tolerance"] = base
+        elif healing.enabled:
             # ShapeFix pass. Sewing + solid creation only when the file carries no solids
             # (IGES, surface-only STEP): on solid models it would merge touching bodies.
             surface_only = nvol == 0 and len(gmsh.model.getEntities(2)) > 0
             base = healing.tolerance if healing.tolerance > 0 else 1e-8
             top = 3 if nvol else 2
-            poles = degenerate_curves(top)
-            _heal(healing, base, surface_only)
-            keep = lost_poles(top, poles)
+            with st("pole_scan", "Finding degenerated (pole) edges"):
+                poles = degenerate_curves(top)
+            with st("heal", "Healing"):
+                _heal(healing, base, surface_only)
+            with st("pole_scan", "Finding degenerated (pole) edges"):
+                keep = lost_poles(top, poles)
+            if keep and large:
+                # large assembly with the small-feature fixes turned back on: never the keep path (a re-import plus a
+                # heal per body, 1.9 s each); name the bodies instead
+                what = ("body" if top == 3 else "face") if len(keep) == 1 else ("bodies" if top == 3 else "faces")
+                notes["warnings"].append(
+                    f"Healing removed the degenerated (pole) edges of periodic faces in {what} "
+                    f"{', '.join(str(t) for t in keep)}; they may not mesh. Turn the small-feature fixes off for this "
+                    "large assembly if they fail.")
+                keep = []
             if keep:
                 # ShapeFix removed the degenerated (pole) edges of a periodic face (a sphere): gmsh cannot mesh that
                 # face any more (F-4). Import again and leave those bodies unhealed.
-                gmsh.clear()
-                _import_cad(path, ext, fixed)
-                _heal(healing, base, surface_only, keep=keep)
+                with st("heal_keep", "Re-importing to keep the pole edges"):
+                    gmsh.clear()
+                    _import_cad(path, ext, fixed)
+                    _heal(healing, base, surface_only, keep=keep)
                 what = ("body" if top == 3 else "face") if len(keep) == 1 else ("bodies" if top == 3 else "faces")
                 shown = ", ".join(str(t) for t in keep)
                 log(f"Healing would remove the degenerated (pole) edges of periodic faces in {what} {shown}; "
@@ -154,28 +268,38 @@ def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_inter
                     _import_cad(path, ext, fixed)
                     _heal(healing, base, surface_only, keep=keep)
 
-                _sew_surfaces(base, healing.target_unit, notes, restore, log)
+                with st("sew", "Sewing surfaces"):
+                    _sew_surfaces(base, healing.target_unit, notes, restore, log)
             elif surface_only and gmsh.model.getEntities(3):
                 notes["warnings"].append(f"Surfaces were sewn into solid bodies during healing (sewing tolerance "
                                          f"{base:g} {healing.target_unit}).")
                 notes["sew_tolerance"] = base
         if detect_interfaces and len(gmsh.model.getEntities(3)) > 1:
             # before removeAllDuplicates / fragment: both merge interfering bodies, which hides the overlap
-            notes["interference"] = detect_interference([t for _, t in gmsh.model.getEntities(3)], healing, notes["warnings"])
+            budget = INTERFACE_BUDGET_S if large and not healing.large_assembly_full_interfaces else None
+            with st("interfaces", "Checking body pairs for overlaps, contacts and gaps"):
+                notes["interference"] = detect_interference([t for _, t in gmsh.model.getEntities(3)], healing,
+                                                            notes["warnings"], budget=budget)
+            if budget is not None:
+                notes["interface_budget"] = budget
         from .groups import active_groups, apply_groups
 
         groups = active_groups(healing) if nvol > 0 else []
-        if healing.remove_duplicates and healing.enabled and healing.conformal_assembly and not groups:
+        # large assemblies are not fragmented as a whole (> 48 min and 3.5 GB on 1,607 bodies); groups still are
+        conformal = healing.conformal_assembly and (not large or healing.large_assembly_conformal)
+        if healing.remove_duplicates and healing.enabled and conformal and not groups:
             # removeAllDuplicates fragments everything: it would share faces across groups (each group's own fragment
             # removes the duplicates within it), share faces with conformal assembly off (F-14) and change the
             # topology with healing off (F-15)
-            gmsh.model.occ.removeAllDuplicates()
-            gmsh.model.occ.synchronize()
+            with st("duplicates", "Removing duplicate entities"):
+                gmsh.model.occ.removeAllDuplicates()
+                gmsh.model.occ.synchronize()
         if operations:
             # before the conformal fragment, which then makes the new interfaces shared with touching bodies
             from .operations import apply_operations
 
-            notes["operations"] = apply_operations(operations, log, scale)
+            with st("operations", "Replaying geometry operations"):
+                notes["operations"] = apply_operations(operations, log, scale)
         vols = gmsh.model.getEntities(3)
         if len(vols) == 0:
             faces = gmsh.model.getEntities(2)
@@ -187,22 +311,26 @@ def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_inter
         if groups and len(vols) > 1:
             # share topology per group: fragment within each group, tie touching bodies of different groups
             _, diag = model_bbox()
-            res = apply_groups(groups, scale, max(healing.tolerance, 1e-7 * diag), diag, notes["warnings"], log)
+            with st("groups", "Sharing topology per body group"):
+                res = apply_groups(groups, scale, max(healing.tolerance, 1e-7 * diag), diag, notes["warnings"], log,
+                                   fragment_ungrouped=conformal)
             notes["fragmented"] = True
             notes["groups"] = res["groups"]
             notes["ties"] = res["ties"]
-        elif healing.conformal_assembly and len(vols) > 1:
+        elif conformal and len(vols) > 1:
             # Fragment all bodies against each other so touching bodies share faces -> conformal mesh
             try:
-                gmsh.model.occ.fragment(vols[:1], vols[1:])
-                gmsh.model.occ.synchronize()
+                with st("fragment", "Fragmenting the assembly (conformal)"):
+                    gmsh.model.occ.fragment(vols[:1], vols[1:])
+                    gmsh.model.occ.synchronize()
                 notes["fragmented"] = True
             except Exception as e:  # pragma: no cover - depends on geometry
                 notes["warnings"].append(f"Could not make assembly conformal: {e}")
         if nvol != len(gmsh.model.getEntities(3)):
             log(f"Healing changed body count {nvol} -> {len(gmsh.model.getEntities(3))}")
         # drop free lower-dimensional entities that are not part of any body (stray points / curves)
-        _remove_stray_entities()
+        with st("cleanup", "Removing stray entities"):
+            _remove_stray_entities()
     else:
         gmsh.merge(path)
         if abs(scale - 1.0) > 1e-12:
@@ -299,9 +427,9 @@ def sew_ladder(base: float, diag: float) -> list[float]:
     return out
 
 
-def _import_cad(path: str, ext: str, fixed: bytes | None) -> None:
+def _import_cad(path: str, ext: str, fixed: bytes | None, sync: bool = True) -> None:
     """importShapes, from a rewritten copy when the IGES units had to be fixed (see iges_units). Raises when nothing
-    was transferred."""
+    was transferred. sync=False leaves the gmsh model unsynchronized (the caller synchronizes)."""
     import_path = path
     if fixed is not None:
         fd, import_path = tempfile.mkstemp(suffix=ext)
@@ -312,9 +440,10 @@ def _import_cad(path: str, ext: str, fixed: bytes | None) -> None:
     finally:
         if import_path != path:
             os.unlink(import_path)
-    gmsh.model.occ.synchronize()
-    if not any(gmsh.model.getEntities(d) for d in range(4)):
+    if not any(gmsh.model.occ.getEntities(d) for d in range(4)):
         raise ValueError(NO_GEOMETRY)
+    if sync:
+        gmsh.model.occ.synchronize()
 
 
 def _heal(healing: HealingSettings, tolerance: float, surface_only: bool, keep: list[int] | None = None) -> None:
@@ -425,26 +554,40 @@ def _bbox_gap(a: list[float], b: list[float]) -> float:
     return max(max(a[k] - b[k + 3], b[k] - a[k + 3]) for k in range(3))
 
 
-def detect_interference(vol_tags: list[int], healing: HealingSettings, warnings: list[str]) -> dict[str, Any]:
+def detect_interference(vol_tags: list[int], healing: HealingSettings, warnings: list[str],
+                        budget: float | None = None) -> dict[str, Any]:
     """Classify body pairs before they are merged: overlap (interfering volumes), contact (touching) or gap (closer
     than healing.gap_tolerance). Pairs are prefiltered by bounding box. Booleans are computed with their inputs kept
     and their results removed again, so the model and its entity tags stay exactly as without the checks.
 
     Removing duplicates / fragmenting renumbers bodies and splits overlapping ones, so every body is described by
     fingerprints (volume + centre of mass) of the pieces it will become: itself, or itself minus the bodies it
-    overlaps, plus the overlap regions. build_interfaces matches them against the final bodies."""
+    overlaps, plus the overlap regions. build_interfaces matches them against the final bodies.
+
+    budget (seconds, large-assembly mode): the cheapest pairs (fewest faces) are checked first and the checks stop when
+    the budget is spent; one warning says how many of the candidate pairs were checked."""
     _, diag = model_bbox()
     touch = max(healing.tolerance, 1e-7 * diag)
     reach = max(healing.gap_tolerance, 0.0) + touch
     boxes = {t: list(gmsh.model.getBoundingBox(3, t)) for t in vol_tags}
     volumes = {t: _occ_mass(3, t) for t in vol_tags}
     candidates = [(a, b) for i, a in enumerate(vol_tags) for b in vol_tags[i + 1:] if _bbox_gap(boxes[a], boxes[b]) <= reach]
-    if len(candidates) > MAX_INTERFERENCE_PAIRS:
+    total = len(candidates)
+    if budget is not None:
+        nfaces = {t: len(gmsh.model.getBoundary([(3, t)], combined=False, oriented=False, recursive=False))
+                  for t in {t for p in candidates for t in p}}
+        candidates.sort(key=lambda p: (nfaces[p[0]] + nfaces[p[1]], p))
+    elif len(candidates) > MAX_INTERFERENCE_PAIRS:
         warnings.append(f"Interface detection checked the first {MAX_INTERFERENCE_PAIRS} of {len(candidates)} candidate body pairs.")
-        candidates = candidates[:MAX_INTERFERENCE_PAIRS]
+    candidates = candidates[:MAX_INTERFERENCE_PAIRS]
+    deadline = time.monotonic() + budget if budget is not None else math.inf
+    checked = 0
     pairs: list[dict[str, Any]] = []
     partners: dict[int, list[int]] = {}
     for a, b in candidates:
+        if time.monotonic() > deadline:
+            break
+        checked += 1
         overlap, region = 0.0, []
         if _bbox_gap(boxes[a], boxes[b]) < -touch:
             out = _boolean("intersect", a, [b])
@@ -463,6 +606,10 @@ def detect_interference(vol_tags: list[int], healing: HealingSettings, warnings:
             pairs.append({"kind": "contact", "a": a, "b": b})
         elif dist <= healing.gap_tolerance:
             pairs.append({"kind": "gap", "a": a, "b": b, "distance": dist, "point_a": [x1, y1, z1], "point_b": [x2, y2, z2]})
+    if budget is not None and checked < total:
+        warnings.append(f"Interface detection checked {checked} of {total} candidate body pairs (large-assembly mode: "
+                        f"{budget:g} s budget, pairs with the fewest faces first). Overlaps, contacts and gaps of the "
+                        "other pairs are not listed; turn on full interface detection in Healing & units to check them all.")
     bodies = {}
     for t in sorted({p[k] for p in pairs for k in ("a", "b")}):
         full = [volumes[t], *_occ_center(t)]
