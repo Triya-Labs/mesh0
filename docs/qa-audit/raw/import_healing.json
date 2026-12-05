@@ -1,8 +1,8 @@
 {
   "lane": "import_healing",
-  "commit": "3dc13d5905e67cb6aa79af1f89a0443430477206",
-  "started": "2026-12-04T09:32:59.105Z",
-  "finished": "2026-12-04T09:33:53.116Z",
+  "commit": "f019461e2b8f4baeec9303d9ce6b111c194b8ab6",
+  "started": "2026-12-04T17:58:45.564Z",
+  "finished": "2026-12-04T17:59:03.211Z",
   "env": {
     "gmsh_py": "4.15.2",
     "gmsh_wasm": "5.0.0 (WebAssembly)",
@@ -79,7 +79,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.5220675199999987,
+        "seconds": 0.5218203109999995,
         "volume": 249999.99999999997
       },
       "evidence": [],
@@ -151,7 +151,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.5236520299999993,
+        "seconds": 0.5206595100000013,
         "volume": 249999.99999999997
       },
       "evidence": [],
@@ -218,7 +218,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.7841204969999999
+        "seconds": 0.5246725850000002
       },
       "evidence": [],
       "notes": "conformal on (default): the contact face is one shared face"
@@ -346,7 +346,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.5347687670000014
+        "seconds": 0.7887425750000002
       },
       "evidence": [],
       "notes": "deck *TIE and solver load transfer are lane 2C"
@@ -462,7 +462,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.5289848610000009
+        "seconds": 0.7798943769999988
       },
       "evidence": [],
       "notes": ""
@@ -491,7 +491,7 @@
       "actual": null,
       "metrics": {},
       "evidence": [],
-      "notes": "no BRepCheck validity report; known gap (brief): the OCCT/XDE stage waits on the server-vs-browser system-of-record decision"
+      "notes": "no BRepCheck validity report; known gap: BRepCheck needs OCP (about 500 MB) beside gmsh; deferred to Milestone 4 (PR-24b, MILESTONE_3_PLAN.md section 4)"
     },
     {
       "id": "import_healing/healing.visible/B03/healing_off/pwa",
@@ -606,7 +606,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.1202342070000004
+        "seconds": 1.1349263849999998
       },
       "evidence": [],
       "notes": ""
@@ -724,7 +724,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.4316211129999992
+        "seconds": 1.4102700239999995
       },
       "evidence": [],
       "notes": ""
@@ -842,7 +842,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.1471542680000002
+        "seconds": 1.4481434529999997
       },
       "evidence": [],
       "notes": ""
@@ -906,7 +906,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 1.2956832159999998
+        "seconds": 1.0360224319999998
       },
       "evidence": [],
       "notes": ""
@@ -1024,7 +1024,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.4045240159999994
+        "seconds": 1.154835873
       },
       "evidence": [],
       "notes": "a 1e-3 mm healing tolerance is below every feature of the part (smallest 0.02 mm), so nothing may change"
@@ -1140,7 +1140,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.8904833330000002
+        "seconds": 0.6560644319999992
       },
       "evidence": [],
       "notes": ""
@@ -1256,7 +1256,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.9000252739999997
+        "seconds": 0.6392216110000009
       },
       "evidence": [],
       "notes": ""
@@ -1372,7 +1372,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.8883265950000004
+        "seconds": 0.6601832940000004
       },
       "evidence": [],
       "notes": ""
@@ -1436,7 +1436,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 0.531577668
+        "seconds": 0.5293023479999992
       },
       "evidence": [],
       "notes": ""
@@ -1552,7 +1552,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.9284990660000003
+        "seconds": 0.8997300990000003
       },
       "evidence": [],
       "notes": "a 1e-3 mm healing tolerance is below every feature of the part (smallest 0.02 mm), so nothing may change"
@@ -1620,7 +1620,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 0.530151093
+        "seconds": 0.5346947769999997
       },
       "evidence": [],
       "notes": ""
@@ -1830,12 +1830,12 @@
             9.999999999999169
           ],
           "bbox": [
-            -0.000009728013486884856,
+            -1e-7,
             -0.000009728013992480422,
-            -0.000009728013486884856,
-            200.00000972801348,
-            20.000009728022576,
-            20.000009728013488
+            -1e-7,
+            200.0000001,
+            20.000009727653087,
+            20.0000001
           ],
           "inertia": [
             [
@@ -1862,7 +1862,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.670453473
+        "seconds": 1.2214007990000004
       },
       "evidence": [],
       "notes": "corpus: OpenCASCADE sews it into the solid at tolerance 1e-4 mm; at 1e-6 mm or tighter (the mesher's default healing tolerance is 1e-8) no solid forms"
@@ -1918,7 +1918,7 @@
         "small_features": []
       },
       "metrics": {
-        "seconds": 0.5272724749999997
+        "seconds": 0.5264942349999999
       },
       "evidence": [],
       "notes": "healing off: the five faces as written (unshared edges and vertices)"
@@ -1978,7 +1978,7 @@
         "small_features": []
       },
       "metrics": {
-        "seconds": 0.5226559030000003
+        "seconds": 0.5230039579999998
       },
       "evidence": [],
       "notes": "tolerance 1e-5 ≥ the 0.000001 mm corner offset: fully sewn open box (4 free edges)"
@@ -2042,7 +2042,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.549948291
+        "seconds": 0.543108017
       },
       "evidence": [],
       "notes": "the mesher heals at 1e-8 mm, below the 1e-6 mm offset: the lifted corner may stay unsewn (an extra edge and vertex)"
@@ -2161,8 +2161,8 @@
         "oracle_failures": []
       },
       "metrics": {
-        "seconds": 0.6498467970000001,
-        "import_s": 0.5180954220000004
+        "seconds": 0.6271808849999998,
+        "import_s": 0.5160066689999999
       },
       "evidence": [],
       "notes": ""
@@ -2281,8 +2281,8 @@
         "oracle_failures": []
       },
       "metrics": {
-        "seconds": 0.6285469469999989,
-        "import_s": 0.5162997480000012
+        "seconds": 0.6089941099999996,
+        "import_s": 0.5144056579999997
       },
       "evidence": [],
       "notes": ""
@@ -2348,7 +2348,7 @@
         "after": "A01 after: succeeded"
       },
       "metrics": {
-        "seconds": 0.7891256489999996
+        "seconds": 1.0501416009999993
       },
       "evidence": [],
       "notes": ""
@@ -2414,7 +2414,7 @@
         "after": "A01 after: succeeded"
       },
       "metrics": {
-        "seconds": 1.3022897080000002
+        "seconds": 1.047066193999999
       },
       "evidence": [],
       "notes": ""
@@ -2480,7 +2480,7 @@
         "after": "A01 after: succeeded"
       },
       "metrics": {
-        "seconds": 1.0520021880000003
+        "seconds": 0.7880145489999996
       },
       "evidence": [],
       "notes": ""
@@ -2546,7 +2546,7 @@
         "after": "A01 after: succeeded"
       },
       "metrics": {
-        "seconds": 1.6641415150000012
+        "seconds": 1.3135533699999997
       },
       "evidence": [],
       "notes": ""
@@ -2665,8 +2665,8 @@
         "oracle_failures": []
       },
       "metrics": {
-        "seconds": 0.6372478780000019,
-        "import_s": 0.518551743
+        "seconds": 0.6461811789999993,
+        "import_s": 0.521127120000001
       },
       "evidence": [],
       "notes": "corpus note: 7 trimmed faces, no solid; OpenCASCADE sews it into the solid at tolerance 1e-4 mm; at 1e-6 mm or tighter (the mesher's default healing tolerance is 1e-8) no solid forms"
@@ -2698,6 +2698,53 @@
       "notes": "NS_ named-selection tags in STEP are not read; known gap (brief): the OCCT/XDE stage waits on the server-vs-browser system-of-record decision"
     },
     {
+      "id": "import_healing/import.ns_tags/D06/server",
+      "feature": "import.ns_tags",
+      "geometry": "D06",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"cad names D06 server\"",
+      "status": "pass",
+      "expected": [
+        {
+          "name": "fixed_support",
+          "entities": [
+            {
+              "dim": 3,
+              "tag": 3
+            }
+          ]
+        }
+      ],
+      "actual": {
+        "named_selections": [
+          {
+            "name": "fixed_support",
+            "entities": [
+              {
+                "dim": 3,
+                "tag": 3
+              }
+            ],
+            "fingerprinted": true
+          }
+        ],
+        "cad_named_selections": [
+          {
+            "name": "fixed_support",
+            "dim": 3,
+            "tags": [
+              3
+            ]
+          }
+        ]
+      },
+      "metrics": {
+        "seconds": 0.003971152000000075
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
       "id": "import_healing/import.step_names/D01/pwa",
       "feature": "import.step_names",
       "geometry": "D01",
@@ -2722,6 +2769,50 @@
       "metrics": {},
       "evidence": [],
       "notes": "STEP body names are not read; known gap (brief): the OCCT/XDE stage waits on the server-vs-browser system-of-record decision"
+    },
+    {
+      "id": "import_healing/import.step_names/D06/server",
+      "feature": "import.step_names",
+      "geometry": "D06",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"cad names D06 server\"",
+      "status": "pass",
+      "expected": {
+        "bracket": "Bracket",
+        "pin": "Pin",
+        "support": "NS_fixed_support"
+      },
+      "actual": {
+        "bracket": "Bracket",
+        "pin": "Pin",
+        "support": "NS_fixed_support",
+        "report": {
+          "bodies": 3,
+          "faces": 16,
+          "edges": 30,
+          "vertices": 20,
+          "volumes": [
+            22869.02664,
+            2356.19449,
+            4000
+          ],
+          "area": 10250.353876128824,
+          "source_units": "mm",
+          "scale_applied": 1,
+          "units": "mm",
+          "warnings": [],
+          "small_features": 0,
+          "interfaces": [],
+          "gaps": [],
+          "operations": []
+        }
+      },
+      "metrics": {
+        "seconds": 0.7922749340000009,
+        "import_s": 0.7689525900000008
+      },
+      "evidence": [],
+      "notes": ""
     },
     {
       "id": "import_healing/import.step/A01/pwa",
@@ -2803,8 +2894,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.550193811,
-        "import_s": 0.524840647
+        "seconds": 0.549791221,
+        "import_s": 0.526425442
       },
       "evidence": [],
       "notes": ""
@@ -2889,8 +2980,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.532187864,
-        "import_s": 0.5193044220000002
+        "seconds": 0.5262565029999996,
+        "import_s": 0.5144587219999999
       },
       "evidence": [],
       "notes": ""
@@ -2979,8 +3070,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5311101050000007,
-        "import_s": 0.5199421869999996
+        "seconds": 0.5309445110000006,
+        "import_s": 0.5179330770000006
       },
       "evidence": [],
       "notes": ""
@@ -3065,8 +3156,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7817749940000003,
-        "import_s": 0.7693386210000008
+        "seconds": 0.7834470220000003,
+        "import_s": 0.7714683210000003
       },
       "evidence": [],
       "notes": ""
@@ -3151,8 +3242,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.0360427310000004,
-        "import_s": 1.0224479190000002
+        "seconds": 1.0363243860000002,
+        "import_s": 1.023174239000001
       },
       "evidence": [],
       "notes": ""
@@ -3237,8 +3328,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5271357829999997,
-        "import_s": 0.5152887729999993
+        "seconds": 0.5265077809999993,
+        "import_s": 0.5157972119999995
       },
       "evidence": [],
       "notes": ""
@@ -3323,8 +3414,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.529115613,
-        "import_s": 0.5164690609999998
+        "seconds": 0.5298043349999989,
+        "import_s": 0.5163839399999998
       },
       "evidence": [],
       "notes": ""
@@ -3409,8 +3500,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.529592541,
-        "import_s": 0.5162783119999985
+        "seconds": 0.5300840550000012,
+        "import_s": 0.5180923540000003
       },
       "evidence": [],
       "notes": ""
@@ -3495,8 +3586,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.0392045600000002,
-        "import_s": 1.0226213819999994
+        "seconds": 1.0364351700000007,
+        "import_s": 1.0211857289999988
       },
       "evidence": [],
       "notes": ""
@@ -3581,8 +3672,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5328934819999995,
-        "import_s": 0.5195810140000012
+        "seconds": 0.5310828710000005,
+        "import_s": 0.5143238379999985
       },
       "evidence": [],
       "notes": ""
@@ -3667,8 +3758,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.2999030359999997,
-        "import_s": 1.280851627
+        "seconds": 1.2945976119999996,
+        "import_s": 1.2781992530000006
       },
       "evidence": [],
       "notes": ""
@@ -3771,8 +3862,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5293604589999995,
-        "import_s": 0.5172105530000008
+        "seconds": 0.5275341040000003,
+        "import_s": 0.5160731540000015
       },
       "evidence": [],
       "notes": ""
@@ -3877,8 +3968,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5321151200000004,
-        "import_s": 0.5181693820000001
+        "seconds": 0.5279977980000004,
+        "import_s": 0.516021487
       },
       "evidence": [],
       "notes": ""
@@ -3971,8 +4062,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7843931990000019,
-        "import_s": 0.7711408129999999
+        "seconds": 0.5261406139999999,
+        "import_s": 0.5148774029999986
       },
       "evidence": [],
       "notes": ""
@@ -4091,8 +4182,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7839743200000012,
-        "import_s": 0.7708757779999978
+        "seconds": 0.7835785419999993,
+        "import_s": 0.7713892850000011
       },
       "evidence": [],
       "notes": ""
@@ -4185,8 +4276,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.780061571000002,
-        "import_s": 0.7685570899999984
+        "seconds": 0.785388168999998,
+        "import_s": 0.7692613869999987
       },
       "evidence": [],
       "notes": ""
@@ -4271,8 +4362,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5247501029999985,
-        "import_s": 0.5142258780000011
+        "seconds": 0.5263894639999999,
+        "import_s": 0.5152272459999986
       },
       "evidence": [],
       "notes": ""
@@ -4357,8 +4448,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5271406000000024,
-        "import_s": 0.5163483549999983
+        "seconds": 0.5246217329999999,
+        "import_s": 0.5134744839999985
       },
       "evidence": [],
       "notes": ""
@@ -4443,8 +4534,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.525232817,
-        "import_s": 0.5140905219999986
+        "seconds": 0.5246376510000009,
+        "import_s": 0.5130117619999983
       },
       "evidence": [],
       "notes": ""
@@ -4531,8 +4622,53 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5262011899999998,
-        "import_s": 0.5148154020000002
+        "seconds": 0.5254357080000008,
+        "import_s": 0.5151026979999987
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/import.step/D06/server",
+      "feature": "import.step",
+      "geometry": "D06",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import D06 server\"",
+      "status": "pass",
+      "expected": {
+        "job": "succeeded"
+      },
+      "actual": {
+        "job": {
+          "status": "succeeded",
+          "error": null,
+          "message": "Geometry ready"
+        },
+        "topology": {
+          "bodies": 3,
+          "faces": 16,
+          "edges": 30,
+          "vertices": 20,
+          "volumes": [
+            22869.02664,
+            2356.19449,
+            4000
+          ],
+          "area": 10250.353876128824,
+          "source_units": "mm",
+          "scale_applied": 1,
+          "units": "mm",
+          "warnings": [],
+          "small_features": 0,
+          "interfaces": [],
+          "gaps": [],
+          "operations": []
+        },
+        "page_errors": []
+      },
+      "metrics": {
+        "seconds": 0.7776251649999977,
+        "import_s": 0.7663388269999996
       },
       "evidence": [],
       "notes": ""
@@ -4619,8 +4755,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7823624730000011,
-        "import_s": 0.7705011679999989
+        "seconds": 0.7807117770000004,
+        "import_s": 0.7685380160000023
       },
       "evidence": [],
       "notes": ""
@@ -4709,8 +4845,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5246085000000021,
-        "import_s": 0.5140534460000017
+        "seconds": 0.5276977220000008,
+        "import_s": 0.5164587429999993
       },
       "evidence": [],
       "notes": ""
@@ -4797,8 +4933,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5250261389999978,
-        "import_s": 0.5150756959999999
+        "seconds": 0.5255979219999972,
+        "import_s": 0.5148976690000018
       },
       "evidence": [],
       "notes": ""
@@ -4885,8 +5021,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5255676299999977,
-        "import_s": 0.5148469369999984
+        "seconds": 0.5257641410000032,
+        "import_s": 0.5153397870000008
       },
       "evidence": [],
       "notes": ""
@@ -4971,8 +5107,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5274667039999986,
-        "import_s": 0.5147535819999975
+        "seconds": 0.5287630769999996,
+        "import_s": 0.517623220999998
       },
       "evidence": [],
       "notes": ""
@@ -5063,8 +5199,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5297239369999952,
-        "import_s": 0.5180847389999981
+        "seconds": 0.5288488109999963,
+        "import_s": 0.5182575020000004
       },
       "evidence": [],
       "notes": ""
@@ -5149,8 +5285,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 25.244548934999997,
-        "import_s": 25.071447161000005
+        "seconds": 24.511746273999997,
+        "import_s": 24.348987437
       },
       "evidence": [],
       "notes": ""
@@ -5235,8 +5371,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5262715810000009,
-        "import_s": 0.5141807830000035
+        "seconds": 0.5285739489999978,
+        "import_s": 0.5178087680000026
       },
       "evidence": [],
       "notes": ""
@@ -5343,8 +5479,8 @@
         "oracle": []
       },
       "metrics": {
-        "seconds": 2.1827296279999975,
-        "import_s": 2.0551265749999983
+        "seconds": 1.6632525569999999,
+        "import_s": 1.5458667480000003
       },
       "evidence": [],
       "notes": ""
@@ -5427,8 +5563,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 2.1442833279999993,
-        "import_s": 2.1302315249999992
+        "seconds": 1.8091138300000003,
+        "import_s": 1.795743431000001
       },
       "evidence": [],
       "notes": ""
@@ -5517,8 +5653,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.5524730009999985,
-        "import_s": 1.5395373230000005
+        "seconds": 1.5562157200000002,
+        "import_s": 1.5388965370000005
       },
       "evidence": [],
       "notes": ""
@@ -5642,7 +5778,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00010399400000005698,
+        "seconds": 0.00011275999999998021,
         "faces": 6,
         "bodies": 1
       },
@@ -5768,7 +5904,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00005139799999960815,
+        "seconds": 0.000036611000000448256,
         "faces": 3,
         "bodies": 1
       },
@@ -5894,7 +6030,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00004137399999945046,
+        "seconds": 0.00004983799999990879,
         "faces": 1,
         "bodies": 1
       },
@@ -6020,7 +6156,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000055634000000281957,
+        "seconds": 0.00003726999999980762,
         "faces": 4,
         "bodies": 1
       },
@@ -6146,7 +6282,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00004841699999997218,
+        "seconds": 0.00007545299999947019,
         "faces": 1,
         "bodies": 1
       },
@@ -6272,7 +6408,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000040516000000934585,
+        "seconds": 0.00003572799999892595,
         "faces": 6,
         "bodies": 1
       },
@@ -6398,7 +6534,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003348499999992782,
+        "seconds": 0.00003000400000018999,
         "faces": 11,
         "bodies": 1
       },
@@ -6524,7 +6660,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003391300000112096,
+        "seconds": 0.00002871700000105193,
         "faces": 11,
         "bodies": 1
       },
@@ -6650,7 +6786,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000041146999999909894,
+        "seconds": 0.000028546999999889523,
         "faces": 10,
         "bodies": 1
       },
@@ -6776,7 +6912,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.0000359969999990426,
+        "seconds": 0.000028906999999890105,
         "faces": 13,
         "bodies": 1
       },
@@ -6902,7 +7038,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003678600000057486,
+        "seconds": 0.00003252199999951699,
         "faces": 31,
         "bodies": 1
       },
@@ -7028,7 +7164,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00004192200000034063,
+        "seconds": 0.00003559799999857205,
         "faces": 11,
         "bodies": 2
       },
@@ -7154,7 +7290,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000028415000000677536,
+        "seconds": 0.000032193999999435616,
         "faces": 16,
         "bodies": 3
       },
@@ -7280,7 +7416,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00004348799999934272,
+        "seconds": 0.00003654499999902327,
         "faces": 18,
         "bodies": 3
       },
@@ -7406,7 +7542,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003246699999726843,
+        "seconds": 0.00003058299999975134,
         "faces": 18,
         "bodies": 3
       },
@@ -7532,7 +7668,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000032407999999122696,
+        "seconds": 0.000030529999999998835,
         "faces": 16,
         "bodies": 3
       },
@@ -7658,7 +7794,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00007245400000101654,
+        "seconds": 0.000037818000000697795,
         "faces": 7,
         "bodies": 1
       },
@@ -7784,7 +7920,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000045849999998608836,
+        "seconds": 0.00007450199999948381,
         "faces": 6,
         "bodies": 1
       },
@@ -7910,9 +8046,72 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003670299999794224,
+        "seconds": 0.00003175300000293646,
         "faces": 6,
         "bodies": 1
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/inertia/D06/server",
+      "feature": "inertia",
+      "geometry": "D06",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import D06 server\"",
+      "status": "pass",
+      "expected": {
+        "centroid": [
+          44.9805444581,
+          20,
+          5.46404935105
+        ],
+        "inertia": [
+          [
+            4367829.96812,
+            -3.72529029846e-9,
+            -174931.926554
+          ],
+          [
+            -3.72529029846e-9,
+            32899688.1514,
+            0
+          ],
+          [
+            -174931.926554,
+            0,
+            36007619.7607
+          ]
+        ]
+      },
+      "actual": {
+        "centroid": [
+          44.9805444581152,
+          20,
+          5.464049351049329
+        ],
+        "inertia": [
+          [
+            4367829.968124929,
+            -1.682787137599689e-9,
+            -174931.9265543979
+          ],
+          [
+            -1.682787137599689e-9,
+            32899688.151394293,
+            -3.7702665784445344e-11
+          ],
+          [
+            -174931.9265543979,
+            -3.7702665784445344e-11,
+            36007619.76066819
+          ]
+        ]
+      },
+      "metrics": {
+        "seconds": 0.00002985400000034133,
+        "faces": 16,
+        "bodies": 3
       },
       "evidence": [],
       "notes": ""
@@ -8036,7 +8235,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003996900000129244,
+        "seconds": 0.000041463999998086364,
         "faces": 16,
         "bodies": 2
       },
@@ -8162,7 +8361,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003358300000036252,
+        "seconds": 0.000027685000000928995,
         "faces": 15,
         "bodies": 3
       },
@@ -8288,7 +8487,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000031106999998883115,
+        "seconds": 0.000027126000000862406,
         "faces": 14,
         "bodies": 2
       },
@@ -8414,7 +8613,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000026911000000836794,
+        "seconds": 0.00003543599999829894,
         "faces": 12,
         "bodies": 2
       },
@@ -8540,7 +8739,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000026626999999280087,
+        "seconds": 0.00003811500000301749,
         "faces": 12,
         "bodies": 2
       },
@@ -8666,7 +8865,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00002932899999723304,
+        "seconds": 0.000025852999999187886,
         "faces": 106,
         "bodies": 1
       },
@@ -8792,7 +8991,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000034778000001097095,
+        "seconds": 0.000027518999995663762,
         "faces": 6,
         "bodies": 1
       },
@@ -8936,7 +9135,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.0006208110000006854
+        "seconds": 0.0005799210000004678
       },
       "evidence": [],
       "notes": ""
@@ -9088,7 +9287,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.00007775100000071688
+        "seconds": 0.00008720100000027741
       },
       "evidence": [],
       "notes": ""
@@ -9124,7 +9323,7 @@
       },
       "actual": [],
       "metrics": {
-        "seconds": 0.9192365070000015
+        "seconds": 0.6199225130000013
       },
       "evidence": [],
       "notes": ""
@@ -9172,7 +9371,7 @@
         0.5
       ],
       "metrics": {
-        "seconds": 0.6821614750000008
+        "seconds": 0.8783760369999982
       },
       "evidence": [],
       "notes": ""
@@ -9298,7 +9497,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.00021275299999979326
+        "seconds": 0.00025445699999909267
       },
       "evidence": [],
       "notes": ""
@@ -9370,7 +9569,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 0.7812251240000005
+        "seconds": 0.7809167399999969
       },
       "evidence": [],
       "notes": ""
@@ -9580,7 +9779,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.0000855039999987639
+        "seconds": 0.00016494800000145914
       },
       "evidence": [],
       "notes": ""
@@ -9692,7 +9891,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.00019112200000017765
+        "seconds": 0.0000586909999983618
       },
       "evidence": [],
       "notes": ""
@@ -9744,7 +9943,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.0001346490000069025
+        "seconds": 0.00015474900000117487
       },
       "evidence": [],
       "notes": "line contacts (manifest): a/b along 50 mm; reported interfaces: 0 (FINDINGS_LOG F-10: edge-only contact gives no interface; recorded, not graded)"
@@ -9788,7 +9987,7 @@
         "mass[aluminium]": 2.7
       },
       "metrics": {
-        "seconds": 0.00009221699999989142,
+        "seconds": 0.00010386800000014772,
         "faces": 6,
         "bodies": 1
       },
@@ -9834,7 +10033,7 @@
         "mass[aluminium]": 0.5301437602932777
       },
       "metrics": {
-        "seconds": 0.00005849099999977625,
+        "seconds": 0.0000454650000001493,
         "faces": 3,
         "bodies": 1
       },
@@ -9880,7 +10079,7 @@
         "mass[aluminium]": 1.413716694115407
       },
       "metrics": {
-        "seconds": 0.00004197400000066409,
+        "seconds": 0.00007028600000012375,
         "faces": 1,
         "bodies": 1
       },
@@ -9926,7 +10125,7 @@
         "mass[aluminium]": 0.38170350741116826
       },
       "metrics": {
-        "seconds": 0.00004944299999988289,
+        "seconds": 0.00003677599999991799,
         "faces": 4,
         "bodies": 1
       },
@@ -9972,7 +10171,7 @@
         "mass[aluminium]": 0.31977518259530796
       },
       "metrics": {
-        "seconds": 0.00004461699999956181,
+        "seconds": 0.000038945999999668854,
         "faces": 1,
         "bodies": 1
       },
@@ -10018,7 +10217,7 @@
         "mass[aluminium]": 0.21599999999999997
       },
       "metrics": {
-        "seconds": 0.0000520329999999376,
+        "seconds": 0.000050005999999484626,
         "faces": 6,
         "bodies": 1
       },
@@ -10064,7 +10263,7 @@
         "mass[aluminium]": 0.019255683197364967
       },
       "metrics": {
-        "seconds": 0.00003232200000093144,
+        "seconds": 0.000042250000000422,
         "faces": 11,
         "bodies": 1
       },
@@ -10110,7 +10309,7 @@
         "mass[aluminium]": 0.062163449999999995
       },
       "metrics": {
-        "seconds": 0.00003477100000054634,
+        "seconds": 0.00003969600000164064,
         "faces": 11,
         "bodies": 1
       },
@@ -10156,7 +10355,7 @@
         "mass[aluminium]": 0.3374306661500824
       },
       "metrics": {
-        "seconds": 0.00007155199999942851,
+        "seconds": 0.000024413999999524093,
         "faces": 10,
         "bodies": 1
       },
@@ -10202,7 +10401,7 @@
         "mass[aluminium]": 0.04316934574123147
       },
       "metrics": {
-        "seconds": 0.00007311200000003736,
+        "seconds": 0.000029452000000674162,
         "faces": 13,
         "bodies": 1
       },
@@ -10248,7 +10447,7 @@
         "mass[aluminium]": 0.502858871940713
       },
       "metrics": {
-        "seconds": 0.000036937000000762054,
+        "seconds": 0.000038969999999608265,
         "faces": 31,
         "bodies": 1
       },
@@ -10294,7 +10493,7 @@
         "mass[aluminium]": 0.675
       },
       "metrics": {
-        "seconds": 0.00004467300000032992,
+        "seconds": 0.00004208300000027521,
         "faces": 11,
         "bodies": 2
       },
@@ -10340,7 +10539,7 @@
         "mass[aluminium]": 0.6615
       },
       "metrics": {
-        "seconds": 0.00004825900000105321,
+        "seconds": 0.00003153299999939918,
         "faces": 16,
         "bodies": 3
       },
@@ -10386,7 +10585,7 @@
         "mass[aluminium]": 0.2187
       },
       "metrics": {
-        "seconds": 0.000042230999999446795,
+        "seconds": 0.00004506599999876926,
         "faces": 18,
         "bodies": 3
       },
@@ -10432,7 +10631,7 @@
         "mass[aluminium]": 0.20520000000000002
       },
       "metrics": {
-        "seconds": 0.0000359630000020843,
+        "seconds": 0.00003280099999756203,
         "faces": 18,
         "bodies": 3
       },
@@ -10478,7 +10677,7 @@
         "mass[aluminium]": 0.23269208098968405
       },
       "metrics": {
-        "seconds": 0.00003798899999674177,
+        "seconds": 0.000036194000000250525,
         "faces": 16,
         "bodies": 3
       },
@@ -10524,7 +10723,7 @@
         "mass[aluminium]": 0.21175884991765362
       },
       "metrics": {
-        "seconds": 0.000044677000001684063,
+        "seconds": 0.00004414600000018254,
         "faces": 7,
         "bodies": 1
       },
@@ -10570,7 +10769,7 @@
         "mass[aluminium]": 2.8316846592
       },
       "metrics": {
-        "seconds": 0.000038854999998875425,
+        "seconds": 0.00004329599999982747,
         "faces": 6,
         "bodies": 1
       },
@@ -10616,9 +10815,32 @@
         "mass[aluminium]": 2.7
       },
       "metrics": {
-        "seconds": 0.00003188500000032945,
+        "seconds": 0.00003095000000030268,
         "faces": 6,
         "bodies": 1
+      },
+      "evidence": [],
+      "notes": "API volume x density (the UI mass panel is lane 2D)"
+    },
+    {
+      "id": "import_healing/mass/D06/server",
+      "feature": "mass",
+      "geometry": "D06",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import D06 server\"",
+      "status": "pass",
+      "expected": {
+        "mass[steel]": 0.229417985909,
+        "mass[aluminium]": 0.0789080970642
+      },
+      "actual": {
+        "mass[steel]": 0.22941798590896484,
+        "mass[aluminium]": 0.07890809706422994
+      },
+      "metrics": {
+        "seconds": 0.00003659799999877578,
+        "faces": 16,
+        "bodies": 3
       },
       "evidence": [],
       "notes": "API volume x density (the UI mass panel is lane 2D)"
@@ -10662,7 +10884,7 @@
         "mass[aluminium]": 0.2273364168007219
       },
       "metrics": {
-        "seconds": 0.00003867099999843049,
+        "seconds": 0.00003846900000280584,
         "faces": 16,
         "bodies": 2
       },
@@ -10708,7 +10930,7 @@
         "mass[aluminium]": 0.11454690049407734
       },
       "metrics": {
-        "seconds": 0.00003291200000239769,
+        "seconds": 0.000030771999998250975,
         "faces": 15,
         "bodies": 3
       },
@@ -10754,7 +10976,7 @@
         "mass[aluminium]": 0.16855884991765366
       },
       "metrics": {
-        "seconds": 0.00002696500000092783,
+        "seconds": 0.000029217999999673337,
         "faces": 14,
         "bodies": 2
       },
@@ -10800,7 +11022,7 @@
         "mass[aluminium]": 0.3402
       },
       "metrics": {
-        "seconds": 0.0000293050000036601,
+        "seconds": 0.00003970699999990757,
         "faces": 12,
         "bodies": 2
       },
@@ -10846,7 +11068,7 @@
         "mass[aluminium]": 0.675
       },
       "metrics": {
-        "seconds": 0.000029094999998051206,
+        "seconds": 0.00003768300000228919,
         "faces": 12,
         "bodies": 2
       },
@@ -10892,7 +11114,7 @@
         "mass[aluminium]": 1.1471415986824613
       },
       "metrics": {
-        "seconds": 0.00004276700000627898,
+        "seconds": 0.00004263999999966472,
         "faces": 106,
         "bodies": 1
       },
@@ -10938,7 +11160,7 @@
         "mass[aluminium]": 0.0026999999999999993
       },
       "metrics": {
-        "seconds": 0.00003352200000517769,
+        "seconds": 0.000029482000005373265,
         "faces": 6,
         "bodies": 1
       },
@@ -11022,7 +11244,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00009860000000026048
+        "seconds": 0.00011309099999971295
       },
       "evidence": [],
       "notes": ""
@@ -11076,7 +11298,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00013650799999959418
+        "seconds": 0.0001446300000006886
       },
       "evidence": [],
       "notes": ""
@@ -11130,7 +11352,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00017393799999990733
+        "seconds": 0.00010000599999966653
       },
       "evidence": [],
       "notes": ""
@@ -11200,7 +11422,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00009154900000066845
+        "seconds": 0.00008481199999914679
       },
       "evidence": [],
       "notes": ""
@@ -11254,7 +11476,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00005075100000067323
+        "seconds": 0.000044250999999349005
       },
       "evidence": [],
       "notes": ""
@@ -11308,7 +11530,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00005065400000057707
+        "seconds": 0.000032062000000223636
       },
       "evidence": [],
       "notes": ""
@@ -11362,7 +11584,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000055385999999998605
+        "seconds": 0.00004172199999993609
       },
       "evidence": [],
       "notes": ""
@@ -11428,7 +11650,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00005040000000008149
+        "seconds": 0.00006051500000103261
       },
       "evidence": [],
       "notes": ""
@@ -11494,7 +11716,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000046110999999655176
+        "seconds": 0.00004396899999846937
       },
       "evidence": [],
       "notes": ""
@@ -11548,7 +11770,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000035964999999123394
+        "seconds": 0.00003302299999995739
       },
       "evidence": [],
       "notes": ""
@@ -11602,7 +11824,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000036993000001530165
+        "seconds": 0.00004563399999824469
       },
       "evidence": [],
       "notes": ""
@@ -11656,7 +11878,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003459199999997509
+        "seconds": 0.00011209099999905448
       },
       "evidence": [],
       "notes": ""
@@ -11710,7 +11932,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000048840999996173195
+        "seconds": 0.00004544799999712268
       },
       "evidence": [],
       "notes": ""
@@ -11932,7 +12154,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.0006800700000003417
+        "seconds": 0.0006829239999988204
       },
       "evidence": [],
       "notes": ""
@@ -12158,7 +12380,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00020697199999995065
+        "seconds": 0.00015962299999955576
       },
       "evidence": [],
       "notes": ""
@@ -12222,7 +12444,7 @@
         "shared_faces": 1
       },
       "metrics": {
-        "seconds": 1.370998615
+        "seconds": 1.102537499
       },
       "evidence": [],
       "notes": ""
@@ -12280,7 +12502,7 @@
         "shared_faces": 0
       },
       "metrics": {
-        "seconds": 1.0684606429999999
+        "seconds": 1.0617436789999997
       },
       "evidence": [],
       "notes": "analytic: 100 × 100 × 30"
@@ -12338,7 +12560,7 @@
         "shared_faces": 0
       },
       "metrics": {
-        "seconds": 1.0720582349999999
+        "seconds": 1.06218245
       },
       "evidence": [],
       "notes": ""
@@ -12402,7 +12624,7 @@
         "shared_faces": 1
       },
       "metrics": {
-        "seconds": 1.0578753350000005
+        "seconds": 1.056970493
       },
       "evidence": [],
       "notes": "analytic: 20 × 20 section, 50 / 150 mm"
@@ -12460,7 +12682,7 @@
         "shared_faces": 0
       },
       "metrics": {
-        "seconds": 1.0565342529999997
+        "seconds": 1.0574386950000008
       },
       "evidence": [],
       "notes": "analytic: the 150 mm on the -x side"
@@ -12518,7 +12740,7 @@
         "shared_faces": 0
       },
       "metrics": {
-        "seconds": 1.062614168
+        "seconds": 1.059141670000001
       },
       "evidence": [],
       "notes": "analytic: an oblique plane through the centroid halves the bar (point symmetry)"
@@ -12582,7 +12804,7 @@
         "shared_faces": 1
       },
       "metrics": {
-        "seconds": 1.062837982000001
+        "seconds": 1.0714396239999988
       },
       "evidence": [],
       "notes": "inch cube, split at mid-height (50.8 mm)"
@@ -12642,7 +12864,7 @@
         "total_volume": 84198.67288915624
       },
       "metrics": {
-        "seconds": 1.8332197049999994
+        "seconds": 1.5884987529999999
       },
       "evidence": [],
       "notes": ""
@@ -12704,7 +12926,7 @@
         "total_volume": 42424.77796076938
       },
       "metrics": {
-        "seconds": 1.0558221169999997
+        "seconds": 1.0534528640000007
       },
       "evidence": [],
       "notes": ""
@@ -12764,7 +12986,7 @@
         "total_volume": 62429.20367320505
       },
       "metrics": {
-        "seconds": 1.571234499000002
+        "seconds": 1.3125861450000011
       },
       "evidence": [],
       "notes": ""
@@ -12842,7 +13064,7 @@
         "operation_items": []
       },
       "metrics": {
-        "seconds": 0.5292554659999996
+        "seconds": 0.5323405549999998
       },
       "evidence": [],
       "notes": "re-heal with healing off: the split is replayed unchanged"
@@ -12920,7 +13142,7 @@
         "operation_items": []
       },
       "metrics": {
-        "seconds": 0.5288039369999997
+        "seconds": 0.530031301
       },
       "evidence": [],
       "notes": "re-heal with another tolerance: the split is replayed unchanged"
@@ -12998,7 +13220,7 @@
         "operation_items": []
       },
       "metrics": {
-        "seconds": 0.5432481029999999
+        "seconds": 0.5288962959999999
       },
       "evidence": [],
       "notes": "scale 2: the split point follows (z = 100), halves of 8e6 mm³"
@@ -13076,7 +13298,7 @@
         "operation_items": []
       },
       "metrics": {
-        "seconds": 0.5299013350000005
+        "seconds": 0.5290610480000005
       },
       "evidence": [],
       "notes": "model unit metre: the split point follows the scale (z = 0.05 m), halves of 1e-3 m³"
@@ -13142,7 +13364,7 @@
         "scale_applied": 2
       },
       "metrics": {
-        "seconds": 0.5317480950000009
+        "seconds": 0.5256887580000003
       },
       "evidence": [],
       "notes": "manifest override 1: the split point follows the unit change and still halves the cube"
@@ -13208,7 +13430,7 @@
         "scale_applied": 0.03937007874015748
       },
       "metrics": {
-        "seconds": 0.5307466560000011
+        "seconds": 0.5249735779999992
       },
       "evidence": [],
       "notes": "manifest override 0: the split point follows the unit change and still halves the cube"
@@ -13376,7 +13598,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.7835438330000015
+        "seconds": 0.7802433499999988
       },
       "evidence": [],
       "notes": ""
@@ -13582,7 +13804,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.7865102490000009
+        "seconds": 0.5280417309999993
       },
       "evidence": [],
       "notes": ""
@@ -13758,7 +13980,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.779698002000001
+        "seconds": 0.7802025930000018
       },
       "evidence": [],
       "notes": ""
@@ -13910,7 +14132,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.11175051500000018,
+        "seconds": 0.10042868599999974,
         "faces": 6,
         "bodies": 1
       },
@@ -14060,7 +14282,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.10614938399999983,
+        "seconds": 0.10563882299999977,
         "faces": 6,
         "bodies": 1
       },
@@ -14210,7 +14432,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.10506195800000023,
+        "seconds": 0.10749911900000006,
         "faces": 3,
         "bodies": 1
       },
@@ -14323,11 +14545,11 @@
           0
         ],
         "bbox": [
-          -50.0000001,
-          -50.0000001,
+          -49.9762859856683,
+          -49.970242016571355,
           -50.0000001,
           50.0000001,
-          50.0000001,
+          49.970242016571355,
           50.0000001
         ],
         "report": {
@@ -14352,7 +14574,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.10623965900000075,
+        "seconds": 0.10387507300000015,
         "faces": 1,
         "bodies": 1
       },
@@ -14502,7 +14724,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.13482644899999924,
+        "seconds": 0.10273863999999958,
         "faces": 4,
         "bodies": 1
       },
@@ -14584,7 +14806,7 @@
       "geometry": "A05",
       "mode": "server",
       "command": "tests/agentic/run.sh import_healing --grep \"import A05 server\"",
-      "status": "fail",
+      "status": "pass",
       "expected": {
         "topology.bodies": 1,
         "volume": 118435.252813,
@@ -14613,11 +14835,11 @@
           -1.8702912882828202e-15
         ],
         "bbox": [
-          -75.76745412046758,
-          -75.76745412046758,
+          -70.0000001,
+          -70.0000001,
           -10.0000001,
-          75.76745412046758,
-          75.76745412046758,
+          70.0000001,
+          70.0000001,
           10.0000001
         ],
         "report": {
@@ -14640,12 +14862,12 @@
         }
       },
       "metrics": {
-        "seconds": 0.10160325199999988,
+        "seconds": 0.15409440199999971,
         "faces": 1,
         "bodies": 1
       },
       "evidence": [],
-      "notes": "failed: bbox (max |delta| = 5.77 (OCC boxes may be loose))\nA05 bbox: see FINDINGS_LOG F-9 (OCC bbox not tight on the torus)"
+      "notes": ""
     },
     {
       "id": "import_healing/topology/A06/pwa",
@@ -14790,7 +15012,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.09854313499999989,
+        "seconds": 0.10933713999999964,
         "faces": 6,
         "bodies": 1
       },
@@ -14928,7 +15150,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.09672591199999989,
+        "seconds": 0.09812896499999987,
         "faces": 11,
         "bodies": 1
       },
@@ -15078,7 +15300,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.12031762900000104,
+        "seconds": 0.10311222700000144,
         "faces": 11,
         "bodies": 1
       },
@@ -15228,7 +15450,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.1052346550000002,
+        "seconds": 0.12411681899999893,
         "faces": 10,
         "bodies": 1
       },
@@ -15366,7 +15588,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.10185103299999901,
+        "seconds": 0.11611156300000039,
         "faces": 13,
         "bodies": 1
       },
@@ -15504,7 +15726,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.11841593199999989,
+        "seconds": 0.09821422100000018,
         "faces": 31,
         "bodies": 1
       },
@@ -15672,7 +15894,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.11572488299999896,
+        "seconds": 0.0982862499999992,
         "faces": 11,
         "bodies": 2
       },
@@ -15842,7 +16064,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.13905844400000023,
+        "seconds": 0.104213436,
         "faces": 16,
         "bodies": 3
       },
@@ -16000,7 +16222,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.10637330700000167,
+        "seconds": 0.11741203900000255,
         "faces": 18,
         "bodies": 3
       },
@@ -16172,7 +16394,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.15183124600000156,
+        "seconds": 0.11833853900000031,
         "faces": 18,
         "bodies": 3
       },
@@ -16286,7 +16508,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.14631033399999796,
+        "seconds": 0.08226102099999844,
         "faces": 16,
         "bodies": 3
       },
@@ -16440,7 +16662,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.14230344699999842,
+        "seconds": 0.11459493900000234,
         "faces": 7,
         "bodies": 1
       },
@@ -16565,12 +16787,12 @@
           9.999999999999169
         ],
         "bbox": [
-          -0.000009728013486884856,
+          -1e-7,
           -0.000009728013992480422,
-          -0.000009728013486884856,
-          200.00000972801348,
-          20.000009728022576,
-          20.000009728013488
+          -1e-7,
+          200.0000001,
+          20.000009727653087,
+          20.0000001
         ],
         "report": {
           "bodies": 1,
@@ -16594,7 +16816,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.1168750779999973,
+        "seconds": 0.13761856900000202,
         "faces": 7,
         "bodies": 1
       },
@@ -16744,7 +16966,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.09372205400000166,
+        "seconds": 0.10679079300000012,
         "faces": 7,
         "bodies": 1
       },
@@ -16834,7 +17056,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.1278685000000005,
+        "seconds": 0.14123076799999762,
         "faces": 24,
         "bodies": 1
       },
@@ -16984,7 +17206,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.10065809099999751,
+        "seconds": 0.10327063500000076,
         "faces": 6,
         "bodies": 1
       },
@@ -17134,7 +17356,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.11071095699999932,
+        "seconds": 0.10582888200000161,
         "faces": 6,
         "bodies": 1
       },
@@ -17214,7 +17436,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.13706098199999905,
+        "seconds": 0.09579940699999862,
         "faces": 5,
         "bodies": 0
       },
@@ -17304,9 +17526,86 @@
         }
       },
       "metrics": {
-        "seconds": 0.10648884399999951,
+        "seconds": 0.11098635800000192,
         "faces": 8,
         "bodies": 1
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/topology/D06/server",
+      "feature": "topology",
+      "geometry": "D06",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import D06 server\"",
+      "status": "pass",
+      "expected": {
+        "topology.bodies": 3,
+        "topology.faces": 16,
+        "topology.edges": 30,
+        "topology.vertices": 20,
+        "volume": 29225.2211349,
+        "area": 10250.3538761,
+        "centroid": [
+          44.9805444581,
+          20,
+          5.46404935105
+        ],
+        "bbox": [
+          0,
+          0,
+          0,
+          120,
+          40,
+          30
+        ]
+      },
+      "actual": {
+        "topology.bodies": 3,
+        "topology.faces": 16,
+        "topology.edges": 30,
+        "topology.vertices": 20,
+        "volume": 29225.221134899977,
+        "area": 10250.353876128824,
+        "centroid": [
+          44.9805444581152,
+          20,
+          5.464049351049329
+        ],
+        "bbox": [
+          -1e-7,
+          -1e-7,
+          -1e-7,
+          120.0000001,
+          40.0000001,
+          30.0000001
+        ],
+        "report": {
+          "bodies": 3,
+          "faces": 16,
+          "edges": 30,
+          "vertices": 20,
+          "volumes": [
+            22869.02664,
+            2356.19449,
+            4000
+          ],
+          "area": 10250.353876128824,
+          "source_units": "mm",
+          "scale_applied": 1,
+          "units": "mm",
+          "warnings": [],
+          "small_features": 0,
+          "interfaces": [],
+          "gaps": [],
+          "operations": []
+        }
+      },
+      "metrics": {
+        "seconds": 0.11108263499999885,
+        "faces": 16,
+        "bodies": 3
       },
       "evidence": [],
       "notes": ""
@@ -17408,7 +17707,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.1088754059999992,
+        "seconds": 0.17033078099999693,
         "faces": 16,
         "bodies": 2
       },
@@ -17514,7 +17813,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.12350742499999978,
+        "seconds": 0.13629671400000007,
         "faces": 15,
         "bodies": 3
       },
@@ -17618,7 +17917,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.13789236000000166,
+        "seconds": 0.09081311500000083,
         "faces": 14,
         "bodies": 2
       },
@@ -17722,7 +18021,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.11284496399999626,
+        "seconds": 0.11255270099999688,
         "faces": 12,
         "bodies": 2
       },
@@ -17800,7 +18099,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.09718906900000002,
+        "seconds": 0.10299474000000192,
         "faces": 9,
         "bodies": 1
       },
@@ -17944,7 +18243,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.09871565900000133,
+        "seconds": 0.10123141000000033,
         "faces": 12,
         "bodies": 2
       },
@@ -18094,7 +18393,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.10802295299999969,
+        "seconds": 0.13424070799999754,
         "faces": 106,
         "bodies": 1
       },
@@ -18244,7 +18543,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.1020755250000002,
+        "seconds": 0.1098862669999944,
         "faces": 6,
         "bodies": 1
       },
@@ -18310,7 +18609,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 0.5264214080000019
+        "seconds": 0.5248286430000008
       },
       "evidence": [],
       "notes": ""
@@ -18362,7 +18661,7 @@
         "scale_applied": 0.001
       },
       "metrics": {
-        "seconds": 0.5240323500000014
+        "seconds": 0.522113476999999
       },
       "evidence": [],
       "notes": "analytic: model unit metre → lengths ×1e-3, volume ×1e-9, unit-density inertia ×1e-15"
@@ -18412,7 +18711,7 @@
         "units": "mm"
       },
       "metrics": {
-        "seconds": 0.5244098980000017
+        "seconds": 0.5210464629999988
       },
       "evidence": [],
       "notes": "manifest override"
@@ -18462,7 +18761,7 @@
         "units": "mm"
       },
       "metrics": {
-        "seconds": 0.5241327579999997
+        "seconds": 0.5226962109999986
       },
       "evidence": [],
       "notes": "manifest override"
@@ -18542,7 +18841,7 @@
         "scale_applied": 1
       },
       "metrics": {
-        "seconds": 0.00015221599999858882,
+        "seconds": 0.00013954200000080165,
         "faces": 6,
         "bodies": 1
       },
@@ -18594,7 +18893,7 @@
         "units": "mm"
       },
       "metrics": {
-        "seconds": 0.5236839369999979
+        "seconds": 0.5208146720000004
       },
       "evidence": [],
       "notes": "declaring the unit the file already declares (INCH) must change nothing (analytic: same as auto)"
@@ -18658,7 +18957,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 0.5289956659999989
+        "seconds": 0.527712110999997
       },
       "evidence": [],
       "notes": ""
@@ -18749,7 +19048,7 @@
         "units": "mm"
       },
       "metrics": {
-        "seconds": 0.5239194479999969
+        "seconds": 0.5230951290000012
       },
       "evidence": [],
       "notes": "analytic: scale 2 → edge ×2, volume ×8"
@@ -18788,7 +19087,7 @@
         "scale_applied": 1
       },
       "metrics": {
-        "seconds": 0.00004646299999876646,
+        "seconds": 0.0000588610000013432,
         "faces": 6,
         "bodies": 1
       },
@@ -18840,7 +19139,7 @@
         "units": "mm"
       },
       "metrics": {
-        "seconds": 0.5242866240000003
+        "seconds": 0.5229388359999976
       },
       "evidence": [],
       "notes": "declaring the unit the file already declares (METRE) must change nothing"
@@ -18890,7 +19189,7 @@
         "units": "mm"
       },
       "metrics": {
-        "seconds": 0.5224420519999985
+        "seconds": 0.5251648129999994
       },
       "evidence": [],
       "notes": "numbers read as mm: the 0.1 (m) cube becomes a 0.1 mm cube, scale 1/1000 (same rule as the D02 manifest override)"
@@ -18954,7 +19253,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 0.5242535150000003
+        "seconds": 0.5296528760000001
       },
       "evidence": [],
       "notes": ""
@@ -18998,7 +19297,7 @@
         "source_units": "mm"
       },
       "metrics": {
-        "seconds": 0.00004820800000015879,
+        "seconds": 0.000045824000000720846,
         "faces": 16,
         "bodies": 2
       },
@@ -19044,7 +19343,7 @@
         "source_units": "mm"
       },
       "metrics": {
-        "seconds": 0.000027884000002813992,
+        "seconds": 0.00002602800000022398,
         "faces": 15,
         "bodies": 3
       },
@@ -19090,7 +19389,7 @@
         "source_units": "mm"
       },
       "metrics": {
-        "seconds": 0.00003474800000185496,
+        "seconds": 0.000037615000001096635,
         "faces": 14,
         "bodies": 2
       },
@@ -19212,7 +19511,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.314928124000002
+        "seconds": 1.3103380350000007
       },
       "evidence": [],
       "notes": ""
@@ -19256,7 +19555,7 @@
         "source_units": "mm"
       },
       "metrics": {
-        "seconds": 0.000023972999995748978,
+        "seconds": 0.000028807999999116873,
         "faces": 12,
         "bodies": 2
       },
