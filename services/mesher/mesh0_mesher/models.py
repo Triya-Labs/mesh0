@@ -77,6 +77,13 @@ class HealingSettings(BaseModel):
     scale_factor: float = Field(default=1.0, gt=0)
     # Bodies closer than this (model units, not touching) are reported as gaps in the topology report.
     gap_tolerance: float = 0.1
+    # Large-assembly mode (more than 250 bodies or 10,000 faces after import, or "on"): one light healing pass without
+    # the small-feature fixes, interface detection under a time budget, and no conformal fragment of the whole model
+    # (bodies mesh independently; share-topology groups still fragment). The three switches turn each part back on.
+    large_assembly: Literal["auto", "on", "off"] = "auto"
+    large_assembly_small_feature_fixes: bool = False
+    large_assembly_conformal: bool = False
+    large_assembly_full_interfaces: bool = False
 
 
 class SmallFeature(BaseModel):

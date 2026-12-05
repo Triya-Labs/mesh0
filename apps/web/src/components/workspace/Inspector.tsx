@@ -622,6 +622,18 @@ function HealingPanel() {
         <Toggle checked={draft.remove_duplicates} onChange={(v) => set({ remove_duplicates: v })} label="Remove duplicate entities" />
         <Toggle checked={draft.conformal_assembly} onChange={(v) => set({ conformal_assembly: v })} label="Conformal assembly (share faces)" hint="Touching bodies get a shared face so the mesh is continuous across the interface" />
       </div>
+      <div className="section-title mt-4 mb-1.5">Large assemblies</div>
+      <Field label="Large-assembly mode" hint="Auto switches on above 250 bodies or 10,000 faces: light healing, a 60 s budget for interface checks and no conformal fragment of the whole model (each body is meshed on its own)" inline>
+        <Select value={draft.large_assembly ?? 'auto'} onChange={(v) => set({ large_assembly: v })} className="w-44"
+          options={[{ value: 'auto' as const, label: 'Auto' }, { value: 'on' as const, label: 'On' }, { value: 'off' as const, label: 'Off' }]} />
+      </Field>
+      {(draft.large_assembly ?? 'auto') !== 'off' && (
+        <div className="flex flex-col gap-0.5 mt-1">
+          <Toggle checked={!!draft.large_assembly_small_feature_fixes} onChange={(v) => set({ large_assembly_small_feature_fixes: v })} label="Keep the small-feature fixes" disabled={!draft.enabled} />
+          <Toggle checked={!!draft.large_assembly_conformal} onChange={(v) => set({ large_assembly_conformal: v })} label="Keep the conformal fragment" hint="Slow on large assemblies; prefer share-topology groups for the bodies that must share nodes" disabled={!draft.conformal_assembly} />
+          <Toggle checked={!!draft.large_assembly_full_interfaces} onChange={(v) => set({ large_assembly_full_interfaces: v })} label="Check every body pair for interfaces" hint="No time budget" />
+        </div>
+      )}
       <BodyGroupsEditor value={draft.body_groups ?? []} onChange={(g) => set({ body_groups: g })} disabled={!draft.conformal_assembly} />
       <Field label="Small feature threshold" hint="Edges shorter / faces smaller than this fraction of the bounding-box diagonal are flagged" inline className="mt-2">
         <NumberField value={draft.small_feature_fraction * 100} onChange={(v) => set({ small_feature_fraction: v / 100 })} unit="%" step={0.1} min={0.01} max={10} width="w-28" />

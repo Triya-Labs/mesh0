@@ -38,6 +38,14 @@ export interface HealingSettings {
   scale_factor: number
   /** bodies closer than this (model units, not touching) are reported as gaps */
   gap_tolerance: number
+  /** large-assembly mode: 'auto' above 250 bodies or 10,000 faces (light healing, interface budget, no global fragment) */
+  large_assembly?: 'auto' | 'on' | 'off'
+  /** large-assembly mode: keep the small-feature fixes */
+  large_assembly_small_feature_fixes?: boolean
+  /** large-assembly mode: still fragment the whole assembly (conformal) */
+  large_assembly_conformal?: boolean
+  /** large-assembly mode: check every candidate body pair (no time budget) */
+  large_assembly_full_interfaces?: boolean
 }
 
 export type LengthUnit = 'mm' | 'cm' | 'm' | 'in' | 'ft'
@@ -498,6 +506,10 @@ export const DEFAULT_HEALING: HealingSettings = {
   target_unit: 'mm',
   scale_factor: 1,
   gap_tolerance: 0.1,
+  large_assembly: 'auto',
+  large_assembly_small_feature_fixes: false,
+  large_assembly_conformal: false,
+  large_assembly_full_interfaces: false,
 }
 
 export const DEFAULT_SETTINGS: MeshSettings = {

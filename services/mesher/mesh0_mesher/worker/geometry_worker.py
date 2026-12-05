@@ -19,7 +19,7 @@ import numpy as np
 from ..models import HealingSettings
 from . import ipc
 from .binary import pack
-from .geometry_io import entity_name, init_gmsh, load_geometry, model_bbox
+from .geometry_io import Stages, entity_name, init_gmsh, load_geometry, model_bbox
 
 
 def _mass(dim: int, tag: int) -> float:
@@ -178,8 +178,9 @@ def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: d
         vertices.append({"tag": t, "xyz": [float(bb[0]), float(bb[1]), float(bb[2])], "edge_tags": [int(x) for x in up]})
 
     # F-9: the reported model box is tight (triangulation bounds); `diag` (sizing, thresholds) stays the loose OCC
-    # box read above. Last, because it triangulates the model (see tight_model_bbox).
-    if is_cad:
+    # box read above. Last, because it triangulates the model (see tight_model_bbox). Large assemblies skip it (112 s
+    # on 1,607 bodies): main() takes their box from the display tessellation instead.
+    if is_cad and not notes.get("large_assembly"):
         bbox = tight_model_bbox(bbox)
 
     # ---- small feature detection -------------------------------------------------------
@@ -215,7 +216,8 @@ def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: d
                 })
 
     line_warnings: list[str] = []
-    interfaces, gaps = build_interfaces(notes, faces, bodies, diag, max(healing.tolerance, 1e-7 * diag), line_warnings)
+    interfaces, gaps = build_interfaces(notes, faces, bodies, diag, max(healing.tolerance, 1e-7 * diag), line_warnings,
+                                        budget=notes.get("interface_budget"))
 
     # ---- suggested sizing ------------------------------------------------------------
     # identical to the automatic sizing at the default fineness (see sizing.resolve_sizes)
@@ -264,6 +266,8 @@ def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: d
             "small_features": len(small),
             "interfaces": len(interfaces), "overlaps": sum(1 for i in interfaces if i["kind"] == "overlap"), "gaps": len(gaps),
             "fragmented": bool(notes.get("fragmented", False)),
+            "large_assembly": bool(notes.get("large_assembly", False)),
+            "stage_seconds": notes.get("stage_seconds", {}),
             "source_kind": notes.get("source_kind", "cad"),
         },
         "suggested": suggested,
@@ -273,7 +277,7 @@ def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: d
 
 
 def build_interfaces(notes: dict, faces: list[dict], bodies: list[dict], diag: float, touch: float | None = None,
-                     warnings: list[str] | None = None) -> tuple[list[dict], list[dict]]:
+                     warnings: list[str] | None = None, budget: float | None = None) -> tuple[list[dict], list[dict]]:
     """Interfaces and gaps between bodies, in the tags of the final (merged / fragmented) model.
 
     Overlaps and gaps come from the checks before merging (geometry_io.detect_interference), whose bodies are found
@@ -282,7 +286,10 @@ def build_interfaces(notes: dict, faces: list[dict], bodies: list[dict], diag: f
 
     Touching bodies that were not fragmented get the area of their coincident faces from the live gmsh model; touching
     bodies with no common area that meet along an edge are a line contact (non-manifold edge): no interface, one
-    warning in `warnings`. touch defaults to 1e-7 of the diagonal."""
+    warning in `warnings`. touch defaults to 1e-7 of the diagonal.
+
+    budget (seconds, large-assembly mode): the contact areas and line-contact checks of touching bodies stop when it
+    is spent; the remaining touching pairs are listed as contacts without faces or area, and a warning says so."""
     from .groups import body_contact_area, common_edge_length
 
     touch = max(touch or 0.0, 1e-7 * diag)
@@ -310,6 +317,8 @@ def build_interfaces(notes: dict, faces: list[dict], bodies: list[dict], diag: f
     gaps: list[dict] = []
     overlap_bodies: set[int] = set()
     touching: list[tuple[int, int]] = []
+    deadline = time.monotonic() + budget if budget is not None else math.inf
+    unmeasured: list[tuple[int, int]] = []
     for p in inter["pairs"]:
         a, b = final(p["a"]), final(p["b"])
         if p["kind"] == "overlap":
@@ -329,6 +338,9 @@ def build_interfaces(notes: dict, faces: list[dict], bodies: list[dict], diag: f
                 continue
             # touching bodies that were not fragmented share no faces: their meshes will not be conformal there.
             # Their coincident faces give the contact area (faces_a / faces_b are each body's own faces).
+            if time.monotonic() > deadline:
+                unmeasured.append((min(a, b), max(a, b)))
+                continue
             fa, fb, area = body_contact_area(min(a, b), max(a, b), touch, diag)
             if area > 0:
                 interfaces.append({"id": f"contact-{min(a, b)}-{max(a, b)}", "kind": "contact", "body_a": min(a, b), "body_b": max(a, b),
@@ -353,9 +365,19 @@ def build_interfaces(notes: dict, faces: list[dict], bodies: list[dict], diag: f
                            "face_tags": sorted(t["faces_a"] + t["faces_b"]), "area": t["area"], "volume": 0.0, "overlap_bodies": [],
                            "tied": True, "faces_a": t["faces_a"], "faces_b": t["faces_b"]})
     seen = {i["id"] for i in interfaces}
+    for a, b in sorted(set(unmeasured)):
+        interfaces.append({"id": f"contact-{a}-{b}", "kind": "contact", "body_a": a, "body_b": b, "face_tags": [],
+                           "area": 0.0, "volume": 0.0, "overlap_bodies": [], "faces_a": [], "faces_b": []})
+    if unmeasured and warnings is not None:
+        warnings.append(f"Contact faces and areas were found for {len(set(touching)) - len(set(unmeasured))} of "
+                        f"{len(set(touching))} touching body pairs (large-assembly mode: {budget:g} s budget); the "
+                        "other contacts are listed without faces or area.")
+    seen = {i["id"] for i in interfaces}
     for a, b in sorted(set(touching)):
         if f"contact-{a}-{b}" in seen or a in overlap_bodies or b in overlap_bodies:
             continue
+        if time.monotonic() > deadline:
+            break
         # touching without a common area: an edge (line contact, non-manifold) or a point
         length, _ = common_edge_length(a, b, touch, 1e-7 * diag)
         if length > 0 and warnings is not None:
@@ -367,9 +389,12 @@ def build_interfaces(notes: dict, faces: list[dict], bodies: list[dict], diag: f
     return interfaces, gaps
 
 
-def _generate_display_mesh(faces: list[int]) -> tuple[set[int], list[str]]:
+def _generate_display_mesh(faces: list[int], retry: bool = True) -> tuple[set[int], list[str]]:
     """generate(2), skipping the faces gmsh cannot mesh: an error names the face ("Impossible to mesh periodic surface
-    1"), which is hidden (Mesh.MeshOnlyVisible) before the next try. Returns the skipped faces and the errors."""
+    1"), which is hidden (Mesh.MeshOnlyVisible) before the next try. Returns the skipped faces and the errors.
+
+    retry=False (models above the display budget, where one pass takes minutes): keep what the first pass meshed;
+    gmsh meshes the other faces before it reports the error, and the faces left without triangles are named."""
     import gmsh
 
     skipped: set[int] = set()
@@ -381,6 +406,8 @@ def _generate_display_mesh(faces: list[int]) -> tuple[set[int], list[str]]:
                 break
             except Exception as e:
                 errors.append(str(e))
+                if not retry:
+                    break
                 m = re.search(r"surface (\d+)", str(e))
                 tag = int(m.group(1)) if m else None
                 if tag is None or tag in skipped or tag not in faces:
@@ -396,6 +423,25 @@ def _generate_display_mesh(faces: list[int]) -> tuple[set[int], list[str]]:
     return skipped, errors
 
 
+# Display tessellation budget: models up to this many faces keep the full-detail settings; above it the curvature
+# resolution and the minimum size coarsen with sqrt(faces / DISPLAY_FULL_DETAIL_FACES). Measured on krc_actuator
+# (27,798 faces): full detail 421 s, 10.05 M triangles, 2.8 GB; budgeted (16 per circle, min diag / 503) 121 s,
+# 2.80 M triangles, 1.3 GB. Coarser settings (12 / diag / 400) crashed gmsh's parallel 2D meshing on that model (not on
+# one thread): main() announces the stage so the job is relaunched once on one thread if it dies there.
+DISPLAY_FULL_DETAIL_FACES = 2000
+
+
+def display_tessellation_sizes(diag: float, n_faces: int) -> dict[str, float]:
+    """Curvature resolution (elements per 2 pi) and min / max sizes of the display tessellation for a model of n_faces
+    faces: the full-detail settings up to DISPLAY_FULL_DETAIL_FACES faces, coarser above with k = sqrt(faces / budget):
+    40 / k^0.7 elements per circle (at least 8) and a minimum size of diag / (1500 / k^0.83) (at most diag / 200)."""
+    k = math.sqrt(max(n_faces, 1) / DISPLAY_FULL_DETAIL_FACES)
+    if k <= 1:
+        return {"curvature": 40, "max_size": diag / 30, "min_size": diag / 1500}
+    return {"curvature": max(8, round(40 / k ** 0.7)), "max_size": diag / 30,
+            "min_size": diag / max(200.0, 1500.0 / k ** 0.83)}
+
+
 def tessellate(diag: float, warnings: list[str] | None = None, mesh_source: bool = False) -> tuple[dict[str, np.ndarray], dict]:
     """Coarse curvature-adapted surface mesh used only for display + picking.
 
@@ -406,17 +452,18 @@ def tessellate(diag: float, warnings: list[str] | None = None, mesh_source: bool
     are, with normals from the triangles, instead of re-meshing the discrete surfaces (F-38)."""
     import gmsh
 
-    gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", 40)
-    gmsh.option.setNumber("Mesh.MeshSizeMax", diag / 30)
-    gmsh.option.setNumber("Mesh.MeshSizeMin", diag / 1500)
+    face_tags = [f for _, f in gmsh.model.getEntities(2)]
+    sizes = display_tessellation_sizes(diag, len(face_tags))
+    gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", sizes["curvature"])
+    gmsh.option.setNumber("Mesh.MeshSizeMax", sizes["max_size"])
+    gmsh.option.setNumber("Mesh.MeshSizeMin", sizes["min_size"])
     gmsh.option.setNumber("Mesh.MeshSizeExtendFromBoundary", 1)
     gmsh.option.setNumber("Mesh.Algorithm", 6)
     gmsh.option.setNumber("Mesh.ElementOrder", 1)
     gmsh.option.setNumber("Mesh.Optimize", 0)
-    face_tags = [f for _, f in gmsh.model.getEntities(2)]
     errors: list[str] = []
     if not mesh_source:
-        _, errors = _generate_display_mesh(face_tags)
+        _, errors = _generate_display_mesh(face_tags, retry=len(face_tags) <= DISPLAY_FULL_DETAIL_FACES)
 
     positions, normals, indices, face_of_vertex = [], [], [], []
     face_ranges = []
@@ -544,6 +591,19 @@ def tessellate(diag: float, warnings: list[str] | None = None, mesh_source: bool
     return buffers, meta
 
 
+def tessellation_bbox(positions: np.ndarray, fallback: list[float]) -> list[float]:
+    """Model box from the display tessellation's vertices, clipped to the (loose) OCC box `fallback`."""
+    p = np.asarray(positions, dtype=np.float64).reshape(-1, 3)
+    if not len(p) or not np.all(np.isfinite(p)):
+        return fallback
+    lo, hi = p.min(axis=0), p.max(axis=0)
+    lo = np.maximum(lo, fallback[:3])
+    hi = np.minimum(hi, fallback[3:])
+    if np.any(lo > hi):
+        return fallback
+    return [float(v) for v in (*lo, *hi)]
+
+
 def tessellation_warning(missing: list[int], errors: list[str]) -> str:
     """Warning naming the faces the display tessellation left out."""
     faces = ", ".join(str(f) for f in missing)
@@ -565,20 +625,49 @@ def main(job_dir: str) -> None:
     try:
         gmsh.model.add("geometry")
         ipc.progress(5, "import", f"Importing {inp['filename']}")
-        notes = load_geometry(inp["source_path"], healing, detect_interfaces=True, operations=inp.get("operations") or [])
+        # each import stage reports progress (5-35 %, in pipeline order) and its elapsed seconds (F: pilot P1)
+        import_steps = ["units", "import", "synchronize", "pole_scan", "heal", "heal_keep", "sew", "interfaces",
+                        "duplicates", "operations", "groups", "fragment", "cleanup"]
+
+        def on_start(name: str, label: str) -> None:
+            k = import_steps.index(name) if name in import_steps else len(import_steps) - 1
+            ipc.progress(5 + 30 * k / len(import_steps), "import", f"{label} ({time.time() - t0:.0f} s)")
+
+        stages = Stages(ipc.log, on_start)
+        notes = load_geometry(inp["source_path"], healing, detect_interfaces=True, operations=inp.get("operations") or [],
+                              stages=stages)
         for w in notes.get("warnings", []):
             ipc.log(w, "warning")
+        stages.on_start = lambda name, label: None
         ipc.progress(35, "topology", "Analysing topology")
-        topo = analyze_topology(inp["filename"], notes["format"], healing, notes, inp["source_path"])
+        with stages("topology", "Analysing topology"):
+            topo = analyze_topology(inp["filename"], notes["format"], healing, notes, inp["source_path"])
         ipc.log(f"Topology: {topo['stats']['bodies']} bodies, {topo['stats']['faces']} faces, {topo['stats']['edges']} edges, "
                 f"{topo['stats']['small_features']} small features flagged")
         ipc.progress(55, "tessellate", "Tessellating for display")
-        buffers, meta = tessellate(topo["diagonal"], topo["warnings"], mesh_source=notes.get("source_kind") == "mesh")
+        fb = inp.get("stage_fallback") or {}
+        single = fb.get("stage") == "display_tessellation"
+        if single:
+            # the first attempt crashed in gmsh's parallel 2D meshing (jobs.py relaunched the job)
+            gmsh.option.setNumber("General.NumThreads", 1)
+            topo["warnings"].append("The display tessellation crashed with parallel surface meshing and was redone on one "
+                                    "thread (slower). The geometry itself is not affected.")
+        large_display = len(topo["faces"]) > DISPLAY_FULL_DETAIL_FACES and notes.get("source_kind") != "mesh"
+        if large_display and not single and int(inp.get("threads", 2)) > 1:
+            ipc.emit("stage", stage="display_tessellation", fallback="single_thread", budget_s=None)
+        with stages("tessellate", "Tessellating for display"):
+            buffers, meta = tessellate(topo["diagonal"], topo["warnings"], mesh_source=notes.get("source_kind") == "mesh")
+        if large_display and not single:
+            ipc.emit("stage", stage=None, fallback=None, budget_s=None)
+        if notes.get("large_assembly") and len(buffers["positions"]):
+            # tight box from the display triangles (their nodes lie on the faces) instead of tight_model_bbox
+            topo["bbox"] = tessellation_bbox(buffers["positions"], topo["bbox"])
         meta["bbox"] = topo["bbox"]
         (out_dir / "tess.m0b").write_bytes(pack(buffers, meta))
         (out_dir / "topology.json").write_text(json.dumps(topo))
         ipc.progress(100, "done", "Geometry ready")
-        ipc.result(stats=topo["stats"], units=topo["units"], seconds=round(time.time() - t0, 3), triangles=meta["triangles"])
+        ipc.result(stats=topo["stats"], units=topo["units"], seconds=round(time.time() - t0, 3), triangles=meta["triangles"],
+                   stage_seconds=stages.seconds, large_assembly=bool(notes.get("large_assembly")))
     except Exception as e:  # report and exit non-zero
         ipc.error(f"{type(e).__name__}: {e}", traceback=traceback.format_exc())
         sys.exit(2)
