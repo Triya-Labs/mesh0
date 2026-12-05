@@ -145,6 +145,7 @@ def large_assembly_warning(bodies: int, faces: int, healing: HealingSettings) ->
     head = f"Large assembly ({bodies:,} bodies, {faces:,} faces): imported in large-assembly mode"
     if not what:
         return head + " (every part of it turned off in Healing & units)."
+    what[0] = what[0][0].upper() + what[0][1:]
     return head + ". " + "; ".join(what) + ". Each can be turned back on in Healing & units."
 
 
@@ -278,8 +279,11 @@ def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_inter
             # before removeAllDuplicates / fragment: both merge interfering bodies, which hides the overlap
             budget = INTERFACE_BUDGET_S if large and not healing.large_assembly_full_interfaces else None
             with st("interfaces", "Checking body pairs for overlaps, contacts and gaps"):
+                from .groups import active_groups
+
+                merged = not large or healing.large_assembly_conformal or bool(active_groups(healing))
                 notes["interference"] = detect_interference([t for _, t in gmsh.model.getEntities(3)], healing,
-                                                            notes["warnings"], budget=budget)
+                                                            notes["warnings"], budget=budget, pieces=merged)
             if budget is not None:
                 # contact areas (build_interfaces) get what is left of the same budget, at least 10 s
                 notes["interface_budget"] = max(10.0, budget - st.seconds.get("interfaces", 0.0))
@@ -556,7 +560,7 @@ def _bbox_gap(a: list[float], b: list[float]) -> float:
 
 
 def detect_interference(vol_tags: list[int], healing: HealingSettings, warnings: list[str],
-                        budget: float | None = None) -> dict[str, Any]:
+                        budget: float | None = None, pieces: bool = True) -> dict[str, Any]:
     """Classify body pairs before they are merged: overlap (interfering volumes), contact (touching) or gap (closer
     than healing.gap_tolerance). Pairs are prefiltered by bounding box. Booleans are computed with their inputs kept
     and their results removed again, so the model and its entity tags stay exactly as without the checks.
@@ -566,7 +570,12 @@ def detect_interference(vol_tags: list[int], healing: HealingSettings, warnings:
     overlaps, plus the overlap regions. build_interfaces matches them against the final bodies.
 
     budget (seconds, large-assembly mode): the cheapest pairs (fewest faces) are checked first and the checks stop when
-    the budget is spent; one warning says how many of the candidate pairs were checked."""
+    the budget is spent; one warning says how many of the candidate pairs were checked. The boolean results are kept
+    until the end and then removed without recursion: every OCC entity that did not exist before the checks, highest
+    dimension first (a recursive removal costs ~2 s per result on a model of 1,600 bodies, 76 s for 75 results).
+
+    pieces=False: the bodies will not be merged (large assembly, no conformal fragment), so overlapping bodies keep
+    only their "full" fingerprint and the cut that describes their pieces is skipped."""
     _, diag = model_bbox()
     touch = max(healing.tolerance, 1e-7 * diag)
     reach = max(healing.gap_tolerance, 0.0) + touch
@@ -585,13 +594,15 @@ def detect_interference(vol_tags: list[int], healing: HealingSettings, warnings:
     checked = 0
     pairs: list[dict[str, Any]] = []
     partners: dict[int, list[int]] = {}
+    trash: list[tuple[int, int]] | None = [] if budget is not None else None
+    existing = {d: set(gmsh.model.occ.getEntities(d)) for d in range(4)} if trash is not None else {}
     for a, b in candidates:
         if time.monotonic() > deadline:
             break
         checked += 1
         overlap, region = 0.0, []
         if _bbox_gap(boxes[a], boxes[b]) < -touch:
-            out = _boolean("intersect", a, [b])
+            out = _boolean("intersect", a, [b], trash)
             region = [fp for fp in out if fp[0] > 0]
             overlap = sum(fp[0] for fp in region)
         if overlap > max(1e-12 * diag ** 3, 1e-6 * min(volumes[a], volumes[b])):
@@ -614,21 +625,29 @@ def detect_interference(vol_tags: list[int], healing: HealingSettings, warnings:
     bodies = {}
     for t in sorted({p[k] for p in pairs for k in ("a", "b")}):
         full = [volumes[t], *_occ_center(t)]
-        pieces = _boolean("cut", t, partners[t]) if t in partners else []
-        bodies[t] = {"full": full, "pieces": [fp for fp in pieces if fp[0] > 0]}
+        cut = _boolean("cut", t, partners[t], trash) if t in partners and pieces else []
+        bodies[t] = {"full": full, "pieces": [fp for fp in cut if fp[0] > 0]}
+    if trash:
+        for d in (3, 2, 1, 0):
+            new = [e for e in gmsh.model.occ.getEntities(d) if e not in existing[d]]
+            if new:
+                gmsh.model.occ.remove(new, recursive=False)
     gmsh.model.occ.synchronize()
     return {"pairs": pairs, "bodies": bodies}
 
 
-def _boolean(op: str, obj: int, tools: list[int]) -> list[list[float]]:
-    """Fingerprints [volume, cx, cy, cz] of the solids of a boolean whose inputs are kept; the result is removed."""
+def _boolean(op: str, obj: int, tools: list[int], trash: list[tuple[int, int]] | None = None) -> list[list[float]]:
+    """Fingerprints [volume, cx, cy, cz] of the solids of a boolean whose inputs are kept; the result is removed, or
+    appended to trash for the caller to remove."""
     try:
         fn = gmsh.model.occ.intersect if op == "intersect" else gmsh.model.occ.cut
         out, _ = fn([(3, obj)], [(3, t) for t in tools], removeObject=False, removeTool=False)
     except Exception:  # pragma: no cover - boolean failures depend on the geometry
         return []
     fps = [[_occ_mass(3, t), *_occ_center(t)] for d, t in out if d == 3]
-    if out:
+    if out and trash is not None:
+        trash.extend(out)
+    elif out:
         gmsh.model.occ.remove(out, recursive=True)
     return fps
 

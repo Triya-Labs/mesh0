@@ -134,6 +134,18 @@ def test_interface_budget_checks_cheapest_pairs_first_and_warns():
         same = detect_interference(tags, HealingSettings(), w_same := [], budget=1e9)
         assert sorted((p["a"], p["b"], p["kind"]) for p in same["pairs"]) == sorted((p["a"], p["b"], p["kind"]) for p in full["pairs"])
         assert not w_same
+        # an overlapping pair under a budget: the boolean results are removed in one pass at the end, nothing else
+        d = gmsh.model.occ.addBox(1.5, 0.5, 0.5, 1, 1, 1)  # overlaps b
+        gmsh.model.occ.synchronize()
+        counts = [len(gmsh.model.occ.getEntities(k)) for k in range(4)]
+        ov = detect_interference(tags + [d], HealingSettings(), [], budget=1e9, pieces=False)
+        assert [(p["a"], p["b"]) for p in ov["pairs"] if p["kind"] == "overlap"] == [(b, d)]
+        assert next(p["volume"] for p in ov["pairs"] if p["kind"] == "overlap") == pytest.approx(0.125)
+        assert all(not v["pieces"] for v in ov["bodies"].values())
+        assert [len(gmsh.model.occ.getEntities(k)) for k in range(4)] == counts
+        assert [len(gmsh.model.getEntities(k)) for k in range(4)] == counts
+        gmsh.model.occ.remove([(3, d)], recursive=True)
+        gmsh.model.occ.synchronize()
         # spent budget: nothing checked, one warning with the counts
         none = detect_interference(tags, HealingSettings(), w_none := [], budget=-1.0)
         assert none["pairs"] == []
