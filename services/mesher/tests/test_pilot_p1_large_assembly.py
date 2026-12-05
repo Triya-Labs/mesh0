@@ -272,3 +272,21 @@ def test_jobs_labels_the_display_tessellation_retry():
 
     msg = stage_retry_log("display_tessellation", "single_thread", -11, None)
     assert msg == "The meshing engine crashed (signal 11) during the display tessellation; retrying once with surface meshing on one thread."
+
+
+def test_estimate_announces_its_surface_mesh_for_the_crash_guard(tmp_path):
+    """krc_actuator's estimate job died in a parallel 2D mesh (signal 11): the estimate now announces mesh_2d with the
+    deterministic fallback, as the mesh job does, so jobs.py relaunches it once."""
+    path = SAMPLES / "bracket.step"
+    base = {"source_path": str(path), "filename": path.name, "out_dir": str(tmp_path / "out"), "mode": "estimate",
+            "body_names": {"1": "Main"}}
+    ev = run_worker("mesh0_mesher.worker.mesh_worker", tmp_path / "e", {**base, "settings": {}})
+    stages = [e for e in ev if e["event"] == "stage"]
+    assert {"stage": "mesh_2d", "fallback": "deterministic"}.items() <= stages[0].items()
+    assert stages[-1]["stage"] is None
+    assert "estimate" in result_of(ev)
+    # the relaunch: deterministic, no fallback left, and the retry is named
+    ev = run_worker("mesh0_mesher.worker.mesh_worker", tmp_path / "r",
+                    {**base, "settings": {}, "stage_fallback": {"stage": "mesh_2d", "fallback": "deterministic", "reason": "signal 11"}})
+    assert all(e.get("fallback") is None for e in ev if e["event"] == "stage")
+    assert any("remeshed once deterministically" in w for w in result_of(ev)["warnings"])

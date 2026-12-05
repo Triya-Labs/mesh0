@@ -1160,7 +1160,11 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         warnings += notes_f
         ipc.progress(20, "estimate", "Surface meshing for estimate")
         gmsh.option.setNumber("Mesh.ElementOrder", 1)
+        # the estimate's surface mesh crashes like the mesh job's (krc_actuator: SIGSEGV after 1D intersections in a
+        # parallel run): same crash guard, relaunched once deterministically
+        announce("mesh_2d", None if runs_deterministic(gs) or stage_fb else "deterministic")
         gmsh.model.mesh.generate(2)
+        announce(None)
         est = _estimate(diag, sizes["hmax"], settings)
         est["hmax"], est["hmin"] = sizes["hmax"], sizes["hmin"]
         if want_volume:
