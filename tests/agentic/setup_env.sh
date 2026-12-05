@@ -20,8 +20,8 @@ if [[ "${SKIP_APT:-0}" != 1 ]] && command -v apt-get >/dev/null; then
   fi
 fi
 
-echo "pip: services/mesher/requirements.txt"
-python3 -m pip install -q -r services/mesher/requirements.txt 2>&1 | grep -v "Running pip as the 'root' user" || true
+echo "pip: services/mesher/requirements.lock"
+python3 -m pip install -q --require-hashes -r services/mesher/requirements.lock 2>&1 | grep -v "Running pip as the 'root' user" || true
 
 if [[ ! -d apps/web/node_modules/playwright || apps/web/package-lock.json -nt apps/web/node_modules/.package-lock.json ]]; then
   echo "npm: apps/web"

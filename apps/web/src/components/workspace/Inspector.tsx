@@ -103,7 +103,7 @@ function QuickActions({ dims }: { dims: number[] }) {
   const { addSizing, addInflation, addNamedSelection } = useWorkspace.getState()
   return (
     <div className="grid grid-cols-3 gap-1.5 mt-3">
-      <button className="btn-secondary btn-sm" onClick={() => addSizing(dims.includes(3) ? 'body' : dims.includes(2) ? 'face' : dims.includes(1) ? 'edge' : 'vertex')}><Ruler size={12} /> Sizing</button>
+      <button className="btn-secondary btn-sm" data-testid="quick-sizing" onClick={() => addSizing(dims.includes(3) ? 'body' : dims.includes(2) ? 'face' : dims.includes(1) ? 'edge' : 'vertex')}><Ruler size={12} /> Sizing</button>
       <button className="btn-secondary btn-sm" disabled={!dims.some((d) => d === 2 || d === 3)} onClick={() => addInflation()}><Layers size={12} /> Inflation</button>
       <button className="btn-secondary btn-sm" data-testid="quick-named-selection" onClick={() => addNamedSelection()}><Tag size={12} /> Selection</button>
     </div>

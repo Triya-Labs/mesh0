@@ -1,0 +1,21 @@
+{
+  "//": "Type-check only (node runs the .ts files directly): node_modules/.bin/tsc -p scripts",
+  "compilerOptions": {
+    "target": "es2023",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["node", "vite/client"],
+    "typeRoots": ["../node_modules/@types", "../node_modules"],
+    "paths": { "playwright": ["../node_modules/playwright"], "vite": ["../node_modules/vite"], "*": ["../node_modules/*"] },
+    "skipLibCheck": true,
+    "module": "nodenext",
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "moduleDetection": "force",
+    "noEmit": true,
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "erasableSyntaxOnly": true
+  },
+  "include": ["*.ts"]
+}

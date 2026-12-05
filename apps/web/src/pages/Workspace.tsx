@@ -2,6 +2,10 @@ import { clsx } from 'clsx'
 import { FileBox, Upload } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router'
+import { FullGuideButton } from '../components/help/FullGuideButton'
+import { HelpView } from '../components/help/HelpView'
+import { chapterOf } from '../components/help/chapters'
+import { useHelpParam } from '../components/help/useHelpParam'
 import { Dock } from '../components/workspace/Dock'
 import { GenerateCard } from '../components/workspace/GenerateCard'
 import { Inspector } from '../components/workspace/Inspector'
@@ -53,9 +57,19 @@ export function Workspace() {
       <Toasts />
       <MappingDialog />
       <ShortcutsDialog />
+      <WorkspaceHelp />
     </div>
   )
 }
+
+/** Help over the workspace, driven by `?help=<chapter>`: the workspace stays mounted underneath (project, selection,
+ * camera, panels), browser Back or Esc closes it. */
+function WorkspaceHelp() {
+  const { help, close, setChapter } = useHelpParam()
+  if (help === null) return null
+  return <HelpView chapter={chapterOf(help)} onChapter={setChapter} onClose={close} closeLabel="Back to workspace" />
+}
+
 
 function UploadOverlay({ failed }: { failed: string | null }) {
   const upload = useWorkspace((s) => s.uploadGeometry)
@@ -166,7 +180,10 @@ function ShortcutsDialog() {
           </div>
         ))}
       </div>
-      <div className="text-[11px] text-fg-4 mt-3">Numpad views use the number pad; without one, use the views menu next to the view cube.</div>
+      <div className="flex items-center justify-between gap-3 mt-3">
+        <div className="text-[11px] text-fg-4">Numpad views use the number pad; without one, use the views menu next to the view cube.</div>
+        <FullGuideButton onOpen={() => setOpen(false)} />
+      </div>
     </Dialog>
   )
 }
