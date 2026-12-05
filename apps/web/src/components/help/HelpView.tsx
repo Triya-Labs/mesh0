@@ -3,7 +3,7 @@
  * standalone /help route. Esc or the Back button calls onClose. */
 import { clsx } from 'clsx'
 import { ArrowLeft, BookOpen } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ChapterBody } from './HelpContent'
 import { HELP_CHAPTERS, type HelpChapterId } from './chapters'
 
@@ -24,7 +24,7 @@ export function HelpView({ chapter, onChapter, onClose, closeLabel }: {
   }, [onClose])
 
   // the chapter in the URL is scrolled to (on open, nav clicks, Back / Forward); the scroll event updates the nav
-  useEffect(() => scrollToChapter(scroller.current, chapter), [chapter])
+  useLayoutEffect(() => scrollToChapter(scroller.current, chapter), [chapter])
 
   const onScroll = () => {
     const box = scroller.current

@@ -61,8 +61,13 @@ test('help/docs server/ open from the top bar, every chapter and image, close ke
     await waitStore(s.page, `(s, m, id) => new URL(location.href).searchParams.get('help') === id`, id, 5_000)
     const sec = s.page.locator(tid(`help-chapter-${id}`))
     await sec.waitFor()
-    const [box, view] = [await sec.boundingBox(), await s.page.locator(tid('help-content')).boundingBox()]
-    assert.ok(box && view && box.y < view.y + view.height && box.y + box.height > view.y, `${id} is scrolled into view`)
+    // the scroll runs in an effect after the URL changes: wait for it (slow 2 vCPU runners), then assert
+    const inView = await s.page.waitForFunction((id) => {
+      const box = document.querySelector(`[data-testid="help-chapter-${id}"]`)!.getBoundingClientRect()
+      const view = document.querySelector('[data-testid="help-content"]')!.getBoundingClientRect()
+      return box.top < view.bottom && box.bottom > view.top
+    }, id, { timeout: 5_000 }).then(() => true, () => false)
+    assert.ok(inView, `${id} is scrolled into view`)
     assert.ok((await sec.locator('h2').innerText()).length > 0, `${id} has a heading`)
   }
   const img = await imagesLoaded()
@@ -90,7 +95,10 @@ test('help/docs server/ open from the top bar, every chapter and image, close ke
 
 test('help/docs server/ shortcuts dialog Full guide opens chapter 7 with every shortcut', async () => {
   await init()
+  // independent of the first test: a workspace without Help open
+  if (await s.page.locator(tid('help-view')).count()) await s.page.locator(tid('help-close')).click()
   if (!(await s.page.locator('canvas').count())) await loadCorpus(s, 'A01')
+  await s.page.locator(tid('help-view')).waitFor({ state: 'detached' })
   await s.page.mouse.move(700, 300)
   await s.page.keyboard.press('Shift+Slash')
   await s.page.locator(tid('shortcuts-full-guide')).click()
