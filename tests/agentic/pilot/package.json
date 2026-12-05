@@ -1,0 +1,6 @@
+{
+  "//": "ESM for node and tsc; no dependencies: Playwright and Vite come from apps/web/node_modules (harness/paths.ts)",
+  "name": "mesh0-pilot",
+  "private": true,
+  "type": "module"
+}

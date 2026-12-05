@@ -16,3 +16,6 @@ services/mesher/samples/*.stl
 # playwright
 test-results/
 services/mesher/data-test/
+# pilot: real-world STEP files and results stay local (pilot-models/README.md)
+pilot-models/*
+!pilot-models/README.md
