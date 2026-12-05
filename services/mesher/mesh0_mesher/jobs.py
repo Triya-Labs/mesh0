@@ -46,6 +46,19 @@ def exit_message(kind: str, rc: int) -> str:
         return f"The meshing engine crashed (signal {-rc}). Try other mesh settings, or simplify the geometry."
     return f"Worker exited with code {rc}"
 
+
+# M3-N1: gmsh's Blossom quad recombination segfaults on some faces. A worker that reported Blossom recombination and
+# then died on a signal is relaunched once with simple recombination (input.json "recombination_fallback").
+BLOSSOM_RETRY_LOG = ("The meshing engine crashed during Blossom quad recombination (signal {sig}); retrying once with "
+                     "simple quad recombination.")
+
+
+def blossom_failed_message(rc: int) -> str:
+    return (f"The meshing engine crashed during quad recombination (signal {-rc}), with the Blossom algorithm and again "
+            "with simple recombination. Try triangles (surface triangle elements), a different fineness, or set the "
+            "curvature angle back to automatic.")
+
+
 class JobManager:
     def __init__(self) -> None:
         self.jobs: dict[str, Job] = {}
@@ -57,6 +70,9 @@ class JobManager:
         self.timed_out: set[str] = set()
         self.cancelling: set[str] = set()
         self.log_base: dict[str, int] = {}  # lines dropped from the front of job.log
+        self.launches: dict[str, tuple[str, Path, dict[str, Any]]] = {}  # module, job dir, payload (for a relaunch)
+        self.blossom: set[str] = set()  # the running attempt recombines quads with Blossom (M3-N1)
+        self.fallback: set[str] = set()  # the job was relaunched with simple recombination
         self.lock = threading.RLock()
 
     # ---- public ------------------------------------------------------------------------------
@@ -81,6 +97,28 @@ class JobManager:
 
     def start(self, job: Job, module: str, job_dir: Path, payload: dict[str, Any], on_done: Callable[[Job], None] | None = None) -> Job:
         job_dir.mkdir(parents=True, exist_ok=True)
+        proc = self._spawn(job, module, job_dir, payload)
+        self._evict()
+        with self.lock:
+            self.launches[job.id] = (module, job_dir, payload)
+            if on_done:
+                self.callbacks[job.id] = on_done
+            job.status = "running"
+            job.started_at = utcnow()
+            job.phase = "starting"
+            job.message = "Starting worker"
+            self._bump(job)
+        threading.Thread(target=self._pump, args=(job, proc, job_dir), daemon=True).start()
+        # watchdog: a worker that stops talking (e.g. stuck in a native call) is killed at the time limit; the limit
+        # covers the whole job, a relaunch included
+        watchdog = threading.Timer(settings.job_timeout_s, self._timeout, args=(job,))
+        watchdog.daemon = True
+        watchdog.start()
+        self.watchdogs[job.id] = watchdog
+        return job
+
+    def _spawn(self, job: Job, module: str, job_dir: Path, payload: dict[str, Any]) -> subprocess.Popen:
+        """Write input.json and launch one worker attempt with its stderr reader."""
         (job_dir / "input.json").write_text(json.dumps(payload, default=str))
         env = dict(os.environ)
         env["OMP_NUM_THREADS"] = str(job.cpu_cores)
@@ -90,29 +128,35 @@ class JobManager:
             cwd=str(Path(__file__).resolve().parent.parent),
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1, env=env, start_new_session=True,
         )
-        self._evict()
         with self.lock:
             self.procs[job.id] = proc
-            if on_done:
-                self.callbacks[job.id] = on_done
-            job.status = "running"
-            job.started_at = utcnow()
-            job.phase = "starting"
-            job.message = "Starting worker"
-            self._bump(job)
-        reader = threading.Thread(target=self._drain_stderr, args=(job, proc, job_dir), daemon=True)
-        self.stderr_readers[job.id] = reader
+            reader = threading.Thread(target=self._drain_stderr, args=(job, proc, job_dir), daemon=True)
+            self.stderr_readers[job.id] = reader
         reader.start()
-        threading.Thread(target=self._pump, args=(job, proc, job_dir), daemon=True).start()
-        # watchdog: a worker that stops talking (e.g. stuck in a native call) is killed at the time limit
-        watchdog = threading.Timer(settings.job_timeout_s, self._timeout, args=(job, proc))
-        watchdog.daemon = True
-        watchdog.start()
-        self.watchdogs[job.id] = watchdog
-        return job
+        return proc
 
-    def _timeout(self, job: Job, proc: subprocess.Popen) -> None:
-        if proc.poll() is None:
+    def _blossom_relaunch(self, job: Job, rc: int) -> subprocess.Popen | None:
+        """M3-N1: relaunch a job whose worker died on a signal during Blossom quad recombination, once, with simple
+        recombination. Called with the lock held; returns the new process or None when the job is not retried."""
+        if rc >= 0 or job.id not in self.blossom or job.id in self.fallback or job.id in self.cancelling or job.status == "cancelled":
+            return None
+        launch = self.launches.get(job.id)
+        if not launch:
+            return None
+        module, job_dir, payload = launch
+        self.blossom.discard(job.id)
+        self.fallback.add(job.id)
+        self._log(job, BLOSSOM_RETRY_LOG.format(sig=-rc), "warning")
+        job.error = None
+        job.result = None
+        job.phase = "retrying"
+        job.message = "Retrying with simple quad recombination"
+        self._bump(job)
+        return self._spawn(job, module, job_dir, {**payload, "recombination_fallback": True})
+
+    def _timeout(self, job: Job) -> None:
+        proc = self.procs.get(job.id)
+        if proc is not None and proc.poll() is None:
             with self.lock:
                 self.timed_out.add(job.id)
             try:
@@ -214,33 +258,43 @@ class JobManager:
             job.error = "\n".join(tail[-5:])
 
     def _pump(self, job: Job, proc: subprocess.Popen, job_dir: Path) -> None:
-        assert proc.stdout is not None
         start = time.time()
         timed_out = False
-        for raw in proc.stdout:
-            line = raw.rstrip("\n")
-            if not line:
-                continue
+        while True:
+            assert proc.stdout is not None
+            for raw in proc.stdout:
+                line = raw.rstrip("\n")
+                if not line:
+                    continue
+                with self.lock:
+                    if line.startswith("{"):
+                        try:
+                            ev = json.loads(line)
+                        except json.JSONDecodeError:
+                            self._log(job, line)
+                            self._bump(job)
+                            continue
+                        self._handle_event(job, ev)
+                    else:
+                        self._handle_gmsh_line(job, line)
+                    self._bump(job)
+                if time.time() - start > settings.job_timeout_s and proc.poll() is None:
+                    timed_out = True
+                    proc.kill()
+            rc = proc.wait()
+            reader = self.stderr_readers.pop(job.id, None)
+            if reader:
+                reader.join(timeout=5)  # the last gmsh errors arrive on stderr
             with self.lock:
-                if line.startswith("{"):
-                    try:
-                        ev = json.loads(line)
-                    except json.JSONDecodeError:
-                        self._log(job, line)
-                        self._bump(job)
-                        continue
-                    self._handle_event(job, ev)
-                else:
-                    self._handle_gmsh_line(job, line)
-                self._bump(job)
-            if time.time() - start > settings.job_timeout_s and proc.poll() is None:
-                timed_out = True
-                proc.kill()
-        rc = proc.wait()
-        reader = self.stderr_readers.pop(job.id, None)
-        if reader:
-            reader.join(timeout=5)  # the last gmsh errors arrive on stderr
+                retry = None if timed_out or job.id in self.timed_out else self._blossom_relaunch(job, rc)
+            if retry is None:
+                break
+            proc = retry
         with self.lock:
+            fell_back = job.id in self.fallback
+            self.blossom.discard(job.id)
+            self.fallback.discard(job.id)
+            self.launches.pop(job.id, None)
             wd = self.watchdogs.pop(job.id, None)
             if wd:
                 wd.cancel()
@@ -259,7 +313,7 @@ class JobManager:
                 job.message = "Timed out"
             elif rc != 0 or job.error:
                 job.status = "failed"
-                job.error = job.error or exit_message(job.kind, rc)
+                job.error = job.error or (blossom_failed_message(rc) if fell_back and rc < 0 else exit_message(job.kind, rc))
                 job.message = "Failed"
                 self._log(job, job.error, "error")
                 if job.kind == "mesh":
@@ -313,6 +367,9 @@ class JobManager:
                 self._log(job, job.message)
         elif kind == "log":
             self._log(job, str(ev.get("text", "")), ev.get("level", "info"))
+        elif kind == "recombination":
+            if ev.get("algorithm") == "blossom":
+                self.blossom.add(job.id)
         elif kind == "result":
             job.result = {k: v for k, v in ev.items() if k not in ("event", "t")}
         elif kind == "error":

@@ -26,6 +26,10 @@ from .quality import compute_metrics, evaluate_gates, gate_masks, gate_summary, 
 from .scoped_controls import resolve_scoped_controls
 from .sizing import PROXIMITY_PARALLEL, _face_normal, algorithm_3d_for, apply_global, build_fields, find_proximity, layer_heights, proximity_floor_notes, PRISM_CURVATURE_LOG, PRISM_DETERMINISTIC_LOG, for_prism_layers, proximity_limit, resolve_sizes, runs_deterministic, size_floor, threads_for
 
+# M3-N1: the job manager relaunches a job whose worker crashed in Blossom quad recombination with this flag set
+BLOSSOM_FALLBACK_WARNING = "Blossom quad recombination crashed; meshed with simple recombination instead."
+BLOSSOM_RETRY = "blossom_recombination_crash: remeshed with simple recombination"
+
 EXPORTS = {"inp": "mesh.inp", "msh": "mesh.msh", "vtk": "mesh.vtk", "unv": "mesh.unv", "bdf": "mesh.bdf"}
 
 
@@ -1037,7 +1041,17 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
                     _log_prism_settings(settings.global_settings, layered.global_settings)
                     settings, gs = layered, layered.global_settings
 
-    sizes = apply_global(gs, diag, want_volume, settings, compounds=len(compounds), mesh_source=notes.get("source_kind") == "mesh")
+    fallback = bool(inp.get("recombination_fallback"))
+    sizes = apply_global(gs, diag, want_volume, settings, compounds=len(compounds), mesh_source=notes.get("source_kind") == "mesh",
+                         recombination_fallback=fallback)
+    if sizes["recombination"]:
+        # tells the job manager that a crash from here on may be Blossom's (M3-N1): it then relaunches once with
+        # recombination_fallback set
+        ipc.emit("recombination", algorithm=sizes["recombination"])
+    if fallback and sizes["recombination"] == "simple":
+        warnings.append(BLOSSOM_FALLBACK_WARNING)
+        if retries is not None and BLOSSOM_RETRY not in retries:
+            retries.append(BLOSSOM_RETRY)
     if compounds and gs.element_order == 2:
         warnings.append("Quadratic elements with virtual topology use straight mid-side nodes (no curved-element "
                         "optimisation): curved mid-side nodes invert the elements that cross a dissolved edge.")

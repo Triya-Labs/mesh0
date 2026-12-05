@@ -218,6 +218,9 @@ test('regions/A01', { timeout: 30 * 60_000 }, async () => {
       await row('regions', 'A01', sh.name, d, `mesh.region.${sh.region.shape}`, async (): Promise<Outcome> => {
         if (!g.ok) return blocked(g, expected)
         const s = await defaults(d, g)
+        // deterministic (one thread, Delaunay; M3-N3): under HXT threads the box inside median moved run to run and sat
+        // on the 1.4 h band edge (2.811 on CI, 2.764-2.798 locally)
+        s.global_settings.deterministic = true
         s.refinement_regions = [{ id: 'reg_1', name: sh.name, enabled: true, ...sh.region, element_size: h, transition_thickness: null }]
         const m = await meshFiles(d, g, sh.name, s)
         if (!m.mesh) return { status: m.job.status === 'timeout' ? 'timeout' : 'fail', expected, actual: { error: m.error } }

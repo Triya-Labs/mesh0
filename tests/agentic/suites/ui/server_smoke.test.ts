@@ -3,7 +3,7 @@
  * (topology, tessellation, M0B mesh buffer and the .inp deck over HTTP). */
 import { after, test } from 'node:test'
 import { entry, withBrowserLock } from '../../harness/index.ts'
-import { ImportFailed, blockedRows, camera, clearSelection, loadCorpus, openUi, pickFace, row, selected, setView, shot, sorted, store, toScreen, uiResults, waitCameraStill, type Loaded, type UiSession, openQualityTab, parseNodes, waitMeshLoaded, tid } from './ui_lib.ts'
+import { ImportFailed, blockedRows, camera, clearSelection, loadCorpus, openUi, pickFace, row, selected, setView, shot, sorted, store, toScreen, uiResults, waitCameraStill, VIEW_DIRS, type Loaded, type UiSession, openQualityTab, parseNodes, waitMeshLoaded, tid } from './ui_lib.ts'
 
 let s = null as unknown as UiSession
 let release: (() => void) | null = null
@@ -13,6 +13,20 @@ async function init() {
   await new Promise<void>((ok) => { void withBrowserLock(() => new Promise<void>((r) => { release = r; ok() })) })
   s = await openUi('server')
 }
+/** After a view key (Numpad1, Numpad5): the key is handled and the camera tween starts a few frames later on a slow
+ * runner, so a still-camera poll alone can return on the old view, or on a pause mid-tween (CI run 47463330394 read
+ * forward [-0.126, 0.989, -0.081] after Numpad1). Wait for the target state first, like ui_lib setView (M3-N6), then for
+ * a still camera. Times out silently: the row's own assertion then reports what the camera shows. */
+async function waitCamera(page: UiSession['page'], want: (c: Awaited<ReturnType<typeof camera>>) => boolean, timeoutMs = 10_000): Promise<void> {
+  const t0 = Date.now()
+  while (Date.now() - t0 < timeoutMs) {
+    if (want(await camera(page))) break
+    await page.waitForTimeout(100)
+  }
+  await waitCameraStill(page)
+}
+const near = (a: number[], b: number[]) => a.every((x, i) => Math.abs(x - b[i]) < 2e-3)
+
 const T = (name: string, fn: () => Promise<void>) => test(name, async () => { await init(); await fn() })
 after(async () => { await s?.close(); release?.(); uiResults().flush() })
 
@@ -44,15 +58,15 @@ T('ui/server/mesh-views-histogram-node/A01', async () => {
   let L: Loaded
   try { L = await loadCorpus(s, 'A01') } catch (e) { if (e instanceof ImportFailed) { await blockedRows(metas, e); return } throw e }
   await row(s, metas[0], async () => {
+    const front = VIEW_DIRS.front
     await s.page.keyboard.press('Numpad1')
-    await s.page.waitForTimeout(100)
-    await waitCameraStill(s.page)
+    await waitCamera(s.page, (c) => near(c.direction, front.forward) && near(c.up, front.up))
     const c = await camera(s.page)
     await s.page.keyboard.press('Numpad5')
-    await s.page.waitForTimeout(200)
-    await waitCameraStill(s.page)
+    await waitCamera(s.page, (k) => k.ortho !== c.ortho)
     const o = await camera(s.page)
     await s.page.keyboard.press('Numpad5')
+    await waitCamera(s.page, (k) => k.ortho === c.ortho)
     const ok = Math.abs(c.direction[1] - 1) < 2e-3 && o.ortho && !c.ortho
     return { status: ok ? 'pass' : 'fail', expected: { front_forward: [0, 1, 0], ortho_after_numpad5: true }, actual: { forward: c.direction, ortho: [c.ortho, o.ortho] }, evidence: [await shot(s.page, 'server-A01-front-ortho')] }
   })
