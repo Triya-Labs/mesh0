@@ -1,7 +1,8 @@
 import { clsx } from 'clsx'
-import { BookOpen, FileBox, Upload } from 'lucide-react'
+import { FileBox, Upload } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router'
+import { FullGuideButton } from '../components/help/FullGuideButton'
 import { HelpView } from '../components/help/HelpView'
 import { chapterOf } from '../components/help/chapters'
 import { useHelpParam } from '../components/help/useHelpParam'
@@ -160,7 +161,6 @@ function runShortcut(action: ShortcutAction): boolean {
 function ShortcutsDialog() {
   const open = useWorkspace((s) => s.shortcutsOpen)
   const setOpen = useWorkspace((s) => s.setShortcutsOpen)
-  const { open: openHelp } = useHelpParam()
   const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
   return (
     <Dialog open={open} onClose={() => setOpen(false)} title="Keyboard shortcuts" width="max-w-2xl">
@@ -182,7 +182,7 @@ function ShortcutsDialog() {
       </div>
       <div className="flex items-center justify-between gap-3 mt-3">
         <div className="text-[11px] text-fg-4">Numpad views use the number pad; without one, use the views menu next to the view cube.</div>
-        <button className="btn-ghost btn-sm shrink-0" data-testid="shortcuts-full-guide" onClick={() => { setOpen(false); openHelp('shortcuts-faq') }}><BookOpen size={13} /> Full guide</button>
+        <FullGuideButton onOpen={() => setOpen(false)} />
       </div>
     </Dialog>
   )
