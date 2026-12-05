@@ -1160,6 +1160,24 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         warnings += notes_f
         ipc.progress(20, "estimate", "Surface meshing for estimate")
         gmsh.option.setNumber("Mesh.ElementOrder", 1)
+        if want_volume:
+            # fail fast on a large assembly: a body over the per-part cap is reported in seconds, not after the whole
+            # model's surface mesh (krc_actuator: minutes)
+            try:
+                announce("mesh_2d", None if runs_deterministic(gs) or stage_fb else "deterministic")
+                part_cap.precheck(cap_tets, gs.element_order, gs.element_type, sizes["hmax"], sizes["effective_min"],
+                                        _body_labels(body_names), ipc.log, gs.growth_rate)
+                announce(None)
+            except part_cap.PartCapError as e:
+                announce(None)
+                warnings.append(str(e).replace(" No mesh was written.", " Meshing with these settings will stop before the volume mesh."))
+                # the whole model has at least the elements of the parts over the cap (a lower bound: the rest was
+                # not surface-meshed)
+                est = {"surface_elements": 0, "elements": sum(r["elements"] for r in e.rows),
+                       "nodes": sum(r["nodes"] for r in e.rows), "partial": True, "hmax": sizes["hmax"], "hmin": sizes["hmin"]}
+                ipc.progress(100, "done", "Estimate ready")
+                ipc.result(estimate=est, seconds=round(time.time() - t_start, 3), warnings=warnings)
+                return
         # the estimate's surface mesh crashes like the mesh job's (krc_actuator: SIGSEGV after 1D intersections in a
         # parallel run): same crash guard, relaunched once deterministically
         announce("mesh_2d", None if runs_deterministic(gs) or stage_fb else "deterministic")
@@ -1217,6 +1235,10 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     try:
         if not plan:  # with inflation layers the surface mesh exists already
             announce("mesh_2d", mesh_fb)
+            if want_volume:
+                # fail fast on a large assembly: the riskiest bodies are surface-meshed and checked first
+                part_cap.precheck(cap_tets, order, gs.element_type, sizes["hmax"], sizes["effective_min"], names, ipc.log,
+                                  gs.growth_rate)
             gmsh.model.mesh.generate(2)
         if want_volume:
             # per-part cap (PR-P3): from the surface mesh before the volume mesh, and on the real linear count before

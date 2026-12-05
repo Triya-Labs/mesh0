@@ -10,6 +10,11 @@ The cap is checked twice:
 * before the volume mesh, per body from its surface mesh, with ``_estimate``'s calibrated ``1.13 V (T/A)^1.5``;
 * after the linear volume mesh and before ``setOrder(2)`` (the RAM-heavy step), on the real element count per body.
 
+On a large assembly the first check needs the whole model's surface mesh (krc_actuator: 1,607 bodies, 1D + 2D 142 s
+deterministic, two jobs and a crash relaunch made it 13 min before the cap error). :func:`precheck` (fail fast) runs it
+first on the few bodies most likely to pass the cap (largest area, most faces, largest volume): it surface-meshes only
+those, checks them, then clears the mesh so that the normal run is unchanged.
+
 A body over the cap stops the job with :class:`PartCapError`; the message names the body, its count, the cap, and
 the sizes that would fit. ``diagnostics`` turns that message into the failed job's diagnostics card (Locate frames the
 body). The workspace limit ``max_elements`` (whole job) is unchanged.
@@ -175,14 +180,15 @@ def _mesh_volume_area(faces: list[tuple[int, int]]) -> tuple[float, float]:
 
 
 def surface_estimates(volume_map: dict[int, list[int]] | None = None, hmax: float | None = None,
-                      growth: float = 1.5) -> dict[int, int]:
+                      growth: float = 1.5, only: Iterable[int] | None = None) -> dict[int, int]:
     """Estimated linear tets per body from the current surface mesh (needs generate(2) done). Faces shared between
-    bodies count for both; inflation layer volumes add to their original body."""
+    bodies count for both; inflation layer volumes add to their original body. only: these volumes alone."""
     import gmsh
 
     owner = _body_of(volume_map)
     out: dict[int, int] = {}
-    for _, v in gmsh.model.getEntities(3):
+    vols = [v for _, v in gmsh.model.getEntities(3)] if only is None else sorted(set(only))
+    for v in vols:
         bnd = gmsh.model.getBoundary([(3, v)], combined=False, oriented=True, recursive=False)
         faces = [(1 if t > 0 else -1, abs(t)) for _, t in bnd]
         per_face: list[tuple[float, int]] = []
@@ -220,9 +226,10 @@ def volume_counts(volume_map: dict[int, list[int]] | None = None) -> tuple[dict[
 
 def check_surface(cap_tets: int, order: int, element_type: str, hmax: float, hmin: float,
                   names: dict[int, str] | None = None, volume_map: dict[int, list[int]] | None = None,
-                  log=None, growth: float = 1.5) -> dict[int, int]:
-    """Before the volume mesh: raise PartCapError when a body's estimate passes the cap. Returns the estimates."""
-    est = surface_estimates(volume_map, hmax, growth)
+                  log=None, growth: float = 1.5, only: Iterable[int] | None = None) -> dict[int, int]:
+    """Before the volume mesh: raise PartCapError when a body's estimate passes the cap. Returns the estimates.
+    only: check these volumes alone (their surfaces must be meshed)."""
+    est = surface_estimates(volume_map, hmax, growth, only)
     counts = {b: n * HEX_PER_TET if element_type == "hexahedral" else n for b, n in est.items()}
     rows = over_cap(counts, cap_tets, order, element_type, hmax, hmin, names)
     if log and counts:
@@ -230,6 +237,70 @@ def check_surface(cap_tets: int, order: int, element_type: str, hmax: float, hmi
         log(f"Per-part cap: {element_cap(cap_tets, element_type):,} elements per body; largest estimate {counts[b]:,} (body {b})")
     if rows:
         raise PartCapError(message(rows, "estimate"), rows)
+    return counts
+
+
+# fail-fast pre-check (pilot follow-up to PR-P3): models with at least PRECHECK_MIN_BODIES bodies surface-mesh their
+# riskiest bodies alone first. The candidates: the PRECHECK_TOP bodies with the largest surface area, the PRECHECK_TOP
+# with the most faces (holes and fillets refine the surface) and the PRECHECK_TOP_VOLUME largest.
+PRECHECK_MIN_BODIES = 50
+PRECHECK_TOP = 6
+PRECHECK_TOP_VOLUME = 3
+
+
+def precheck_candidates(top: int = PRECHECK_TOP, top_volume: int = PRECHECK_TOP_VOLUME) -> list[int]:
+    """The volumes the fail-fast pre-check meshes first (empty below PRECHECK_MIN_BODIES bodies)."""
+    import gmsh
+
+    vols = [v for _, v in gmsh.model.getEntities(3)]
+    if len(vols) < PRECHECK_MIN_BODIES:
+        return []
+    area: dict[int, float] = {}
+    nfaces: dict[int, int] = {}
+    volume: dict[int, float] = {}
+    for v in vols:
+        faces = sorted({abs(t) for _, t in gmsh.model.getBoundary([(3, v)], combined=False, oriented=False, recursive=False)})
+        nfaces[v] = len(faces)
+        try:
+            area[v] = sum(float(gmsh.model.occ.getMass(2, f)) for f in faces)
+            volume[v] = float(gmsh.model.occ.getMass(3, v))
+        except Exception:
+            area[v], volume[v] = 0.0, 0.0
+    picks: list[int] = []
+    for key, n in ((area, top), (nfaces, top), (volume, top_volume)):
+        picks += sorted(vols, key=lambda v: (-key[v], v))[:n]
+    return sorted(dict.fromkeys(picks))
+
+
+def precheck(cap_tets: int, order: int, element_type: str, hmax: float, hmin: float,
+             names: dict[int, str] | None = None, log=None, growth: float = 1.5,
+             candidates: list[int] | None = None) -> dict[int, int]:
+    """Fail fast on a large assembly: surface-mesh the candidate bodies alone (size fields must exist), check them
+    (PartCapError when one passes the cap), then clear the mesh so that the full run is the same as without the
+    pre-check. Returns the candidates' estimates ({} when the model is too small to need it)."""
+    import time
+
+    import gmsh
+
+    cands = precheck_candidates() if candidates is None else candidates
+    if not cands:
+        return {}
+    t0 = time.time()
+    everything = gmsh.model.getEntities(3)
+    gmsh.model.setVisibility(everything, 0, recursive=True)
+    gmsh.model.setVisibility([(3, v) for v in cands], 1, recursive=True)
+    gmsh.option.setNumber("Mesh.MeshOnlyVisible", 1)
+    try:
+        gmsh.model.mesh.generate(2)
+        counts = check_surface(cap_tets, order, element_type, hmax, hmin, names, None, None, growth, only=cands)
+    finally:
+        gmsh.option.setNumber("Mesh.MeshOnlyVisible", 0)
+        gmsh.model.setVisibility(everything, 1, recursive=True)
+        gmsh.model.mesh.clear()
+    if log:
+        b = max(counts, key=lambda k: counts[k]) if counts else None
+        log(f"Per-part cap pre-check: {len(cands)} largest bodies surface-meshed first in {time.time() - t0:.1f} s; "
+            f"largest estimate {counts.get(b, 0):,}" + (f" (body {b})" if b is not None else ""))
     return counts
 
 
