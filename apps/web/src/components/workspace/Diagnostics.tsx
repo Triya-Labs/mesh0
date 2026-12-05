@@ -103,6 +103,17 @@ function retries(d: JobDiagnostics): Retry[] {
       await s.reprocess(next)
     },
   }
+  // part_cap: mesh the whole model with the global sizes the worker computed for the largest part to fit the cap
+  const fitSizes = d.fit_sizes
+  const fit: Retry = {
+    key: 'fit_cap', label: 'Mesh with sizes that fit',
+    detail: fitSizes ? `Global sizes: max ${Number(fitSizes.max_size.toPrecision(3))}, min ${Number(fitSizes.min_size.toPrecision(3))}` : 'No size suggestion',
+    disabled: !fitSizes,
+    run: async () => {
+      s.updateGlobal({ size_mode: 'manual', max_size: Number(fitSizes!.max_size.toPrecision(3)), min_size: Number(fitSizes!.min_size.toPrecision(3)) })
+      await useWorkspace.getState().generateMesh()
+    },
+  }
   // the most likely fix first
   const order: Record<JobDiagnostics['category'], string[]> = {
     intersection: ['algo', 'local', 'coarsen', 'heal'],
@@ -113,8 +124,9 @@ function retries(d: JobDiagnostics): Retry[] {
     curve: ['heal', 'coarsen', 'algo'],
     volume: ['algo', 'heal', 'coarsen'],
     other: ['algo', 'heal', 'coarsen'],
+    part_cap: ['fit'],
   }
-  const groups: Record<string, Retry[]> = { algo: algos, local: [local], coarsen: [coarsen], heal: [heal] }
+  const groups: Record<string, Retry[]> = { algo: algos, local: [local], coarsen: [coarsen], heal: [heal], fit: [fit] }
   return order[d.category].flatMap((k) => groups[k])
 }
 

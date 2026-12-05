@@ -17,7 +17,7 @@ from typing import Any
 import numpy as np
 
 from ..models import GlobalMeshSettings, MeshSettings
-from . import intersect, ipc
+from . import intersect, ipc, part_cap
 from .binary import pack
 from .elements import CCX_SUPPORTED, FAMILY, GMSH_TYPES, PYRAMID_TYPES, WEDGE_QUADS, bilinear_centre_equation, diagonal_rotation, face_centre_equation, face_keys, hash_keys, hex_formulation_warning, solver_type, split_pyramids_centre, split_pyramids_quadratic, to_abaqus, unsupported_types
 from .geometry_io import init_gmsh, load_geometry, model_bbox
@@ -29,6 +29,10 @@ from .sizing import PROXIMITY_PARALLEL, _face_normal, algorithm_3d_for, apply_gl
 # M3-N1: the job manager relaunches a job whose worker crashed in Blossom quad recombination with this flag set
 BLOSSOM_FALLBACK_WARNING = "Blossom quad recombination crashed; meshed with simple recombination instead."
 BLOSSOM_RETRY = "blossom_recombination_crash: remeshed with simple recombination"
+
+# global settings of the last _run attempt after its inflation plan (prism layers force a deterministic run only when a
+# body extrudes): main() decides its retry from what actually ran
+LAST_RUN: dict[str, Any] = {}
 
 EXPORTS = {"inp": "mesh.inp", "msh": "mesh.msh", "vtk": "mesh.vtk", "unv": "mesh.unv", "bdf": "mesh.bdf"}
 
@@ -148,14 +152,36 @@ def layer_limit(v: int, faces: list[int], proximity: list[tuple[int, int, float]
     return min(out) if out else None
 
 
-def _plan_inflation(settings: MeshSettings, diag: float, hmin: float, warnings: list[str]) -> tuple[dict[int, dict[str, Any]], dict[str, float | None]]:
+# Budget of a body-scoped graded fallback (decision D4, plan 2.4): its near-wall size grows until the body's estimated
+# element count fits this share of the per-part cap. Estimate: a graded band over the body surface A at wall size w
+# gives ~C_S A / w^2 tets (C_S calibrated on the pilot blow-ups: 5.8 chess_clock, 15 knight, 29 gt2_pulley; the
+# largest is used), plus the core at the global maximum size H, ~8.5 V / H^3 (regular tets of edge H).
+FALLBACK_CAP_SHARE = 0.7
+FALLBACK_C_S = 30.0
+CORE_TETS_PER_H3 = 8.5
+
+
+def fallback_tets(area: float, volume: float, wall: float, hmax: float) -> float:
+    """Estimated tets of a body graded towards its whole surface at near-wall size wall (see FALLBACK_C_S)."""
+    return FALLBACK_C_S * area / wall ** 2 + CORE_TETS_PER_H3 * volume / hmax ** 3
+
+
+def fallback_wall(area: float, volume: float, hmax: float, budget: float) -> float:
+    """Smallest near-wall size whose fallback_tets estimate fits budget (never above hmax)."""
+    room = max(budget - CORE_TETS_PER_H3 * volume / hmax ** 3, 0.1 * budget)
+    return min(hmax, math.sqrt(FALLBACK_C_S * area / room))
+
+
+def _plan_inflation(settings: MeshSettings, diag: float, hmin: float, warnings: list[str], hmax: float | None = None,
+                    cap_tets: int | None = None) -> tuple[dict[int, dict[str, Any]], dict[str, float | None]]:
     """Decide per body, before anything is meshed, whether its prism_layers controls are extruded or fall back to graded
     near-wall refinement (F-20: the fallbacks must exist as size fields before the surface mesh).
 
     Returns ({body: {faces, heights, layers, controls}}, {control id that falls back: its graded wall size}). A
     face-scoped control keeps its first-layer thickness as the wall size (None). A body-scoped one grades the whole
     body surface, which at a first-layer thickness of a few tenths of a millimetre means millions of elements, so its
-    wall size is the layer stack's total height, never below the global minimum size hmin."""
+    wall size is the layer stack's total height, never below the global minimum size hmin, and with hmax and cap_tets
+    given, raised until the body's estimated element count fits FALLBACK_CAP_SHARE of the per-part cap (D4)."""
     import gmsh
 
     plan: dict[int, dict[str, Any]] = {}
@@ -167,11 +193,37 @@ def _plan_inflation(settings: MeshSettings, diag: float, hmin: float, warnings: 
     scope = {c.id: c.scope for c in controls}
     stacks = {c.id: layer_heights(c.first_layer_thickness, c.growth_rate, c.num_layers)[-1] for c in controls}
 
-    def fall(ids: list[str]) -> str:
+    names = {c.id: c.name for c in controls}
+    raises: dict[str, tuple[float, list[int]]] = {}  # control -> (requested wall size, bodies whose budget raised it)
+
+    def budget_wall(v: int) -> float | None:
+        """Near-wall size that keeps body v under the cap budget (None without a cap or when OCC has no mass)."""
+        if not cap_tets or not hmax:
+            return None
+        try:
+            V = float(gmsh.model.occ.getMass(3, v))
+            A = sum(float(gmsh.model.occ.getMass(2, abs(t))) for _, t in
+                    gmsh.model.getBoundary([(3, v)], combined=False, oriented=False, recursive=False))
+        except Exception:
+            return None
+        return fallback_wall(A, V, hmax, FALLBACK_CAP_SHARE * cap_tets) if A > 0 else None
+
+    def fall(ids: list[str], v: int) -> str:
+        fit = budget_wall(v)
+        raised = False
         for i in ids:
-            fallbacks[i] = max(stacks[i], hmin) if scope[i] == "body" else None
+            if scope[i] != "body":
+                fallbacks[i] = None
+                continue
+            want = max(stacks[i], hmin)
+            used = max(want, fit) if fit else want
+            fallbacks[i] = max(used, fallbacks.get(i) or 0.0)
+            if fit and fit > want * (1 + 1e-9):
+                raised = True
+                raises.setdefault(i, (want, []))[1].append(v)
         walls = sorted({fallbacks[i] for i in ids if fallbacks[i] is not None})
-        return f" (near-wall size {', '.join(f'{w:.4g}' for w in walls)}: the layer stack's height or the global minimum size)" if walls else ""
+        return (f" (near-wall size {', '.join(f'{w:.4g}' for w in walls)}: the layer stack's height or the global minimum size"
+                f"{', raised to fit the per-part cap' if raised else ''})") if walls else ""
 
     for v in [t for _, t in gmsh.model.getEntities(3)]:
         bnd = gmsh.model.getBoundary([(3, v)], combined=False, oriented=False, recursive=False)
@@ -197,13 +249,13 @@ def _plan_inflation(settings: MeshSettings, diag: float, hmin: float, warnings: 
             warnings.append(f"Body {v}: {len(shared)} interface face(s) shared with another body were excluded from the inflation layers.")
             sel = [f for f in sel if f not in shared]
             if not sel:
-                fall(used)
+                fall(used, v)
                 continue
         if len(sel) != len(vfaces):
             warnings.append(
                 f"Body {v}: inflation on a subset of faces uses graded near-wall refinement (extruded prism layers need the whole body surface)."
             )
-            fall(used)
+            fall(used, v)
             continue
         heights = layer_heights(first, growth, nlay)
         bb = gmsh.model.getBoundingBox(3, v)
@@ -211,7 +263,7 @@ def _plan_inflation(settings: MeshSettings, diag: float, hmin: float, warnings: 
         if heights[-1] > MAX_LAYER_FRACTION * extent:
             warnings.append(
                 f"Body {v}: total inflation thickness {heights[-1]:.4g} exceeds {MAX_LAYER_FRACTION:.0%} of the body's smallest extent "
-                f"({extent:.4g}); prism layers would self-intersect, so graded near-wall refinement was used instead{fall(used)}."
+                f"({extent:.4g}); prism layers would self-intersect, so graded near-wall refinement was used instead{fall(used, v)}."
             )
             continue
         # local cap (D7): layers grown from facing walls meet in the middle of a gap, and inward offsets of a convex
@@ -222,10 +274,15 @@ def _plan_inflation(settings: MeshSettings, diag: float, hmin: float, warnings: 
         if lim is not None and heights[-1] > lim[0]:
             warnings.append(
                 f"Body {v}: total inflation thickness {heights[-1]:.4g} exceeds {lim[1]}; prism layers would collide there, "
-                f"so graded near-wall refinement was used instead{fall(used)}."
+                f"so graded near-wall refinement was used instead{fall(used, v)}."
             )
             continue
         plan[v] = {"faces": sel, "heights": heights, "layers": nlay, "controls": used}
+    for i, (want, bodies) in raises.items():
+        warnings.append(
+            f"Inflation '{names[i]}': graded near-wall size raised from {want:.4g} to {fallbacks[i]:.4g} so that "
+            f"bod{'y' if len(bodies) == 1 else 'ies'} {', '.join(map(str, bodies))} stay{'s' if len(bodies) == 1 else ''} under the "
+            f"per-part cap of {cap_tets:,} elements (graded refinement covers the whole body surface at this size).")
     return plan, fallbacks
 
 
@@ -1032,7 +1089,8 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
             floor0 = size_floor(gs, diag, settings)
             if floor0 is not None:
                 hmin0 = max(hmin0, min(floor0, hmax0))  # the global minimum apply_global sets
-            plan, fallbacks = _plan_inflation(settings, diag, hmin0, warnings)
+            plan, fallbacks = _plan_inflation(settings, diag, hmin0, warnings, hmax0,
+                                              part_cap.tet_cap(inp.get("max_tets_per_part")))
             if fallbacks:
                 settings = with_graded(settings, fallbacks)
             if plan:  # face-scoped controls that cover a whole body extrude too (main() handled body-scoped ones)
@@ -1041,6 +1099,8 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
                     _log_prism_settings(settings.global_settings, layered.global_settings)
                     settings, gs = layered, layered.global_settings
 
+    LAST_RUN["global_settings"] = gs
+    cap_tets = part_cap.tet_cap(inp.get("max_tets_per_part"))
     fallback = bool(inp.get("recombination_fallback"))
     sizes = apply_global(gs, diag, want_volume, settings, compounds=len(compounds), mesh_source=notes.get("source_kind") == "mesh",
                          recombination_fallback=fallback)
@@ -1093,6 +1153,12 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         gmsh.model.mesh.generate(2)
         est = _estimate(diag, sizes["hmax"], settings)
         est["hmax"], est["hmin"] = sizes["hmax"], sizes["hmin"]
+        if want_volume:
+            try:
+                part_cap.check_surface(cap_tets, gs.element_order, gs.element_type, sizes["hmax"], sizes["effective_min"],
+                                       _body_labels(body_names), growth=gs.growth_rate)
+            except part_cap.PartCapError as e:
+                warnings.append(str(e).replace(" No mesh was written.", " Meshing with these settings will stop before the volume mesh."))
         ipc.progress(100, "done", "Estimate ready")
         ipc.result(estimate=est, seconds=round(time.time() - t_start, 3), warnings=warnings)
         return
@@ -1127,7 +1193,12 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     ipc.progress(10, "meshing", "Meshing")
     t_mesh = time.time()
     try:
-        gmsh.model.mesh.generate(3 if want_volume else 2)
+        if want_volume:
+            _generate_volume(gs, order, bool(plan), cap_tets, sizes, _body_labels(body_names), replaced)
+        else:
+            gmsh.model.mesh.generate(2)
+    except part_cap.PartCapError:
+        raise
     except Exception as e:
         # gmsh raises a plain Exception ("HXT 3D mesh failed", PLC errors); main() rebuilds gmsh and may retry
         if want_volume:
@@ -1321,6 +1392,41 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     ipc.result(summary=summary, seconds=round(wall, 3))
 
 
+def _body_labels(body_names: dict[int, str]) -> dict[int, str]:
+    return {int(k): str(v) for k, v in body_names.items()}
+
+
+HO_METHODS = {1: ["HighOrder"], 2: ["HighOrderElastic", "HighOrder"], 3: ["HighOrderElastic"], 4: ["HighOrderFastCurving"]}
+
+
+def _generate_volume(gs: GlobalMeshSettings, order: int, surface_meshed: bool, cap_tets: int, sizes: dict[str, Any],
+                     names: dict[int, str], replaced: dict[int, list[int]]) -> None:
+    """Volume mesh in steps, so the per-part cap (part_cap) is checked before each expensive one:
+    linear surface mesh -> estimate per body -> linear volume mesh -> real count per body -> setOrder(order).
+    Same mesh as one generate(3) at the job's order: gmsh meshes the remaining dimensions only, and setOrder plus the
+    high-order optimisation gmsh would run inside generate are applied explicitly."""
+    import gmsh
+
+    o = gmsh.option
+    o.setNumber("Mesh.ElementOrder", 1)
+    if not surface_meshed:
+        subdivision = o.getNumber("Mesh.SubdivisionAlgorithm")
+        o.setNumber("Mesh.SubdivisionAlgorithm", 0)  # hex subdivision refines whatever generate() made: 3D only
+        try:
+            gmsh.model.mesh.generate(2)
+        finally:
+            o.setNumber("Mesh.SubdivisionAlgorithm", subdivision)
+    part_cap.check_surface(cap_tets, order, gs.element_type, sizes["hmax"], sizes["effective_min"], names, replaced, ipc.log,
+                           gs.growth_rate)
+    gmsh.model.mesh.generate(3)
+    part_cap.check_linear(cap_tets, order, gs.element_type, sizes["hmax"], sizes["effective_min"], names, replaced)
+    if order > 1:
+        o.setNumber("Mesh.ElementOrder", order)
+        gmsh.model.mesh.setOrder(order)
+        for method in HO_METHODS.get(int(o.getNumber("Mesh.HighOrderOptimize")), []):
+            gmsh.model.mesh.optimize(method)
+
+
 def _log_prism_settings(before: GlobalMeshSettings, after: GlobalMeshSettings) -> None:
     if after.deterministic and not before.deterministic:
         ipc.log(PRISM_DETERMINISTIC_LOG)
@@ -1344,12 +1450,9 @@ def main(job_dir: str) -> None:
     # mesh with inflation layers (the retry has no layers on any body, PR-11 / D7), for an HXT volume failure (HXT is
     # fastest but strict) or for nodes with non-finite coordinates (M1-N1). Without layers, a deterministic run would
     # give the same result again, so it is not retried.
-    # prism layers mesh deterministically (one thread, Delaunay; M2-N3) with the set curvature angle (sizing.for_prism_layers).
-    # The retry policy below is unchanged (the layer-removal retry still applies)
-    layered = for_prism_layers(settings)
-    if layered is not settings:
-        _log_prism_settings(settings.global_settings, layered.global_settings)
-        settings = layered
+    # prism layers mesh deterministically (one thread, Delaunay; M2-N3) with the set curvature angle
+    # (sizing.for_prism_layers), but only when the inflation plan extrudes a body: _run decides that before forcing the
+    # settings (PR-P3), and LAST_RUN tells the retry below what actually ran. The layer-removal retry still applies.
     current = settings
     retries: list[str] = []
     drop_layers = False
@@ -1357,11 +1460,17 @@ def main(job_dir: str) -> None:
         gs = current.global_settings
         init_gmsh(threads=threads_for(gs), verbosity=4)
         gmsh.option.setNumber("General.Terminal", 1)  # gmsh's own log lines are relayed by the service
-        can_retry = not retries and not gs.deterministic
+        LAST_RUN.clear()
         try:
             _run(inp, current, mode, out_dir, body_names, warnings, t_start, retries)
             return
+        except part_cap.PartCapError as e:
+            # over the per-part cap: a retry would give the same count, and the user has to change the sizes
+            ipc.error(str(e), warnings=warnings, part_cap=e.rows)
+            sys.exit(2)
         except VolumeMeshError as e:
+            gs = LAST_RUN.get("global_settings", gs)
+            can_retry = not retries and not gs.deterministic
             if not retries and e.layered:
                 bodies = ", ".join(map(str, e.layered))
                 msg = (f"Inflation layers removed: they intersect on body {bodies} ({e}). Remeshed once without inflation "
@@ -1384,7 +1493,8 @@ def main(job_dir: str) -> None:
             ipc.error(str(e), warnings=warnings)
             sys.exit(2)
         except NonFiniteNodesError as e:
-            if can_retry:
+            gs = LAST_RUN.get("global_settings", gs)
+            if not retries and not gs.deterministic:
                 msg = f"{e.count:,} node(s) came out with non-finite coordinates; retrying once deterministically (one thread, Delaunay)."
                 retries.append(f"non_finite_nodes: {e.count}")
                 warnings[:] = [msg]

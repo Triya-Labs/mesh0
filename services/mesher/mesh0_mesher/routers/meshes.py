@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from .. import pricing, store
-from ..config import settings
+from ..config import max_tets_per_part, settings
 from ..jobs import manager
 from ..models import Estimate, Job, LedgerEntry, MeshSettings, MeshSummary, new_id, utcnow
 from ..worker.mesh_worker import EXPORTS
@@ -57,6 +57,7 @@ def _payload(p, ms: MeshSettings, out_dir: Path, mode: str, name: str) -> dict[s
         "filename": p.geometry.filename, "settings": ms.model_dump(), "out_dir": str(out_dir), "mode": mode,
         "body_names": body_names(topo, ms), "mesh_name": name,
         "units": topo.get("units", "mm"),
+        "max_tets_per_part": max_tets_per_part(),
     }
 
 

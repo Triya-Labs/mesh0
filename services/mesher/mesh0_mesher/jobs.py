@@ -13,6 +13,7 @@ from typing import Any, Callable
 
 from .config import settings
 from .models import Job, JobLogLine, utcnow
+from .worker import part_cap
 from .worker.diagnostics import diagnose
 
 GMSH_LINE = re.compile(r"^(Info|Warning|Error|Debug)\s*:\s*(.*)$")
@@ -318,7 +319,9 @@ class JobManager:
                 self._log(job, job.error, "error")
                 if job.kind == "mesh":
                     # a failed mesh: say which entities failed and what to try, from gmsh's log
-                    job.result = {**(job.result or {}), "diagnostics": diagnose(job.error, [(l.level, l.text) for l in job.log])}
+                    diag = part_cap.diagnostics(job.error) if part_cap.is_cap_error(job.error) else \
+                        diagnose(job.error, [(l.level, l.text) for l in job.log])
+                    job.result = {**(job.result or {}), "diagnostics": diag}
             else:
                 job.status = "succeeded"
                 job.progress = 100.0

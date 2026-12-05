@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     job_timeout_s: int = 1800
     # Hard guard: refuse to start a mesh whose estimate exceeds this many elements
     max_elements: int = 12_000_000
+    # Per-part cap (pilot hardening plan 2.4): linear tetrahedra per body, 500k for the beta. The worker clamps it to
+    # the hard ceiling of 1,000,000 (worker/part_cap.py) whatever MESH0_MAX_TETS_PER_PART says; the node cap is derived
+    # (1.45 x for quadratic tets, 0.27 x for linear ones), see max_nodes_per_part.
+    max_tets_per_part: int = 500_000
 
     # transparent pricing (published constants; see pricing.py and docs/DECISIONS.md)
     credit_usd: float = 0.01                      # 1 credit = $0.01 -> prices read "X credits ($Y)"
@@ -35,6 +39,20 @@ class Settings(BaseSettings):
 
     # CORS
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:4173"]
+
+
+def max_tets_per_part() -> int:
+    """The per-part tet cap the worker applies (the setting, clamped to 1..1,000,000)."""
+    from .worker.part_cap import tet_cap
+
+    return tet_cap(settings.max_tets_per_part)
+
+
+def max_nodes_per_part(order: int = 2) -> int:
+    """Nodes per part derived from the tet cap: 1.45 x for C3D10, 0.27 x for C3D4."""
+    from .worker.part_cap import node_cap
+
+    return node_cap(max_tets_per_part(), order)
 
 
 settings = Settings()

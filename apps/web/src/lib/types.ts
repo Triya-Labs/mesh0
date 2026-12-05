@@ -263,7 +263,10 @@ export interface Job {
 /** Why a mesh job failed, read from gmsh's log (engine/diagnostics.ts, worker/diagnostics.py); on `job.result.diagnostics`. */
 export interface JobDiagnostics {
   message: string
-  category: 'intersection' | 'boundary_recovery' | 'empty_volume' | 'slivers' | 'surface' | 'curve' | 'volume' | 'other'
+  /** part_cap: a part would pass the per-part element cap (server worker/part_cap.py) */
+  category: 'intersection' | 'boundary_recovery' | 'empty_volume' | 'slivers' | 'surface' | 'curve' | 'volume' | 'other' | 'part_cap'
+  /** part_cap: global sizes that would bring the part under the cap */
+  fit_sizes?: { max_size: number; min_size: number }
   entities: { dim: 0 | 1 | 2 | 3; tag: number }[]
   /** where gmsh found the intersection, when it says */
   point: number[] | null
