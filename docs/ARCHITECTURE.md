@@ -74,7 +74,7 @@ own terminal log lines (`Info : Meshing 3D...`) are relayed and parsed by the se
 | Growth rate | `Mesh.SmoothRatio` + Threshold-field blend distance `(H−h)/(g−1)` |
 | Capture curvature, normal angle θ | `Mesh.MeshSizeFromCurvature = 360/θ`, `MinimumElementsPerTwoPi` |
 | Element shape | tets (Algorithm3D HXT/Delaunay/Frontal); hex = `SubdivisionAlgorithm 2` on Delaunay tets; quads = `RecombineAll` + Blossom |
-| Element order | `ElementOrder 2`, `SecondOrderIncomplete` (serendipity), `HighOrderOptimize` (local optimisation by default; the elastic analogy is 10× slower) |
+| Element order | Server: linear mesh, then `setOrder(2)` with `SecondOrderIncomplete` (serendipity) and curved mid-side nodes; the elements whose curved shape is invalid (minSJ < 0.1 or a mid-side node off its edge by > 0.5 x edge) are straightened (`worker/high_order.py`). gmsh's `HighOrder` optimiser only when chosen, bounded (5 passes, 120 s budget, crash guard) and followed by the same straightening (PR-P2) |
 | Body / face / edge / vertex sizing | `Constant` (bodies) + `Distance`→`Threshold` fields, `setTransfiniteCurve` for edge divisions, `setSize` for vertices; all combined with a `Min` field |
 | Region of influence | `Ball` / `Box` field with transition thickness |
 | Inflation (prism layers) | surface mesh → `geo.extrudeBoundaryLayer` with **negative surface tags** (inward along the normal; positive tags would grow the layers outside the part) on the whole body surface → rebuild the core from the layer tops → volume mesh. Face subsets, interface faces of assemblies and stacks thicker than 8 % of the body fall back to graded refinement; quadratic meshes with layers keep straight mid-side nodes |

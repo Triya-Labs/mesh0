@@ -331,6 +331,8 @@ export interface MeshSummary {
   gmsh_version?: string | null
   /** reason of the (at most one) automatic retry */
   retries?: string[]
+  /** how quadratic elements were made (server, PR-P2): curved mid-side nodes, the invalid elements straightened */
+  high_order?: { mode: 'curved' | 'curved_straightened' | 'optimized' | 'optimized_straightened' | 'straight'; straightened: number; optimiser: string | null } | null
 }
 
 export interface GeometryState {
@@ -468,7 +470,7 @@ export const DEFAULT_GLOBAL: GlobalMeshSettings = {
   optimize: true,
   optimize_netgen: false,
   optimize_threshold: 0.3,
-  high_order_optimize: 'optimization',
+  high_order_optimize: 'none',
   smoothing_steps: 1,
   threads: 4,
   extend_size_from_boundary: true,
