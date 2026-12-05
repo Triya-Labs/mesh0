@@ -1,3 +1,5 @@
+# Direct dependencies of the meshing service (the editable input). Installs use the pinned, hashed
+# requirements.lock: after changing this file run `make lock` (CI fails when the lock is out of date).
 fastapi>=0.115
 uvicorn[standard]>=0.30
 gmsh>=4.13
