@@ -63,8 +63,17 @@ def size(n: Any) -> str:
     return f"{n / 1e6:.2f} MB" if n >= 1e6 else f"{n / 1e3:.0f} KB"
 
 
+def part_capped(stage: dict) -> bool:
+    """Whether a failed mesh (default or stress mode) stopped at the per-part element cap."""
+    d = stage.get("diagnostics") or {}
+    return d.get("category") == "part_cap" or "per-part element cap" in str(stage.get("error") or "")
+
+
 def overall(row: dict) -> str:
-    """One-word outcome of a model: PASS / WARN / FAIL (or IMPORT FAIL, MESH FAIL, CAPPED)."""
+    """One-word outcome of a model: PASS / WARN / FAIL (or IMPORT FAIL, MESH FAIL, CAPPED, PART CAP).
+
+    CAPPED: the pilot's per-model time cap killed the session. PART CAP: the mesher refused the default mesh because a
+    part would pass the per-part element cap (worker/part_cap.py); not a crash or a timeout."""
     imp = _g(row, "import", "status")
     mesh = row.get("mesh") or {}
     if row.get("capped") and mesh.get("status") != "succeeded":
@@ -72,7 +81,7 @@ def overall(row: dict) -> str:
     if imp != "succeeded":
         return "IMPORT FAIL"
     if mesh.get("status") != "succeeded":
-        return "MESH FAIL"
+        return "PART CAP" if part_capped(mesh) else "MESH FAIL"
     v = (mesh.get("verdict") or "").upper() or "?"
     solver_bad = _g(row, "inp_validate", "status") in ("fail", "error") or _g(row, "ccx", "status") in ("fail", "timeout")
     if v == "PASS" and solver_bad:
@@ -284,7 +293,7 @@ def render(out: Path, data: dict) -> str:
         L += ["## Stress modes", "", "| model | mode | status | elements | verdict | worst SICN | time | peak RSS | note |", "|---|---|---|---|---|---|---|---|---|"]
         for mid, s in stress:
             note = (s.get("error") or _g(s, "diagnostics", "message") or "; ".join((s.get("warnings") or [])[:2]) or "")[:160].replace("|", "/")
-            L.append(f"| {mid} | {s.get('mode')} | {s.get('status')} | {fmt(s.get('elements'))} | {s.get('verdict') or '–'} | {fmt(_g(s, 'worst', 'sicn'))} | "
+            L.append(f"| {mid} | {s.get('mode')} | {'part cap' if s.get('status') != 'succeeded' and part_capped(s) else s.get('status')} | {fmt(s.get('elements'))} | {s.get('verdict') or '–'} | {fmt(_g(s, 'worst', 'sicn'))} | "
                      f"{secs(s.get('wall_seconds'))} | {fmt(s.get('peak_rss_mb'))} MB | {note} |")
         L.append("")
 

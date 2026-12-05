@@ -383,6 +383,21 @@ def build_fields(settings: MeshSettings, hmax: float, hmin: float, face_tags: se
         field.setNumber(t, "StopAtDistMax", 1)
         return t
 
+    def restricted_to_volumes(inner: int, vtags: list[int]) -> int:
+        r = field.add("Restrict")
+        field.setNumber(r, "InField", inner)
+        field.setNumbers(r, "VolumesList", vtags)
+        field.setNumber(r, "IncludeBoundary", 0)
+        return r
+
+    def constant_on_faces(faces: list[int], size: float) -> int:
+        cst = field.add("Constant")
+        field.setNumbers(cst, "SurfacesList", faces)
+        field.setNumber(cst, "VIn", size)
+        field.setNumber(cst, "VOut", 1e22)
+        field.setNumber(cst, "IncludeBoundary", 1)
+        return cst
+
     for c in settings.sizing_controls:
         if not c.enabled or not c.entities:
             continue
@@ -463,7 +478,16 @@ def build_fields(settings: MeshSettings, hmax: float, hmin: float, face_tags: se
         if not faces:
             notes.append(f"Inflation '{inf.name}': no valid faces")
             continue
-        ids.append(distance_threshold({"SurfacesList": faces}, max(inf.first_layer_thickness, hmin * 0.1), inf.growth_rate, total * 1.5))
+        wall = max(inf.first_layer_thickness, hmin * 0.1)
+        grade = distance_threshold({"SurfacesList": faces}, wall, inf.growth_rate, total * 1.5)
+        if inf.scope == "body":
+            # the whole body surface is at the wall size: curves and faces take it from a Constant field, and the
+            # Distance grading is evaluated only while the volume is meshed. Evaluating it for every 1D/2D size query
+            # took 13-81 s of 1D meshing on the pilot models (PR-P3); in the volume it is unchanged.
+            ids.append(restricted_to_volumes(grade, vtags))
+            ids.append(constant_on_faces(faces, wall))
+        else:
+            ids.append(grade)
 
     gs = settings.global_settings
     if gs.capture_proximity and proximity:

@@ -283,11 +283,16 @@ async function main() {
           await waitStore(page, `(s) => ${IDLE}`, null, 30_000)
           const card = page.locator(tid('diagnostics-card')).first()
           await card.waitFor({ timeout: 15_000 }).catch(() => undefined)
+          // Locate is rendered but disabled when the failure names no entity (knight, Wave 2): click it only when it
+          // is enabled, with a short timeout, and take the screenshot whatever happens
           const locate = page.locator(tid('diagnostics-locate')).first()
-          if (await locate.isVisible().catch(() => false)) { await locate.click(); await page.waitForTimeout(300) }
+          const canLocate = await locate.isVisible().catch(() => false) && await locate.isEnabled().catch(() => false)
+          if (canLocate) {
+            await locate.click({ timeout: 3_000 }).then(() => page.waitForTimeout(300)).catch((e) => { R.notes.push(`locate: ${err(e)}`) })
+          }
           mesh.diagnostics_card = await card.isVisible().catch(() => false)
-          shots.output = await capture(page, '02_output')
         } catch (e) { R.notes.push(`failure screenshot: ${err(e)}`) }
+        try { shots.output = await capture(page, '02_output') } catch (e) { R.notes.push(`failure screenshot: ${err(e)}`) }
       }
       flush()
 

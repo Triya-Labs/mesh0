@@ -51,10 +51,10 @@ def test_geometry_worker(tmp_path, sample, expected_bodies):
         assert "short_edge" in kinds and "sliver_face" in kinds
 
 
-def _mesh(tmp_path, sample, settings, mode="mesh"):
+def _mesh(tmp_path, sample, settings, mode="mesh", **extra):
     ev = run_worker("mesh0_mesher.worker.mesh_worker", tmp_path / "m",
                     {"source_path": str(SAMPLES / f"{sample}.step"), "filename": f"{sample}.step", "settings": settings,
-                     "out_dir": str(tmp_path / "m" / "out"), "mode": mode, "body_names": {"1": "Main"}, "mesh_name": "t"})
+                     "out_dir": str(tmp_path / "m" / "out"), "mode": mode, "body_names": {"1": "Main"}, "mesh_name": "t", **extra})
     return result_of(ev), tmp_path / "m" / "out"
 
 
@@ -156,7 +156,8 @@ def test_prism_layers_quadratic_and_thick_fallback(tmp_path):
 def test_local_sizing_below_global_min_is_honoured(tmp_path):
     settings = {"global_settings": {"element_order": 1, "fineness": 0.3},
                 "sizing_controls": [{"kind": "face", "entities": [{"dim": 2, "tag": 1}], "element_size": 0.3}]}
-    r, out = _mesh(tmp_path, "bracket", settings)
+    # ~770 k linear tets: over the beta's 500 k per-part cap (PR-P3), within the 1 M ceiling
+    r, out = _mesh(tmp_path, "bracket", settings, max_tets_per_part=1_000_000)
     from mesh0_mesher.worker.binary import unpack
 
     buffers, meta = unpack((out / "mesh.m0b").read_bytes())
