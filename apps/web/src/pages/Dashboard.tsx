@@ -1,5 +1,5 @@
 import { clsx } from 'clsx'
-import { ArrowRight, Boxes, Coins, Cpu, FileBox, Hexagon, Plus, Receipt, Sparkles, Trash2, Upload, Zap, Calculator, Clock, WifiOff } from 'lucide-react'
+import { ArrowRight, BookOpen, Boxes, Coins, Cpu, FileBox, Hexagon, Plus, Receipt, Sparkles, Trash2, Upload, Zap, Calculator, Clock, WifiOff } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { api, isLocal } from '../lib/api'
@@ -39,6 +39,7 @@ export function Dashboard() {
         <div className="flex-1" />
         {isLocal && <Badge tone="success"><WifiOff size={11} className="inline -mt-0.5 mr-1" />works offline</Badge>}
         {account && !isLocal && <div className="flex items-center gap-2 text-[12.5px]"><Coins size={14} className="text-amber" /><span className="mono">{fmtCredits(account.balance_credits)}</span><span className="text-fg-4">≈ {fmtUsd(account.balance_credits * account.pricing.credit_usd)}</span></div>}
+        <Link to="/help" className="btn-secondary" data-testid="open-help" title="Help & user guide"><BookOpen size={14} /> Help</Link>
         <button className="btn-primary" onClick={() => setOpen(true)}><Plus size={14} /> New project</button>
       </header>
 
