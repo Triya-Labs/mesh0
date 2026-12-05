@@ -219,7 +219,9 @@ async function main() {
       const tm = t()
       let job: DriverJob | null = null
       try {
-        await page.locator(tid('generate-mesh')).click()
+        // a large assembly's display (krc_actuator: 2.8 M triangles) keeps headless software rendering busy for minutes:
+        // give the click the import budget instead of Playwright's 30 s
+        await page.locator(tid('generate-mesh')).click({ timeout: S('import-budget-s') })
         const jid = await waitStore<string>(page, `(s) => { const j = s.activeJobId && s.jobs[s.activeJobId]; return j && j.kind === 'mesh' ? j.id : null }`, null, 60_000, 100)
         job = await s.driver.waitJob(jid, S('mesh-budget-s'))
       } catch (e) { mesh.error = err(e) }
