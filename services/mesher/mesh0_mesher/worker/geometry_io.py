@@ -344,7 +344,7 @@ def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_inter
                                          f"{base:g} {healing.target_unit}).")
                 notes["sew_tolerance"] = base
         vt_done: dict[str, dict[str, Any]] = {}
-        if any(o.get("kind") in ("merge_faces", "collapse_edges") for o in operations):
+        if any(o.get("kind") in ("merge_faces", "collapse_edges") and o.get("enabled", True) for o in operations):
             # virtual topology 2.0: after healing (ShapeFix would put the collapsed edges back) and before anything
             # that reads or cuts the bodies, so every later stage and every job sees the same entities
             from .virtual_topology import collapse_small_features

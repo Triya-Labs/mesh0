@@ -511,6 +511,9 @@ class MeshSummary(BaseModel):
     # how quadratic elements were made (PR-P2): {"mode": "curved" | "curved_straightened" | "optimized" |
     # "optimized_straightened" | "straight", "straightened": n, "optimiser": name | None, ...}; None for linear meshes
     high_order: dict[str, Any] | None = None
+    # what the merge_faces / collapse_edges operations did to the geometry this mesh was made from (PR-A5): the kernel
+    # report with engine, counts, largest deviation and volume before / after; None when no such operation ran
+    virtual_topology: dict[str, Any] | None = None
 
 
 # --------------------------------------------------------------------------------------
