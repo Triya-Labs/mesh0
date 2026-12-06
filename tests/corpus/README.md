@@ -4,7 +4,7 @@
 analytic ground truth in `manifest.json` (schema `manifest.schema.json`, conventions in `tests/agentic/README.md`).
 
 ```bash
-python3 tests/corpus/generate_corpus.py           # rewrite A/ … F/ and manifest.json
+python3 tests/corpus/generate_corpus.py           # rewrite A/ … G/ and manifest.json
 python3 tests/corpus/generate_corpus.py --check   # regenerate in a temp dir: every file must match its sha256
 python3 -m pytest -q tests/corpus                 # integrity tests (about 90 s), or tests/agentic/run.sh corpus
 ```
@@ -17,6 +17,7 @@ python3 -m pytest -q tests/corpus                 # integrity tests (about 90 s)
 | D dirty CAD / formats | D01 bar in STEP / IGES / BREP / STL, D02 inch STEP, D03 metre STEP, D04 open shell, D05 closed and leaky STL, D06 three parts with named STEP products (one `NS_` tag) |
 | E replace / remap pairs | E01 hole moved, E02 bodies reordered, E03 mm vs inch, E04 fillet added; each with `E0x.settings.json` |
 | F failure / stress | F01 self-intersecting, F02 edge-only contact, F03 100 holes, F04 1000:1 needle, F05 corrupt inputs |
+| G commercial-parity Wave A | G03 block with three strip faces 2 to 4 micron wide (step, chamfer, tangent sliver): fails the default mesh as imported, passes after virtual topology 2.0 |
 
 **How the truth is made.** Every solid is built from primitives with closed-form mass properties (`massprops.py`:
 prisms of rectangles, discs, quarter discs, fillet spandrels and triangles; spheres; tori; rigid motions), so volume,

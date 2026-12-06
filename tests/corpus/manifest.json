@@ -8302,7 +8302,388 @@
     "import.ns_tags",
     "mesh.tet"
    ]
+  },
+  {
+   "id": "G03",
+   "slug": "block_strip_faces",
+   "tier": "G",
+   "files": {
+    "step": {
+     "path": "G/G03_block_strip_faces.step",
+     "sha256": "182bdbda44997ce8015d12b0c9bad8f9cb3a3333017272dbaf431279de206bcd",
+     "bytes": 33739
+    }
+   },
+   "source_unit": "mm",
+   "truth": {
+    "bodies": 1,
+    "volume": 5839.58425056,
+    "centroid": [
+     20.5192125735,
+     7.5,
+     5.00035781816
+    ],
+    "inertia_unit_density": [
+     [
+      156934.207183,
+      0.0,
+      26.1794134432
+     ],
+     [
+      0.0,
+      788446.215725,
+      5.82076609135e-11
+     ],
+     [
+      26.1794134432,
+      5.82076609135e-11,
+      850496.417938
+     ]
+    ],
+    "mass_kg": {
+     "steel": 0.0458407363669,
+     "aluminium": 0.0157668774765
+    },
+    "area": 2214.29537991,
+    "bbox": [
+     -0.001,
+     0,
+     0,
+     40,
+     15.0,
+     10.002
+    ],
+    "faces": 11,
+    "edges": 27,
+    "vertices": 18,
+    "body_list": [
+     {
+      "name": "block",
+      "locator": {
+       "dim": 3,
+       "point": [
+        20.0,
+        7.5,
+        5.0
+       ]
+      },
+      "volume": 5839.58425056,
+      "centroid": [
+       20.5192125735,
+       7.5,
+       5.00035781816
+      ],
+      "inertia_unit_density": [
+       [
+        156934.207183,
+        0.0,
+        26.1794134432
+       ],
+       [
+        0.0,
+        788446.215725,
+        5.82076609135e-11
+       ],
+       [
+        26.1794134432,
+        5.82076609135e-11,
+        850496.417938
+       ]
+      ],
+      "area": 2214.29537991
+     }
+    ],
+    "topology": {
+     "bodies": 1,
+     "faces": 11,
+     "edges": 27,
+     "vertices": 18
+    },
+    "interfaces": [],
+    "gaps": [],
+    "gaps_not_reported": [],
+    "small_features": {
+     "fraction": 0.004,
+     "threshold": 0.175504757998,
+     "items": [
+      {
+       "kind": "short_edge",
+       "name": "chamfer_edge_y0",
+       "at": {
+        "dim": 1,
+        "point": [
+         39.9992928932,
+         0.0,
+         9.99929289322
+        ]
+       },
+       "value": 0.002
+      },
+      {
+       "kind": "short_edge",
+       "name": "chamfer_edge_y15",
+       "at": {
+        "dim": 1,
+        "point": [
+         39.9992928932,
+         15.0,
+         9.99929289322
+        ]
+       },
+       "value": 0.002
+      },
+      {
+       "kind": "short_edge",
+       "name": "step_edge_y0",
+       "at": {
+        "dim": 1,
+        "point": [
+         15.0,
+         0.0,
+         10.001
+        ]
+       },
+       "value": 0.002
+      },
+      {
+       "kind": "short_edge",
+       "name": "step_edge_y15",
+       "at": {
+        "dim": 1,
+        "point": [
+         15.0,
+         15.0,
+         10.001
+        ]
+       },
+       "value": 0.002
+      },
+      {
+       "kind": "short_edge",
+       "name": "sliver_arc_y0",
+       "at": {
+        "dim": 1,
+        "point": [
+         -0.001,
+         0.0,
+         5.001
+        ]
+       },
+       "value": 0.004
+      },
+      {
+       "kind": "short_edge",
+       "name": "sliver_arc_y15",
+       "at": {
+        "dim": 1,
+        "point": [
+         -0.001,
+         15.0,
+         5.001
+        ]
+       },
+       "value": 0.004
+      },
+      {
+       "kind": "small_face",
+       "name": "chamfer_strip",
+       "at": {
+        "dim": 2,
+        "point": [
+         39.9992928932,
+         7.5,
+         9.99929289322
+        ]
+       },
+       "value": 0.03
+      },
+      {
+       "kind": "small_face",
+       "name": "step_strip",
+       "at": {
+        "dim": 2,
+        "point": [
+         15.0,
+         7.5,
+         10.001
+        ],
+        "normal": [
+         1.0,
+         0.0,
+         0.0
+        ]
+       },
+       "value": 0.03
+      },
+      {
+       "kind": "sliver_face",
+       "name": "tangent_sliver",
+       "at": {
+        "dim": 2,
+        "point": [
+         -0.001,
+         7.5,
+         5.001
+        ],
+        "normal": [
+         -1.0,
+         0.0,
+         0.0
+        ]
+       },
+       "value": 6.66311253283e-05
+      }
+     ],
+     "counts": {
+      "short_edge": 6,
+      "small_face": 2,
+      "sliver_face": 1
+     },
+     "match": "items are smaller than the locator tolerance, so `at` is a point on the feature (not a locator): match a reported feature by kind and by the closest entity to `at` (exact distance below 1e-6 mm)",
+     "min": {
+      "short_edge": 6,
+      "small_face": 2,
+      "sliver_face": 1
+     },
+     "max": {
+      "short_edge": 6,
+      "small_face": 2,
+      "sliver_face": 1
+     }
+    },
+    "measurements": [],
+    "units": {
+     "source_unit": null,
+     "model_unit": "mm"
+    },
+    "remap": null,
+    "truth_source": {
+     "mass_properties": "analytic",
+     "area": "analytic",
+     "topology": "analytic"
+    }
+   },
+   "locators": {
+    "body": {
+     "dim": 3,
+     "point": [
+      20.0,
+      7.5,
+      5.0
+     ]
+    },
+    "top_right": {
+     "dim": 2,
+     "point": [
+      30.0,
+      7.5,
+      10.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "top_left": {
+     "dim": 2,
+     "point": [
+      10.0,
+      7.5,
+      10.002
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "end_right": {
+     "dim": 2,
+     "point": [
+      40.0,
+      7.5,
+      5.0
+     ],
+     "normal": [
+      1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "bottom": {
+     "dim": 2,
+     "point": [
+      20.0,
+      7.5,
+      0.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      -1.0
+     ]
+    },
+    "nose_upper": {
+     "dim": 2,
+     "point": [
+      1.46375898729,
+      7.5,
+      8.53724101271
+     ]
+    },
+    "nose_lower": {
+     "dim": 2,
+     "point": [
+      1.46375898729,
+      7.5,
+      1.46475898729
+     ]
+    }
+   },
+   "tolerances": {
+    "volume_rel": 0.0001,
+    "area_rel": 0.001,
+    "centroid_abs_frac_diag": 1e-05,
+    "inertia_rel": 0.001,
+    "distance_abs": 0.0001,
+    "angle_deg": 0.05,
+    "mesh_volume_rel": {
+     "order1": 0.03,
+     "order2": 0.005
+    }
+   },
+   "mesh_expect": {
+    "should_mesh": false,
+    "hex_sweepable": false,
+    "proximity_rays": [],
+    "why": "by design the default mesh has near-degenerate elements at the three strip faces (verdict FAIL); with the merge_faces operation at the automatic limit it must mesh with none. Graded by services/mesher/tests/test_wa5_virtual_topology.py, not by the generic mesh sweeps.",
+    "virtual_topology": {
+     "limit_fraction": 0.0001,
+     "strip_faces": 3,
+     "widths": [
+      0.002,
+      0.002,
+      0.004
+     ],
+     "after": {
+      "bodies": 1,
+      "faces": 8,
+      "edges": 18,
+      "vertices": 12
+     }
+    }
+   },
+   "budget_s": {
+    "server": 30,
+    "browser": 60
+   },
+   "features": [
+    "import.step",
+    "small_features",
+    "virtual_topology"
+   ]
   }
  ],
- "total_bytes": 4633064
+ "total_bytes": 4666803
 }
