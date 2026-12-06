@@ -354,7 +354,7 @@ def test_6b_job_manager_publishes_at_ready_before_the_job_ends(tmp_path, monkeyp
 
 
 def test_6c_service_publishes_the_geometry_and_marks_unfinished_checks(tmp_path):
-    """The service end to end on a forced large assembly (C01): the project's geometry, prepared files and CAD
+    """The service end to end on a forced large assembly (G01): the project's geometry, prepared files and CAD
     selections are published, a mesh job reads the prepared geometry; and a report whose checks never finished says so."""
     from fastapi.testclient import TestClient
 
