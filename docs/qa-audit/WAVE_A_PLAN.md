@@ -1,6 +1,7 @@
 # Wave A implementation plan: OCP geometry core, instancing, automatic defeaturing, virtual topology 2.0
 
-Status: **awaiting Shubham's approval** (plan-first gate of the commercial-parity program, 3/4/6/5 to 7/8/8/8).
+Status: **approved by Shubham 2026-12-06** with decisions D1 to D3 as recommended (plan-first gate of the commercial-parity
+program, 3/4/6/5 to 7/8/8/8).
 Baseline `main` = `402d62f` (pilot sprint closed at 7/8, PRs 65 to 70). No production code is changed by this PR.
 
 Scope stays server-first: `services/mesher/`, `tests/`, and `apps/web/` outside the frozen folders.
@@ -366,9 +367,9 @@ the prepared file), and the default mesh result with instancing.
 | R11 | CI minutes (private repo, 2 vCPU runners) | low | New pytest files budgeted at under 90 s in total; the two benchmarks run in the cloud session and nightly, not on the PR gate. |
 | R12 | Corpus byte stability | low | New parts G01 to G03 are generated last in `GEOMETRIES` (OCC numbers STEP products per session). |
 
-## 8. Decisions needed
+## 8. Decisions (all three taken as recommended, 2026-12-06)
 
-| # | question | recommendation |
+| # | question | decision |
 |---|---|---|
 | D1 | What does "import < 45 s" cover? Interface checks alone take 94 s today. | Time to "geometry ready" (bodies, names, instances, topology, display). Interface checks run right after as a visible follow-on stage and are reported separately. |
 | D2 | Which OCP build? | `cadquery-ocp-novtk==8.0.1.1.0` (current, no VTK, all spikes ran on it). Alternative: `7.8.1.1.post1`, the same OCCT as gmsh, but older, no aarch64 wheels, Python 3.13 at most. |
