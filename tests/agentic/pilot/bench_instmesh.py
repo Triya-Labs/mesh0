@@ -10,7 +10,8 @@ a signal inside an announced stage is started once more with that stage's fallba
 the default settings: "instanced" and "every_body" (settings.instancing.mode = "off").
 
 Reported per job, nothing gated: status, error and its category, wall time, stage times, peak memory (worker and
-children, Pss), elements and nodes, quality verdict, what the instancing plan did. Results: <out>/instmesh.json and
+children, Pss, sampled every 2 s), elements and nodes, quality verdict, what the instancing plan did. A worker that
+is killed before its budget (the out-of-memory killer) is reported as "killed", not as a timeout. Results: <out>/instmesh.json and
 INSTMESH.md.
 """
 from __future__ import annotations
@@ -38,7 +39,11 @@ def _attempt(job_dir: Path, payload: dict[str, Any], threads: int, budget_s: flo
                             stdout=subprocess.PIPE, stderr=open(job_dir / "stderr.txt", "a"))
     mem = MemorySampler(proc.pid, every_s=2.0)
     mem.start()
-    timer = threading.Timer(budget_s, proc.kill)
+    def over_budget() -> None:
+        out["over_budget"] = True
+        proc.kill()
+
+    timer = threading.Timer(budget_s, over_budget)
     timer.start()
     stage: dict[str, Any] | None = None
     with open(job_dir / "events.jsonl", "a") as log:
@@ -104,7 +109,14 @@ def mesh_job(src: Path, prepared: Path, job_dir: Path, settings: dict[str, Any],
                          threads, max(60.0, budget_s - (time.perf_counter() - t0)), out)
     out["rc"], out["wall_s"] = rc, round(time.perf_counter() - t0, 1)
     if out["status"] != "succeeded" and "error" not in out:
-        out.update(status="timeout" if rc == -9 else "crashed", error=f"stopped at the budget of {budget_s:.0f} s" if rc == -9 else f"worker ended with code {rc}")
+        if out.get("over_budget"):
+            out.update(status="timeout", error=f"stopped at the budget of {budget_s:.0f} s")
+        elif rc == -9:
+            # killed, and not by this script: on Linux that is the out-of-memory killer (see the peak in "memory")
+            out.update(status="killed", error=f"the worker was killed (signal 9) after {out['wall_s']:.0f} s, before the budget of {budget_s:.0f} s: "
+                                              "out of memory, unless someone killed it by hand")
+        else:
+            out.update(status="crashed", error=f"worker ended with code {rc}")
     return out
 
 
