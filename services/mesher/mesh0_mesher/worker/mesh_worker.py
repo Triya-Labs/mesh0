@@ -1118,7 +1118,8 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     gs = settings.global_settings
     gmsh.model.add("mesh")
     ipc.progress(2, "import", f"Importing {inp['filename']}")
-    notes = load_geometry(inp["source_path"], settings.healing, operations=[o.model_dump() for o in settings.operations])
+    notes = load_geometry(inp["source_path"], settings.healing, operations=[o.model_dump() for o in settings.operations],
+                          route=inp.get("route"), prepared_dir=inp.get("prepared_dir"), threads=max(1, int(gs.threads)))
     warnings += notes.get("warnings", [])
     bbox, diag = model_bbox()
 

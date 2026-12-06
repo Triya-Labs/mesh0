@@ -3,6 +3,11 @@
 Usage: python -m mesh0_mesher.worker.geometry_worker <job_dir>
 job_dir/input.json: {"source_path": str, "filename": str, "healing": HealingSettings, "out_dir": str}
 Writes out_dir/topology.json and out_dir/tess.m0b; emits JSON-lines events on stdout.
+
+Large assemblies on the instanced path (worker/instanced.py, Wave A PR-A2) are reported from the kernel's prototypes:
+out_dir also gets prepared.brep / .json / .npz, a "ready" event says that topology.json and tess.m0b can be used
+("geometry ready"), and the interface checks run afterwards as a follow-on stage that rewrites topology.json (see
+instanced_job).
 """
 from __future__ import annotations
 
@@ -63,15 +68,66 @@ def unique_body_names(bodies: list[dict]) -> None:
 NS_PREFIX = "NS_"
 
 
-def cad_named_selections(bodies: list[dict]) -> list[dict]:
+def cad_named_selections(bodies: list[dict], faces: list[dict] | None = None) -> list[dict]:
     """Bodies whose CAD (STEP product) name starts with NS_ are named-selection tags: NS_<x> -> selection <x> holding
-    every body tagged with it. Read before unique_body_names, so repeated tags group instead of getting suffixes."""
+    every body tagged with it. Read before unique_body_names, so repeated tags group instead of getting suffixes.
+
+    faces (kernel path, where the file's face names are read): faces named NS_<x> become the face selection <x>, every
+    face with that name in it (a named face of a part placed 12 times gives 12 faces). A face selection whose name a
+    body selection already has is called "<x> (faces)"."""
     out: dict[str, list[int]] = {}
     for b in bodies:
         name = b["name"]
         if name.startswith(NS_PREFIX) and name[len(NS_PREFIX):].strip():
             out.setdefault(name[len(NS_PREFIX):].strip(), []).append(int(b["tag"]))
-    return [{"name": k, "dim": 3, "tags": v} for k, v in out.items()]
+    selections = [{"name": k, "dim": 3, "tags": v} for k, v in out.items()]
+    by_face: dict[str, list[int]] = {}
+    for f in faces or []:
+        name = (f.get("name") or "").strip()
+        if name.startswith(NS_PREFIX) and name[len(NS_PREFIX):].strip():
+            by_face.setdefault(name[len(NS_PREFIX):].strip(), []).append(int(f["tag"]))
+    selections += [{"name": f"{k} (faces)" if k in out else k, "dim": 2, "tags": v} for k, v in by_face.items()]
+    return selections
+
+
+LABEL_RTOL = 1e-6   # a body or face of the report is the one the file labels: size, and centre as a fraction of the diagonal
+
+
+def apply_kernel_labels(bodies: list[dict], faces: list[dict], labels: list[dict], diag: float) -> dict:
+    """Kernel path without instancing: put the names and colours the STEP file gives (geometry_io._kernel_labels) on
+    the bodies and faces of the final gmsh model. gmsh may have healed, fragmented or renumbered them since, so each
+    labelled body is found again by volume and centre of mass and each labelled face, within that body, by area and
+    centre (LABEL_RTOL); what is not found keeps its default name. Returns the counts that were matched."""
+    from .instanced import clean_name
+
+    face_by_tag = {f["tag"]: f for f in faces}
+    free = list(bodies)
+    hit_bodies = hit_faces = want_faces = 0
+    for lab in labels:
+        want_faces += len(lab["faces"])
+        body = next((b for b in free if abs(b["volume"] - lab["volume"]) <= LABEL_RTOL * max(abs(lab["volume"]), 1e-300)
+                     and math.dist(b["centroid"], lab["centroid"]) <= LABEL_RTOL * diag), None)
+        if body is None:
+            continue
+        free.remove(body)
+        hit_bodies += 1
+        name = clean_name(lab.get("name"), "")
+        if name:
+            body["name"] = name
+        if lab.get("color"):
+            body["color"] = lab["color"]
+        own = [face_by_tag[t] for t in body["face_tags"] if t in face_by_tag]
+        for lf in lab["faces"]:
+            face = next((f for f in own if abs(f["area"] - lf["area"]) <= LABEL_RTOL * max(abs(lf["area"]), 1e-300)
+                         and math.dist(f["centroid"], lf["centroid"]) <= LABEL_RTOL * diag), None)
+            if face is None:
+                continue
+            hit_faces += 1
+            if lf.get("name"):
+                face["name"] = lf["name"]
+            if lf.get("color"):
+                face["color"] = lf["color"]
+    return {"bodies": hit_bodies, "bodies_in_file": len(labels), "faces": hit_faces, "faces_labelled_in_file": want_faces}
 
 
 def tight_model_bbox(fallback: list[float]) -> list[float]:
@@ -111,9 +167,26 @@ def _inertia(dim: int, tag: int) -> list[float]:
 
 
 def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: dict, source_path: str = "") -> dict:
+    """The topology report of the model in gmsh."""
+    bbox, diag = model_bbox()
+    rows = gmsh_rows(notes)
+    labels = (notes.get("kernel") or {}).pop("labels", None)
+    if labels:
+        notes["kernel"]["labelled"] = apply_kernel_labels(rows["bodies"], rows["faces"], labels, diag)
+    cad_selections = cad_named_selections(rows["bodies"], rows["faces"])
+    unique_body_names(rows["bodies"])
+    # F-9: the reported model box is tight (triangulation bounds); `diag` (sizing, thresholds) stays the loose OCC
+    # box read above. Last, because it triangulates the model (see tight_model_bbox). Large assemblies skip it (112 s
+    # on 1,607 bodies): main() takes their box from the display tessellation instead.
+    if notes.get("source_kind") == "cad" and not notes.get("large_assembly"):
+        bbox = tight_model_bbox(bbox)
+    return topology_report(filename, fmt, healing, notes, bbox, diag, rows, cad_selections)
+
+
+def gmsh_rows(notes: dict) -> dict[str, list[dict]]:
+    """bodies / faces / edges / vertices rows of the topology report, read from the model in gmsh."""
     import gmsh
 
-    bbox, diag = model_bbox()
     bodies, faces, edges, vertices = [], [], [], []
     body_of_face: dict[int, list[int]] = {}
     is_cad = notes.get("source_kind") == "cad"
@@ -143,9 +216,6 @@ def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: d
             "face_tags": ftags,
             "edge_tags": etags,
         })
-    cad_selections = cad_named_selections(bodies)
-    unique_body_names(bodies)
-
     for d, t in gmsh.model.getEntities(2):
         down = gmsh.model.getBoundary([(d, t)], combined=False, oriented=False, recursive=False)
         fbb = [float(v) for v in gmsh.model.getBoundingBox(d, t)]
@@ -177,11 +247,17 @@ def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: d
         bb = gmsh.model.getBoundingBox(d, t)
         vertices.append({"tag": t, "xyz": [float(bb[0]), float(bb[1]), float(bb[2])], "edge_tags": [int(x) for x in up]})
 
-    # F-9: the reported model box is tight (triangulation bounds); `diag` (sizing, thresholds) stays the loose OCC
-    # box read above. Last, because it triangulates the model (see tight_model_bbox). Large assemblies skip it (112 s
-    # on 1,607 bodies): main() takes their box from the display tessellation instead.
-    if is_cad and not notes.get("large_assembly"):
-        bbox = tight_model_bbox(bbox)
+    return {"bodies": bodies, "faces": faces, "edges": edges, "vertices": vertices}
+
+
+def topology_report(filename: str, fmt: str, healing: HealingSettings, notes: dict, bbox: list[float], diag: float,
+                    rows: dict[str, list[dict]], cad_selections: list[dict],
+                    interfaces: tuple[list[dict], list[dict]] | None = None) -> dict:
+    """The topology report from the entity rows (gmsh_rows, or the kernel's rows on the instanced path): small
+    features, interfaces, suggested sizes, warnings. interfaces: (interfaces, gaps) when the caller has them or
+    fills them in later (the instanced path's follow-on stage); otherwise they are built here from the model in gmsh."""
+    bodies, faces, edges, vertices = rows["bodies"], rows["faces"], rows["edges"], rows["vertices"]
+    is_cad = notes.get("source_kind") == "cad"
 
     # ---- small feature detection -------------------------------------------------------
     thr = healing.small_feature_fraction * diag
@@ -216,8 +292,11 @@ def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: d
                 })
 
     line_warnings: list[str] = []
-    interfaces, gaps = build_interfaces(notes, faces, bodies, diag, max(healing.tolerance, 1e-7 * diag), line_warnings,
-                                        budget=notes.get("interface_budget"))
+    if interfaces is None:
+        interfaces, gaps = build_interfaces(notes, faces, bodies, diag, max(healing.tolerance, 1e-7 * diag), line_warnings,
+                                            budget=notes.get("interface_budget"))
+    else:
+        interfaces, gaps = interfaces
 
     # ---- suggested sizing ------------------------------------------------------------
     # identical to the automatic sizing at the default fineness (see sizing.resolve_sizes)
@@ -637,7 +716,7 @@ def main(job_dir: str) -> None:
         gmsh.model.add("geometry")
         ipc.progress(5, "import", f"Importing {inp['filename']}")
         # each import stage reports progress (5-35 %, in pipeline order) and its elapsed seconds (F: pilot P1)
-        import_steps = ["units", "kernel", "import", "kernel_check", "synchronize", "pole_scan", "heal", "heal_keep", "sew",
+        import_steps = ["units", "kernel", "instances", "import", "kernel_check", "synchronize", "pole_scan", "heal", "heal_keep", "sew",
                         "virtual_topology", "interfaces",
                         "duplicates", "operations", "groups", "fragment", "cleanup"]
 
@@ -646,11 +725,15 @@ def main(job_dir: str) -> None:
             ipc.progress(5 + 30 * k / len(import_steps), "import", f"{label} ({time.time() - t0:.0f} s)")
 
         stages = Stages(ipc.log, on_start)
+        threads = max(1, int(inp.get("threads", 2)))
         notes = load_geometry(inp["source_path"], healing, detect_interfaces=True, operations=inp.get("operations") or [],
-                              stages=stages, check_geometry=True)
+                              stages=stages, check_geometry=True, defer_gmsh=True, threads=threads)
         for w in notes.get("warnings", []):
             ipc.log(w, "warning")
         stages.on_start = lambda name, label: None
+        if notes.get("instanced") is not None:
+            instanced_job(inp, healing, notes, stages, out_dir, t0, threads)
+            return
         ipc.progress(35, "topology", "Analysing topology")
         with stages("topology", "Analysing topology"):
             topo = analyze_topology(inp["filename"], notes["format"], healing, notes, inp["source_path"])
@@ -688,6 +771,161 @@ def main(job_dir: str) -> None:
             gmsh.finalize()
         except Exception:
             pass
+
+
+def _write_json(path: Path, data: dict) -> None:
+    """Replace the file in one step: the service may be reading the previous one."""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(data))
+    tmp.replace(path)
+
+
+# budget of the kernel's self-intersection check of the prototypes; it runs beside the interface checks, not before
+# "geometry ready" (BRepCheck itself always covers every prototype)
+PROTOTYPE_CHECK_BUDGET_S = 60.0
+
+
+def peak_rss_mb() -> dict[str, float]:
+    """Peak resident memory so far: of this process, and the largest of its finished child processes (forked helpers
+    share most of their pages with this process, so the two do not add up)."""
+    import resource
+
+    return {"process": round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1),
+            "largest_child": round(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / 1024, 1)}
+
+
+INTERFACES_NOT_FINISHED = ("The interface checks did not finish ({why}). The geometry is ready; contacts, overlaps and "
+                           "gaps between bodies are not listed. Process the geometry again to repeat the checks.")
+
+
+def release_memory() -> None:
+    """Collect garbage and hand freed heap pages back to the system (glibc; a no-op elsewhere)."""
+    import gc
+
+    gc.collect()
+    try:
+        import ctypes
+
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except Exception:
+        pass
+
+
+def instanced_job(inp: dict, healing: HealingSettings, notes: dict, stages: Stages, out_dir: Path, t0: float, threads: int) -> None:
+    """The geometry job of a large assembly on the instanced path (worker/instanced.py).
+
+    Until "geometry ready" nothing is loaded into gmsh: the entity rows come from the kernel's measurements of the
+    prototypes, placed per instance, and the display triangles from BRepMesh on the prototypes (in a forked child,
+    while this process measures). topology.json (interface_status "checking"), tess.m0b and the prepared geometry are
+    written and the "ready" event is sent: its `seconds` is the time to geometry ready.
+
+    Follow-on stage, same process: the prepared BREP is loaded into gmsh, which proves the tag map of the report
+    (instanced.import_prepared; a mismatch fails the job), the body pairs are checked for overlaps, contacts and gaps
+    exactly as on the gmsh path, and the kernel checks the validity of every prototype. topology.json is then
+    rewritten with the interfaces, gaps and warnings and interface_status "done". If the checks fail for any other
+    reason the geometry stays ready: interface_status is "failed" and a warning says so."""
+    import gmsh
+
+    from ..geometry_kernel import parallel
+    from . import instanced
+    from .geometry_io import check_interfaces
+
+    prep = notes.pop("instanced")
+    ipc.progress(35, "topology", "Analysing topology")
+    # fork before any multi-threaded kernel work: the child tessellates with its own thread pool
+    tess_job = parallel.Background(lambda: instanced.tessellate_prototypes(prep, threads=max(1, threads - 1)))
+    with stages("topology", "Analysing topology (prototypes, placed per instance)"):
+        instanced.measure_prototypes(prep)
+        rows = instanced.topology_rows(prep)
+        cad_selections = cad_named_selections(rows["bodies"], rows["faces"])
+        file_names = [b["name"] for b in rows["bodies"]]
+        unique_body_names(rows["bodies"])
+        names = [b["name"] for b in rows["bodies"]]
+        notes["instancing"] = instanced.instance_summary(prep, file_names, notes["kernel"]["reason"])
+        many = len(rows["bodies"]) > 1
+        topo = topology_report(inp["filename"], notes["format"], healing, notes, prep.bbox, prep.diagonal, rows, cad_selections,
+                               interfaces=([], []))
+        topo["instancing"] = notes["instancing"]
+        topo["interface_status"] = "checking" if many else "done"
+    s = topo["stats"]
+    ipc.log(f"Topology: {s['bodies']} bodies ({notes['instancing']['prototypes']} prototypes), {s['faces']} faces, {s['edges']} edges, "
+            f"{s['small_features']} small features flagged")
+    with stages("prepared", "Writing the prepared bodies (BREP)"):
+        prepared = instanced.write_prepared(prep, str(out_dir), names)
+        notes["kernel"]["prepared"] = "written"
+    ipc.progress(55, "tessellate", "Tessellating for display")
+    with stages("tessellate", "Tessellating the prototypes for display (BRepMesh)"):
+        tess = tess_job.result()
+        if tess_job.child_failed:
+            ipc.log("The tessellation helper process failed; the prototypes were tessellated in the main process.", "warning")
+        buffers, meta, missing = instanced.display_buffers(prep, tess)
+        if missing:
+            w = tessellation_warning(sorted(missing), [])
+            ipc.log(w, "warning")
+            topo["warnings"].append(w)
+        if len(buffers["positions"]):
+            topo["bbox"] = tessellation_bbox(buffers["positions"], topo["bbox"])
+        meta["bbox"] = topo["bbox"]
+        (out_dir / "tess.m0b").write_bytes(pack(buffers, meta))
+        _write_json(out_dir / "topology.json", topo)
+    ready_s = round(time.time() - t0, 3)
+    ready_stages = dict(stages.seconds)
+    ipc.emit("ready", stats=topo["stats"], units=topo["units"], seconds=ready_s, triangles=meta["triangles"],
+             stage_seconds=ready_stages, large_assembly=True, interface_status=topo["interface_status"], peak_rss_mb=peak_rss_mb())
+    ipc.progress(90, "interfaces", f"Geometry ready ({ready_s:.0f} s); checking interfaces")
+
+    # ---- follow-on stage ---------------------------------------------------------------------------------------
+    t1 = time.time()
+    # The display buffers are on disk: free them before the helper is forked, so neither process carries them while
+    # gmsh loads the model. (Releasing the kernel shapes here as well was measured on krc_actuator and made the peak
+    # of the job higher, 1.61 GB against 1.55 GB: the helper still needs them, so the pages only stop being shared.)
+    triangles = meta["triangles"]
+    del tess, buffers
+    release_memory()
+    # forked before gmsh starts its threads; the kernel check of the prototypes runs beside the interface checks
+    check_job = parallel.Background(lambda: instanced.check_prototypes(prep, names, budget_s=PROTOTYPE_CHECK_BUDGET_S))
+    known = len(notes["warnings"])
+    failure: Exception | None = None
+    interfaces: list[dict] = []
+    gaps: list[dict] = []
+    line_warnings: list[str] = []
+    try:
+        with stages("interface_import", "Loading the bodies into gmsh (prepared BREP, tags verified)"):
+            notes["kernel"]["handoff"] = instanced.import_prepared(prepared["brep"], prepared["expected"], ipc.log, workers=threads)
+            gmsh.model.occ.synchronize()
+        if many:
+            check_interfaces(healing, notes, stages, True)
+            with stages("interface_faces", "Measuring the contact faces"):
+                interfaces, gaps = build_interfaces(notes, topo["faces"], topo["bodies"], topo["diagonal"],
+                                                    max(healing.tolerance, 1e-7 * topo["diagonal"]), line_warnings,
+                                                    budget=notes.get("interface_budget"))
+    except instanced.HandoffMismatch:
+        raise
+    except Exception as e:
+        failure = e
+        ipc.log(f"Interface checks failed: {type(e).__name__}: {e}", "error")
+    with stages("kernel_check", "Checking the prototypes (BRepCheck, self-intersection)"):
+        try:
+            report, check_warnings = check_job.result()
+            notes["kernel"]["check"] = report
+        except Exception as e:
+            check_warnings = [f"The kernel's validity check of the bodies did not finish ({type(e).__name__}: {e})."]
+    new_warnings = notes["warnings"][known:] + line_warnings + check_warnings
+    if failure is not None:
+        new_warnings.append(INTERFACES_NOT_FINISHED.format(why=f"{type(failure).__name__}: {failure}"))
+    for w in new_warnings:
+        ipc.log(w, "warning")
+    topo["warnings"] = topo["warnings"] + new_warnings
+    topo["interfaces"], topo["gaps"] = interfaces, gaps
+    topo["interface_status"] = "failed" if failure is not None else "done"
+    topo["kernel"] = notes["kernel"]
+    topo["stats"].update(interfaces=len(interfaces), overlaps=sum(1 for i in interfaces if i["kind"] == "overlap"), gaps=len(gaps),
+                         stage_seconds=stages.seconds, ready_seconds=ready_s)
+    _write_json(out_dir / "topology.json", topo)
+    ipc.progress(100, "done", "Geometry ready, interfaces checked" if failure is None else "Geometry ready; the interface checks failed")
+    ipc.result(stats=topo["stats"], units=topo["units"], seconds=ready_s, seconds_total=round(time.time() - t0, 3),
+               interface_seconds=round(time.time() - t1, 3), triangles=triangles, stage_seconds=stages.seconds,
+               large_assembly=True, interface_status=topo["interface_status"], peak_rss_mb=peak_rss_mb(), instancing={k: v for k, v in notes["instancing"].items() if k != "families"})
 
 
 if __name__ == "__main__":

@@ -265,10 +265,14 @@ def test_5_kernel_path_topology_equals_gmsh_path(path):
     assert k["handoff"]["verified"] == ["body", "face", "edge", "vertex"] and k["handoff"]["max_error"]["size"] <= RTOL
     assert "kernel" in n_ocp["stage_seconds"] and "kernel_check" in n_ocp["stage_seconds"]
     assert_same_topology(via_gmsh, via_ocp)
-    # the kernel path says what it does not read yet; nothing else differs in the warnings
+    # nothing differs in the warnings but what the kernel's own check finds
     extra = [w for w in via_ocp["warnings"] if w not in via_gmsh["warnings"]]
     assert all("OCP kernel" in w or "intersects itself" in w for w in extra), extra
-    assert any("part names" in w for w in extra)
+    # PR-A2: the kernel path reads the STEP part names (and NS_ tags) that gmsh's importer reads
+    assert not any("part names" in w for w in via_ocp["warnings"])
+    assert [b["name"] for b in via_ocp["bodies"]] == [b["name"] for b in via_gmsh["bodies"]]
+    # (face-level NS_ names are read by the kernel only: test_wa2_assembly_instancing.py)
+    assert [s for s in via_ocp["cad_named_selections"] if s["dim"] == 3] == via_gmsh["cad_named_selections"]
 
 
 @pytest.mark.parametrize("name,healing", [

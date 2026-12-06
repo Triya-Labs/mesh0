@@ -2,9 +2,12 @@
 """Wave A benchmarks (docs/qa-audit/WAVE_A_PLAN.md section 6), one sub-command per benchmark.
 
     python3 tests/agentic/pilot/bench_wave_a.py imp pilot-models/mit-corpus/impeller_gmn50.step --out <dir> --baseline
+    python3 tests/agentic/pilot/bench_wave_a.py krc pilot-models/mit-corpus/krc_actuator.step --out <dir>
 
-`imp`: B-IMP, the virtual-topology rows (PR-A5, bench_imp.py). The defeaturing rows of B-IMP (PR-A4) and B-KRC
-(PR-A2) are added by their pull requests.
+`imp`: B-IMP, the virtual-topology rows (PR-A5, bench_imp.py). The defeaturing rows of B-IMP (PR-A4) are added by
+their pull request.
+`krc`: B-KRC, the instanced import of a large assembly (PR-A2, bench_krc.py): cold geometry jobs, time to geometry
+ready, instances, every body checked against the file, memory.
 """
 from __future__ import annotations
 
@@ -13,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-BENCHMARKS = {"imp": "bench_imp"}
+BENCHMARKS = {"imp": "bench_imp", "krc": "bench_krc"}
 
 
 def main(argv: list[str] | None = None) -> int:
