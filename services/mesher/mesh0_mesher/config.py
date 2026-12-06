@@ -48,11 +48,12 @@ def max_tets_per_part() -> int:
     return tet_cap(settings.max_tets_per_part)
 
 
-def max_nodes_per_part(order: int = 2) -> int:
-    """Nodes per part derived from the tet cap: 1.45 x for C3D10, 0.27 x for C3D4."""
+def max_nodes_per_part(order: int = 2, element_type: str = "tetrahedral") -> int:
+    """Nodes per part derived from the tet cap: 1.45 x for C3D10, 0.27 x for C3D4; for a hex job from its 4 x as many
+    hexahedra (worker/part_cap.py NODES_PER_HEX)."""
     from .worker.part_cap import node_cap
 
-    return node_cap(max_tets_per_part(), order)
+    return node_cap(max_tets_per_part(), order, element_type)
 
 
 settings = Settings()

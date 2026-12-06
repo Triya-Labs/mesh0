@@ -1,8 +1,8 @@
 {
   "lane": "mesh_controls",
-  "commit": "3011c19579891ba3faf2df14c837ad1edd530ff3",
-  "started": "2026-12-06T12:14:05.815Z",
-  "finished": "2026-12-06T12:15:01.572Z",
+  "commit": "a061f8f2255a1cec310c2a33d3f3590d392ebba6",
+  "started": "2026-12-06T13:08:30.502Z",
+  "finished": "2026-12-06T13:09:59.477Z",
   "env": {
     "gmsh_py": "4.15.2",
     "gmsh_wasm": "5.0.0 (WebAssembly)",
@@ -136,7 +136,7 @@
       "geometry": "A01",
       "mode": "server",
       "command": "tests/agentic/run.sh mesh_controls --grep element_types/A01",
-      "status": "fail",
+      "status": "pass",
       "expected": {
         "deck_types": [
           "C3D8"
@@ -145,33 +145,24 @@
         "volume_rel": 0.03
       },
       "actual": {
-        "job": "failed",
-        "error": "mesh failed: Body 'Body 1' (volume 1) meshed with 126,968 hexahedra (144,939 nodes) exceeds the per-part element cap of 2,000,000 hexahedra (135,000 nodes). A maximum element size of about 6 and a minimum size of about 0.774 (1.12x coarser) would fit; or coarsen the local controls on this body. No mesh was written.",
-        "diagnostics": {
-          "message": "Body 'Body 1' (volume 1) meshed with 126,968 hexahedra (144,939 nodes) exceeds the per-part element cap of 2,000,000 hexahedra (135,000 nodes). A maximum element size of about 6 and a minimum size of about 0.774 (1.12x coarser) would fit; or coarsen the local controls on this body. No mesh was written.",
-          "category": "part_cap",
-          "entities": [
-            {
-              "dim": 3,
-              "tag": 1
-            }
-          ],
-          "point": null,
-          "hint": "Every part is limited to a number of elements that keeps the solver's memory bounded. Mesh with coarser sizes, coarsen the local controls on this body, or split the part.",
-          "fit_sizes": {
-            "max_size": 6,
-            "min_size": 0.774
-          }
-        }
+        "deck_types": {
+          "C3D8": 126924
+        },
+        "volume": 1000000.0000000005,
+        "volume_rel_err": 4.657e-16,
+        "failed_checks": [],
+        "warnings": [
+          "Linear hexes are written as C3D8 (full integration). Hexes made by subdividing tets are distorted and stiff in bending; quadratic hexes (C3D20R) are recommended."
+        ]
       },
       "metrics": {
-        "seconds": 1.5448298500000002,
-        "seconds_mesh": 1.5444403109999993
+        "seconds": 17.342992490999997,
+        "elements": 126924,
+        "nodes": 144893,
+        "seconds_mesh": 3.575
       },
-      "evidence": [
-        "docs/qa-audit/evidence/mesh_controls/element_types__A01__hex1__server.json"
-      ],
-      "notes": "mesh failed: Body 'Body 1' (volume 1) meshed with 126,968 hexahedra (144,939 nodes) exceeds the per-part element cap of 2,000,000 hexahedra (135,000 nodes). A maximum element size of about 6 and a minimum size of about 0.774 (1.12x coarser) would fit; or coarsen the local controls on this body. No mesh was written."
+      "evidence": [],
+      "notes": ""
     },
     {
       "id": "mesh_controls/element_types/A01/hex2/pwa",
@@ -231,10 +222,10 @@
         "warnings": []
       },
       "metrics": {
-        "seconds": 50.088473457,
+        "seconds": 56.3051719,
         "elements": 126540,
-        "nodes": 549758,
-        "seconds_mesh": 9.702
+        "nodes": 549776,
+        "seconds_mesh": 9.192
       },
       "evidence": [],
       "notes": ""
@@ -297,10 +288,10 @@
         "failed_checks": []
       },
       "metrics": {
-        "seconds": 0.763912949999998,
+        "seconds": 0.7688846469999989,
         "elements": 2400,
         "nodes": 2402,
-        "seconds_mesh": 0.5197
+        "seconds_mesh": 0.5218
       },
       "evidence": [],
       "notes": ""
@@ -344,7 +335,7 @@
       "geometry": "A01",
       "mode": "server",
       "command": "tests/agentic/run.sh mesh_controls --grep element_types/A01",
-      "status": "fail",
+      "status": "pass",
       "expected": {
         "deck_types": [
           "S8"
@@ -354,24 +345,22 @@
         "quad_fraction": ">= 0.9"
       },
       "actual": {
-        "job": "failed",
-        "error": "mesh failed: Exception: Unknown element MSH type 0 for parent type, returning -1.",
-        "diagnostics": {
-          "message": "Meshing failed.",
-          "category": "other",
-          "entities": [],
-          "point": null,
-          "hint": "Open the log for details, or retry with another 3D algorithm or with geometry healing."
-        }
+        "deck_types": {
+          "S8": 2400
+        },
+        "area": 60000,
+        "area_rel_err": 2.425e-16,
+        "quad_fraction": 1,
+        "failed_checks": []
       },
       "metrics": {
-        "seconds": 0.5211298319999987,
-        "seconds_mesh": 0.5208239059999978
+        "seconds": 0.7850185460000066,
+        "elements": 2400,
+        "nodes": 7202,
+        "seconds_mesh": 0.5161
       },
-      "evidence": [
-        "docs/qa-audit/evidence/mesh_controls/element_types__A01__quad2__server.json"
-      ],
-      "notes": "mesh failed: Exception: Unknown element MSH type 0 for parent type, returning -1."
+      "evidence": [],
+      "notes": ""
     },
     {
       "id": "mesh_controls/element_types/A01/tet1/pwa",
@@ -423,18 +412,18 @@
       },
       "actual": {
         "deck_types": {
-          "C3D4": 28500
+          "C3D4": 28560
         },
-        "volume": 1000000.0000004161,
-        "volume_rel_err": 4.161e-13,
+        "volume": 1000000.000000416,
+        "volume_rel_err": 4.16e-13,
         "failed_checks": [],
         "warnings": []
       },
       "metrics": {
-        "seconds": 1.9793197009999999,
-        "elements": 28500,
-        "nodes": 5936,
-        "seconds_mesh": 0.7809
+        "seconds": 1.6420213819999998,
+        "elements": 28560,
+        "nodes": 5939,
+        "seconds_mesh": 0.533
       },
       "evidence": [],
       "notes": ""
@@ -489,7 +478,7 @@
       },
       "actual": {
         "deck_types": {
-          "C3D10": 28388
+          "C3D10": 28359
         },
         "volume": 1000000.000000416,
         "volume_rel_err": 4.16e-13,
@@ -497,10 +486,10 @@
         "warnings": []
       },
       "metrics": {
-        "seconds": 2.8120663150000005,
-        "elements": 28388,
-        "nodes": 42765,
-        "seconds_mesh": 1.309
+        "seconds": 2.4102634679999997,
+        "elements": 28359,
+        "nodes": 42744,
+        "seconds_mesh": 1.03
       },
       "evidence": [],
       "notes": ""
@@ -553,7 +542,7 @@
       },
       "actual": {
         "deck_types": {
-          "S3": 5110
+          "S3": 5118
         },
         "area": 60000,
         "area_rel_err": 1.94e-15,
@@ -561,10 +550,10 @@
         "failed_checks": []
       },
       "metrics": {
-        "seconds": 0.8556962819999971,
-        "elements": 5110,
-        "nodes": 2557,
-        "seconds_mesh": 0.5259
+        "seconds": 0.7923045149999962,
+        "elements": 5118,
+        "nodes": 2561,
+        "seconds_mesh": 0.5241
       },
       "evidence": [],
       "notes": ""
@@ -617,7 +606,7 @@
       },
       "actual": {
         "deck_types": {
-          "S6": 5116
+          "S6": 5120
         },
         "area": 60000,
         "area_rel_err": 1.94e-15,
@@ -625,10 +614,10 @@
         "failed_checks": []
       },
       "metrics": {
-        "seconds": 1.1533448639999988,
-        "elements": 5116,
-        "nodes": 10234,
-        "seconds_mesh": 0.7775
+        "seconds": 0.8820591980000027,
+        "elements": 5120,
+        "nodes": 10242,
+        "seconds_mesh": 0.5226
       },
       "evidence": [],
       "notes": ""
@@ -2071,10 +2060,10 @@
         "failed_checks": []
       },
       "metrics": {
-        "seconds": 0.8183817889999773,
+        "seconds": 1.0893529049999924,
         "elements": 2964,
         "nodes": 2966,
-        "seconds_mesh": 0.5205
+        "seconds_mesh": 0.782
       },
       "evidence": [],
       "notes": ""
@@ -2118,7 +2107,7 @@
       "geometry": "B02",
       "mode": "server",
       "command": "tests/agentic/run.sh mesh_controls --grep element_types/B02",
-      "status": "fail",
+      "status": "pass",
       "expected": {
         "deck_types": [
           "S8"
@@ -2128,24 +2117,22 @@
         "quad_fraction": ">= 0.9"
       },
       "actual": {
-        "job": "failed",
-        "error": "mesh failed: Exception: Unknown element MSH type 0 for parent type, returning -1.",
-        "diagnostics": {
-          "message": "Meshing failed.",
-          "category": "other",
-          "entities": [],
-          "point": null,
-          "hint": "Open the log for details, or retry with another 3D algorithm or with geometry healing."
-        }
+        "deck_types": {
+          "S8": 2964
+        },
+        "area": 31120,
+        "area_rel_err": 2.338e-16,
+        "quad_fraction": 1,
+        "failed_checks": []
       },
       "metrics": {
-        "seconds": 0.5176813629999815,
-        "seconds_mesh": 0.5174317359999986
+        "seconds": 1.0702050859999872,
+        "elements": 2964,
+        "nodes": 8894,
+        "seconds_mesh": 0.7806
       },
-      "evidence": [
-        "docs/qa-audit/evidence/mesh_controls/element_types__B02__quad2__server.json"
-      ],
-      "notes": "mesh failed: Exception: Unknown element MSH type 0 for parent type, returning -1."
+      "evidence": [],
+      "notes": ""
     },
     {
       "id": "mesh_controls/element_types/B02/tet1/pwa",
@@ -2197,18 +2184,18 @@
       },
       "actual": {
         "deck_types": {
-          "C3D4": 10356
+          "C3D4": 10347
         },
-        "volume": 23023.50000000958,
-        "volume_rel_err": 4.16e-13,
+        "volume": 23023.500000009575,
+        "volume_rel_err": 4.159e-13,
         "failed_checks": [],
         "warnings": []
       },
       "metrics": {
-        "seconds": 0.8885219050000014,
-        "elements": 10356,
-        "nodes": 3528,
-        "seconds_mesh": 0.5302
+        "seconds": 0.8730417069999967,
+        "elements": 10347,
+        "nodes": 3527,
+        "seconds_mesh": 0.5334
       },
       "evidence": [],
       "notes": ""
@@ -2263,7 +2250,7 @@
       },
       "actual": {
         "deck_types": {
-          "C3D10": 10384
+          "C3D10": 10357
         },
         "volume": 23023.50000000957,
         "volume_rel_err": 4.157e-13,
@@ -2271,10 +2258,10 @@
         "warnings": []
       },
       "metrics": {
-        "seconds": 1.3417849639999913,
-        "elements": 10384,
-        "nodes": 20953,
-        "seconds_mesh": 0.78
+        "seconds": 1.2711414159999985,
+        "elements": 10357,
+        "nodes": 20947,
+        "seconds_mesh": 0.7739
       },
       "evidence": [],
       "notes": ""
@@ -2327,18 +2314,18 @@
       },
       "actual": {
         "deck_types": {
-          "S3": 7050
+          "S3": 7048
         },
         "area": 31120,
-        "area_rel_err": 1.871e-15,
+        "area_rel_err": 1.987e-15,
         "quad_fraction": 0,
         "failed_checks": []
       },
       "metrics": {
-        "seconds": 0.8312507580000092,
-        "elements": 7050,
-        "nodes": 3527,
-        "seconds_mesh": 0.5263
+        "seconds": 0.8341486980000045,
+        "elements": 7048,
+        "nodes": 3526,
+        "seconds_mesh": 0.5196
       },
       "evidence": [],
       "notes": ""
@@ -2391,18 +2378,18 @@
       },
       "actual": {
         "deck_types": {
-          "S6": 7046
+          "S6": 7048
         },
         "area": 31120,
-        "area_rel_err": 2.104e-15,
+        "area_rel_err": 1.987e-15,
         "quad_fraction": 0,
         "failed_checks": []
       },
       "metrics": {
-        "seconds": 0.8882872479999787,
-        "elements": 7046,
-        "nodes": 14094,
-        "seconds_mesh": 0.5296
+        "seconds": 0.9544303499999951,
+        "elements": 7048,
+        "nodes": 14098,
+        "seconds_mesh": 0.5192
       },
       "evidence": [],
       "notes": ""

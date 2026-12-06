@@ -41,6 +41,11 @@ OPTIMISER_METHODS = {
     "fast_curving": ["HighOrderFastCurving"],
 }
 
+# the linear (corner-node) MSH element type of a shape, by (dimension, corners). Not looked up by family name: gmsh names
+# its quads "Quadrilateral 8" / "Quadrilateral 9" but getElementType() only knows the family "Quadrangle" and answers 0
+# for any other word ("Unknown element MSH type 0": every curved quadratic quad surface mesh failed)
+LINEAR_TYPE = {(1, 2): 1, (2, 3): 2, (2, 4): 3, (3, 4): 4, (3, 8): 5, (3, 6): 6, (3, 5): 7}
+
 STRAIGHTENED_WARNING = ("{n:,} quadratic element{s} would be invalid with curved mid-side nodes and use straight edges "
                         "instead ({pct:.2g}% of {total:,}); all other elements follow the curved geometry.")
 OPTIMISER_FALLBACK_WARNING = ("The curved-element optimiser crashed or ran over its time budget; the job was remeshed "
@@ -134,9 +139,8 @@ def _straight_weights(et: int) -> tuple[np.ndarray, int, list[tuple[int, int] | 
     corner pair of node i when it is an edge mid-node (weights 1/2, 1/2), else None."""
     import gmsh
 
-    name, dim, order, nn, local, nprim = gmsh.model.mesh.getElementProperties(et)
-    family = name.split()[0].lower()
-    lin = gmsh.model.mesh.getElementType(family, 1)
+    _, dim, _, nn, local, nprim = gmsh.model.mesh.getElementProperties(et)
+    lin = LINEAR_TYPE[(int(dim), int(nprim))]
     # local coordinates come with `dim` values per node; the basis functions want (u, v, w) triples
     uvw = np.zeros((nn, 3))
     uvw[:, :dim] = np.asarray(local, dtype=np.float64).reshape(nn, dim)

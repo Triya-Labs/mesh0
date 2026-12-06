@@ -3,7 +3,9 @@
 A single part meshed with millions of tetrahedra needs several GB of RAM (gt2_pulley with a graded inflation fallback:
 4.66 M tets, 6.2 GB) and minutes in setOrder(2). The beta caps every part (body) at ``max_tets_per_part`` linear
 tetrahedra (500,000 by default, never more than 1,000,000 whatever the environment says) and the derived node count
-(1.45 x the tet cap for quadratic tets, 0.27 x for linear ones: the ratios ``mesh_worker._estimate`` uses).
+(1.45 x the tet cap for quadratic tets, 0.27 x for linear ones: the ratios ``mesh_worker._estimate`` uses). A hex job
+subdivides every tet into 4 hexes, so its cap is 4 x the tet cap in hexahedra, and its node cap is derived from that
+hex count (``NODES_PER_HEX``), not from the tets: a linear hex mesh has about 4.5 nodes per tet it came from.
 
 The cap is checked twice:
 
@@ -35,6 +37,12 @@ DEFAULT_TETS_PER_PART = 500_000
 TETS_PER_PART_CEILING = 1_000_000
 NODES_PER_TET = {1: 0.27, 2: 1.45}  # mesh_worker._estimate
 HEX_PER_TET = 4  # tet/tri subdivision: every tet becomes 4 hexes (mesh_worker._estimate)
+# Nodes per hexahedron of a subdivided tet mesh, by order (C3D8, C3D20). Measured on the corpus at default sizing:
+# 1.14-1.15 and 4.34-4.37 on bulky parts (A01 cube, A02 cylinder), 1.30-1.34 and 4.82-4.94 on thin ones (A04 tube, A06
+# beam). Like the tet ratios (0.27 against a measured 0.21-0.34 on the same parts) they sit in between: a bulky part
+# is stopped by its element count, a thin one a little earlier by its nodes. Until this existed the node cap of a hex
+# job was the tets' (135,000 nodes for linear elements at the default cap), which refused a 127,000-hex cube.
+NODES_PER_HEX = {1: 1.2, 2: 4.6}
 EST_K = 1.13  # mesh_worker._estimate: N3D ~ 1.13 V (T/A)^1.5 for a size-graded tet mesh
 # Graded-band estimate (PR-P3): N ~ CORE_K V / H^3 + BAND_K / (g - 1) * sum_f A_f (1 / h_f^2 - 1 / H^2), with h_f the
 # mean edge of face f's triangles, H the global maximum size and g the growth rate. Calibrated at g = 1.5 on bracket
@@ -63,8 +71,11 @@ def tet_cap(value: Any = None) -> int:
     return max(1, min(TETS_PER_PART_CEILING, cap))
 
 
-def node_cap(tets: int, order: int) -> int:
-    """Nodes of a part meshed with ``tets`` tetrahedra of the given order (the derived max_nodes_per_part)."""
+def node_cap(tets: int, order: int, element_type: str = "tetrahedral") -> int:
+    """Nodes of a part meshed with ``tets`` tetrahedra of the given order (the derived max_nodes_per_part); for a hex
+    job, with the ``4 x tets`` hexahedra the tets are subdivided into."""
+    if element_type == "hexahedral":
+        return int(tets * HEX_PER_TET * NODES_PER_HEX.get(order, NODES_PER_HEX[2]))
     return int(tets * NODES_PER_TET.get(order, NODES_PER_TET[2]))
 
 
@@ -147,11 +158,11 @@ def over_cap(counts: dict[int, int], cap_tets: int, order: int, element_type: st
     names = names or {}
     hexes = element_type == "hexahedral"
     cap = element_cap(cap_tets, element_type)
-    ncap = node_cap(cap_tets, order)
+    ncap = node_cap(cap_tets, order, element_type)
     rows: list[dict[str, Any]] = []
     for body, n in counts.items():
         per_tet = n / HEX_PER_TET if hexes else n
-        nn = int(nodes[body]) if nodes and body in nodes else node_cap(int(per_tet), order)
+        nn = int(nodes[body]) if nodes and body in nodes else node_cap(int(per_tet), order, element_type)
         if n <= cap and nn <= ncap:
             continue
         f = max(fit_factor(n, cap), fit_factor(nn, ncap))
@@ -399,11 +410,11 @@ def verify_suggestion(err: PartCapError, cap_tets: int, order: int, element_type
     if not any(v == body for _, v in gmsh.model.getEntities(3)):
         return err
     cap = element_cap(cap_tets, element_type)
-    ncap = node_cap(cap_tets, order)
+    ncap = node_cap(cap_tets, order, element_type)
 
     def fits(n: int) -> bool:
         per_tet = n / HEX_PER_TET if element_type == "hexahedral" else n
-        return n <= cap and node_cap(int(per_tet), order) <= ncap
+        return n <= cap and node_cap(int(per_tet), order, element_type) <= ncap
 
     def estimate(h: float) -> int:
         n = surface_estimates(None, h, growth, only=[body]).get(body, 0)

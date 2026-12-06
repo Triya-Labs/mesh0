@@ -1,8 +1,8 @@
 {
   "lane": "quality_export",
-  "commit": "3011c19579891ba3faf2df14c837ad1edd530ff3",
-  "started": "2026-12-06T12:20:12.965Z",
-  "finished": "2026-12-06T12:20:57.711Z",
+  "commit": "a061f8f2255a1cec310c2a33d3f3590d392ebba6",
+  "started": "2026-12-06T13:10:02.226Z",
+  "finished": "2026-12-06T13:10:21.594Z",
   "env": {
     "gmsh_py": "4.15.2",
     "gmsh_wasm": "5.0.0 (WebAssembly)",
@@ -272,15 +272,35 @@
       "geometry": "A01",
       "mode": "server",
       "command": "tests/agentic/run.sh quality_export --grep 'quality_export/hex/A01_hex_o1_default/server'",
-      "status": "fail",
-      "expected": "a successful default mesh",
-      "actual": "mesh failed: Body 'Body 1' (volume 1) meshed with 127,196 hexahedra (145,169 nodes) exceeds the per-part element cap of 2,000,000 hexahedra (135,000 nodes). A maximum element size of about 6 and a minimum size of about 0.775 (1.12x coarser) would fit; or coarsen the local controls on this body. No mesh was writt",
+      "status": "pass",
+      "expected": {
+        "order": 1,
+        "hex_formulation": "default",
+        "volume": 1000000,
+        "volume_rel": 0.03
+      },
+      "actual": {
+        "element_counts": {
+          "C3D8": 127292
+        },
+        "hex_check": {
+          "name": "hex_element_type",
+          "status": "pass",
+          "expected": "C3D8",
+          "actual": [
+            "C3D8"
+          ],
+          "detail": "order 1, hex_formulation=default"
+        },
+        "failed": []
+      },
       "metrics": {
-        "seconds": 2.0668906629999984,
-        "elements": null
+        "seconds": 19.2201807,
+        "elements": 127292,
+        "hex_share": 1
       },
       "evidence": [],
-      "notes": "blocked_by: mesh failed"
+      "notes": ""
     },
     {
       "id": "quality_export/A01_hex_o2_default/pwa/export.hex_default",
