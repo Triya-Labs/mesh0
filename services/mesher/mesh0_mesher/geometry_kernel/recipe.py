@@ -1,0 +1,199 @@
+"""Prep Recipe v1: the declarative, replayable record of what was done to a geometry before meshing.
+
+Schema and validation only (PR-A1); nothing here executes a step. No OCP import: safe in the FastAPI process.
+
+A recipe is an ordered list of steps. Every step names its targets by signature (what the entity looks like:
+type, size, centroid, mean normal, bounding box, adjacency hash; see signature.py), never by tag alone, so the same
+recipe replays on revised CAD where the tags are different. A tag may ride along as a hint for the unchanged file.
+After a replay every step carries an outcome with numbers; a step whose target is gone says so and is not skipped
+silently.
+
+Step kinds of version 1:
+  split           cut a body with a plane (today's SplitOperation, worker/operations.py)
+  defeature       remove holes, fillets, chamfers, text or picked faces (PR-A4)
+  merge_faces     treat groups of faces as one for meshing: virtual topology (PR-A5)
+  collapse_edges  suppress short edges (PR-A5)
+  instancing      mesh repeated bodies once and copy the mesh; list the copies made unique (PR-A2, PR-A3)
+"""
+from __future__ import annotations
+
+from typing import Annotated, Any, Literal, Union
+
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, field_validator
+
+RECIPE_SCHEMA = "mesh0.prep-recipe"
+RECIPE_VERSION = 1
+STEP_KINDS = ("split", "defeature", "merge_faces", "collapse_edges", "instancing")
+
+
+class RecipeError(ValueError):
+    """The recipe is not a valid Prep Recipe of a version this server reads. The message is written for the user."""
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+def _vec(n: int):
+    def check(v: list[float]) -> list[float]:
+        if len(v) != n:
+            raise ValueError(f"needs {n} numbers, got {len(v)}")
+        return [float(x) for x in v]
+    return check
+
+
+class Signature(_Strict):
+    """What a body, face or edge looks like (signature.py computes it; the fields mirror its dictionaries)."""
+    kind: Literal["body", "face", "edge"]
+    type: str = ""                       # surface or curve type ("Plane", "Cylinder", "Line", ...), "Solid" for a body
+    size: float = Field(ge=0)            # volume, area or length
+    centroid: list[float]
+    normal: list[float] | None = None    # face: mean outward normal; edge: chord / length (compare up to sign)
+    bbox: list[float] | None = None
+    adjacency: str = ""                  # digest of what the entity touches (faces, edges)
+    shape_key: str = ""                  # body: digest of its rigid-motion invariants
+    tag: int | None = Field(default=None, ge=1)   # hint for the unchanged file; never trusted alone
+
+    _c = field_validator("centroid")(_vec(3))
+
+    @field_validator("normal")
+    @classmethod
+    def _n(cls, v: list[float] | None) -> list[float] | None:
+        return None if v is None else _vec(3)(v)
+
+    @field_validator("bbox")
+    @classmethod
+    def _b(cls, v: list[float] | None) -> list[float] | None:
+        return None if v is None else _vec(6)(v)
+
+    @classmethod
+    def from_kernel(cls, sig: dict[str, Any], tag: int | None = None) -> "Signature":
+        """From a signature.py dictionary (its extra keys, such as index and moments, are left out)."""
+        return cls(**{k: sig[k] for k in cls.model_fields if k in sig}, tag=tag)
+
+
+class StepOutcome(_Strict):
+    """What happened when the step was last replayed."""
+    status: Literal["applied", "partly_applied", "not_found", "failed", "skipped"]
+    message: str = ""
+    engine: str = ""                      # "ocp", "gmsh", ...: the engine that did the work ("" when none ran)
+    numbers: dict[str, float] = {}        # e.g. faces_removed, volume_before, volume_after, volume_delta_percent
+    unresolved: list[Signature] = []      # targets that were not found
+
+
+class _Step(_Strict):
+    id: str = Field(min_length=1)
+    name: str = ""
+    enabled: bool = True
+    scale: float = Field(default=1.0, gt=0)   # scale_applied of the geometry the signatures were taken on
+    outcome: StepOutcome | None = None
+
+
+class SplitStep(_Step):
+    kind: Literal["split"] = "split"
+    body: Signature
+    point: list[float] = [0.0, 0.0, 0.0]
+    normal: list[float] = [0.0, 0.0, 1.0]
+    keep: Literal["both", "positive", "negative"] = "both"
+
+    _p = field_validator("point", "normal")(_vec(3))
+
+
+class DefeatureStep(_Step):
+    kind: Literal["defeature"] = "defeature"
+    # what to remove: recognised features under a size limit, or exactly the listed faces
+    feature: Literal["holes", "fillets", "chamfers", "text", "faces"] = "faces"
+    max_size: float | None = Field(default=None, gt=0)   # model units; None with feature "faces"
+    bodies: list[Signature] = []          # limit to these bodies (empty: every body)
+    faces: list[Signature] = []           # the faces to remove (feature "faces"), or faces to keep out of it
+    engine: Literal["auto", "ocp", "gmsh"] = "auto"
+    max_volume_change_percent: float = Field(default=0.5, ge=0)
+
+
+class MergeFacesStep(_Step):
+    kind: Literal["merge_faces"] = "merge_faces"
+    groups: list[list[Signature]] = []    # each group of faces becomes one face for the mesher
+    max_width: float | None = Field(default=None, gt=0)   # also merge strips and slivers narrower than this
+
+
+class CollapseEdgesStep(_Step):
+    kind: Literal["collapse_edges"] = "collapse_edges"
+    edges: list[Signature] = []
+    max_length: float | None = Field(default=None, gt=0)   # also every edge shorter than this
+
+
+class InstancingStep(_Step):
+    kind: Literal["instancing"] = "instancing"
+    mode: Literal["auto", "off"] = "auto"
+    unique: list[Signature] = []          # copies detached from their prototype ("make unique")
+
+
+Step = Annotated[Union[SplitStep, DefeatureStep, MergeFacesStep, CollapseEdgesStep, InstancingStep],
+                 Field(discriminator="kind")]
+
+
+class PrepRecipe(_Strict):
+    schema_name: Literal["mesh0.prep-recipe"] = Field(default=RECIPE_SCHEMA, alias="schema")
+    version: Literal[1] = RECIPE_VERSION
+    units: Literal["mm", "m"] = "mm"      # unit of every length and coordinate in the recipe
+    steps: list[Step] = []
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    @field_validator("steps")
+    @classmethod
+    def _unique_ids(cls, steps: list[Any]) -> list[Any]:
+        seen: set[str] = set()
+        for s in steps:
+            if s.id in seen:
+                raise ValueError(f"step id '{s.id}' is used twice")
+            seen.add(s.id)
+        return steps
+
+
+_ADAPTER = TypeAdapter(PrepRecipe)
+
+
+def parse_recipe(data: Any) -> PrepRecipe:
+    """Validate a recipe (a dict, or JSON text / bytes). Raises RecipeError naming what is wrong: another schema, a
+    version this server does not read, an unknown step kind, an unknown or malformed field."""
+    import json
+
+    if isinstance(data, (str, bytes, bytearray)):
+        try:
+            data = json.loads(data)
+        except json.JSONDecodeError as e:
+            raise RecipeError(f"The recipe is not valid JSON ({e.msg} at line {e.lineno}).") from None
+    if not isinstance(data, dict):
+        raise RecipeError("A Prep Recipe is a JSON object with \"schema\", \"version\" and \"steps\".")
+    if data.get("schema") != RECIPE_SCHEMA:
+        raise RecipeError(f"Not a Prep Recipe: \"schema\" is {data.get('schema')!r}, expected \"{RECIPE_SCHEMA}\".")
+    version = data.get("version")
+    if version != RECIPE_VERSION:
+        newer = isinstance(version, int) and not isinstance(version, bool) and version > RECIPE_VERSION
+        raise RecipeError(f"Prep Recipe version {version!r} cannot be read: this server reads version {RECIPE_VERSION}"
+                          + (" (the recipe was written by a newer mesh0)." if newer else "."))
+    steps = data.get("steps", [])
+    if isinstance(steps, list):
+        for i, s in enumerate(steps):
+            kind = s.get("kind") if isinstance(s, dict) else None
+            if kind not in STEP_KINDS:
+                raise RecipeError(f"Step {i + 1} has the unknown kind {kind!r}. Version {RECIPE_VERSION} knows: "
+                                  f"{', '.join(STEP_KINDS)}.")
+    try:
+        return _ADAPTER.validate_python(data)
+    except ValidationError as e:
+        first = e.errors()[0]
+        where = ".".join(str(p) for p in first["loc"])
+        raise RecipeError(f"Invalid Prep Recipe at {where}: {first['msg']}"
+                          + (f" (and {e.error_count() - 1} more)" if e.error_count() > 1 else "") + ".") from None
+
+
+def dump_recipe(recipe: PrepRecipe) -> dict[str, Any]:
+    """The recipe as plain JSON data; parse_recipe(dump_recipe(r)) == r."""
+    return recipe.model_dump(mode="json", by_alias=True)
+
+
+def recipe_json_schema() -> dict[str, Any]:
+    """JSON Schema of version 1 (for the docs and for other tools that write recipes)."""
+    return _ADAPTER.json_schema(by_alias=True)

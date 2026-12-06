@@ -1,13 +1,15 @@
 FROM python:3.12-slim
 
-# gmsh wheels link against OpenGL / X11 even in headless use
+# gmsh wheels link against OpenGL / X11 even in headless use; the OCP geometry kernel (cadquery-ocp-novtk) needs
+# nothing beyond these
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libglu1-mesa libgl1 libxrender1 libxcursor1 libxft2 libxinerama1 libxext6 libsm6 libice6 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-COPY services/mesher/requirements.txt ./requirements.txt
-RUN pip install --no-cache-dir -r requirements.txt
+# the pinned, hashed lock (make lock), as in CI and tests/agentic/setup_env.sh: the image runs the versions the tests ran
+COPY services/mesher/requirements.lock ./requirements.lock
+RUN pip install --no-cache-dir --require-hashes -r requirements.lock
 
 COPY services/mesher/ ./
 # optional: the service client of the web app (make build-server) at /app/web-dist is served by the API

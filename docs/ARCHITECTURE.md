@@ -66,6 +66,39 @@ own terminal log lines (`Info : Meshing 3D...`) are relayed and parsed by the se
 5. Display tessellation: curvature-adapted 2D mesh (40 elements per 2π, max size diag/30), per-face vertex
    arrays (so `faceId` is a vertex attribute), parametric normals oriented against the triangle winding.
 
+### Geometry kernel (`geometry_kernel/`, Wave A)
+
+The server is built around three engines with one direction of flow: the **geometry kernel** prepares the geometry,
+**gmsh** meshes it, **MMG** repairs the mesh (Wave C). The kernel is OpenCASCADE 8.0.1 through `cadquery-ocp-novtk`
+(pinned exactly). `KERNEL_API = 1`; only plain data crosses the package boundary.
+
+| module | what it does | imports OCP |
+| --- | --- | --- |
+| `__init__.py` | `KERNEL_API`, `ocp_available()`, `gmsh_versions()` | no |
+| `_ocp.py` | the only `import OCP` in the service; hides the OCP 8 names; silences OpenCASCADE's stdout messages | yes |
+| `shapes.py` | read STEP / IGES / BREP, write BREP, scale, kernel-index order, bounding box, mass properties | yes |
+| `signature.py` | body, face and edge signatures (type, size, centroid, mean normal, adjacency hash; body `shape_key` with chirality) | yes |
+| `check.py` | per body: `BRepCheck_Analyzer` plus a self-interference check under a time budget | yes |
+| `handoff.py` | BREP to gmsh with a kernel-index to gmsh-tag map, verified entity by entity on every hand-off | yes |
+| `recipe.py` | Prep Recipe v1 schema and validation (`split`, `defeature`, `merge_faces`, `collapse_edges`, `instancing`) | no |
+
+* **Lazy import.** OCP costs 0.6 to 1 s and about 230 MB of resident memory per process. Modules that import it are
+  imported at the point of use inside a worker; the FastAPI process and a gmsh-path import never load it
+  (`test_wa1_kernel.py` checks `sys.modules` in both).
+* **Kernel path (opt-in).** `healing.kernel = "ocp"` on a STEP or BREP file: the kernel reads and scales the file,
+  writes ASCII BREP, gmsh imports it, and `handoff.to_gmsh` proves that gmsh entity k is kernel entity k (volume /
+  area / length and centre within 1e-9) for every body, face, edge and vertex, or stops the import. The rest of
+  `load_geometry` (healing, interfaces, groups, fragment) is unchanged. `"auto"` and `"gmsh"` keep gmsh's own importer,
+  untouched. The topology report's `kernel` block records the path taken, the versions of both engines, the hand-off
+  and the geometry check. Not on the kernel path yet: STEP part names, colours and `NS_` selections (PR-A2), and IGES
+  (stays with gmsh; see `KERNEL_FORMATS` in `geometry_io.py`).
+* **Why BREP and not a pointer.** gmsh links its own OpenCASCADE 7.8.1; passing an 8.0.1 shape through
+  `importShapesNativePointer` would hand one library's objects to the other.
+* **Signatures.** A face's "normal" is its area-weighted mean outward normal, computed from the boundary loops
+  (Stokes), so it does not depend on the surface parametrisation; the mean normals of a closed body sum to zero,
+  which the tests use as the invariant. A body's `shape_key` holds only what a rigid motion keeps, plus a chirality
+  number that flips under a mirror; equal keys are a candidate for instancing, never a proof.
+
 ### Mesh pipeline (`sizing.py`, `mesh_worker.py`)
 
 | UI control | gmsh mechanism |

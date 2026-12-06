@@ -46,6 +46,43 @@ export interface HealingSettings {
   large_assembly_conformal?: boolean
   /** large-assembly mode: check every candidate body pair (no time budget) */
   large_assembly_full_interfaces?: boolean
+  /** which engine reads the CAD file (server): 'gmsh' importer, 'ocp' geometry kernel (STEP, BREP), 'auto' = gmsh for now */
+  kernel?: 'auto' | 'gmsh' | 'ocp'
+}
+
+/** Which engine read the file (server). On the 'ocp' path: kernel versions, the verified hand-off to gmsh and the geometry check. */
+export interface KernelInfo {
+  requested: 'auto' | 'gmsh' | 'ocp'
+  path: 'gmsh' | 'ocp'
+  api: number
+  gmsh: string
+  gmsh_occt: string | null
+  ocp?: string
+  occt?: string
+  /** why a requested kernel was not used (a mesh file, an IGES file) */
+  reason?: string
+  handoff?: {
+    counts: { bodies: number; faces: number; edges: number; vertices: number }
+    verified: string[]
+    max_error: { size: number; centre: number }
+    brep_bytes: number
+    seconds: Record<string, number>
+  }
+  check?: {
+    valid: boolean
+    bodies: number
+    checked: number
+    invalid: {
+      index: number
+      brepcheck: boolean
+      problems: { counts: Record<string, number>; faces: number[]; shells: string[] }
+      self_intersecting: boolean | null
+      self_intersecting_faces: number[]
+    }[]
+    self_intersection_checked: number
+    self_intersection_skipped: number
+    seconds: number
+  }
 }
 
 export type LengthUnit = 'mm' | 'cm' | 'm' | 'in' | 'ft'
@@ -120,6 +157,8 @@ export interface GeometryTopology {
   warnings: string[]
   /** status of each replayed geometry operation */
   operations?: OperationStatus[]
+  /** which engine read the file, and its versions (server) */
+  kernel?: KernelInfo | null
 }
 
 export interface OperationStatus { id: string; status: string; body_tag: number | null; candidates: number[]; pieces: number[]; message: string }
