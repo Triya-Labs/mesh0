@@ -27,7 +27,7 @@ const groups = () => s.page.locator(tid('outline-instance-group')).evaluateAll((
 const bodyRows = () => s.page.locator(tid('outline-body')).evaluateAll((els) => els.map((e) => ({ tag: Number(e.getAttribute('data-body-tag')), name: (e.textContent ?? '').trim() })))
 
 T('ui/server/instances/G01', async () => {
-  const metas = ['outline-groups', 'inspector', 'interfaces-checking'].map((k) => ({ id: `ui/server/instances/${k}/G01`, feature: k === 'interfaces-checking' ? 'ui.interfaces_status' : 'ui.instances', geometry: 'G01' }))
+  const metas = ['outline-groups', 'inspector', 'interfaces-checking', 'instanced-mesh'].map((k) => ({ id: `ui/server/instances/${k}/G01`, feature: k === 'interfaces-checking' ? 'ui.interfaces_status' : k === 'instanced-mesh' ? 'ui.instanced_mesh' : 'ui.instances', geometry: 'G01' }))
   let L: Loaded
   try { L = await loadCorpus(s, 'G01') } catch (e) { if (e instanceof ImportFailed) { await blockedRows(metas, e); return } throw e }
   const truth = (entry('G01').truth as unknown as { instancing: Truth }).instancing
@@ -166,6 +166,62 @@ T('ui/server/instances/G01', async () => {
       metrics: { checking_seen_during_the_real_job: sawChecking ? 'yes' : 'no' },
       notes: 'The "checking" state of the real job lasts about a second on G01, so whether the page showed it during the re-import is recorded as a metric, not gated; the gated check serves the service\'s report with interface_status "checking".',
       evidence: [ev],
+    }
+  })
+  // Wave A PR-A3: the mesh of a repeated part is shared; "Make unique" takes one body out; the mesh panel counts
+  await row(s, metas[3], async () => {
+    const big = [...truth.families].sort((a, b) => b.count - a.count)[0]
+    const byTag = new Map(topo.bodies.map((b) => [b.tag, b]))
+    const members = big.bodies.map((n) => byTag.get(tagOf(n))!)
+    const third = members[2]
+    const g = s.page.locator(tid('outline-instance-group', { count: big.count })).first()
+    if ((await g.getAttribute('data-open')) !== 'true') await g.locator('button').first().click()
+    const panel = s.page.locator(tid('body-instance-mesh'))
+    const read = async () => ({ shared: await panel.getAttribute('data-shared'), unique: await panel.getAttribute('data-unique'), text: ((await panel.textContent()) ?? '').replace(/\s+/g, ' ') })
+    await s.page.locator(tid('outline-body', { 'body-tag': third.tag })).click()
+    await panel.waitFor({ state: 'visible' })
+    const before = await read()
+    await s.page.locator(tid('instance-make-unique')).click()
+    await s.page.locator(tid('body-instance-mesh', { unique: 'true' })).waitFor({ state: 'visible', timeout: 5_000 })
+    const made = await read()
+    const evUnique = await shot(s.page, 'server-G01-make-unique')
+    await s.page.locator(tid('outline-body', { 'body-tag': members[1].tag })).click()
+    await s.page.locator(tid('body-instance-mesh', { unique: 'false' })).waitFor({ state: 'visible', timeout: 5_000 })
+    const other = await read()
+    // generate with the default settings and read the mesh panel
+    const n0 = await store<number>(s.page, `(s) => Object.values(s.jobs).filter((j) => j.kind === 'mesh').length`)
+    await s.page.locator(tid('generate-mesh')).click()
+    const job = await waitStore<{ status: string; error: string | null; mesh: string | null }>(s.page, `(s, m, n0) => {
+      const mesh = Object.values(s.jobs).filter((j) => j.kind === 'mesh')
+      if (mesh.length <= n0) return null
+      const last = s.activeJobId ? s.jobs[s.activeJobId] : null
+      if (Object.values(s.jobs).some((j) => j.status === 'running' || j.status === 'queued') || !last || last.kind !== 'mesh') return null
+      if (last.status === 'succeeded' && (!s.meshBuffers || s.activeMeshId !== (last.result && last.result.mesh_id))) return null
+      return { status: last.status, error: last.error || null, mesh: s.activeMeshId }
+    }`, n0, 120_000, 400)
+    if (job.status !== 'succeeded' || !job.mesh) return { status: 'fail', expected: { mesh_job: 'succeeded' }, actual: job, evidence: [evUnique] }
+    const line = s.page.locator(tid('mesh-instancing'))
+    await line.waitFor({ state: 'visible', timeout: 10_000 })
+    const shown = { meshed: Number(await line.getAttribute('data-meshed')), copied: Number(await line.getAttribute('data-copied')), text: ((await line.textContent()) ?? '').replace(/\s+/g, ' ') }
+    const ev = await shot(s.page, 'server-G01-instanced-mesh')
+    const m = await s.driver.mesh(L.pid, job.mesh) as unknown as { num_elements: number; per_body: { tag: number; elements: number; mesh_of?: number }[]; instancing?: { detached?: { body: number; reason: string }[] } }
+    const rows = new Map(m.per_body.map((r) => [r.tag, r]))
+    const src = members[0].tag
+    const sharing = members.filter((b) => b.tag !== third.tag && b.tag !== src)
+    // every body has elements; the sharing copies carry the first bolt's mesh (same count); the unique bolt is no copy
+    const copiesOk = sharing.every((b) => rows.get(b.tag)?.mesh_of === src && rows.get(b.tag)?.elements === rows.get(src)?.elements)
+    const uniqueOk = rows.get(third.tag)?.mesh_of === undefined && (rows.get(third.tag)?.elements ?? 0) > 0 && rows.get(src)?.mesh_of === undefined
+    const sum = m.per_body.reduce((n, r) => n + r.elements, 0)
+    const meshed = truth.prototypes + 1
+    const ok = before.shared === 'true' && before.text.includes(`shared by ${big.count} bodies`) && made.unique === 'true' && made.shared === 'false' && made.text.includes('own mesh (made unique)')
+      && other.text.includes(`shared by ${big.count - 1} bodies`) && shown.meshed === meshed && shown.copied === total - meshed && shown.text.includes(`${meshed} of ${total} bodies meshed`)
+      && copiesOk && uniqueOk && m.per_body.length === total && m.per_body.every((r) => r.elements > 0) && sum === m.num_elements
+      && JSON.stringify(m.instancing?.detached) === JSON.stringify([{ body: third.tag, reason: 'made unique' }])
+    return {
+      status: ok ? 'pass' : 'fail',
+      expected: { before: `shared by ${big.count} bodies`, after_make_unique: 'own mesh (made unique)', another_body: `shared by ${big.count - 1} bodies`, mesh_panel: { meshed, copied: total - meshed }, copies_carry_mesh_of: src, unique_body_has_own_mesh: true, every_body_has_elements: total, detached: [{ body: third.tag, reason: 'made unique' }] },
+      actual: { before, after_make_unique: made, another_body: other, mesh_panel: shown, copies_ok: copiesOk, unique_ok: uniqueOk, bodies_with_elements: m.per_body.filter((r) => r.elements > 0).length, elements: { sum_per_body: sum, total: m.num_elements }, detached: m.instancing?.detached ?? null },
+      evidence: [evUnique, ev],
     }
   })
 })

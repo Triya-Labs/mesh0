@@ -372,6 +372,26 @@ export interface VirtualTopology { id: string; name: string; dim: 1 | 2; tags: n
 /** A body renamed by the user (F2 in the outline); follows the body across geometry changes. */
 export interface BodyName { entity: EntityRef; name: string; outdated?: boolean }
 
+/** Instanced meshing (server, instanced imports): bodies with one shape are meshed once and the mesh is copied onto
+ * the others. `unique` lists bodies taken out of the sharing, each meshed on its own with its own controls. */
+export interface InstancingSettings { mode: 'auto' | 'off'; unique: EntityRef[]; outdated?: boolean; unresolved?: number[] }
+
+/** What a mesh job reports about instanced meshing (worker/instancing.py Plan.summary); `enabled: false` with the
+ * reason when the import was instanced but nothing was copied. Absent on every other mesh. */
+export interface MeshInstancing {
+  enabled: boolean
+  reason?: string
+  bodies?: number
+  meshed_bodies?: number
+  copied_bodies?: number
+  families?: number
+  largest_family?: number
+  detached?: { body: number; reason: string }[]
+  copied_nodes?: number
+  copied_elements?: number
+  seconds?: Record<string, number>
+}
+
 export interface MeshSettings {
   global_settings: GlobalMeshSettings
   healing: HealingSettings
@@ -385,6 +405,8 @@ export interface MeshSettings {
   /** geometry operations (split by plane), replayed after every import. On the server the list can also hold the
    * two virtual-topology kinds: read it through geometryOperations (lib/virtualTopology.ts). */
   operations?: SplitOperation[]
+  /** server only; absent in settings saved before instanced meshing and in the in-browser engine */
+  instancing?: InstancingSettings
 }
 
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
@@ -461,7 +483,8 @@ export interface MeshSummary {
   num_nodes: number
   num_elements: number
   element_counts: Record<string, number>
-  per_body: { tag: number; name: string; elements: number }[]
+  /** mesh_of: the body whose mesh this body carries a copy of (instanced meshing) */
+  per_body: { tag: number; name: string; elements: number; mesh_of?: number }[]
   quality: QualityMetric[]
   gates?: MeshGates | null
   /** structural degrees of freedom, 3 per node */
@@ -490,6 +513,8 @@ export interface MeshSummary {
   high_order?: { mode: 'curved' | 'curved_straightened' | 'optimized' | 'optimized_straightened' | 'straight'; straightened: number; optimiser: string | null } | null
   /** strip faces / short edges suppressed in the geometry this mesh was made from (server); absent when no such operation ran */
   virtual_topology?: VirtualTopologyReport | null
+  /** instanced meshing: how many bodies were meshed and how many carry a copy (server, instanced imports) */
+  instancing?: MeshInstancing | null
 }
 
 export interface GeometryState {
@@ -508,7 +533,7 @@ export interface GeometryState {
 
 export type MappingStatus = 'kept' | 'remapped' | 'unmatched' | 'ambiguous'
 export interface MappingItem {
-  owner_kind: 'sizing' | 'inflation' | 'selection' | 'virtual' | 'bodies' | 'body_name' | 'operation' | 'body_group'
+  owner_kind: 'sizing' | 'inflation' | 'selection' | 'virtual' | 'bodies' | 'body_name' | 'operation' | 'body_group' | 'instancing'
   owner_id: string
   owner_name: string
   dim: number

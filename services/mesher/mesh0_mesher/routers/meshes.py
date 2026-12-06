@@ -147,6 +147,7 @@ def create_mesh(pid: str, body: MeshRequest) -> Job:
                 skin_triangles=s.get("skin_triangles", 0), mesh_seconds=s.get("mesh_seconds", 0.0), metered_credits=metered,
                 geometry_hash=ghash, deterministic=s.get("deterministic"), threads_used=s.get("threads_used"),
                 algorithm_3d_used=s.get("algorithm_3d_used"), gmsh_version=s.get("gmsh_version"), retries=s.get("retries", []), high_order=s.get("high_order"), virtual_topology=s.get("virtual_topology"),
+                instancing=s.get("instancing"),
             )
             store.save_mesh_summary(summary)
             store.update_project(pid, lambda proj: proj.mesh_ids.append(mid))

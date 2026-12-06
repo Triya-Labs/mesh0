@@ -39,6 +39,8 @@ function meshingKey(s: MeshSettings, withGeometry: boolean) {
     selections: sorted(s.named_selections.map((c) => [c.name, refs(c.entities)])),
     virtual: sorted(s.virtual_topology.map((v) => [v.dim, [...v.tags].sort((a, b) => a - b)])),
     bodies: [...s.bodies].sort((a, b) => a - b),
+    // settings saved before instanced meshing have no entry: that is the default (shared, nothing made unique)
+    instancing: [s.instancing?.mode ?? 'auto', (s.instancing?.unique ?? []).map((e) => e.tag).sort((a, b) => a - b)],
     body_names: sorted((s.body_names ?? []).filter((b) => !b.outdated).map((b) => [b.entity.tag, b.name])),
     geometry: withGeometry ? { healing: s.healing, operations: sorted(geometryOperations(s).filter((o) => o.enabled).map(operationMeshKey)) } : null,
   }
@@ -52,6 +54,7 @@ const AREAS: [keyof ReturnType<typeof meshingKey>, string][] = [
   ['selections', 'Named selections changed'],
   ['virtual', 'Virtual topology changed'],
   ['bodies', 'Meshed bodies changed'],
+  ['instancing', 'Instanced meshing changed (bodies made unique, or switched on / off)'],
   ['body_names', 'Body names changed'],
   ['geometry', 'Healing or geometry operations changed'],
 ]

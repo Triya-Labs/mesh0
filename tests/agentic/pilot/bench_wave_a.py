@@ -8,6 +8,7 @@
 their pull request.
 `krc`: B-KRC, the instanced import of a large assembly (PR-A2, bench_krc.py): cold geometry jobs, time to geometry
 ready, instances, every body checked against the file, memory.
+`krcmesh`: mesh jobs on an instanced import with and without instanced meshing (PR-A3, bench_instmesh.py).
 """
 from __future__ import annotations
 
@@ -16,7 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-BENCHMARKS = {"imp": "bench_imp", "krc": "bench_krc"}
+BENCHMARKS = {"imp": "bench_imp", "krc": "bench_krc", "krcmesh": "bench_instmesh"}
 
 
 def main(argv: list[str] | None = None) -> int:

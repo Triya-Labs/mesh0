@@ -426,6 +426,18 @@ GeometryOperation = Annotated[
     Discriminator(_operation_kind)]
 
 
+class InstancingSettings(BaseModel):
+    """Instanced meshing of an instanced import (Wave A PR-A3; the Prep Recipe step "instancing"): every repeated
+    body is meshed once and the mesh is copied onto the other bodies of the same shape (worker/instancing.py).
+    A control on any body of a family acts on all of them. `unique` lists the bodies taken out of their family
+    ("make unique"): each is meshed on its own, with only the controls set on itself. mode "off" meshes every body
+    on its own, as before PR-A3. Not part of the geometry hash: the imported geometry is the same either way."""
+    mode: Literal["auto", "off"] = "auto"
+    unique: list[EntityRef] = []
+    outdated: bool = False
+    unresolved: list[EntityRef] = []
+
+
 class MeshSettings(BaseModel):
     global_settings: GlobalMeshSettings = GlobalMeshSettings()
     healing: HealingSettings = HealingSettings()
@@ -440,6 +452,8 @@ class MeshSettings(BaseModel):
     # geometry operations, replayed after every import: split by plane in list order; the virtual-topology kinds
     # (merge_faces, collapse_edges) run once, right after healing and before any split
     operations: list[GeometryOperation] = []
+    # instanced meshing of repeated bodies (instanced imports only; see InstancingSettings)
+    instancing: InstancingSettings = InstancingSettings()
 
 
 # --------------------------------------------------------------------------------------
@@ -533,6 +547,10 @@ class MeshSummary(BaseModel):
     # what the merge_faces / collapse_edges operations did to the geometry this mesh was made from (PR-A5): the kernel
     # report with engine, counts, largest deviation and volume before / after; None when no such operation ran
     virtual_topology: dict[str, Any] | None = None
+    # instanced meshing (PR-A3): {"enabled", "bodies", "meshed_bodies", "copied_bodies", "families", "largest_family",
+    # "detached": [{"body", "reason"}], "copied_nodes", "copied_elements", "seconds"}, or {"enabled": False, "reason"}
+    # on an instanced import that was meshed body by body; None when the import was not instanced
+    instancing: dict[str, Any] | None = None
 
 
 # --------------------------------------------------------------------------------------
@@ -552,7 +570,7 @@ class GeometryState(BaseModel):
 
 
 class MappingItem(BaseModel):
-    owner_kind: Literal["sizing", "inflation", "selection", "virtual", "bodies", "body_name", "operation", "body_group"]
+    owner_kind: Literal["sizing", "inflation", "selection", "virtual", "bodies", "body_name", "operation", "body_group", "instancing"]
     owner_id: str
     owner_name: str
     dim: int

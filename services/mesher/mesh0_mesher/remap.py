@@ -203,6 +203,13 @@ def remap_settings(settings: dict[str, Any], old_topo: dict[str, Any] | None, ne
         g["outdated"] = len(g["unresolved"]) > 0
         g["scale"] = float(new_topo.get("scale_applied") or 1.0)
 
+    # bodies made unique (instanced meshing) follow the geometry like any reference
+    inst = s.get("instancing")
+    if inst and (inst.get("unique") or inst.get("unresolved")):
+        owner = {"id": "instancing", "name": "Bodies made unique"}
+        inst["unique"], inst["unresolved"] = remap_refs("instancing", owner, inst.get("unique", []), inst.get("unresolved", []))
+        inst["outdated"] = len(inst["unresolved"]) > 0
+
     # geometry operations find their body themselves when they are replayed (worker/operations.py); the new
     # topology says how that went
     status_of = {o.get("id"): o for o in new_topo.get("operations", [])}
@@ -244,6 +251,8 @@ def with_fingerprints(settings: dict[str, Any], topo: dict[str, Any]) -> dict[st
     for g in (settings.get("healing") or {}).get("body_groups", []):
         for r in g.get("bodies", []):
             fill(r)
+    for r in (settings.get("instancing") or {}).get("unique", []):
+        fill(r)
     return settings
 
 

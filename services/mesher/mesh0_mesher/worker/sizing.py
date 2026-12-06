@@ -240,16 +240,22 @@ def _face_normal(tag: int, xyz: list[float]) -> list[float] | None:
     return [v / ln for v in n] if ln > 0 else None
 
 
-def find_proximity(limit: float, diag: float, max_pairs: int = PROXIMITY_MAX_PAIRS) -> list[tuple[int, int, float]]:
+def find_proximity(limit: float, diag: float, max_pairs: int = PROXIMITY_MAX_PAIRS,
+                   skip_bodies: set[int] | None = None) -> list[tuple[int, int, float]]:
     """Face pairs of the same body that face each other across a gap (wall thickness or slot) narrower than limit.
 
     Candidates: faces sharing a volume, no shared curve, bounding boxes closer than limit; the closest candidates
     (at most max_pairs) are measured with occ.getDistance and kept when both normals and the gap direction are
-    parallel at the closest points. Returns (face_a, face_b, gap) sorted by face tags."""
+    parallel at the closest points. Returns (face_a, face_b, gap) sorted by face tags.
+    skip_bodies: bodies that are not meshed in this run (the copies of instanced meshing, worker/instancing.py);
+    faces that bound only such bodies are left out."""
     faces = sorted(t for _, t in gmsh.model.getEntities(2))
     bodies: dict[int, set[int]] = {}
     curves: dict[int, set[int]] = {}
     boxes: dict[int, list[float]] = {}
+    for f in list(faces) if skip_bodies else ():
+        if {int(v) for v in gmsh.model.getAdjacencies(2, f)[0]} <= skip_bodies:
+            faces.remove(f)
     for f in faces:
         up, down = gmsh.model.getAdjacencies(2, f)
         bodies[f] = {int(v) for v in up}
@@ -281,6 +287,22 @@ def find_proximity(limit: float, diag: float, max_pairs: int = PROXIMITY_MAX_PAI
         if dot(na, nb) > PROXIMITY_PARALLEL and dot(na, u) > PROXIMITY_PARALLEL and dot(nb, u) > PROXIMITY_PARALLEL:
             out.append((a, b, float(d)))
     out.sort()
+    return out
+
+
+def region_boxes(settings: MeshSettings, hmax: float, hmin: float) -> list[dict[str, Any]]:
+    """The box each enabled refinement region reaches, transition included ([{"name", "box": [xmin, ymin, zmin, xmax,
+    ymax, zmax]}], as build_fields makes the fields): what instanced meshing needs to know which bodies a region can
+    refine."""
+    out: list[dict[str, Any]] = []
+    for r in settings.refinement_regions:
+        if not r.enabled:
+            continue
+        size = max(float(r.element_size), hmin * 0.1)
+        trans = float(r.transition_thickness) if r.transition_thickness else _blend_distance(size, hmax, 1.2, None)
+        half = [float(r.radius)] * 3 if r.shape == "sphere" else [float(v) / 2 for v in r.size]
+        c = [float(v) for v in r.center]
+        out.append({"name": r.name, "box": [c[k] - half[k] - trans for k in range(3)] + [c[k] + half[k] + trans for k in range(3)]})
     return out
 
 
@@ -357,16 +379,37 @@ def proximity_groups(proximity: list[tuple[int, int, float]], face_tags: set[int
 def build_fields(settings: MeshSettings, hmax: float, hmin: float, face_tags: set[int], edge_tags: set[int],
                  vol_tags: set[int], vertex_tags: set[int], log=print, volume_map: dict[int, list[int]] | None = None,
                  proximity: list[tuple[int, int, float]] | None = None, floor: float | None = None,
-                 hmin_free: float | None = None) -> list[str]:
+                 hmin_free: float | None = None, own_bodies_only: bool = False) -> list[str]:
     """Create Distance/Threshold/Box/Ball/Constant fields for all local controls. Returns notes.
 
     volume_map maps original body tags to the volumes that replaced them (prism layers + core).
     proximity holds the face pairs of find_proximity (used when capture_proximity is on); floor and hmin_free (from
-    apply_global) let proximity sizes of gaps at least as wide as the size floor go below it (proximity_sizes)."""
+    apply_global) let proximity sizes of gaps at least as wide as the size floor go below it (proximity_sizes).
+    own_bodies_only (instanced meshing, worker/instancing.py): the size of a control on a body, face, edge or vertex,
+    and of a proximity pair, acts on the bodies those entities belong to and nowhere else. Without it a local size
+    also grades into whatever stands next to it; a mesh that is copied onto other placements of its body must not
+    depend on the neighbours of the one placement that is meshed."""
     notes: list[str] = []
     volume_map = volume_map or {}
     field = gmsh.model.mesh.field
     ids: list[int] = []
+    layers_of = {int(v): [int(x) for x in vols] for vols in volume_map.values() for v in vols}
+
+    def own(dim: int, tags: list[int], inner: int) -> int:
+        """inner, or with own_bodies_only inner restricted to the bodies (with their boundaries) of these entities."""
+        if not own_bodies_only:
+            return inner
+        level = {int(t) for t in tags}
+        for d in range(dim, 3):
+            level = {int(u) for t in level for u in gmsh.model.getAdjacencies(d, t)[0]}
+        vols = sorted({x for v in level for x in layers_of.get(v, [v])})
+        if not vols:
+            return inner
+        r = field.add("Restrict")
+        field.setNumber(r, "InField", inner)
+        field.setNumbers(r, "VolumesList", vols)
+        field.setNumber(r, "IncludeBoundary", 1)
+        return r
 
     def distance_threshold(entities: dict[str, list[int]], size: float, growth: float, dist: float | None) -> int:
         d = field.add("Distance")
@@ -416,13 +459,13 @@ def build_fields(settings: MeshSettings, hmax: float, hmin: float, face_tags: se
             ids.append(cst)
             # blend outward from the body's faces
             faces = sorted({abs(f[1]) for f in gmsh.model.getBoundary([(3, v) for v in vtags], combined=False, oriented=False)})
-            ids.append(distance_threshold({"SurfacesList": faces}, size, c.growth_rate, c.influence_distance))
+            ids.append(own(3, vtags, distance_threshold({"SurfacesList": faces}, size, c.growth_rate, c.influence_distance)))
         elif c.kind == "face":
             ftags = [t for t in tags if t in face_tags]
             if not ftags:
                 notes.append(f"Sizing '{c.name}': no valid faces")
                 continue
-            ids.append(distance_threshold({"SurfacesList": ftags}, size, c.growth_rate, c.influence_distance))
+            ids.append(own(2, ftags, distance_threshold({"SurfacesList": ftags}, size, c.growth_rate, c.influence_distance)))
         elif c.kind == "edge":
             etags = [t for t in tags if t in edge_tags]
             if not etags:
@@ -431,14 +474,14 @@ def build_fields(settings: MeshSettings, hmax: float, hmin: float, face_tags: se
             if c.num_divisions and c.num_divisions > 0:
                 for t in etags:
                     gmsh.model.mesh.setTransfiniteCurve(t, int(c.num_divisions) + 1)
-            ids.append(distance_threshold({"CurvesList": etags}, size, c.growth_rate, c.influence_distance))
+            ids.append(own(1, etags, distance_threshold({"CurvesList": etags}, size, c.growth_rate, c.influence_distance)))
         elif c.kind == "vertex":
             ptags = [t for t in tags if t in vertex_tags]
             if not ptags:
                 notes.append(f"Sizing '{c.name}': no valid vertices")
                 continue
             gmsh.model.mesh.setSize([(0, t) for t in ptags], size)
-            ids.append(distance_threshold({"PointsList": ptags}, size, c.growth_rate, c.influence_distance))
+            ids.append(own(0, ptags, distance_threshold({"PointsList": ptags}, size, c.growth_rate, c.influence_distance)))
 
     for r in settings.refinement_regions:
         if not r.enabled:
@@ -487,7 +530,7 @@ def build_fields(settings: MeshSettings, hmax: float, hmin: float, face_tags: se
             ids.append(restricted_to_volumes(grade, vtags))
             ids.append(constant_on_faces(faces, wall))
         else:
-            ids.append(grade)
+            ids.append(own(2, faces, grade))
 
     gs = settings.global_settings
     if gs.capture_proximity and proximity:
@@ -508,7 +551,7 @@ def build_fields(settings: MeshSettings, hmax: float, hmin: float, face_tags: se
             field.setNumber(t, "DistMin", gap)
             field.setNumber(t, "DistMax", gap + _blend_distance(size, hmax, gs.growth_rate, None))
             field.setNumber(t, "StopAtDistMax", 1)
-            ids.append(t)
+            ids.append(own(2, list(faces), t))
 
     if ids:
         m = field.add("Min")

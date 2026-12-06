@@ -123,6 +123,26 @@ The server is built around three engines with one direction of flow: the **geome
   instead of reading the STEP file again; the prepared files are rebuilt when missing and refused when they do not
   belong to the source file. The report carries `instancing` (counts, families, largest deviation) and each body
   its `prototype`, `instance` kind and `transform`.
+* **Instanced meshing (PR-A3, `worker/instancing.py`).** A mesh job on an instanced import meshes each shape once.
+  1. `instancing.plan` groups the bodies by prototype and picks the lowest-tag body of each group as the one gmsh
+     meshes. Every other placement is proven again in the loaded gmsh model before it may receive a copy: a rotation
+     with determinant +1 (1e-9), the same face-edge and edge-vertex structure by local index, every vertex where the
+     motion puts it (1e-8 of the model diagonal). A body that fails is meshed on its own and named with the reason.
+  2. Controls are moved onto the meshed body (`map_settings`): a size, an inflation control or a virtual face set on
+     any body of a shape acts on all of them. `settings.instancing.unique` ("Make unique") takes a body out; so does a
+     region of influence that reaches it. A shape that carries prism layers is meshed body by body, the control
+     applied to each. Local size fields are restricted to their own bodies, so the meshed body does not pick up
+     grading from neighbours its copies do not have.
+  3. The copies are hidden (`Mesh.MeshOnlyVisible`) while gmsh meshes; the part cap, the crossing-body check and the
+     estimate look at the meshed bodies and count every placement.
+  4. After the mesh is final (second order, straightening, purge) `copy_meshes` writes each mesh onto its copies:
+     new nodes at the moved positions, new elements with the same node order, on the copy's own vertices, edges,
+     faces and volume. They enter gmsh as one MSH 4.1 file that is merged (adding them through the API costs a
+     rebuild of gmsh's node index per call), then nodes and elements are renumbered as after any meshing run.
+  From there nothing knows about instances: quality is computed on the copied elements themselves, the deck has an
+  element set per body, named selections and surfaces on a copy's faces hold that copy's nodes, and the `.msh`
+  master (and vtk / unv / bdf) holds every body. The summary carries `instancing` and each copied body's row its
+  `mesh_of`. Touching bodies are not joined: their coincident nodes stay separate, as in every large-assembly mesh.
 * **Why BREP and not a pointer.** gmsh links its own OpenCASCADE 7.8.1; passing an 8.0.1 shape through
   `importShapesNativePointer` would hand one library's objects to the other.
 * **Signatures.** A face's "normal" is its area-weighted mean outward normal, computed from the boundary loops

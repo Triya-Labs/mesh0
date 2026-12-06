@@ -6,7 +6,7 @@ import type { BodyGroup, EntityRef, GlobalMeshSettings, HexFormulation, Geometry
 import { DEFAULT_HEALING, uid } from '../../lib/types'
 import { fingerprintOf } from '../../engine/remap'
 import { renamed, safeName } from '../../engine/inpWriter'
-import { groupLabel, instanceOf } from '../../lib/instances'
+import { groupLabel, instanceOf, instancingOf, type InstanceGroup, isUnique, meshInstancingLine, meshSharing, withUnique } from '../../lib/instances'
 import { meshStaleness } from '../../lib/meshStatus'
 import { displayBodyName, isBusy, operationsPending, useWorkspace } from '../../store/workspace'
 import { sectionPlane, unit } from '../../lib/plane'
@@ -374,6 +374,29 @@ function InstanceRows({ tag }: { tag: number }) {
       <Row label="Copy of" value={isPrototype
         ? <span title="The other bodies with this shape are placed copies of this one">this body (first of its shape)</span>
         : <button className="hover:text-accent underline decoration-dotted underline-offset-2" title={`Body ${group.prototype}: open it`} onClick={openPrototype}>{displayBodyName({ settings }, group.prototype, info.prototypeName)}</button>} />
+      {!isLocal && <InstanceMesh tag={tag} group={group} />}
+    </div>
+  )
+}
+
+/** Instanced meshing of a body of a repeated part (server): whether it shares its mesh, and "make unique" / rejoin. */
+function InstanceMesh({ tag, group }: { tag: number; group: InstanceGroup }) {
+  const topology = useWorkspace((s) => s.topology)!
+  const settings = useWorkspace((s) => s.settings)
+  const sharing = meshSharing(settings, group, tag)
+  const unique = isUnique(settings, tag)
+  const off = instancingOf(settings).mode === 'off'
+  const set = (on: boolean) => {
+    useWorkspace.setState((s) => ({
+      settings: { ...s.settings, instancing: withUnique(s.settings, tag, on ? { dim: 3, tag, fingerprint: fingerprintOf(topology, 3, tag) } : null) },
+      settingsDirty: true, estimateStale: true,
+    }))
+    void useWorkspace.getState().saveSettings()
+  }
+  return (
+    <div data-testid="body-instance-mesh" data-shared={sharing.shared} data-unique={unique}>
+      <Row label="Mesh" value={<span title={sharing.hint}>{sharing.text}</span>} />
+      {!off && <button className="btn-secondary btn-sm mt-1" data-testid="instance-make-unique" title={unique ? 'Mesh this body with the others of its shape again' : 'Mesh this body on its own: controls set on it then apply to it alone'} onClick={() => set(!unique)}>{unique ? 'Share the mesh again' : 'Make unique'}</button>}
     </div>
   )
 }
@@ -539,6 +562,11 @@ function GlobalPanel() {
   useEffect(() => { api.health().then((h) => setMaxThreads(h.max_threads)).catch(() => undefined) }, [])
   const topology = useWorkspace((s) => s.topology)
   const updateGlobal = useWorkspace((s) => s.updateGlobal)
+  const instancingMode = useWorkspace((s) => instancingOf(s.settings).mode)
+  const setInstancing = (on: boolean) => {
+    useWorkspace.setState((s) => ({ settings: { ...s.settings, instancing: { ...instancingOf(s.settings), mode: on ? 'auto' : 'off' } }, settingsDirty: true, estimateStale: true }))
+    void useWorkspace.getState().saveSettings()
+  }
   const units = topology?.units ?? 'mm'
   const diag = topology?.diagonal ?? 100
   const autoMax = diag * Math.exp(Math.log(0.08) + gs.fineness * (Math.log(0.012) - Math.log(0.08)))
@@ -613,6 +641,12 @@ function GlobalPanel() {
         <Toggle checked={gs.optimize_netgen} onChange={(v) => updateGlobal({ optimize_netgen: v })} label="Netgen optimizer (slower, better)" />
         {gs.element_order === 2 && gs.element_type !== 'hexahedral' && <Field label="Curved element optimization"><Select value={gs.high_order_optimize} onChange={(v) => updateGlobal({ high_order_optimize: v })} options={[{ value: 'none', label: 'Straighten invalid elements (fast)' }, { value: 'optimization', label: 'Local optimization (bounded)' }, { value: 'fast_curving', label: 'Fast curving' }, { value: 'elastic_optimization', label: 'Elastic + optimization (slow)' }, { value: 'elastic', label: 'Elastic analogy' }]} /></Field>}
         <Field label="Smoothing steps" inline><NumberField value={gs.smoothing_steps} onChange={(v) => updateGlobal({ smoothing_steps: Math.round(v) })} step={1} min={0} max={20} width="w-28" /></Field>
+        {!isLocal && topology?.instancing?.enabled && (
+          <div data-testid="instancing-mode">
+            <Toggle checked={instancingMode !== 'off'} onChange={setInstancing} label="Mesh repeated parts once"
+              hint="Bodies with one shape are meshed once and the mesh is copied onto the others, each with its own nodes, elements and element set. A control set on one of them applies to all; use Make unique on a body to mesh it alone." />
+          </div>
+        )}
         {!isLocal && <Field label="Threads" hint={`CPU cores for the meshing job; billed per core-second. This server allows up to ${maxThreads}.`} inline><NumberField value={gs.threads} onChange={(v) => updateGlobal({ threads: Math.max(1, Math.min(maxThreads, Math.round(v))) })} step={1} min={1} max={maxThreads} width="w-28" /></Field>}
       </Collapsible>
     </div>
@@ -969,6 +1003,7 @@ function MeshPanel({ id }: { id: string }) {
   if (!m || !projectId) return <GlobalPanel />
   const gs = m.settings.global_settings
   const sicn = m.quality.find((q) => q.name === 'element_quality') ?? m.quality.find((q) => q.name === 'sicn')
+  const instancing = meshInstancingLine(m, fmtInt)
   return (
     <div>
       <Header title={m.name} subtitle={isLocal ? `${timeAgo(m.created_at)} · ${fmtDuration(m.wall_seconds)} on this device` : `${timeAgo(m.created_at)} · ${fmtDuration(m.wall_seconds)} on ${m.cpu_cores} cores · ${fmtCredits(m.cost_credits)}`} icon={<Hexagon size={15} />}
@@ -989,6 +1024,7 @@ function MeshPanel({ id }: { id: string }) {
           <Stat label="Min element quality" value={sicn ? fmtNum(sicn.min, 3) : '–'} sub={sicn ? `${fmtInt(sicn.below_threshold)} below ${sicn.threshold}` : ''} />
           {m.gates && <Stat label="Quality gates" value={<Badge tone={VERDICT_TONE[m.gates.verdict]}>{VERDICT_LABEL[m.gates.verdict]}</Badge>} sub={m.gates.verdict === 'pass' ? (m.gates.warned_elements ? `${fmtInt(m.gates.warned_elements)} warn, below threshold` : 'spec 4.3 checks') : `${fmtInt(m.gates.failed_elements)} fail · ${fmtInt(m.gates.warned_elements)} warn`} />}
           {!!m.dof && <Stat label="Degrees of freedom" value={fmtInt(m.dof)} sub="3 per node" />}
+          {instancing && <div data-testid="mesh-instancing" data-meshed={m.instancing?.meshed_bodies} data-copied={m.instancing?.copied_bodies} title="Bodies with one shape were meshed once; the others carry that mesh moved to their place, with their own nodes, elements and element set."><Stat label="Instanced meshing" value={instancing.value} sub={instancing.sub} /></div>}
           {isLocal ? <Stat label="Runtime" value={fmtDuration(m.wall_seconds)} sub={`meshing ${fmtDuration(m.mesh_seconds ?? 0)} · free`} /> : <Stat label="Cost" value={fmtCredits(m.cost_credits)} sub={m.metered_credits != null && m.cost_credits > m.metered_credits ? `min. applied · metered ${fmtCredits(m.metered_credits)}` : `${m.wall_seconds.toFixed(1)} s × ${m.cpu_cores} cores`} />}
         </div>
         {m.warnings.length > 0 && <div className="flex flex-col gap-1">{m.warnings.map((w, i) => <div key={i} className="text-[11.5px] text-warning flex gap-1.5"><AlertTriangle size={12} className="shrink-0 mt-0.5" />{w}</div>)}</div>}
