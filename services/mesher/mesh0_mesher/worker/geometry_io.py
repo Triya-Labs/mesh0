@@ -149,7 +149,7 @@ def large_assembly_warning(bodies: int, faces: int, healing: HealingSettings) ->
     return head + ". " + "; ".join(what) + ". Each can be turned back on in Healing & units."
 
 
-# Files the OCP kernel path takes in Wave A. IGES stays with gmsh's importer: an IGES of trimmed surfaces that has been
+# Files the OCP kernel path takes in Wave A (instanced.KERNEL_FORMATS is the same set). IGES stays with gmsh's importer: an IGES of trimmed surfaces that has been
 # through a BREP file (written by the kernel or by gmsh itself) makes gmsh's small-edge fix throw (corpus D01 .iges),
 # and sewing surfaces into solids is still gmsh's job. The kernel can read IGES (shapes.read_iges); routing it here
 # waits until that healing runs in the kernel.
@@ -185,7 +185,8 @@ def _kernel_read(path: str, ext: str, scale: float) -> Any:
 
 def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_interfaces: bool = False,
                   operations: list[dict[str, Any]] | None = None,
-                  stages: Stages | None = None, check_geometry: bool = False, prepared_dir: str | None = None,
+                  stages: Stages | None = None, check_geometry: bool = False, route: dict[str, Any] | None = None,
+                  prepared_dir: str | None = None, defer_gmsh: bool = False, threads: int = 1,
                   on_progress: Callable[[int, int, str], None] | None = None) -> dict[str, Any]:
     """Import CAD or mesh geometry into the current gmsh model. Returns import notes;
     notes["operations"] holds one status per replayed geometry operation (see operations.py).
@@ -202,9 +203,20 @@ def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_inter
     Defeature steps among the operations (kind "defeature") run in the kernel, before the hand-off to gmsh (so before
     healing and before any split), and put a STEP or BREP file on the kernel path whatever healing.kernel says.
     notes["defeature"] is their report (prepare.summary), with one status per step; notes["operations"] covers the
-    other operations. prepared_dir: where the prepared shape is cached (defeatured.brep, defeatured.json,
-    see prepare.py): a matching cache there is imported instead of running the steps again; otherwise the steps run
-    and the cache is written. None: no cache. on_progress(done, total, label) is called after each feature."""
+    other operations. With steps, prepared_dir is also where the defeatured shape is cached (defeatured.brep,
+    defeatured.json, see prepare.py): a matching cache there is imported instead of running the steps again;
+    otherwise the steps run and the cache is written. on_progress(done, total, label) is called after each feature.
+    A file with defeature steps is never instanced (the steps change individual bodies).
+
+    Large assemblies take the instanced path (worker/instanced.py: read by the kernel, repeated bodies found, one
+    compound of all bodies handed to gmsh with verified tags) unless something rules it out; notes["kernel"] says
+    which way the file went ("instanced", "reason") and notes["instancing"] holds the summary.
+    route: the "kernel" entry of the topology report this job has to agree with (mesh and measure jobs pass it, so a
+    geometry is always re-read the way it was imported). prepared_dir: the folder holding prepared.brep / .json /
+    .npz of that import, when there is one (read instead of the source file, rewritten when missing).
+    defer_gmsh (the geometry job): on the instanced path nothing is loaded into gmsh; notes["instanced"] is the
+    kernel's prepared assembly (instanced.Prepared) and the caller builds the report from it. threads: forked
+    processes the kernel may use to measure bodies."""
     from . import prepare
 
     st = stages or Stages(log)
@@ -221,18 +233,25 @@ def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_inter
     notes["warnings"].extend(unit_warnings(ext, declared, healing))
 
     from ..geometry_kernel import KERNEL_API, gmsh_versions
+    from . import instanced
 
-    use_kernel = kernel_path(healing, ext, bool(steps)) == "ocp"
+    plan = (instanced.plan_import(path, ext, healing, steps + operations, route) if ext in CAD_FORMATS
+            else {"path": "gmsh", "instanced": False, "reason": "mesh file"})
+    needs_kernel = bool(steps) and kernel_path(healing, ext, True) == "ocp"
+    if needs_kernel and (plan["path"] != "ocp" or plan["instanced"]):
+        # a defeature step runs in the kernel whatever healing.kernel says, on the bodies as the file has them
+        plan = {"path": "ocp", "instanced": False, "reason": "A defeature step needs the OCP kernel."}
+    use_kernel = plan["path"] == "ocp"
     notes["kernel"] = {"requested": getattr(healing, "kernel", "auto"), "path": "ocp" if use_kernel else "gmsh",
-                       "api": KERNEL_API, **gmsh_versions()}
-    if use_kernel and notes["kernel"]["requested"] != "ocp":
+                       "api": KERNEL_API, "instanced": False, **gmsh_versions()}
+    if needs_kernel and notes["kernel"]["requested"] != "ocp":
         notes["kernel"]["reason"] = "A defeature step needs the OCP kernel."
     if steps and not use_kernel:
         why = ("Defeaturing needs a STEP or BREP file: IGES files are read by gmsh's importer, which the kernel's "
                "defeaturing does not follow." if ext in CAD_FORMATS else "Defeaturing needs CAD input (STEP or BREP).")
         notes["defeature"] = prepare.unsupported_report(steps, why)
         notes["warnings"].extend(prepare.warnings_for(notes["defeature"], healing.target_unit))
-    if notes["kernel"]["requested"] == "ocp" and not use_kernel:
+    if notes["kernel"]["requested"] == "ocp" and not use_kernel and route is None:
         notes["kernel"]["reason"] = ("IGES files are read by gmsh's importer; the OCP kernel path takes STEP and BREP files."
                                      if ext in CAD_FORMATS else
                                      "The OCP kernel reads CAD files; this mesh file was read by gmsh.")
@@ -257,34 +276,65 @@ def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_inter
                                          f"were read as {healing.source_unit}, the source unit you set.")
         else:
             fixed = None
+        assembly = None
+        if use_kernel and plan["instanced"]:
+            # large assembly, instanced: from the prepared geometry when this job was given one, else from the file
+            if _load_instanced(path, ext, scale, healing, notes, st, log, plan, prepared_dir, defer_gmsh, threads,
+                               detect_interfaces, None, route is not None):
+                return notes
+            use_kernel = getattr(healing, "kernel", "auto") == "ocp"   # not instanced after all (reason in the notes)
+            notes["kernel"]["path"] = "ocp" if use_kernel else "gmsh"
         if use_kernel:
             # OCP kernel path: the kernel reads and scales the file; gmsh receives the shape as BREP, entity for entity
-            from ..geometry_kernel import _ocp, check as kernel_check
+            from ..geometry_kernel import _ocp, check as kernel_check, shapes as kernel_shapes
 
             key = prepare.prepared_key(path, scale, steps, healing.small_feature_fraction) if steps else ""
             cache = prepare.read_cache(prepared_dir, key) if steps else None
             report: dict[str, Any] | None = None
             if cache is not None:
-                # the steps already ran on this source: gmsh imports the prepared shape, the kernel is not loaded
+                # the steps already ran on this source: gmsh imports the defeatured shape, the kernel is not loaded
                 kernel = {"shape": None, "brep": cache["brep"], "handoff": cache["handoff"]}
                 report = cache["report"]
                 notes["kernel"].update({k: v for k, v in (report.get("versions") or {}).items() if k in ("ocp", "occt")})
+                if cache.get("labels"):
+                    notes["kernel"]["labels"] = cache["labels"]
                 log("Prepared geometry found (defeature steps already applied to this source): importing it")
             else:
                 with st("kernel", "Reading the CAD file (OCP kernel)"):
-                    kernel = {"shape": _kernel_read(path, ext, scale), "handoff": None}
+                    assembly = instanced.read_assembly(path, ext)
                 notes["kernel"].update(ocp=_ocp.ocp_version(), occt=_ocp.occt_version())
+                if not steps and plan["instanced"] is None and large_assembly_mode(healing, len(assembly.bodies), kernel_shapes.count(assembly.shape, "face")):
+                    # healing.kernel "ocp" on a file whose text did not show how large it is
+                    if _load_instanced(path, ext, scale, healing, notes, st, log, plan, prepared_dir, defer_gmsh, threads,
+                                       detect_interfaces, assembly, False):
+                        return notes
+                with st("kernel", "Reading the CAD file (OCP kernel)"):
+                    kernel = {"shape": kernel_shapes.scaled(assembly.shape, scale), "handoff": None}
+                    labels = _kernel_labels(assembly, scale)
                 if steps:
                     with st("defeature", "Removing small features (OCP kernel)"):
                         kernel["shape"], report = prepare.run(kernel["shape"], steps, scale, healing.small_feature_fraction, on_progress)
+                    # names and colours of the file follow the bodies and faces the steps changed; those of removed faces go
+                    labels = prepare.relabel(labels, report.get("history"))
+                    kernel["labels"] = labels
                     if prepared_dir:
                         os.makedirs(prepared_dir, exist_ok=True)
                         kernel["brep_path"] = os.path.join(prepared_dir, prepare.BREP_NAME)
-            if ext in (".step", ".stp"):
-                notes["warnings"].append("Read by the OCP kernel: part names, colours and NS_ named selections of the "
-                                         "STEP file are not read on this path yet, so bodies are numbered.")
+                notes["kernel"]["labels"] = labels
         with st("import", "Handing the shape to gmsh (BREP)" if use_kernel else "Reading the CAD file (importShapes)"):
             _import_cad(path, ext, fixed, sync=False, kernel=kernel)
+        if not use_kernel and plan["instanced"] is None and plan["path"] == "gmsh" and getattr(healing, "kernel", "auto") == "auto":
+            # the STEP text showed a small model but the import is a large assembly (bodies placed many times by the
+            # file): read it again with the kernel and instance it
+            if large_assembly_mode(healing, len(gmsh.model.occ.getEntities(3)), len(gmsh.model.occ.getEntities(2))):
+                gmsh.clear()
+                if _load_instanced(path, ext, scale, healing, notes, st, log, plan, prepared_dir, defer_gmsh, threads,
+                                   detect_interfaces, None, False):
+                    notes["kernel"]["path"] = "ocp"
+                    return notes
+                gmsh.clear()
+                with st("import", "Reading the CAD file (importShapes)"):
+                    _import_cad(path, ext, fixed, sync=False, kernel=None)
         if kernel is not None:
             h = kernel["handoff"]
             if h is not None:
@@ -294,7 +344,7 @@ def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_inter
                     f"gmsh tags verified against kernel indices ({', '.join(h['verified'])})")
             if steps and report is not None:
                 if cache is None and prepared_dir:
-                    prepare.write_meta(prepared_dir, key, report, notes["kernel"].get("handoff"))
+                    prepare.write_meta(prepared_dir, key, report, notes["kernel"].get("handoff"), kernel.get("labels"))
                 notes["defeature"] = prepare.summary(report, cached=cache is not None)
                 notes["warnings"].extend(prepare.warnings_for(report, healing.target_unit))
                 for w in prepare.warnings_for(report, healing.target_unit):
@@ -403,16 +453,7 @@ def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_inter
                 vt_done = collapse_small_features(operations, scale, notes, log)
         if detect_interfaces and len(gmsh.model.getEntities(3)) > 1:
             # before removeAllDuplicates / fragment: both merge interfering bodies, which hides the overlap
-            budget = INTERFACE_BUDGET_S if large and not healing.large_assembly_full_interfaces else None
-            with st("interfaces", "Checking body pairs for overlaps, contacts and gaps"):
-                from .groups import active_groups
-
-                merged = not large or healing.large_assembly_conformal or bool(active_groups(healing))
-                notes["interference"] = detect_interference([t for _, t in gmsh.model.getEntities(3)], healing,
-                                                            notes["warnings"], budget=budget, pieces=merged)
-            if budget is not None:
-                # contact areas (build_interfaces) get what is left of the same budget, at least 10 s
-                notes["interface_budget"] = max(10.0, budget - st.seconds.get("interfaces", 0.0))
+            check_interfaces(healing, notes, st, large)
         from .groups import active_groups, apply_groups
 
         groups = active_groups(healing) if nvol > 0 else []
@@ -473,6 +514,117 @@ def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_inter
         notes["operations"] = [{"id": o.get("id", ""), "status": "unsupported", "body_tag": None, "candidates": [], "pieces": [],
                                 "message": "Geometry operations need CAD input (STEP, IGES, BREP)."} for o in operations]
     return notes
+
+
+def check_interfaces(healing: HealingSettings, notes: dict[str, Any], st: Stages, large: bool) -> None:
+    """Run detect_interference on the bodies of the current gmsh model: notes["interference"], and in large-assembly
+    mode notes["interface_budget"] (what is left of the budget for the contact areas, at least 10 s)."""
+    budget = INTERFACE_BUDGET_S if large and not healing.large_assembly_full_interfaces else None
+    with st("interfaces", "Checking body pairs for overlaps, contacts and gaps"):
+        from .groups import active_groups
+
+        merged = not large or healing.large_assembly_conformal or bool(active_groups(healing))
+        notes["interference"] = detect_interference([t for _, t in gmsh.model.getEntities(3)], healing,
+                                                    notes["warnings"], budget=budget, pieces=merged)
+    if budget is not None:
+        # contact areas (build_interfaces) get what is left of the same budget, at least 10 s
+        notes["interface_budget"] = max(10.0, budget - st.seconds.get("interfaces", 0.0))
+
+
+def _kernel_labels(assembly: Any, scale: float) -> list[dict[str, Any]]:
+    """What the STEP file says about each body the kernel read, with the numbers to find the body again after gmsh
+    healed, fragmented or renumbered it: [{"name", "color", "volume", "centroid", "faces": [{"name", "color", "area",
+    "centroid"}]}] in model units (faces: only those the file names or colours)."""
+    from ..geometry_kernel import shapes
+
+    out = []
+    for b in assembly.bodies:
+        mp = shapes.mass_properties(b["shape"], 3)
+        marked = sorted(set(b["face_names"]) | set(b["face_colors"]))
+        faces = []
+        if marked:
+            subs = shapes.subshapes(b["shape"], "face")
+            for j in marked:
+                fp = shapes.mass_properties(subs[j - 1], 2)
+                faces.append({"name": b["face_names"].get(j), "color": b["face_colors"].get(j), "area": fp["mass"] * scale ** 2,
+                              "centroid": [c * scale for c in fp["centroid"]]})
+        out.append({"name": b["name"], "color": b["color"], "volume": mp["mass"] * scale ** 3,
+                    "centroid": [c * scale for c in mp["centroid"]], "faces": faces})
+    return out
+
+
+def _load_instanced(path: str, ext: str, scale: float, healing: HealingSettings, notes: dict[str, Any], st: Stages, log: Any,
+                    plan: dict[str, Any], prepared_dir: str | None, defer_gmsh: bool, threads: int,
+                    detect_interfaces: bool, assembly: Any, routed: bool) -> bool:
+    """The instanced import of a large assembly (worker/instanced.py). True: done, notes are complete (and the model
+    is in gmsh unless defer_gmsh). False: this file cannot be instanced; notes["kernel"]["reason"] says why and the
+    caller imports it another way."""
+    from . import instanced
+
+    k = notes["kernel"]
+    key = instanced.prepared_key(path, scale)
+    cached = None if defer_gmsh else instanced.read_prepared(prepared_dir, key)
+    prep = None
+    if cached is None:
+        try:
+            if assembly is None:
+                with st("kernel", "Reading the CAD file (OCP kernel, assembly structure)"):
+                    assembly = instanced.read_assembly(path, ext)
+            from ..geometry_kernel import shapes as kernel_shapes
+
+            if not routed and not large_assembly_mode(healing, len(assembly.bodies), kernel_shapes.count(assembly.shape, "face")):
+                raise instanced.NotInstanced("the file is below the large-assembly thresholds")
+            prep = instanced.prepare(path, ext, scale, log, st, assembly, workers=threads)
+        except instanced.NotInstanced as e:
+            if routed:
+                raise ValueError(f"This geometry was imported as an instanced assembly but cannot be read that way now ({e}). "
+                                 "Import the file again.")
+            k.update(instanced=False, reason=str(e))
+            log(f"Not imported as instances: {e}")
+            return False
+        prep.key = key
+        k.update(ocp=prep.versions["ocp"], occt=prep.versions["occt"])
+    counts = cached["meta"]["counts"] if cached else prep.counts
+    nvol, nfaces = counts["bodies"], counts["faces"]
+    k.update(path="ocp", instanced=True, reason=plan["reason"])
+    notes["large_assembly"] = True
+    w = large_assembly_warning(nvol, nfaces, healing)
+    log(w)
+    notes["warnings"].append(w)
+    if abs(scale - 1.0) > 1e-12:
+        log(f"Scaled geometry by {scale:g} ({notes['source_unit']} -> {healing.target_unit})")
+    if prep is not None and prep.loose_faces:
+        notes["warnings"].append(f"{prep.loose_faces:,} faces of the file belong to no solid body and were not imported "
+                                 "(large assemblies are imported as solid bodies).")
+    if defer_gmsh:
+        notes["instanced"] = prep
+        return True
+    if cached is None:
+        # no prepared geometry to read (or it was built from something else): build it, in prepared_dir when given
+        import tempfile
+
+        with st("prepared", "Preparing the bodies (kernel)"):
+            instanced.measure_prototypes(prep)
+            target = prepared_dir or tempfile.mkdtemp(prefix="mesh0_prepared_")
+            try:
+                cached = instanced.write_prepared(prep, target, [instanced.clean_name(b.get("name"), f"Body {i + 1}")
+                                                                 for i, b in enumerate(prep.labels)])
+            except OSError:
+                target = tempfile.mkdtemp(prefix="mesh0_prepared_")
+                cached = instanced.write_prepared(prep, target, [])
+        k["prepared"] = "rebuilt"
+    else:
+        k["prepared"] = "read"
+        if cached["meta"].get("kernel"):
+            k.update(ocp=cached["meta"]["kernel"].get("ocp"), occt=cached["meta"]["kernel"].get("occt"))
+    with st("import", "Handing the bodies to gmsh (prepared BREP)"):
+        k["handoff"] = instanced.import_prepared(cached["brep"], cached["expected"], log, workers=threads)
+    with st("synchronize", "Binding the imported shapes"):
+        gmsh.model.occ.synchronize()
+    notes["instancing"] = {"enabled": True, "bodies": nvol, "prototypes": len(set(cached["meta"]["instances"]["prototype"]))}
+    if detect_interfaces and nvol > 1:
+        check_interfaces(healing, notes, st, True)
+    return True
 
 
 def build_mesh_source(notes: dict[str, Any], log=ipc.log) -> None:

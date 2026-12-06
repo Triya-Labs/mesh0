@@ -399,6 +399,26 @@ def test_defeature_steps_and_strip_suppression_run_in_one_import(gm, tmp_path):
         assert seen[0] == seen[1]
 
 
+def test_part_names_of_the_step_file_stay_on_defeatured_bodies(gm, tmp_path):
+    """D06 names its three bodies. Removing the bracket's hole changes that body's volume by 4.9 %, so the file's
+    labels (found again by volume and centre) have to follow the defeature history; also from the cached shape."""
+    d06 = CORPUS / "D" / "D06_named_assembly.step"
+    plain = topology_of(d06, load_geometry(str(d06), HealingSettings(kernel="ocp"), log=quiet))
+    names = sorted(b["name"] for b in plain["bodies"])
+    assert "Bracket" in names and "Pin" in names and plain["kernel"]["labelled"]["bodies"] == 3
+    gmsh.clear()
+    hole = step("holes", max_size=20.0, max_volume_change_percent=10.0)
+    ops = MeshSettings(defeature_steps=[hole]).recipe_operations()
+    for cached in (False, True):
+        topo = topology_of(d06, load_geometry(str(d06), HealingSettings(), log=quiet, operations=ops, prepared_dir=str(tmp_path)))
+        d = topo["defeature"]
+        assert d["cached"] is cached and d["totals"]["features_removed"] == 1 and d["totals"]["volume_delta_percent"] > 1.0
+        assert topo["kernel"]["labelled"]["bodies"] == 3 and sorted(b["name"] for b in topo["bodies"]) == names
+        bracket = next(b for b in topo["bodies"] if b["name"] == "Bracket")
+        assert rel(bracket["volume"], 60 * 40 * 10) < 1e-9   # the hole is gone
+        gmsh.clear()
+
+
 def test_without_steps_the_import_is_the_gmsh_path_and_iges_says_unsupported(gm):
     plain = topology_of(G02, load_geometry(str(G02), HealingSettings(), log=quiet))
     assert plain["kernel"]["path"] == "gmsh" and plain["defeature"] is None and plain["stats"]["faces"] == 37

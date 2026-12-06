@@ -2,12 +2,14 @@
 """Wave A benchmarks (docs/qa-audit/WAVE_A_PLAN.md section 6), one sub-command per benchmark.
 
     python3 tests/agentic/pilot/bench_wave_a.py imp pilot-models/mit-corpus/impeller_gmn50.step --out <dir> --baseline
+    python3 tests/agentic/pilot/bench_wave_a.py krc pilot-models/mit-corpus/krc_actuator.step --out <dir>
 
     python3 tests/agentic/pilot/bench_wave_a.py imp-defeature pilot-models/mit-corpus/impeller_gmn50.step --out <dir>
 
 `imp`: B-IMP, the virtual-topology rows (PR-A5, bench_imp.py). `imp-defeature`: B-IMP, the defeaturing rows (PR-A4,
-bench_imp_defeature.py: volume change, selections surviving, default mesh before and after). B-KRC (PR-A2) is added
-by its pull request.
+bench_imp_defeature.py: volume change, selections surviving, default mesh before and after).
+`krc`: B-KRC, the instanced import of a large assembly (PR-A2, bench_krc.py): cold geometry jobs, time to geometry
+ready, instances, every body checked against the file, memory.
 """
 from __future__ import annotations
 
@@ -16,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-BENCHMARKS = {"imp": "bench_imp", "imp-defeature": "bench_imp_defeature"}
+BENCHMARKS = {"imp": "bench_imp", "imp-defeature": "bench_imp_defeature", "krc": "bench_krc"}
 
 
 def main(argv: list[str] | None = None) -> int:

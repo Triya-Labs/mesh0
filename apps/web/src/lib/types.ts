@@ -101,8 +101,39 @@ export interface BodyInfo {
   /** inertia tensor about the centroid for unit density, row-major 3x3 (model units^5) */
   inertia?: number[]
   face_tags: number[]; edge_tags: number[]
+  /** instanced import (server): tag of the body whose shape this body repeats (its own tag for the first of a shape) */
+  prototype?: number | null
+  /** how the copy was found: first of its shape, placed again by the file, or another solid proven to be the same shape */
+  instance?: 'prototype' | 'file' | 'geometric' | null
+  /** rigid placement of the prototype, 3x4 row-major (rotation | translation); null = as in the file */
+  transform?: number[] | null
+  /** colour from the CAD file, sRGB 0..1 */
+  color?: number[] | null
 }
-export interface FaceInfo { tag: number; type: string; area: number; body_tags: number[]; edge_tags: number[]; bbox: number[]; centroid?: number[] }
+export interface FaceInfo {
+  tag: number; type: string; area: number; body_tags: number[]; edge_tags: number[]; bbox: number[]; centroid?: number[]
+  /** face name from the CAD file (server, kernel import) */
+  name?: string | null
+  /** face colour from the CAD file, sRGB 0..1 */
+  color?: number[] | null
+}
+
+/** Repeated parts found on import (server, large-assembly mode): each family is one shape placed several times
+ * (prototype = tag of its first body). */
+export interface InstanceFamily { prototype: number; name: string; count: number }
+export interface InstancingSummary {
+  enabled: boolean
+  reason?: string
+  bodies: number
+  prototypes: number
+  repeated_prototypes: number
+  instanced_bodies: number
+  file_instances?: number
+  geometric_instances?: number
+  candidates_rejected?: number
+  max_deviation?: number
+  families?: InstanceFamily[]
+}
 export interface EdgeInfo { tag: number; type: string; length: number; face_tags: number[]; vertex_tags: number[]; bbox?: number[]; centroid?: number[] }
 export interface VertexInfo { tag: number; xyz: number[]; edge_tags: number[] }
 
@@ -167,6 +198,10 @@ export interface GeometryTopology {
   kernel?: KernelInfo | null
   /** what the defeature steps did in this import (server); null / absent when there are none */
   defeature?: DefeatureReport | null
+  /** repeated parts found by the instanced import (server); absent on the plain import path */
+  instancing?: InstancingSummary | null
+  /** interface checks run after the geometry is ready on the instanced path: 'checking' until they finish */
+  interface_status?: 'checking' | 'done' | 'failed' | null
 }
 
 export type DefeatureKind = 'holes' | 'fillets' | 'chamfers' | 'text'

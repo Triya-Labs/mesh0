@@ -111,6 +111,14 @@ class BodyInfo(BaseModel):
     inertia: list[float] = []
     face_tags: list[int]
     edge_tags: list[int]
+    # Instanced import (Wave A PR-A2, large assemblies read by the OCP kernel): the tag of the body whose shape this
+    # body repeats (its own tag for a prototype), how the copy was found ("prototype": first of its shape, "file": the
+    # STEP file places the same solid again, "geometric": another solid of the file proven to be the same shape), and
+    # the rigid transform prototype -> body (3x4, row-major: rotation | translation, model units).
+    prototype: int | None = None
+    instance: Literal["prototype", "file", "geometric"] | None = None
+    transform: list[float] | None = None
+    color: list[float] | None = None   # colour the CAD file gives the body (sRGB 0..1), kernel path only
 
 
 class FaceInfo(BaseModel):
@@ -121,6 +129,8 @@ class FaceInfo(BaseModel):
     edge_tags: list[int]
     bbox: list[float]
     centroid: list[float] = []
+    name: str | None = None            # name the CAD file gives the face (kernel path only)
+    color: list[float] | None = None   # colour the CAD file gives the face (sRGB 0..1), kernel path only
 
 
 class EdgeInfo(BaseModel):
@@ -181,7 +191,8 @@ class MeasureRequest(BaseModel):
 
 
 class CadNamedSelection(BaseModel):
-    """A named-selection tag read from the CAD file: a body whose STEP product name is NS_<name>."""
+    """A named-selection tag read from the CAD file: the bodies whose STEP product name is NS_<name> (dim 3) or, on the
+    kernel path, the faces the file names NS_<name> (dim 2)."""
     name: str
     dim: int = 3
     tags: list[int]
@@ -202,7 +213,7 @@ class GeometryTopology(BaseModel):
     small_features: list[SmallFeature]
     interfaces: list[Interface] = []
     gaps: list[Gap] = []
-    cad_named_selections: list[CadNamedSelection] = []  # NS_ tags in the CAD file (body level)
+    cad_named_selections: list[CadNamedSelection] = []  # NS_ tags in the CAD file (bodies; faces on the kernel path)
     healing_applied: HealingSettings
     stats: dict[str, Any]
     suggested: dict[str, Any]  # suggested default sizing (max/min size) etc.
@@ -214,7 +225,15 @@ class GeometryTopology(BaseModel):
     defeature: dict[str, Any] | None = None
     # which engine read the file: {"requested", "path": "gmsh" | "ocp", "api", "gmsh", "gmsh_occt"} and, on the OCP
     # path, {"ocp", "occt", "handoff": counts + verified kinds + largest error, "check": geometry_kernel.check report}
+    # also "instanced" (bool), "reason", "prepared", and "labelled" (names and colours matched on the plain kernel path)
     kernel: dict[str, Any] | None = None
+    # Instanced import of a large assembly: {"enabled", "reason", "bodies", "prototypes", "repeated_prototypes",
+    # "instanced_bodies", "file_instances", "geometric_instances", "candidates_rejected", "max_deviation", "families":
+    # [{"prototype": body tag, "name", "count"}]}; None when the import was not instanced.
+    instancing: dict[str, Any] | None = None
+    # Interface checks of an instanced import run after the geometry is ready: "checking" until they end, then "done",
+    # or "failed" (interfaces and gaps are then empty because they were not checked). None: checked during the import.
+    interface_status: Literal["checking", "done", "failed"] | None = None
     # virtual topology 2.0: the kernel's report of what the merge_faces / collapse_edges operations collapsed and
     # skipped (worker/virtual_topology.py); None when no such operation ran
     virtual_topology: dict[str, Any] | None = None

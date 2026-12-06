@@ -6,6 +6,7 @@ import type { BodyGroup, EntityRef, GlobalMeshSettings, HexFormulation, Geometry
 import { DEFAULT_HEALING, uid } from '../../lib/types'
 import { fingerprintOf } from '../../engine/remap'
 import { renamed, safeName } from '../../engine/inpWriter'
+import { groupLabel, instanceOf } from '../../lib/instances'
 import { meshStaleness } from '../../lib/meshStatus'
 import { displayBodyName, isBusy, operationsPending, useWorkspace } from '../../store/workspace'
 import { sectionPlane, unit } from '../../lib/plane'
@@ -148,6 +149,7 @@ function GeometryPanel() {
       <Row label="Diagonal" value={fmtNum(topology.diagonal, 4)} />
       <Row label="Units" value={<button className="hover:text-accent underline decoration-dotted underline-offset-2" title="Change file unit, model unit or scale" onClick={() => inspect({ kind: 'healing' })}>{unitsSummary(topology)}</button>} />
       <Row label="Conformal assembly" value={topology.stats.fragmented ? 'yes (shared faces)' : topology.stats.bodies as number > 1 ? 'no' : '–'} />
+      <InstancingRow topology={topology} />
       {topology.small_features.length > 0 ? (
         <button className="mt-3 w-full flex items-center gap-2 p-2.5 rounded-md bg-warning-soft border border-warning/30 text-left hover:bg-warning/20" onClick={() => setDock(true, 'issues')}>
           <AlertTriangle size={14} className="text-warning shrink-0" />
@@ -339,6 +341,7 @@ function BodyPanel({ tag }: { tag: number }) {
       <Row label="Size" value={`${fmtNum(dims[0])} × ${fmtNum(dims[1])} × ${fmtNum(dims[2])}`} />
       <Row label="Centroid" value={b.centroid.map((v) => fmtNum(v)).join(', ')} />
       <MassProperties volume={b.volume} inertia={b.inertia} units={topology.units} />
+      <InstanceRows tag={tag} />
       <BodyDisplay tag={tag} />
       <div className="mt-3 flex flex-col gap-1">
         <Toggle checked={!hidden} onChange={() => toggleBodyHidden(tag)} label="Visible in viewport" />
@@ -346,6 +349,40 @@ function BodyPanel({ tag }: { tag: number }) {
       </div>
       <QuickActions dims={[3]} />
       <button className="btn-secondary btn-sm w-full mt-1.5" title="Split this body with a plane (the section plane when it is on)" onClick={() => useWorkspace.getState().addSplit(tag)}><Scissors size={12} /> Split body by plane</button>
+    </div>
+  )
+}
+
+/** Repeated parts of an instanced import (server, large-assembly mode): how many distinct shapes the bodies have. */
+function InstancingRow({ topology }: { topology: GeometryTopology }) {
+  const inst = topology.instancing
+  if (!inst?.enabled) return null
+  const copies = inst.instanced_bodies - inst.repeated_prototypes
+  return (
+    <div data-testid="geometry-instancing" data-prototypes={inst.prototypes} data-bodies={inst.bodies}>
+      <Row label="Distinct shapes" value={<span title={`${fmtInt(inst.repeated_prototypes)} shapes are used more than once (${fmtInt(copies)} bodies are copies). Each shape is read, checked and displayed once and placed where the file puts it; every copy is verified against the file.`}>{fmtInt(inst.prototypes)} for {fmtInt(inst.bodies)} bodies</span>} />
+    </div>
+  )
+}
+
+/** For a body that shares its shape with others (instanced import): the shape, how many bodies have it and which body
+ * it is a copy of. Nothing for other bodies and for reports without instancing (plain import, in-browser engine). */
+function InstanceRows({ tag }: { tag: number }) {
+  const topology = useWorkspace((s) => s.topology)!
+  const settings = useWorkspace((s) => s.settings)
+  const info = useMemo(() => instanceOf(topology, tag), [topology, tag])
+  if (!info) return null
+  const { group, index, found } = info
+  const isPrototype = group.prototype === tag
+  const selectAll = () => { const st = useWorkspace.getState(); st.setSelectionMode('body'); st.setSelected(group.bodies.map((x) => ({ dim: 3, tag: x.tag }))) }
+  const openPrototype = () => { const st = useWorkspace.getState(); st.setSelectionMode('body'); st.select({ dim: 3, tag: group.prototype }); st.inspect({ kind: 'body', tag: group.prototype }) }
+  return (
+    <div data-testid="body-instance" data-prototype={group.prototype} data-count={group.bodies.length}>
+      <Row label="Repeated part" value={<button className="hover:text-accent underline decoration-dotted underline-offset-2" title="Select all bodies with this shape" onClick={selectAll}>{groupLabel(group)}</button>} />
+      <Row label="This body" value={<span title={found}>{index + 1} of {group.bodies.length}</span>} />
+      <Row label="Copy of" value={isPrototype
+        ? <span title="The other bodies with this shape are placed copies of this one">this body (first of its shape)</span>
+        : <button className="hover:text-accent underline decoration-dotted underline-offset-2" title={`Body ${group.prototype}: open it`} onClick={openPrototype}>{displayBodyName({ settings }, group.prototype, info.prototypeName)}</button>} />
     </div>
   )
 }
@@ -637,7 +674,7 @@ function HealingPanel() {
       </div>
       <div className="section-title mt-4 mb-1.5">Large assemblies</div>
       <Field label="Large-assembly mode" hint="Auto switches on above 250 bodies or 10,000 faces: light healing, a 60 s budget for interface checks and no conformal fragment of the whole model (each body is meshed on its own)" inline>
-        <Select value={draft.large_assembly ?? 'auto'} onChange={(v) => set({ large_assembly: v })} className="w-44"
+        <Select value={draft.large_assembly ?? 'auto'} onChange={(v) => set({ large_assembly: v })} className="w-44" testId="healing-large-assembly"
           options={[{ value: 'auto' as const, label: 'Auto' }, { value: 'on' as const, label: 'On' }, { value: 'off' as const, label: 'Off' }]} />
       </Field>
       {(draft.large_assembly ?? 'auto') !== 'off' && (
@@ -655,7 +692,7 @@ function HealingPanel() {
         <NumberField value={draft.gap_tolerance ?? 0.1} onChange={(v) => set({ gap_tolerance: v })} unit={topology?.units ?? 'mm'} step={0.01} min={0} width="w-28" />
       </Field>
       <Field label="Tolerance" inline className="mt-1"><NumberField value={draft.tolerance} onChange={(v) => set({ tolerance: v })} precision={2} width="w-28" /></Field>
-      <button className="btn-primary w-full mt-4" disabled={!topology || !changed} onClick={() => { updateHealing(draft); void reprocess(draft) }}>
+      <button className="btn-primary w-full mt-4" data-testid="healing-reimport" disabled={!topology || !changed} onClick={() => { updateHealing(draft); void reprocess(draft) }}>
         <RefreshCw size={13} /> Re-import geometry
       </button>
       <div className="text-[11px] text-fg-4 mt-2">Re-importing re-numbers faces and edges; local controls referring to removed entities are reported before meshing.</div>

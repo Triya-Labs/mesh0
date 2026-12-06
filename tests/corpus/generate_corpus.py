@@ -272,7 +272,7 @@ def entry(gid: str, slug: str, files: dict[str, str], *, bodies: list[dict], are
                          "topology": topology_source, **extra.pop("truth_source", {})},
     })
     for k in list(extra):
-        if k in ("selection_sets", "scenarios", "solver", "formats", "stl", "expect_import", "notes", "line_contacts", "cad_names", "defeature"):
+        if k in ("selection_sets", "scenarios", "solver", "formats", "stl", "expect_import", "notes", "line_contacts", "cad_names", "instancing", "defeature"):
             truth[k] = extra.pop(k)
     e = {
         "id": gid, "slug": slug, "tier": gid[0], "files": files, "source_unit": truth["units"]["source_unit"] or "mm",
@@ -1432,6 +1432,217 @@ def G03(w: Writer) -> dict:
                  features=["import.step", "small_features", "virtual_topology"])
 
 
+# ================================================================================================
+# Tier G: assemblies with repeated parts (Wave A)
+# ================================================================================================
+_STYLE_ENTITIES = ("MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION", "STYLED_ITEM", "OVER_RIDING_STYLED_ITEM",
+                   "PRESENTATION_STYLE_ASSIGNMENT", "SURFACE_STYLE_USAGE", "SURFACE_SIDE_STYLE", "SURFACE_STYLE_FILL_AREA",
+                   "FILL_AREA_STYLE", "FILL_AREA_STYLE_COLOUR", "COLOUR_RGB", "DRAUGHTING_PRE_DEFINED_COLOUR")
+_COLOUR_ENTITIES = ("COLOUR_RGB", "DRAUGHTING_PRE_DEFINED_COLOUR")
+
+
+def canonical_step_styles(text: str) -> str:
+    """Put the colour section of a STEP file written by OpenCASCADE's XDE writer into a fixed order.
+
+    The writer emits one block of presentation entities per coloured part, in the order of a map keyed by memory
+    addresses, and shares each colour entity with the blocks that happen to follow: the bytes change from run to run.
+    Here the blocks are sorted by the first shape entity they colour (those ids are stable), the colours are listed
+    once each after the blocks, sorted by value, and the section is renumbered. Nothing else is touched; the function
+    refuses a file whose colour section is not the last thing in DATA or holds an entity it does not know."""
+    head, sep, tail = text.partition("\nENDSEC;\nEND-ISO-10303-21;")
+    if not sep:
+        raise RuntimeError("STEP trailer not found")
+    start = head.find("MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION")
+    if start < 0:
+        return text
+    start = head.rfind("\n#", 0, start) + 1
+    body, section = head[:start], head[start:]
+    stmts = [(int(m.group(1)), m.group(2), m.group(0)) for m in re.finditer(r"#(\d+) = (\w+)\(.*?;\n?", section, re.S)]
+    if "".join(t for _, _, t in stmts).strip() != section.strip() or any(kind not in _STYLE_ENTITIES for _, kind, _ in stmts):
+        raise RuntimeError("unexpected entities in the STEP colour section")
+    first = stmts[0][0]
+    blocks: list[list[tuple[int, str, str]]] = []
+    colours: dict[str, list[int]] = {}
+    for sid, kind, stmt in stmts:
+        if kind in _COLOUR_ENTITIES:
+            colours.setdefault(stmt.split("=", 1)[1].strip(), []).append(sid)
+            continue
+        if kind == _STYLE_ENTITIES[0]:
+            blocks.append([])
+        blocks[-1].append((sid, kind, stmt.strip()))
+
+    def coloured(block: list[tuple[int, str, str]]) -> int:
+        refs = [int(r) for _, kind, stmt in block if kind.endswith("STYLED_ITEM") for r in re.findall(r"#(\d+)", stmt.split("=", 1)[1])]
+        return min(r for r in refs if r < first)
+
+    blocks.sort(key=coloured)
+    new_id: dict[int, int] = {}
+    k = first
+    for block in blocks:
+        for sid, _, _ in block:
+            new_id[sid] = k
+            k += 1
+    out = [stmt for block in blocks for _, _, stmt in block]
+    for value in sorted(colours):
+        for sid in colours[value]:
+            new_id[sid] = k
+        out.append(f"#{k + 10 ** 9} = {value}")   # numbered with the rest below (it holds no reference itself)
+        new_id[k + 10 ** 9] = k
+        k += 1
+    renumber = lambda m: f"#{new_id.get(int(m.group(1)), int(m.group(1)))}"
+    out = [re.sub(r"#(\d+)", renumber, stmt) for stmt in out]
+    return body + "\n".join(out) + sep + tail
+
+
+def _rot_x180() -> np.ndarray:
+    return np.array([[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]])
+
+
+def G01(w: Writer) -> dict:
+    """Assembly with repeated parts and labelled faces, for the instanced import (Wave A PR-A2):
+
+    * a plate with 12 holes;
+    * one bolt (round shank, square slotted head) that the file places 12 times (STEP instances), each turned by
+      another angle about its axis, two of them inserted from below;
+    * four identical L blocks written as four separate solids (quarter turns and one 37 degree turn);
+    * a bracket and its mirror image (the off-centre hole makes the bracket chiral: the two are different parts);
+    * named and coloured faces: NS_fixed (plate bottom, red), datum_A (plate top), NS_bolt_tips (the shank end of the
+      bolt, so 12 faces), NS_pad (the top of each block).
+
+    Nothing touches (clearances of 1 mm or more), so the default import, which fragments touching bodies, keeps the
+    19 bodies as they are. The parts are built with gmsh like the rest of the corpus; the assembly file is written by
+    the OCP kernel (geometry_kernel.assembly.write_step_assembly), because gmsh writes neither instances nor face
+    names."""
+    sys.path.insert(0, str(HERE.parents[1] / "services" / "mesher"))
+    from mesh0_mesher.geometry_kernel import assembly as kernel_assembly
+
+    tmp = Path(tempfile.mkdtemp(prefix="g01_"))
+    xs, ys = [15.0, 45.0, 75.0, 105.0], [15.0, 40.0, 65.0]
+    holes = [(x, y) for y in ys for x in xs]
+    rh, rs, ls = 3.5, 2.5, 9.0   # hole radius, shank radius, shank length
+
+    def part(name: str, build: Callable[[Any], None]) -> str:
+        occ = model(name)
+        build(occ)
+        sync()
+        if len(gmsh.model.getEntities(3)) != 1:
+            raise RuntimeError(f"G01 part {name}: {len(gmsh.model.getEntities(3))} solids")
+        path = tmp / f"{name}.brep"
+        gmsh.write(str(path))
+        done()
+        return str(path)
+
+    def plate(occ: Any) -> None:
+        body = occ.addBox(0, 0, 0, 120, 80, 6)
+        occ.cut([(3, body)], [(3, occ.addCylinder(x, y, -1, 0, 0, 8, rh)) for x, y in holes])
+
+    def bolt(occ: Any) -> None:
+        head = occ.addBox(-4, -4, 0, 8, 8, 3)
+        occ.cut([(3, head)], [(3, occ.addBox(-4, -0.6, 2, 8, 1.2, 1))])
+        occ.fuse([(3, head)], [(3, occ.addCylinder(0, 0, -ls, 0, 0, ls, rs))])
+
+    block_places = [(0.0, [5.0, 95.0, 0.0]), (90.0, [60.0, 95.0, 0.0]), (180.0, [95.0, 115.0, 0.0]), (37.0, [115.0, 95.0, 2.0])]
+
+    def block(ang: float, t: list[float]) -> Callable[[Any], None]:
+        def build(occ: Any) -> None:
+            body = occ.addBox(0, 0, 0, 20, 10, 8)
+            occ.cut([(3, body)], [(3, occ.addBox(12, 4, -1, 9, 7, 10))])
+            occ.rotate([(3, body)], 0, 0, 0, 0, 0, 1, math.radians(ang))
+            occ.translate([(3, body)], *t)
+        return build
+
+    def bracket(mirrored: bool) -> Callable[[Any], None]:
+        def build(occ: Any) -> None:
+            if not mirrored:
+                body = occ.addBox(0, -40, 0, 30, 20, 20)
+                occ.cut([(3, body)], [(3, occ.addBox(4, -41, 4, 27, 22, 17)), (3, occ.addCylinder(20, -34, -1, 0, 0, 6, 3))])
+            else:   # the mirror image through the plane x = 60, built by construction (occ.mirror makes B-splines)
+                body = occ.addBox(90, -40, 0, 30, 20, 20)
+                occ.cut([(3, body)], [(3, occ.addBox(89, -41, 4, 27, 22, 17)), (3, occ.addCylinder(100, -34, -1, 0, 0, 6, 3))])
+        return build
+
+    grey, blue, red, green, orange, teal = [0.6, 0.6, 0.6], [0.2, 0.4, 0.8], [1.0, 0.0, 0.0], [0.1, 0.6, 0.3], [0.9, 0.5, 0.1], [0.1, 0.5, 0.5]
+    block_local = mp.box(0, 0, 0, 20, 10, 8) - mp.box(12, 4, 0, 8, 6, 8)
+    # the centre of the block's top face: the xy centre of the L section, at z = 8
+    top_xy = np.array([*(mp.box(0, 0, 7, 20, 10, 1) - mp.box(12, 4, 7, 8, 6, 1)).centroid[:2], 8.0])
+    parts = [{"name": "Plate", "brep": part("plate", plate), "color": grey,
+              # the holes are placed symmetrically, so both large faces have their centre at the plate's
+              "faces": [{"at": [60.0, 40.0, 0.0], "name": "NS_fixed", "color": red},
+                        {"at": [60.0, 40.0, 6.0], "name": "datum_A", "color": None}]},
+             {"name": "M5_bolt", "brep": part("bolt", bolt), "color": blue,
+              "faces": [{"at": [0.0, 0.0, -ls], "name": "NS_bolt_tips", "color": None}]}]
+    block_tops = []
+    for k, (ang, t) in enumerate(block_places):
+        at = mp.rot_z(ang) @ top_xy + np.array(t)
+        block_tops.append(at)
+        parts.append({"name": "Block", "brep": part(f"block{k + 1}", block(ang, t)), "color": green,
+                      "faces": [{"at": [float(v) for v in at], "name": "NS_pad", "color": None}]})
+    parts.append({"name": "Bracket_L", "brep": part("bracket_l", bracket(False)), "color": orange, "faces": []})
+    parts.append({"name": "Bracket_R", "brep": part("bracket_r", bracket(True)), "color": teal, "faces": []})
+
+    bolt_local = mp.cylinder("z", 0, 0, rs, -ls, 0) + mp.box(-4, -4, 0, 8, 8, 3) - mp.box(-4, -0.6, 2, 8, 1.2, 1)
+    instances: list[dict] = [{"part": 0, "matrix": None}]
+    bolt_moves = []
+    for k, (x, y) in enumerate(holes):
+        flipped = k >= 10                                   # the last two bolts come from below
+        R = mp.rot_z(15.0 * k) @ (_rot_x180() if flipped else np.eye(3))
+        t = np.array([x, y, -1.0 if flipped else 7.0])
+        bolt_moves.append((R, t))
+        instances.append({"part": 1, "matrix": [float(v) for v in np.hstack([R, t.reshape(3, 1)]).ravel()]})
+    instances += [{"part": 2 + k, "matrix": None} for k in range(6)]
+
+    rel = "G/G01_instanced_assembly.step"
+    p = w.path(rel)
+    kernel_assembly.write_step_assembly(str(p), "G01_instanced_assembly", parts, instances)
+    p.write_text(canonical_step_styles(normalize_step(p.read_text(encoding="latin-1"))), encoding="latin-1", newline="\n")
+    shutil.rmtree(tmp, ignore_errors=True)
+
+    plate_mp = mp.box(0, 0, 0, 120, 80, 6)
+    for x, y in holes:
+        plate_mp = plate_mp - mp.cylinder("z", x, y, rh, 0, 6)
+    a_plate = 2 * (120 * 80 + 120 * 6 + 80 * 6) - 24 * PI * rh * rh + 12 * 2 * PI * rh * 6
+    a_bolt = 2 * PI * rs * ls + 237.6   # shank wall + (tip + head bottom = 64) + top 54.4 + slot 9.6 + 16 + sides 48 + 45.6
+    a_block = 2 * 152 + 60 * 8
+    a_bracket = 2 * 184 + 100 * 20 + 6 * PI
+    # face locators of G01 are the centres of mass of their (planar) faces, so a test can also find a face by its centre
+    loc: dict[str, dict] = {"plate": F(3, [5, 5, 3]), "plate_bottom": F(2, [60, 40, 0], [0, 0, -1]), "plate_top": F(2, [60, 40, 6], [0, 0, 1])}
+    bodies = [B(plate_mp, loc["plate"], a_plate, "Plate")]
+    for k, (R, t) in enumerate(bolt_moves):
+        key = f"bolt_{k + 1}"
+        loc[key] = F(3, R @ np.array([0.0, 2.5, 1.0]) + t)
+        loc[f"{key}_tip"] = F(2, R @ np.array([0.0, 0.0, -ls]) + t, R @ np.array([0.0, 0.0, -1.0]))
+        bodies.append(B(bolt_local.transformed(R, t), loc[key], a_bolt, "M5_bolt"))
+    for k, (ang, t) in enumerate(block_places):
+        key = f"block_{k + 1}"
+        loc[key] = F(3, mp.rot_z(ang) @ np.array([3.0, 3.0, 4.0]) + np.array(t))
+        loc[f"{key}_top"] = F(2, block_tops[k], [0, 0, 1])
+        bodies.append(B(block_local.transformed(mp.rot_z(ang), t), loc[key], a_block, "Block"))
+    loc["bracket_l"], loc["bracket_r"] = F(3, [2, -30, 10]), F(3, [118, -30, 10])
+    br_l = mp.box(0, -40, 0, 30, 20, 20) - mp.box(4, -40, 4, 26, 20, 16) - mp.cylinder("z", 20, -34, 3, 0, 4)
+    br_r = mp.box(90, -40, 0, 30, 20, 20) - mp.box(90, -40, 4, 26, 20, 16) - mp.cylinder("z", 100, -34, 3, 0, 4)
+    bodies += [B(br_l, loc["bracket_l"], a_bracket, "Bracket_L"), B(br_r, loc["bracket_r"], a_bracket, "Bracket_R")]
+    return entry("G01", "instanced_assembly", {"step": rel},
+                 bodies=bodies, area=a_plate + 12 * a_bolt + 4 * a_block + 2 * a_bracket,
+                 topology=topo(19, 18 + 12 * 12 + 4 * 8 + 2 * 9, 48 + 12 * 27 + 4 * 18 + 2 * 21, 32 + 12 * 18 + 4 * 12 + 2 * 14),
+                 bbox=[0, -40, -4, 115 + 20 * math.cos(math.radians(37)), 115, 20], locators=loc,
+                 instancing={
+                     "prototypes": 5,
+                     "families": [{"name": "M5_bolt", "count": 12, "bodies": [f"bolt_{k + 1}" for k in range(12)], "placed_by": "file"},
+                                  {"name": "Block", "count": 4, "bodies": [f"block_{k + 1}" for k in range(4)], "placed_by": "shape"}],
+                     "unique": ["plate", "bracket_l", "bracket_r"],
+                     "mirrored_pair": ["bracket_l", "bracket_r"],
+                     "face_names": [{"name": "NS_fixed", "faces": ["plate_bottom"]}, {"name": "datum_A", "faces": ["plate_top"]},
+                                    {"name": "NS_bolt_tips", "faces": [f"bolt_{k + 1}_tip" for k in range(12)]},
+                                    {"name": "NS_pad", "faces": [f"block_{k + 1}_top" for k in range(4)]}],
+                     "face_colors": [{"color": red, "faces": ["plate_bottom"]}],
+                     "body_colors": {"plate": grey, "bolt_1": blue, "block_1": green, "bracket_l": orange, "bracket_r": teal},
+                     "named_selections": [{"name": "fixed", "dim": 2, "count": 1}, {"name": "bolt_tips", "dim": 2, "count": 12},
+                                          {"name": "pad", "dim": 2, "count": 4}],
+                     "note": "read on the instanced import path (large-assembly mode, OCP kernel): gmsh's importer reads neither face names nor colours",
+                 },
+                 features=["import.step", "import.assembly_instances", "import.face_names", "mesh.tet"])
+
+
 def G02(w: Writer) -> dict:
     """Defeaturing fixture: a block with two small holes (one through, one blind), one large hole, two small fillets,
     a small chamfer and three engraved glyphs ("LIT", 0.1 deep). Every feature has a closed-form volume, so the delta
@@ -1515,12 +1726,12 @@ def G02(w: Writer) -> dict:
                  features=["import.step", "topology", "mass", "defeature", "mesh.tet", "export.inp"])
 
 
-
 GEOMETRIES: dict[str, Callable[[Writer], dict]] = {f.__name__: f for f in (
     A01, A02, A03, A04, A05, A06, B01, B02, B03, B04, B05, C01, C02, C03, C04, C05,
     D01, D02, D03, D04, D05, E01, E02, E03, E04, F01, F02, F03, F04, F05,
     D06,   # after F05: OCC numbers the STEP products of a session, so inserting it earlier would change later files
     G03,   # tier G (Wave A) is appended in order of arrival for the same reason
+    G01,   # G01's assembly file is written by the OCP kernel
     G02)}
 
 

@@ -51,7 +51,7 @@ def prepared_key(source_path: str, scale: float, steps: list[dict[str, Any]], sm
 
 
 def read_cache(cache_dir: str | None, key: str) -> dict[str, Any] | None:
-    """{"brep": path, "report", "handoff"} when cache_dir holds a prepared shape with this key, else None."""
+    """{"brep": path, "report", "handoff", "labels"} when cache_dir holds a defeatured shape with this key, else None."""
     if not cache_dir:
         return None
     brep, meta = Path(cache_dir, BREP_NAME), Path(cache_dir, META_NAME)
@@ -61,13 +61,53 @@ def read_cache(cache_dir: str | None, key: str) -> dict[str, Any] | None:
         return None
     if data.get("key") != key or not brep.is_file() or brep.stat().st_size == 0:
         return None
-    return {"brep": str(brep), "report": data.get("report") or {}, "handoff": data.get("handoff")}
+    return {"brep": str(brep), "report": data.get("report") or {}, "handoff": data.get("handoff"), "labels": data.get("labels")}
 
 
-def write_meta(cache_dir: str, key: str, report: dict[str, Any], handoff: dict[str, Any] | None) -> None:
+def write_meta(cache_dir: str, key: str, report: dict[str, Any], handoff: dict[str, Any] | None,
+               labels: list[dict[str, Any]] | None = None) -> None:
     tmp = Path(cache_dir, META_NAME + f".{os.getpid()}.tmp")
-    tmp.write_text(json.dumps({"key": key, "report": report, "handoff": handoff}))
+    tmp.write_text(json.dumps({"key": key, "report": report, "handoff": handoff, "labels": labels}))
     tmp.replace(Path(cache_dir, META_NAME))
+
+
+LABEL_RTOL = 1e-6   # as geometry_worker.LABEL_RTOL: a labelled body or face is the history row's entity
+
+
+def relabel(labels: list[dict[str, Any]], history: dict[str, list[dict[str, Any]]] | None) -> list[dict[str, Any]]:
+    """The names and colours the STEP file gives (geometry_io._kernel_labels, measured on the file as read) moved onto
+    the defeatured shape: a body or face the steps changed takes the numbers of what it became (the history's new
+    fingerprint), a face they removed loses its label, everything else is where it was. Without this the labels would
+    be looked for with the volume and area of the original and not be found."""
+    import math
+
+    if not history:
+        return labels
+
+    def row_of(rows: list[dict[str, Any]], size: float, centroid: list[float], scale: float) -> dict[str, Any] | None:
+        for r in rows:
+            fp = r["old_fp"]
+            if abs(fp["size"] - size) <= LABEL_RTOL * max(abs(size), 1e-300) and math.dist(fp["centroid"], centroid) <= LABEL_RTOL * scale:
+                return r
+        return None
+
+    out = []
+    for lab in labels:
+        b = dict(lab)
+        span = max(abs(lab["volume"]) ** (1.0 / 3.0), 1e-300)   # a length of the body, for the centre tolerance
+        row = row_of(history.get("body") or [], lab["volume"], lab["centroid"], span)
+        if row is not None and row.get("new_fp"):
+            b["volume"], b["centroid"] = row["new_fp"][0]["size"], list(row["new_fp"][0]["centroid"])
+        faces = []
+        for lf in lab.get("faces") or []:
+            fr = row_of(history.get("face") or [], lf["area"], lf["centroid"], span)
+            if fr is None:
+                faces.append(lf)
+            elif fr["status"] != "removed":
+                faces.extend({**lf, "area": n["size"], "centroid": list(n["centroid"])} for n in fr.get("new_fp") or [])
+        b["faces"] = faces
+        out.append(b)
+    return out
 
 
 def summary(report: dict[str, Any], cached: bool) -> dict[str, Any]:

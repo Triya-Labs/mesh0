@@ -19,6 +19,7 @@ apps/web/node_modules/.bin/tsc -p tests/agentic/suites/ui               # type-c
 | `viewing.test.ts` | C04 hide / isolate / show all (H, I, Shift+A, outline, chip) and body colour + transparency incl. persistence; A01 seven standard views (camera forward and up vectors), ortho toggle, render-mode cycle with pixel checks, every entry of `lib/shortcuts.ts`, Node mode vs the deck's `*NODE` lines |
 | `quality.test.ts` | A01 histogram bin isolation for every metric, out-of-date mark after a settings change and after Replace (E01); F01 diagnostics card, Locate and every Retry option; mass panel for steel and aluminium (A01–A03); physics presets (A06) |
 | `server_smoke.test.ts` | always the FastAPI backend (the CI PR gate runs these, `--grep "server/"`): tangent chain (B05), front view + ortho, histogram bin, Node mode (A01) |
+| `instances.test.ts` | always the FastAPI backend (in the PR gate, `server/instances`): G01 re-imported in large-assembly mode through the UI (instanced import, Wave A PR-A2): outline groups "M5_bolt × 12" and "Block × 4" against the manifest's `instancing` truth, members and group selection; inspector rows of a copy (shape, position, prototype) and the geometry panel's distinct-shape count; Interfaces panel in the "checking" state (the service's report served with `interface_status: "checking"`) and after the follow-on stage |
 
 How the specs work:
 
@@ -47,6 +48,10 @@ The P3 testability gap from the audit is closed: every element the specs act on 
 | outline body rows | `outline-body` + `data-body-tag`, `data-hidden`; buttons `outline-body-visibility`, `outline-body-isolate` |
 | outline geometry file, global settings, add buttons | `outline-geometry-file`, `outline-global-settings`, `outline-add-<group>` (e.g. `outline-add-sizing-controls`) |
 | named selection rows | `outline-named-selection` + `data-id` |
+| outline instance groups (instanced import) | `outline-instance-group` + `data-prototype` (body tag), `data-count`, `data-open`; members are `outline-body` rows under it |
+| instance rows (Inspector) | `body-instance` + `data-prototype`, `data-count` (body panel); `geometry-instancing` + `data-prototypes`, `data-bodies` (geometry panel) |
+| Interfaces panel | `interfaces-section` + `data-status` (`checking` \| `done` \| `failed`), `data-interfaces`, `data-gaps` |
+| healing panel | `outline-healing`, `healing-large-assembly` (select), `healing-reimport` |
 | mesh list rows | `mesh-row` + `data-mesh-id`, `data-active`, `data-out-of-date`; `mesh-row-failed` |
 | body colour / transparency | `body-colour`, `body-transparency` (`aria-label="Body transparency"`), `body-transparency-value` |
 | mass properties | `mass-panel`, `mass-material` (select), rows `mass-mass`, `mass-inertia-diag`, `mass-inertia-offdiag` with `data-value` (model units; inertia as a JSON array) |

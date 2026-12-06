@@ -88,6 +88,7 @@ class JobManager:
         self.versions: dict[str, int] = {}
         self.procs: dict[str, subprocess.Popen] = {}
         self.callbacks: dict[str, Callable[[Job], None]] = {}
+        self.ready_callbacks: dict[str, Callable[[Job], None]] = {}  # geometry jobs: output usable before the job ends
         self.watchdogs: dict[str, threading.Timer] = {}
         self.stderr_readers: dict[str, threading.Thread] = {}
         self.timed_out: set[str] = set()
@@ -122,7 +123,12 @@ class JobManager:
         jobs.sort(key=lambda j: j.created_at, reverse=True)
         return jobs
 
-    def start(self, job: Job, module: str, job_dir: Path, payload: dict[str, Any], on_done: Callable[[Job], None] | None = None) -> Job:
+    def start(self, job: Job, module: str, job_dir: Path, payload: dict[str, Any], on_done: Callable[[Job], None] | None = None,
+              on_ready: Callable[[Job], None] | None = None) -> Job:
+        """on_ready (Wave A PR-A2): called once, from the pump thread, when the worker sends a "ready" event: its output
+        can be used although the job goes on (a large assembly's geometry is ready, the interface checks follow). It
+        gets a copy of the job whose result is the event's payload; afterwards job.result carries that payload with
+        "geometry_ready": true until the final result replaces it."""
         job_dir.mkdir(parents=True, exist_ok=True)
         proc = self._spawn(job, module, job_dir, payload)
         self._evict()
@@ -130,6 +136,8 @@ class JobManager:
             self.launches[job.id] = (module, job_dir, payload)
             if on_done:
                 self.callbacks[job.id] = on_done
+            if on_ready:
+                self.ready_callbacks[job.id] = on_ready
             job.status = "running"
             job.started_at = utcnow()
             job.phase = "starting"
@@ -339,6 +347,7 @@ class JobManager:
                 line = raw.rstrip("\n")
                 if not line:
                     continue
+                ready = None
                 with self.lock:
                     if line.startswith("{"):
                         try:
@@ -348,9 +357,13 @@ class JobManager:
                             self._bump(job)
                             continue
                         self._handle_event(job, ev)
+                        if ev.get("event") == "ready":
+                            ready = ev
                     else:
                         self._handle_gmsh_line(job, line)
                     self._bump(job)
+                if ready is not None:
+                    self._ready(job, ready)
                 if time.time() - start > settings.job_timeout_s and proc.poll() is None:
                     timed_out = True
                     proc.kill()
@@ -408,6 +421,7 @@ class JobManager:
                 job.progress = 100.0
                 job.phase = "done"
             cb = self.callbacks.pop(job.id, None)
+            self.ready_callbacks.pop(job.id, None)
             self.procs.pop(job.id, None)
             final = job.status
             if cb and final == "succeeded":
@@ -440,6 +454,26 @@ class JobManager:
             (job_dir / "job.json").write_text(job.model_dump_json())
         except Exception:
             pass
+
+    def _ready(self, job: Job, ev: dict[str, Any]) -> None:
+        """The worker's output is usable before the job ends: run the job's on_ready callback (outside the lock: it
+        publishes files and writes the project), then show it on the job."""
+        with self.lock:
+            cb = self.ready_callbacks.pop(job.id, None)
+            if job.id in self.cancelling or job.status == "cancelled":
+                return
+        payload = {k: v for k, v in ev.items() if k not in ("event", "t")}
+        if cb:
+            try:
+                cb(job.model_copy(update={"result": payload}))
+            except Exception as e:  # the job goes on; its on_done callback publishes the final output
+                with self.lock:
+                    self._log(job, f"Publishing the geometry early failed: {e}", "warning")
+                    self._bump(job)
+                return
+        with self.lock:
+            job.result = {**payload, "geometry_ready": True}
+            self._bump(job)
 
     def _handle_event(self, job: Job, ev: dict[str, Any]) -> None:
         kind = ev.get("event")
