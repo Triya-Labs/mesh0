@@ -1,4 +1,4 @@
-import { Download, Layers, Loader2, Ruler, Tag, Trash2, Crosshair, RefreshCw, Hexagon, AlertTriangle, Sparkles, Upload, Pencil, GitCompareArrows, Scissors, Eye, Plus, Boxes } from 'lucide-react'
+import { Download, Layers, Loader2, Ruler, Tag, Trash2, Crosshair, RefreshCw, Hexagon, AlertTriangle, Sparkles, Upload, Pencil, GitCompareArrows, Scissors, Eye, Plus, Boxes, Eraser } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, isLocal } from '../../lib/api'
 import { ENTITY_LABEL, ENTITY_PLURAL, fmtBytes, fmtCredits, fmtDuration, fmtInt, fmtNum, timeAgo } from '../../lib/format'
@@ -14,6 +14,7 @@ import { Badge, Collapsible, Field, NumberField, Row, Segmented, Select, Slider,
 import { EntityList } from './EntityList'
 import { selectionTotals } from '../../lib/scopedControls'
 import { InterfacesSection, MeasurePanel } from './Interfaces'
+import { DefeaturePanel, fmtPercent } from './Defeature'
 import { GATE_METRIC, VERDICT_LABEL, VERDICT_TONE } from '../../lib/gates'
 
 /** Settings saved without curvature_auto keep an angle other than the old 36° default (models._curvature_auto_default). */
@@ -83,6 +84,8 @@ export function Inspector() {
       const op = (settings.operations ?? []).find((x) => x.id === inspector.id)
       return op ? <OperationPanel op={op} /> : <GeometryPanel />
     }
+    case 'defeature':
+      return <DefeaturePanel />
   }
 }
 
@@ -152,6 +155,12 @@ function GeometryPanel() {
       )}
       {topology.warnings.map((w, i) => <div key={i} className="mt-2 text-[11.5px] text-warning">{w}</div>)}
       {project.geometry?.mapping && <MappingSummary />}
+      {!isLocal && topology.defeature?.totals && (
+        <button className="mt-2 w-full flex items-center gap-2 p-2.5 rounded-md bg-bg-3 border border-line-1 text-left hover:bg-bg-4 text-[12px]" data-testid="geometry-defeature-summary" onClick={() => inspect({ kind: 'defeature' })}>
+          <Eraser size={14} className="text-accent shrink-0" />
+          <span><b>Defeatured:</b> {topology.defeature.totals.features_removed} features removed, volume {fmtPercent(topology.defeature.totals.volume_delta_percent)}.</span>
+        </button>
+      )}
       <InterfacesSection topology={topology} />
       <div className="mt-4">
         <div className="section-title mb-1.5">Suggested global sizing</div>

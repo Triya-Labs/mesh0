@@ -9,13 +9,14 @@ from __future__ import annotations
 import OCP
 from OCP.Bnd import Bnd_Box
 from OCP.BRep import BRep_Builder, BRep_Tool
-from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Check
+from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Curve2d, BRepAdaptor_Surface
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Check, BRepAlgoAPI_Defeaturing
 from OCP.BRepBndLib import BRepBndLib
-from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex, BRepBuilderAPI_Transform
 from OCP.BRepCheck import BRepCheck_Analyzer, BRepCheck_Shell
+from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepGProp import BRepGProp
-from OCP.BRepTools import BRepTools
+from OCP.BRepTools import BRepTools, BRepTools_ReShape
 from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as _AncestorMap
 from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as _ShapeMap
 from OCP.gp import gp_Pnt, gp_Trsf, gp_Vec
@@ -31,7 +32,8 @@ from OCP.TopoDS import TopoDS, TopoDS_Shape
 from OCP.TopTools import TopTools_FormatVersion
 
 __all__ = [
-    "BRepAdaptor_Curve", "BRepAdaptor_Surface", "BRepAlgoAPI_Check", "BRepBndLib", "BRepBuilderAPI_Transform",
+    "BRepAdaptor_Curve", "BRepAdaptor_Curve2d", "BRepAdaptor_Surface", "BRepAlgoAPI_Check", "BRepAlgoAPI_Defeaturing",
+    "BRepTools_ReShape", "BRepBndLib", "BRepBuilderAPI_MakeVertex", "BRepBuilderAPI_Transform", "BRepExtrema_DistShapeShape",
     "BRepCheck_Analyzer", "BRepCheck_Shell", "BRepGProp", "BRepTools", "BRep_Builder", "BRep_Tool", "Bnd_Box",
     "GProp_GProps", "IFSelect_RetDone", "IGESControl_Reader", "STEPControl_Reader", "TopAbs_EDGE", "TopAbs_FACE",
     "TopAbs_FORWARD", "TopAbs_REVERSED", "TopAbs_SHELL", "TopAbs_SOLID", "TopAbs_VERTEX", "TopAbs_WIRE", "TopExp",

@@ -18,9 +18,10 @@ from fastapi.responses import FileResponse, JSONResponse
 from .. import store
 from ..config import settings
 from ..jobs import manager
-from ..models import EntityRef, GeometryState, HealingSettings, Job, MappingReport, MeasureRequest, Measurement, MeshSettings, NamedSelection, Project, ProjectCreate, ProjectUpdate, utcnow
-from ..remap import fingerprint_of, geometry_hash, remap_settings
-from ..worker.geometry_io import SUPPORTED, detect_format
+from ..models import DefeaturePreviewRequest, EntityRef, GeometryState, HealingSettings, Job, MappingReport, MeasureRequest, Measurement, MeshSettings, NamedSelection, Project, ProjectCreate, ProjectUpdate, utcnow
+from ..remap import fingerprint_of, geometry_hash, match_fingerprint, remap_settings
+from ..worker.geometry_io import KERNEL_FORMATS, SUPPORTED, detect_format
+from ..worker.prepare import META_NAME, DEFEATURED_FILES
 
 router = APIRouter(prefix="/api", tags=["projects"])
 
@@ -128,16 +129,24 @@ def _ingest_geometry(p: Project, src: Path, filename: str, healing: HealingSetti
         old_topo = json.loads((gdir / "topology.json").read_text())
     except (OSError, ValueError):
         pass
+    old_history = _defeature_history(gdir) if (old_topo or {}).get("defeature") else None
+    job = Job(project_id=p.id, kind="geometry", cpu_cores=2)
+    work_dir = store.jobs_dir(p.id) / job.id / "out"
+    # the prepared shape of the previous import (after its defeature steps) goes along: the worker reuses it when the
+    # source, scale and steps are still the same, and rebuilds it otherwise (worker/prepare.py)
+    if all((gdir / name).is_file() for name in DEFEATURED_FILES):
+        work_dir.mkdir(parents=True, exist_ok=True)
+        for name in DEFEATURED_FILES:
+            shutil.copyfile(gdir / name, work_dir / name)
     if gdir.exists():
         shutil.rmtree(gdir, ignore_errors=True)
     gdir.mkdir(parents=True, exist_ok=True)
     dest = gdir / f"source{fmt}"
     shutil.copyfile(src, dest)
-    operations = [o.model_dump() for o in p.mesh_settings.operations]
+    operations = p.mesh_settings.recipe_operations()
     ghash = geometry_hash(dest.read_bytes(), healing.model_dump(), operations)
-    job = Job(project_id=p.id, kind="geometry", cpu_cores=2)
     manager.create(job)
-    work_dir = store.jobs_dir(p.id) / job.id / "out"
+    has_steps = any(o.get("kind") == "defeature" and o.get("enabled", True) for o in operations)
 
     def _start(proj: Project) -> None:
         proj.geometry = GeometryState(filename=filename, format=fmt, size_bytes=dest.stat().st_size, uploaded_at=utcnow(), status="processing", job_id=job.id)
@@ -153,11 +162,14 @@ def _ingest_geometry(p: Project, src: Path, filename: str, healing: HealingSetti
                 # atomically publish this job's output as the project's geometry
                 for name in ("topology.json", "tess.m0b"):
                     (work_dir / name).replace(gdir / name)
+                for name in DEFEATURED_FILES:  # only there (and only current) when defeature steps ran
+                    if has_steps and (work_dir / name).is_file():
+                        (work_dir / name).replace(gdir / name)
                 proj.geometry.status = "ready"
                 proj.geometry.stats = j.result.get("stats", {})
                 proj.geometry.error = None
                 proj.geometry.hash = ghash
-                _reattach(proj, old_topo, gdir / "topology.json", j.id, reason, previous_filename)
+                _reattach(proj, old_topo, gdir / "topology.json", j.id, reason, previous_filename, old_history)
             else:
                 proj.geometry.status = "failed"
                 proj.geometry.error = j.error or "Geometry processing failed"
@@ -172,13 +184,25 @@ def _ingest_geometry(p: Project, src: Path, filename: str, healing: HealingSetti
     return job
 
 
-def _reattach(proj: Project, old_topo: dict | None, topo_path: Path, job_id: str, reason: str, previous_filename: str) -> None:
-    """Match every control's entity references against the new topology (remap.py) and record the report."""
+def _defeature_history(gdir: Path) -> dict | None:
+    """What the defeature steps of the geometry in gdir removed or changed, entity by entity (defeatured.json)."""
+    try:
+        return (json.loads((gdir / META_NAME).read_text()).get("report") or {}).get("history")
+    except (OSError, ValueError):
+        return None
+
+
+def _reattach(proj: Project, old_topo: dict | None, topo_path: Path, job_id: str, reason: str, previous_filename: str,
+              old_history: dict | None = None) -> None:
+    """Match every control's entity references against the new topology (remap.py) and record the report.
+    old_history: the defeature history of the geometry that is being replaced."""
     try:
         new_topo = json.loads(topo_path.read_text())
     except (OSError, ValueError):
         return
-    settings, report = remap_settings(proj.mesh_settings.model_dump(), old_topo, new_topo)
+    # references follow what the defeature steps did (remap.py): of this import, and backwards of the previous one
+    history = _defeature_history(topo_path.parent) if new_topo.get("defeature") else None
+    settings, report = remap_settings(proj.mesh_settings.model_dump(), old_topo, new_topo, history, old_history)
     proj.mesh_settings = MeshSettings.model_validate(settings)
     if old_topo is None:
         proj.geometry.mapping = None  # first import: nothing to re-attach
@@ -289,7 +313,8 @@ def measure(pid: str, req: MeasureRequest) -> Measurement:
     try:
         (job_dir / "input.json").write_text(json.dumps({"source_path": str(src), "filename": p.geometry.filename,
                                                         "healing": healing or p.mesh_settings.healing.model_dump(), "a": req.a.model_dump(), "b": req.b.model_dump(),
-                                                        "operations": [o.model_dump() for o in p.mesh_settings.operations]}))
+                                                        "operations": p.mesh_settings.recipe_operations(),
+                                                        "prepared_dir": str(store.geometry_dir(pid))}))
         try:
             proc = subprocess.run([sys.executable, "-m", "mesh0_mesher.worker.measure_worker", str(job_dir)], capture_output=True, text=True,
                                   cwd=str(Path(__file__).resolve().parents[2]), timeout=MEASURE_TIMEOUT_S)
@@ -303,6 +328,71 @@ def measure(pid: str, req: MeasureRequest) -> Measurement:
         return Measurement.model_validate(res["measurement"])
     finally:
         shutil.rmtree(job_dir, ignore_errors=True)
+
+
+DEFEATURE_PREVIEW_TIMEOUT_S = 300
+
+
+@router.post("/projects/{pid}/geometry/defeature/preview")
+def defeature_preview(pid: str, req: DefeaturePreviewRequest) -> dict[str, Any]:
+    """Recognise the features the given limits would remove, without changing anything. Runs the OCP kernel in a
+    worker process on the source file (never in this process). Each candidate face comes with its fingerprint and,
+    where it exists in the current geometry, its tag there, so the client can show it and name it in a step."""
+    p = _project_or_404(pid)
+    src = store.geometry_dir(pid) / f"source{p.geometry.format}" if p.geometry else None
+    topo_file = store.geometry_dir(pid) / "topology.json"
+    if not p.geometry or p.geometry.status != "ready" or not src or not src.exists() or not topo_file.exists():
+        raise HTTPException(409, "Geometry is not ready")
+    if p.geometry.format not in KERNEL_FORMATS:
+        raise HTTPException(400, "Defeaturing needs a STEP or BREP file.")
+    topo = json.loads(topo_file.read_text())
+    job_dir = store.project_dir(pid) / f"defeature-{os.getpid()}-{threading.get_ident()}"
+    job_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        (job_dir / "input.json").write_text(json.dumps({
+            "source_path": str(src), "scale": float(topo.get("scale_applied") or 1.0), "limits": req.limits,
+            "small_feature_fraction": float((topo.get("healing_applied") or {}).get("small_feature_fraction")
+                                            or p.mesh_settings.healing.small_feature_fraction)}))
+        try:
+            proc = subprocess.run([sys.executable, "-m", "mesh0_mesher.worker.defeature_worker", str(job_dir)], capture_output=True, text=True,
+                                  cwd=str(Path(__file__).resolve().parents[2]), timeout=DEFEATURE_PREVIEW_TIMEOUT_S)
+        except subprocess.TimeoutExpired:
+            raise HTTPException(504, "Feature recognition timed out")
+        events = [json.loads(line) for line in proc.stdout.splitlines() if line.startswith("{")]
+        res = next((e for e in events if e.get("event") == "result"), None)
+        if res is None:
+            err = next((e.get("error", "") for e in events if e.get("event") == "error"), "Feature recognition failed")
+            raise HTTPException(400 if err.startswith(("ValueError", "KernelError")) else 500, err.split(": ", 1)[-1])
+    finally:
+        shutil.rmtree(job_dir, ignore_errors=True)
+    preview = res["preview"]
+    # the tag of each candidate face in the geometry on screen (None when a defeature step already removed it)
+    for f in preview["features"]:
+        for face in f["faces"]:
+            face["tag"] = match_fingerprint(topo, 2, face["fingerprint"])
+        f["in_geometry"] = all(face["tag"] is not None for face in f["faces"])
+    return preview
+
+
+@router.get("/projects/{pid}/geometry/recipe")
+def prep_recipe(pid: str) -> dict[str, Any]:
+    """The project's geometry preparation as a Prep Recipe v1 document (geometry_kernel/recipe.py): the defeature
+    steps, each with the outcome of the last import, then the plane splits. Every entity is named by a signature, so
+    the document can be replayed on a revised file."""
+    from ..geometry_kernel import recipe as R
+
+    p = _project_or_404(pid)
+    topo_file = store.geometry_dir(pid) / "topology.json"
+    topo = json.loads(topo_file.read_text()) if topo_file.exists() else {}
+    outcomes = {s["id"]: s for s in ((topo.get("defeature") or {}).get("steps") or [])}
+    steps: list[Any] = [R.defeature_step(d.model_dump(), outcomes.get(d.id)) for d in p.mesh_settings.defeature_steps]
+    for o in p.mesh_settings.operations:
+        fp = o.body.fingerprint
+        if fp is None:
+            continue   # a split whose body was never fingerprinted cannot be named by signature
+        steps.append(R.SplitStep(id=o.id, name=o.name, enabled=o.enabled, scale=o.scale or 1.0, point=list(o.point), normal=list(o.normal), keep=o.keep,
+                                 body=R.Signature(kind="body", type="Solid", size=fp.size, centroid=list(fp.centroid), bbox=list(fp.bbox) or None, tag=o.body.tag or None)))
+    return R.dump_recipe(R.PrepRecipe(units=p.mesh_settings.healing.target_unit, steps=steps))
 
 
 @router.get("/projects/{pid}/geometry/source")

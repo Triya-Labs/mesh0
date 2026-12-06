@@ -159,6 +159,80 @@ export interface GeometryTopology {
   operations?: OperationStatus[]
   /** which engine read the file, and its versions (server) */
   kernel?: KernelInfo | null
+  /** what the defeature steps did in this import (server); null / absent when there are none */
+  defeature?: DefeatureReport | null
+}
+
+export type DefeatureKind = 'holes' | 'fillets' | 'chamfers' | 'text'
+
+/** A face named by a defeature step: what it looked like when picked, and what it touches (filled in by the kernel). */
+export interface DefeatureFace { tag?: number | null; fingerprint: Fingerprint; adjacency?: string }
+
+/** Remove small features before meshing (server, OCP kernel). feature 'holes' | 'fillets' | 'chamfers' | 'text': every
+ * recognised feature of that kind up to max_size (null = automatic), `faces` lists faces to keep; 'faces': exactly the
+ * listed faces are removed. Replayed in every import before healing and before the split operations. */
+export interface DefeatureOperation {
+  id: string
+  name: string
+  kind: 'defeature'
+  enabled: boolean
+  feature: DefeatureKind | 'faces'
+  max_size?: number | null
+  faces: DefeatureFace[]
+  engine?: 'auto' | 'ocp' | 'gmsh'
+  max_volume_change_percent?: number
+  scale?: number
+  outdated?: boolean
+}
+
+export interface DefeatureFeatureResult {
+  id: string; step: string; kind: DefeatureKind | 'faces'; size: number; size_label: string; body: number; faces: number
+  bbox: number[]; centroid: number[]; area: number; volume_estimate: number | null
+  status: 'removed' | 'failed' | 'skipped' | 'excluded'; engine: string; reason: string; volume_delta: number; seconds: number
+}
+export interface DefeatureStepResult {
+  id: string; name: string; feature: DefeatureKind | 'faces'; status: 'applied' | 'partly_applied' | 'not_found' | 'failed' | 'skipped' | 'unsupported'
+  message: string; engine: string; limit?: number | null; automatic?: boolean; numbers: Record<string, number>
+}
+export interface DefeatureTotals {
+  volume_before: number; volume_after: number; volume_delta: number; volume_delta_percent: number; mass_delta_percent: number
+  area_before: number; area_after: number; area_delta: number; area_delta_percent: number
+  centroid_before: number[]; centroid_after: number[]; centroid_shift: number
+  faces_before: number; faces_after: number
+  features_found: number; features_removed: number; features_failed: number; features_skipped: number; features_excluded: number
+}
+/** The delta report of the defeature steps (geometry_kernel/defeature.py). totals is null when the steps could not run. */
+export interface DefeatureReport {
+  steps: DefeatureStepResult[]
+  features: DefeatureFeatureResult[]
+  totals: DefeatureTotals | null
+  engines: string[]
+  valid: boolean
+  changed: boolean
+  cached?: boolean
+  budget_exhausted?: boolean
+  seconds?: number
+  auto_size?: number | null
+  versions?: { ocp?: string; occt?: string }
+}
+
+export interface DefeatureCandidate {
+  id: string; kind: DefeatureKind; size: number; size_label: string; body: number; bbox: number[]; centroid: number[]; area: number
+  volume_estimate: number; faces: DefeatureFace[]
+  /** every face of the feature exists in the geometry on screen (false once a defeature step removed it) */
+  in_geometry: boolean
+}
+/** What the given limits would remove (POST .../geometry/defeature/preview); nothing is changed. */
+export interface DefeaturePreview {
+  features: DefeatureCandidate[]
+  counts: Partial<Record<DefeatureKind, number>>
+  limits: Partial<Record<DefeatureKind, number>>
+  automatic: DefeatureKind[]
+  auto_size: number
+  diagonal: number
+  volume: number
+  faces: number
+  seconds: number
 }
 
 export interface OperationStatus { id: string; status: string; body_tag: number | null; candidates: number[]; pieces: number[]; message: string }
@@ -281,6 +355,8 @@ export interface MeshSettings {
   body_names?: BodyName[]
   /** geometry operations (split by plane), replayed after every import */
   operations?: SplitOperation[]
+  /** defeature steps (server): replayed by the OCP kernel before healing and before the operations above */
+  defeature_steps?: DefeatureOperation[]
 }
 
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
@@ -402,13 +478,14 @@ export interface GeometryState {
 
 export type MappingStatus = 'kept' | 'remapped' | 'unmatched' | 'ambiguous'
 export interface MappingItem {
-  owner_kind: 'sizing' | 'inflation' | 'selection' | 'virtual' | 'bodies' | 'body_name' | 'operation' | 'body_group'
+  owner_kind: 'sizing' | 'inflation' | 'selection' | 'virtual' | 'bodies' | 'body_name' | 'operation' | 'body_group' | 'defeature'
   owner_id: string
   owner_name: string
   dim: number
   old_tag: number
   new_tag: number | null
-  status: MappingStatus
+  /** removed (server): the entity was removed by a defeature step; the control keeps it as unresolved */
+  status: MappingStatus | 'removed'
   candidates: number[]
 }
 export interface MappingReport {
@@ -417,7 +494,7 @@ export interface MappingReport {
   previous_filename: string
   filename: string
   created_at: string
-  counts: Record<MappingStatus, number>
+  counts: Record<MappingStatus, number> & { removed?: number }
   items: MappingItem[]
 }
 

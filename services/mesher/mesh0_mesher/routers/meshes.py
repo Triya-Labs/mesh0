@@ -54,6 +54,7 @@ def _payload(p, ms: MeshSettings, out_dir: Path, mode: str, name: str) -> dict[s
     topo = _topology(p.id)
     return {
         "source_path": str(store.geometry_dir(p.id) / f"source{p.geometry.format}"),
+        "prepared_dir": str(store.geometry_dir(p.id)),  # the geometry after its defeature steps, when there are any
         "filename": p.geometry.filename, "settings": ms.model_dump(), "out_dir": str(out_dir), "mode": mode,
         "body_names": body_names(topo, ms), "mesh_name": name,
         "units": topo.get("units", "mm"),

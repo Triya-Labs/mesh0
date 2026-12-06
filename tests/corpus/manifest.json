@@ -8302,7 +8302,384 @@
     "import.ns_tags",
     "mesh.tet"
    ]
+  },
+  {
+   "id": "G02",
+   "slug": "block_defeature_fixture",
+   "tier": "G",
+   "files": {
+    "step": {
+     "path": "G/G02_block_defeature_fixture.step",
+     "sha256": "a46ff8834d3f822b432c81b81d21f9c5d35f3ce474cbcfb6679c290896e6e38e",
+     "bytes": 111496
+    }
+   },
+   "source_unit": "mm",
+   "truth": {
+    "bodies": 1,
+    "volume": 45714.636317,
+    "centroid": [
+     29.5134423948,
+     20.0032634973,
+     9.99934789745
+    ],
+    "inertia_unit_density": [
+     [
+      7899912.94897,
+      3229.36540946,
+      -577.710745133
+     ],
+     [
+      3229.36540946,
+      15655143.6791,
+      298.474684356
+     ],
+     [
+      -577.710745133,
+      298.474684356,
+      20507615.3236
+     ]
+    ],
+    "mass_kg": {
+     "steel": 0.358859895088,
+     "aluminium": 0.123429518056
+    },
+    "area": 9391.68161901,
+    "bbox": [
+     0,
+     0,
+     0,
+     60.0,
+     40.0,
+     20.0
+    ],
+    "faces": 37,
+    "edges": 89,
+    "vertices": 58,
+    "body_list": [
+     {
+      "name": "block",
+      "locator": {
+       "dim": 3,
+       "point": [
+        30.0,
+        5.0,
+        10.0
+       ]
+      },
+      "volume": 45714.636317,
+      "centroid": [
+       29.5134423948,
+       20.0032634973,
+       9.99934789745
+      ],
+      "inertia_unit_density": [
+       [
+        7899912.94897,
+        3229.36540946,
+        -577.710745133
+       ],
+       [
+        3229.36540946,
+        15655143.6791,
+        298.474684356
+       ],
+       [
+        -577.710745133,
+        298.474684356,
+        20507615.3236
+       ]
+      ],
+      "area": 9391.68161901
+     }
+    ],
+    "topology": {
+     "bodies": 1,
+     "faces": 37,
+     "edges": 89,
+     "vertices": 58
+    },
+    "interfaces": [],
+    "gaps": [],
+    "gaps_not_reported": [],
+    "small_features": {
+     "items": [],
+     "counts": {}
+    },
+    "measurements": [],
+    "units": {
+     "source_unit": null,
+     "model_unit": "mm"
+    },
+    "remap": null,
+    "truth_source": {
+     "mass_properties": "analytic",
+     "area": "analytic",
+     "topology": "occ"
+    },
+    "defeature": {
+     "limits": {
+      "holes": 2.0,
+      "fillets": 1.0,
+      "chamfers": 1.0,
+      "text": null
+     },
+     "features": [
+      {
+       "name": "hole_through",
+       "kind": "holes",
+       "size": 1.0,
+       "volume": 15.7079632679
+      },
+      {
+       "name": "hole_blind",
+       "kind": "holes",
+       "size": 1.0,
+       "volume": 3.92699081699
+      },
+      {
+       "name": "fillet_y0",
+       "kind": "fillets",
+       "size": 0.5,
+       "volume": 1.07300918301
+      },
+      {
+       "name": "fillet_y40",
+       "kind": "fillets",
+       "size": 0.5,
+       "volume": 1.07300918301
+      },
+      {
+       "name": "chamfer",
+       "kind": "chamfers",
+       "size": 0.565685424949,
+       "volume": 1.6
+      },
+      {
+       "name": "text_L",
+       "kind": "text",
+       "volume": 0.0135,
+       "at": [
+        20.075,
+        31.3,
+        19.9
+       ]
+      },
+      {
+       "name": "text_I",
+       "kind": "text",
+       "volume": 0.009,
+       "at": [
+        21.075,
+        31.3,
+        19.9
+       ]
+      },
+      {
+       "name": "text_T",
+       "kind": "text",
+       "volume": 0.0135,
+       "at": [
+        22.225,
+        31.2,
+        19.9
+       ]
+      }
+     ],
+     "kept": [
+      {
+       "name": "large_hole",
+       "kind": "holes",
+       "size": 12.0
+      }
+     ],
+     "counts": {
+      "holes": 2,
+      "fillets": 2,
+      "chamfers": 1,
+      "text": 3
+     },
+     "after": {
+      "volume": 45738.0532894,
+      "centroid": [
+       29.5054562781,
+       20.0,
+       10.0
+      ],
+      "area": 9327.7875658,
+      "faces": 7
+     },
+     "note": "features removed with the limits above (text: automatic = small-feature fraction x diagonal) leave the block with the large hole only; every feature adds material, so the volume grows by the sum of the feature volumes"
+    }
+   },
+   "locators": {
+    "body": {
+     "dim": 3,
+     "point": [
+      30.0,
+      5.0,
+      10.0
+     ]
+    },
+    "end_fixed": {
+     "dim": 2,
+     "point": [
+      0.0,
+      20.0,
+      10.0
+     ],
+     "normal": [
+      -1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "end_load": {
+     "dim": 2,
+     "point": [
+      60.0,
+      20.0,
+      10.0
+     ],
+     "normal": [
+      1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "top": {
+     "dim": 2,
+     "point": [
+      50.0,
+      10.0,
+      20.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "bottom": {
+     "dim": 2,
+     "point": [
+      50.0,
+      10.0,
+      0.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      -1.0
+     ]
+    },
+    "large_hole": {
+     "dim": 2,
+     "point": [
+      40.0,
+      14.0,
+      10.0
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ]
+    },
+    "hole_through": {
+     "dim": 2,
+     "point": [
+      10.0,
+      9.5,
+      10.0
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ]
+    },
+    "hole_blind": {
+     "dim": 2,
+     "point": [
+      10.0,
+      29.5,
+      17.5
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ]
+    },
+    "hole_blind_bottom": {
+     "dim": 2,
+     "point": [
+      10.0,
+      30.0,
+      15.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "fillet_y0": {
+     "dim": 2,
+     "point": [
+      59.8535533906,
+      0.146446609407,
+      10.0
+     ]
+    },
+    "fillet_y40": {
+     "dim": 2,
+     "point": [
+      59.8535533906,
+      39.8535533906,
+      10.0
+     ]
+    },
+    "chamfer": {
+     "dim": 2,
+     "point": [
+      0.2,
+      0.2,
+      10.0
+     ]
+    }
+   },
+   "tolerances": {
+    "volume_rel": 0.0001,
+    "area_rel": 0.001,
+    "centroid_abs_frac_diag": 1e-05,
+    "inertia_rel": 0.001,
+    "distance_abs": 0.0001,
+    "angle_deg": 0.05,
+    "mesh_volume_rel": {
+     "order1": 0.03,
+     "order2": 0.005
+    }
+   },
+   "mesh_expect": {
+    "should_mesh": true,
+    "hex_sweepable": false,
+    "proximity_rays": []
+   },
+   "budget_s": {
+    "server": 30,
+    "browser": 60
+   },
+   "features": [
+    "import.step",
+    "topology",
+    "mass",
+    "defeature",
+    "mesh.tet",
+    "export.inp"
+   ]
   }
  ],
- "total_bytes": 4633064
+ "total_bytes": 4744560
 }

@@ -14,7 +14,7 @@ import { restoreBodyStyles, saveBodyStyles, type BodyStyle } from '../lib/bodySt
 import {
   DEFAULT_SETTINGS, uid,
   type EntityRef, type Estimate, type GeometryTopology, type GlobalMeshSettings, type HealingSettings, type InflationControl, type Job, type MappingReport,
-  type MeshSettings, type MeshSummary, type NamedSelection, type SplitOperation, type PricingRates, type Account, type Project, type ProjectDisplay, type RefinementRegion, type SizingControl,
+  type DefeatureOperation, type MeshSettings, type MeshSummary, type NamedSelection, type SplitOperation, type PricingRates, type Account, type Project, type ProjectDisplay, type RefinementRegion, type SizingControl,
 } from '../lib/types'
 
 /** 'node' picks mesh nodes (only with a mesh open); the others pick CAD entities */
@@ -32,6 +32,7 @@ export type InspectorTarget =
   | { kind: 'selection'; id: string }
   | { kind: 'mesh'; id: string }
   | { kind: 'operation'; id: string }
+  | { kind: 'defeature' }
 
 export type DockTab = 'log' | 'statistics' | 'quality' | 'issues'
 export type ClipAxis = 'x' | 'y' | 'z' | 'custom'
@@ -175,6 +176,8 @@ interface WorkspaceState {
   addSplit(bodyTag: number): string
   updateOperation(id: string, p: Partial<SplitOperation>): void
   removeOperation(id: string): void
+  /** replace the defeature steps, save them and rebuild the geometry with them (server) */
+  applyDefeature(steps: DefeatureOperation[]): Promise<void>
   /** save the operations and rebuild the geometry with them */
   applyOperations(): Promise<void>
   /** the operations the current geometry was built with (JSON), to tell pending edits apart */
@@ -324,6 +327,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       // operations saved but never applied (e.g. the page was reloaded before Apply) are still pending
       const ids = (l: { id: string }[] | undefined) => (l ?? []).map((o) => o.id).join()
       if (ids(get().settings.operations) !== ids(topology.operations)) set({ appliedOperations: '' })
+      // the same for defeature steps (server): every enabled step must be in the report of this geometry
+      const reported = new Set((topology.defeature?.steps ?? []).map((d) => d.id))
+      if ((get().settings.defeature_steps ?? []).some((d) => d.enabled && !reported.has(d.id))) set({ appliedOperations: '' })
       get().focus(topology.bbox)
       if (get().inspector.kind === 'project') set({ inspector: { kind: 'geometry' } })
     } catch (e) {
@@ -610,6 +616,10 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   async applyOperations() {
     await get().reprocess(get().settings.healing)
   },
+  async applyDefeature(steps) {
+    mutateSettings(set, get, (s) => ({ ...s, defeature_steps: steps }))
+    await get().reprocess(get().settings.healing)
+  },
   async saveSettings() {
     const { projectId, settings } = get()
     if (!projectId) return
@@ -765,7 +775,11 @@ function round6(v: number) { return Math.abs(v) < 1e-12 ? 0 : Number(v.toPrecisi
 
 /** The parts of the operations that change the geometry (not the outdated flag or the resolved tag). */
 function opsKey(s: MeshSettings): string {
-  return JSON.stringify((s.operations ?? []).map((o) => [o.id, o.enabled, o.keep, o.point, o.normal, o.body.fingerprint ?? o.body.tag]))
+  const splits = (s.operations ?? []).map((o) => [o.id, o.enabled, o.keep, o.point, o.normal, o.body.fingerprint ?? o.body.tag])
+  const steps = s.defeature_steps ?? []
+  if (!steps.length) return JSON.stringify(splits)
+  // defeature steps (server): what they remove, not the face signatures the service refreshes after each rebuild
+  return JSON.stringify([splits, steps.filter((d) => d.enabled).map((d) => [d.id, d.feature, d.max_size ?? null, d.engine ?? 'auto', d.max_volume_change_percent ?? 0.5, d.faces.length])])
 }
 
 /** True when the operations were edited since the geometry was built with them. */

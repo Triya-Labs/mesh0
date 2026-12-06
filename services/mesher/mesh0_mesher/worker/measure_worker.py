@@ -58,7 +58,7 @@ def main(job_dir: str) -> None:
     try:
         gmsh.model.add("measure")
         load_geometry(inp["source_path"], HealingSettings.model_validate(inp.get("healing", {})), log=lambda *a, **k: None,
-                      operations=inp.get("operations") or [])
+                      operations=inp.get("operations") or [], prepared_dir=inp.get("prepared_dir"))
         ipc.result(measurement=measure(inp["a"], inp["b"]))
     except Exception as e:
         ipc.error(f"{type(e).__name__}: {e}", traceback=traceback.format_exc())

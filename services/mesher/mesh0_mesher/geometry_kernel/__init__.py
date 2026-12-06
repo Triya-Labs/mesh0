@@ -36,3 +36,25 @@ def gmsh_versions() -> dict[str, Any]:
     info = gmsh.option.getString("General.BuildInfo") if gmsh.isInitialized() else ""
     m = re.search(r"OCC version:\s*([0-9.]+)", info)
     return {"gmsh": gmsh.__version__, "gmsh_occt": m.group(1) if m else None}
+
+
+# gmsh must import a kernel shape exactly as written: no scaling, no import-time ShapeFix, no sewing
+NEUTRAL_IMPORT_OPTIONS = {"Geometry.OCCScaling": 1.0, "Geometry.OCCFixDegenerated": 0, "Geometry.OCCFixSmallEdges": 0,
+                          "Geometry.OCCFixSmallFaces": 0, "Geometry.OCCSewFaces": 0, "Geometry.OCCMakeSolids": 0}
+
+
+def import_brep(path: str) -> list[tuple[int, int]]:
+    """Import a BREP file written by the kernel into the current gmsh model, exactly as written (the options above;
+    the caller's options are restored). Returns gmsh's (dim, tag) list; the model is not synchronized. The hand-off
+    (handoff.to_gmsh) and the prepared-geometry cache both import through here, so the same file gives the same
+    tags in every job. No OCP import."""
+    import gmsh
+
+    saved = {name: gmsh.option.getNumber(name) for name in NEUTRAL_IMPORT_OPTIONS}
+    try:
+        for name, value in NEUTRAL_IMPORT_OPTIONS.items():
+            gmsh.option.setNumber(name, value)
+        return [(int(d), int(t)) for d, t in gmsh.model.occ.importShapes(path, highestDimOnly=False, format="brep")]
+    finally:
+        for name, value in saved.items():
+            gmsh.option.setNumber(name, value)
