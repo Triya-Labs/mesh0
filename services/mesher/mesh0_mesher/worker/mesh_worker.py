@@ -968,6 +968,62 @@ def _inverted_layer_elements(replaced: dict[int, list[int]]) -> dict[int, int]:
     return out
 
 
+SKIP_LIMIT = 0.05  # at most this share of the bodies is left out; above it the volume mesh fails as before
+
+
+class CrossingBodiesError(RuntimeError):
+    """More than SKIP_LIMIT of a large assembly's bodies have a surface mesh that crosses itself: nothing is retried."""
+
+
+def _skip_crossing_bodies(names: dict[int, str], warnings: list[str], log, hmin: float | None = None) -> list[int]:
+    """Large assemblies that are not fragmented: remove the bodies whose own surface mesh crosses itself before the
+    volume mesh, with a warning that names them. Bodies that share a face with another body (share-topology groups)
+    are kept (removing one would open its neighbour; the volume mesh then fails as before). When more than SKIP_LIMIT
+    of the bodies would go, the sizes are wrong for the model, not for a few bodies: CrossingBodiesError names them
+    (krc_actuator: 613 of 1,607 bodies, its 0.35 mm vias under the 0.75 minimum size). Returns the removed volumes."""
+    import gmsh
+
+    t0 = time.time()
+    try:
+        bad = intersect.crossing_bodies()
+    except Exception as e:  # a check that cannot run leaves the mesh as it was
+        log(f"Self-intersection check per body skipped: {e}", "info")
+        return []
+    vols = [v for _, v in gmsh.model.getEntities(3)]
+    log(f"Self-intersection check per body: {len(bad)} of {len(vols):,} bodies cross themselves ({time.time() - t0:.1f} s)")
+    if not bad:
+        return []
+    shared: set[int] = set()
+    for v in bad:
+        for _, f in gmsh.model.getBoundary([(3, v)], combined=False, oriented=False, recursive=False):
+            up, _ = gmsh.model.getAdjacencies(2, abs(int(f)))
+            if len(up) > 1:
+                shared.add(v)
+    skip = sorted(v for v in bad if v not in shared)
+    if not skip:
+        return []
+    label = ", ".join(f"'{names.get(v, f'Body {v}')}' (volume {v})" for v in skip[:10])
+    more = f" and {len(skip) - 10} more" if len(skip) > 10 else ""
+    if len(skip) > max(1, int(SKIP_LIMIT * len(vols))):
+        # too many to leave out quietly: the sizes are wrong for these bodies; stop now with the list instead of a
+        # PLC error from the volume mesher minutes later
+        raise CrossingBodiesError(
+            f"{len(bad):,} of {len(vols):,} bodies have a surface mesh that crosses itself at these sizes (they have "
+            f"features smaller than the minimum size{f' {hmin:.4g}' if hmin else ''}), so no volume mesh can be made: "
+            f"{label}{more}. Lower the minimum size (or a local size on these bodies), or leave them out with "
+            "Bodies to mesh.")
+    gmsh.model.removeEntities([(3, v) for v in skip], recursive=True)
+    warnings.append(f"{len(skip)} bod{'y was' if len(skip) == 1 else 'ies were'} left out of the volume mesh because "
+                    f"{'its' if len(skip) == 1 else 'their'} surface mesh crosses itself at these sizes (features "
+                    f"smaller than the minimum size): {label}{more}. Lower the minimum size or local size on "
+                    f"{'it' if len(skip) == 1 else 'them'}, or leave {'it' if len(skip) == 1 else 'them'} out of the "
+                    "analysis.")
+    for v in skip[:10]:
+        log(f"Left out of the volume mesh: volume {v}, {bad[v]['pairs']} crossing triangle pairs on surfaces "
+            f"{', '.join(map(str, bad[v]['faces'][:6]))}", "warning")
+    return skip
+
+
 def _empty_volumes() -> list[int]:
     """Volumes that carry no 3D elements after a volume mesh (open shell, failed boundary recovery, Frontal giving up)."""
     import gmsh
@@ -1255,6 +1311,11 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
                 # the job stops: try the suggestion on that body so that the error names what fits
                 raise part_cap.verify_suggestion(e, cap_tets, order, gs.element_type, sizes["hmax"], sizes["effective_min"],
                                                  names, gs.growth_rate, ipc.log) from None
+            if notes.get("large_assembly") and not plan:
+                # bodies meshed on their own (not fragmented): one body whose surface mesh crosses itself stops gmsh's
+                # whole volume mesh (krc_actuator: a 0.35 mm via under the 0.75 minimum size); leave it out, named
+                if _skip_crossing_bodies(names, warnings, ipc.log, sizes["effective_min"]):
+                    groups = _physical_groups(settings, body_names, replaced, warnings)
             if order == 2 and plan:
                 gmsh.option.setNumber("Mesh.ElementOrder", 1)
             announce("mesh_3d", mesh_fb)
@@ -1265,7 +1326,7 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
                 gmsh.option.setNumber("Mesh.ElementOrder", 2)
                 gmsh.model.mesh.setOrder(2)
         announce(None)
-    except part_cap.PartCapError:
+    except (part_cap.PartCapError, CrossingBodiesError):
         announce(None)
         raise
     except Exception as e:
@@ -1578,7 +1639,7 @@ def main(job_dir: str) -> None:
             else:
                 ipc.error(f"Volume meshing failed: {e}", traceback=traceback.format_exc(), warnings=warnings)
                 sys.exit(2)
-        except NoVolumeError as e:
+        except (NoVolumeError, CrossingBodiesError) as e:
             ipc.error(str(e), warnings=warnings)
             sys.exit(2)
         except high_order.ZeroVolumeError as e:
