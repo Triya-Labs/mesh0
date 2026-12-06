@@ -107,10 +107,16 @@ function retries(d: JobDiagnostics): Retry[] {
   const fitSizes = d.fit_sizes
   const fit: Retry = {
     key: 'fit_cap', label: 'Mesh with sizes that fit',
-    detail: fitSizes ? `Global sizes: max ${Number(fitSizes.max_size.toPrecision(3))}, min ${Number(fitSizes.min_size.toPrecision(3))}` : 'No size suggestion',
+    detail: fitSizes
+      ? `Global sizes: max ${Number(fitSizes.max_size.toPrecision(3))}, min ${Number(fitSizes.min_size.toPrecision(3))}`
+        + (fitSizes.extend_size_from_boundary === false ? '; Extend sizes from boundary off' : '')
+      : 'No size suggestion',
     disabled: !fitSizes,
     run: async () => {
-      s.updateGlobal({ size_mode: 'manual', max_size: Number(fitSizes!.max_size.toPrecision(3)), min_size: Number(fitSizes!.min_size.toPrecision(3)) })
+      s.updateGlobal({
+        size_mode: 'manual', max_size: Number(fitSizes!.max_size.toPrecision(3)), min_size: Number(fitSizes!.min_size.toPrecision(3)),
+        ...(fitSizes!.extend_size_from_boundary === false ? { extend_size_from_boundary: false } : {}),
+      })
       await useWorkspace.getState().generateMesh()
     },
   }
