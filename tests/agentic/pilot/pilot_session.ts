@@ -22,6 +22,10 @@ import type { Page } from 'playwright'
 import { fileFromPath, type DriverJob, type GeometryTopology, type MeshSettings, type MeshSummary } from '../harness/index.ts'
 import { IDLE, cadDisplay, camera, decodePng, openQualityTab, openUi, setView, store, tid, waitCameraStill, waitCanvas, waitStore, type UiSession } from '../suites/ui/ui_lib.ts'
 
+// the pilot reports what a beta user gets: its service keeps the product's own per-part cap, not the audit's ceiling
+// (harness/servers.ts auditPartCap; an explicit MESH0_MAX_TETS_PER_PART still wins)
+process.env.MESH0_QA_PRODUCT_CAP ??= '1'
+
 const { values: args } = parseArgs({
   options: {
     file: { type: 'string' }, id: { type: 'string' }, out: { type: 'string' },

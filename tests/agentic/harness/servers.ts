@@ -107,6 +107,18 @@ async function launch(o: SpawnOpts): Promise<Target> {
 
 // ---- targets ------------------------------------------------------------------------------------------
 
+/** Per-part cap of the services the audit starts: the cap's hard ceiling (worker/part_cap.py TETS_PER_PART_CEILING),
+ * not the beta default of 500,000 (Shubham, 2026-12-06). The corpus oracles mesh single bodies with up to ~835 k
+ * tetrahedra (F03 at fineness 0.5, B02 with proximity on); at the beta default those rows stop at the cap and test
+ * nothing. No audit row may need more than the ceiling: the product can never run it.
+ * An explicit MESH0_MAX_TETS_PER_PART wins. MESH0_QA_PRODUCT_CAP=1 leaves the service at its own default: the pilot
+ * (tests/agentic/pilot) sets it, because it reports what a beta user gets. */
+export const AUDIT_TETS_PER_PART = 1_000_000
+export function auditPartCap(): string | null {
+  if (process.env.MESH0_MAX_TETS_PER_PART) return process.env.MESH0_MAX_TETS_PER_PART
+  return process.env.MESH0_QA_PRODUCT_CAP === '1' ? null : String(AUDIT_TETS_PER_PART)
+}
+
 /** The FastAPI service on a free port with an empty data directory (removed on stop unless keepData). */
 export async function startApi(opts: { dataDir?: string; keepData?: boolean; env?: Record<string, string> } = {}): Promise<ApiTarget> {
   const port = await freePort()
@@ -116,7 +128,7 @@ export async function startApi(opts: { dataDir?: string; keepData?: boolean; env
     cmd: process.env.MESH0_QA_PYTHON ?? 'python3',
     args: ['-m', 'uvicorn', 'mesh0_mesher.main:app', '--host', '127.0.0.1', '--port', String(port), '--workers', '1', '--log-level', 'warning'],
     // MESH0_WEB_DIST at a missing path: the API never serves a stale apps/web/dist
-    env: { MESH0_DATA_DIR: dataDir, MESH0_WEB_DIST: join(dataDir, 'no-web-dist'), ...opts.env },
+    env: { MESH0_DATA_DIR: dataDir, MESH0_WEB_DIST: join(dataDir, 'no-web-dist'), ...(auditPartCap() ? { MESH0_MAX_TETS_PER_PART: auditPartCap()! } : {}), ...opts.env },
     readyUrl: `http://127.0.0.1:${port}/api/health`,
     cleanup: () => { if (!opts.keepData && !opts.dataDir) rmSync(dataDir, { recursive: true, force: true }) },
   })

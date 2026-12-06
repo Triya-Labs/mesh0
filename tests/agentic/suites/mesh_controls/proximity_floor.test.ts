@@ -2,8 +2,10 @@
  * (B03, B04).
  *
  * Proximity oracle: cells across each thin gap = gap / median edge of the elements on its two walls; with
- * capture_proximity on it must reach 0.75 × proximity_cells_across (3), off it must be lower than on. B01 also runs
- * proximity on with the size floor off, because the default floor caps the refinement. The manifest's
+ * capture_proximity on it must reach 0.75 × proximity_cells_across, off it must be lower than on. B01 also runs
+ * proximity on with the size floor off, because the default floor caps the refinement. proximity_cells_across is 3
+ * (the default) on B02 and A04 and 2 on B01: the 1 mm plate at 3 cells across is one body of 1.19 M tetrahedra, above
+ * the per-part cap's 1,000,000 ceiling, so no service can mesh it. The pass rule (0.75 × the requested cells) is the same. The manifest's
  * proximity_rays go through mesh_metrics and are reported (cells crossed), not graded: see proximityRows.
  * Size-floor oracle: the mesh near a curved small feature (B03 r 0.2 fillet, B04 Ø0.3 pin hole) is limited by the floor
  * (= small_feature_fraction × diagonal, manifest `size_floor.floor`) when on: median edge there ≥ 0.6 × floor; off, the
@@ -24,8 +26,7 @@ type Gap = { name: string; faces: [string, string]; gap: number }
  * instead of the corpus budget. */
 const PROXIMITY_BUDGET_S: Record<string, { server: number; browser: number }> = { B01: { server: 120, browser: 300 }, B02: { server: 120, browser: 300 } }
 
-async function proximityRows(d: Driver, g: Geo, gaps: Gap[], rays: Ray[], variants: { v: string; on: boolean; floor?: boolean }[] = [{ v: 'on', on: true }, { v: 'off', on: false }]) {
-  const cells = 3
+async function proximityRows(d: Driver, g: Geo, gaps: Gap[], rays: Ray[], variants: { v: string; on: boolean; floor?: boolean }[] = [{ v: 'on', on: true }, { v: 'off', on: false }], cells = 3) {
   const own = PROXIMITY_BUDGET_S[g.e.id]
   const est: Record<string, Record<string, number | null>> = {}
   for (const { v, on, floor } of variants) {
@@ -68,7 +69,7 @@ const WITH_FLOOR_OFF = [{ v: 'on', on: true }, { v: 'off', on: false }, { v: 'on
 test('proximity/B01', { timeout: 40 * 60_000 }, async () => {
   await eachMode(async (d) => {
     const g = await geometry(d, 'B01')
-    await proximityRows(d, g, [{ name: 'thickness', faces: ['top', 'bottom'], gap: 1.0 }, { name: 'slot', faces: ['slot_left', 'slot_right'], gap: 0.6 }], rays(g).filter((r) => r.name === 'thickness'), WITH_FLOOR_OFF)
+    await proximityRows(d, g, [{ name: 'thickness', faces: ['top', 'bottom'], gap: 1.0 }, { name: 'slot', faces: ['slot_left', 'slot_right'], gap: 0.6 }], rays(g).filter((r) => r.name === 'thickness'), WITH_FLOOR_OFF, 2)
   })
 })
 test('proximity/B02', { timeout: 40 * 60_000 }, async () => {
