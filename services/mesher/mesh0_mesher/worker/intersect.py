@@ -87,9 +87,10 @@ def _crossing(A: np.ndarray, B: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return hit, point
 
 
-def intersecting_pairs(tris: np.ndarray, nodes: np.ndarray, max_pairs: int = MAX_PAIRS) -> list[tuple[int, int, list[float]]]:
+def intersecting_pairs(tris: np.ndarray, nodes: np.ndarray, max_pairs: int = MAX_PAIRS,
+                       group: np.ndarray | None = None) -> list[tuple[int, int, list[float]]]:
     """Pairs (i, j, point) of crossing triangles, i < j, in ascending (i, j) order within each grid batch; at most
-    max_pairs."""
+    max_pairs. group: a label per triangle (its body); only pairs of the same label are tested."""
     n = len(tris)
     if n < 2:
         return []
@@ -146,6 +147,9 @@ def intersecting_pairs(tris: np.ndarray, nodes: np.ndarray, max_pairs: int = MAX
         a, b = code // n, code % n
         ov = ((lo[a] <= hi[b] + tol) & (lo[b] <= hi[a] + tol)).all(axis=1)
         a, b = a[ov], b[ov]
+        if group is not None:
+            same = group[a] == group[b]
+            a, b = a[same], b[same]
         shared = (nodes[a][:, :, None] == nodes[b][:, None, :]).any(axis=(1, 2))
         a, b = a[~shared], b[~shared]
         for s in range(0, len(a), 100_000):
@@ -180,6 +184,33 @@ def find_self_intersections(max_pairs: int = MAX_PAIRS) -> list[dict[str, Any]]:
         g = out.setdefault((fa, fb), {"faces": [fa, fb], "pairs": 0, "point": p})
         g["pairs"] += 1
     return list(out.values())
+
+
+def crossing_bodies(max_pairs: int = 100_000) -> dict[int, dict[str, Any]]:
+    """Bodies whose own surface mesh crosses itself (pairs of triangles of the same volume): {volume: {pairs, faces,
+    point}}. Crossings between two bodies (overlapping bodies of an assembly that is not fragmented) are not counted:
+    each body is meshed on its own. Faces bounding several volumes are labelled by their first volume."""
+    import gmsh
+
+    tris, face, nodes = surface_triangles()
+    if not len(tris):
+        return {}
+    owner: dict[int, int] = {}
+    for _, v in gmsh.model.getEntities(3):
+        for _, f in gmsh.model.getBoundary([(3, v)], combined=False, oriented=False, recursive=False):
+            owner.setdefault(abs(int(f)), int(v))
+    body = np.array([owner.get(int(f), -1) for f in face], dtype=np.int64)
+    keep = body >= 0
+    idx = np.flatnonzero(keep)
+    out: dict[int, dict[str, Any]] = {}
+    for i, j, p in intersecting_pairs(tris[keep], nodes[keep], max_pairs, body[keep]):
+        b = int(body[idx[i]])
+        g = out.setdefault(b, {"pairs": 0, "faces": set(), "point": p})
+        g["pairs"] += 1
+        g["faces"].update((int(face[idx[i]]), int(face[idx[j]])))
+    for g in out.values():
+        g["faces"] = sorted(g["faces"])
+    return out
 
 
 def log_lines(groups: list[dict[str, Any]], max_pairs: int = MAX_PAIRS) -> list[str]:
