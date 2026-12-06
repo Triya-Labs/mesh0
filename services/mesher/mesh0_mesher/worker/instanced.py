@@ -66,8 +66,8 @@ def step_counts(path: str) -> tuple[int, int]:
 
 def not_eligible(healing: HealingSettings, operations: list[dict[str, Any]] | None) -> str | None:
     """Why this import cannot be instanced, or None. Instancing needs bodies that stay as the file has them: any step
-    that changes individual bodies in gmsh (small-feature healing, a conformal fragment, share-topology groups,
-    split operations) gives each copy its own shape."""
+    that changes individual bodies (small-feature healing, a conformal fragment, share-topology groups,
+    split or virtual-topology operations) gives each copy its own shape."""
     from .groups import active_groups
 
     if healing.enabled and healing.large_assembly_small_feature_fixes:
@@ -77,7 +77,7 @@ def not_eligible(healing: HealingSettings, operations: list[dict[str, Any]] | No
     if active_groups(healing):
         return "share-topology groups fragment their bodies"
     if operations:
-        return "geometry operations (split) change individual bodies"
+        return "geometry operations (split, virtual topology) change individual bodies"
     return None
 
 

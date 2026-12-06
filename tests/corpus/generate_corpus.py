@@ -1375,6 +1375,62 @@ def F05(w: Writer) -> dict:
                  features=["import.step", "import.iges", "import.errors", "perf.budget"])
 
 
+# ================================================================================================
+# tier G: geometry-kernel parts (Wave A)
+# ================================================================================================
+def G03(w: Writer) -> dict:
+    """Block with the three micro-features virtual topology 2.0 suppresses (PR-A5), each 15 mm long: a 2 micron step
+    between two parallel top planes (the impeller pilot's failing strips), a 2 micron chamfer strip between two
+    perpendicular planes, and a 4 micron sliver between two tangent faces of the same cylinder. One profile in the
+    xz plane, extruded along y, so the end faces carry the 2 and 4 micron edges."""
+    L, h, cw, sl = 15.0, 0.002, 0.002, 0.004
+    c = cw / math.sqrt(2)          # chamfer legs
+    zt = 10.0 + h                  # top of the left part
+    R = zt / 2                     # nose radius, centre (5, R)
+    occ = model("G03")
+    pts = [(5, 0), (40, 0), (40, 10 - c), (40 - c, 10), (15, 10), (15, zt), (5, zt)]
+    P = [occ.addPoint(x, 0, z) for x, z in pts]
+    lines = [occ.addLine(P[i], P[i + 1]) for i in range(len(P) - 1)]
+    cen = occ.addPoint(5, 0, R)
+    d = sl / R / 2                 # half angle of the sliver arc
+    Q = [P[-1]] + [occ.addPoint(5 + R * math.cos(t), 0, R + R * math.sin(t)) for t in (PI - d, PI + d)] + [P[0]]
+    arcs = [occ.addCircleArc(Q[i], cen, Q[i + 1]) for i in range(3)]
+    face = occ.addPlaneSurface([occ.addCurveLoop(lines + arcs)])
+    occ.extrude([(2, face)], 0, L, 0)
+    occ.remove([(0, cen)])
+    sync()
+    files = {"step": w.step("G/G03_block_strip_faces.step")}
+    done()
+    sec = (mp.rect(5, 0, 35, 10) + mp.rect(5, 10, 10, h) + mp.quarter_disc(5, R, R, -1, 1) + mp.quarter_disc(5, R, R, -1, -1)
+           - mp.right_triangle(40, 10, c, c, -1, -1))
+    m = mp.prism(sec, "y", 0, L)
+    a_sec = 350 + 10 * h + PI * R * R / 2 - c * c / 2
+    perim = 35 + (10 - c) + cw + (25 - c) + h + 10 + PI * R
+    area = perim * L + 2 * a_sec
+    diag = math.sqrt((35 + R) ** 2 + L ** 2 + zt ** 2)
+    sf = _rule_small_features(diag, [
+        ("chamfer_edge_y0", cw, F(1, [40 - c / 2, 0, 10 - c / 2])), ("chamfer_edge_y15", cw, F(1, [40 - c / 2, L, 10 - c / 2])),
+        ("step_edge_y0", h, F(1, [15, 0, 10 + h / 2])), ("step_edge_y15", h, F(1, [15, L, 10 + h / 2])),
+        ("sliver_arc_y0", sl, F(1, [5 - R, 0, R])), ("sliver_arc_y15", sl, F(1, [5 - R, L, R])),
+    ], [
+        ("chamfer_strip", cw * L, 2 * (L + cw), F(2, [40 - c / 2, L / 2, 10 - c / 2])),
+        ("step_strip", h * L, 2 * (L + h), F(2, [15, L / 2, 10 + h / 2], [1, 0, 0])),
+        ("tangent_sliver", sl * L, 2 * (L + sl), F(2, [5 - R, L / 2, R], [-1, 0, 0])),
+    ])
+    loc = {"body": F(3, [20, L / 2, 5]), "top_right": F(2, [30, L / 2, 10], [0, 0, 1]), "top_left": F(2, [10, L / 2, zt], [0, 0, 1]),
+           "end_right": F(2, [40, L / 2, 5], [1, 0, 0]), "bottom": F(2, [20, L / 2, 0], [0, 0, -1]),
+           "nose_upper": F(2, [5 - R * math.sqrt(0.5), L / 2, R + R * math.sqrt(0.5)]),
+           "nose_lower": F(2, [5 - R * math.sqrt(0.5), L / 2, R - R * math.sqrt(0.5)])}
+    return entry("G03", "block_strip_faces", files, bodies=[B(m, loc["body"], area, "block")], area=area,
+                 topology=topo(1, 11, 27, 18), bbox=[5 - R, 0, 0, 40, L, zt], locators=loc, small_features=sf,
+                 mesh_expect={"should_mesh": False,
+                              "why": "by design the default mesh has near-degenerate elements at the three strip faces (verdict FAIL); "
+                                     "with the merge_faces operation at the automatic limit it must mesh with none. Graded by "
+                                     "services/mesher/tests/test_wa5_virtual_topology.py, not by the generic mesh sweeps.",
+                              "virtual_topology": {"limit_fraction": 1e-4, "strip_faces": 3, "widths": [h, cw, sl],
+                                                   "after": topo(1, 8, 18, 12)}},
+                 features=["import.step", "small_features", "virtual_topology"])
+
 
 # ================================================================================================
 # Tier G: assemblies with repeated parts (Wave A)
@@ -1590,8 +1646,9 @@ def G01(w: Writer) -> dict:
 GEOMETRIES: dict[str, Callable[[Writer], dict]] = {f.__name__: f for f in (
     A01, A02, A03, A04, A05, A06, B01, B02, B03, B04, B05, C01, C02, C03, C04, C05,
     D01, D02, D03, D04, D05, E01, E02, E03, E04, F01, F02, F03, F04, F05,
-    D06,   # after the first 30: OCC numbers the STEP products of a session, so inserting it earlier would change later files
-    G01)}  # new parts are appended last for the same reason (G01's assembly file is written by the OCP kernel)
+    D06,   # after F05: OCC numbers the STEP products of a session, so inserting it earlier would change later files
+    G03,   # tier G (Wave A) is appended in order of arrival for the same reason
+    G01)}  # G01's assembly file is written by the OCP kernel
 
 
 # ================================================================================================
@@ -2040,7 +2097,7 @@ def main() -> int:
         return 0
     out = args.out.resolve()
     if out == HERE and not only:
-        for tier in "ABCDEF":
+        for tier in "ABCDEFG":
             shutil.rmtree(out / tier, ignore_errors=True)
     m = generate(out, only, verify=not args.no_verify)
     if not only:

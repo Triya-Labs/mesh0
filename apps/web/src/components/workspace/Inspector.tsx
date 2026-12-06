@@ -15,6 +15,8 @@ import { Badge, Collapsible, Field, NumberField, Row, Segmented, Select, Slider,
 import { EntityList } from './EntityList'
 import { selectionTotals } from '../../lib/scopedControls'
 import { InterfacesSection, MeasurePanel } from './Interfaces'
+import { VirtualTopologyPanel, VirtualTopologySuggestion } from './VirtualTopology'
+import { geometryOperations, isVirtualTopologyOp } from '../../lib/virtualTopology'
 import { GATE_METRIC, VERDICT_LABEL, VERDICT_TONE } from '../../lib/gates'
 
 /** Settings saved without curvature_auto keep an angle other than the old 36° default (models._curvature_auto_default). */
@@ -81,7 +83,8 @@ export function Inspector() {
     case 'mesh':
       return <MeshPanel id={inspector.id} />
     case 'operation': {
-      const op = (settings.operations ?? []).find((x) => x.id === inspector.id)
+      const op = geometryOperations(settings).find((x) => x.id === inspector.id)
+      if (op && isVirtualTopologyOp(op)) return <VirtualTopologyPanel op={op} />
       return op ? <OperationPanel op={op} /> : <GeometryPanel />
     }
   }
@@ -152,6 +155,7 @@ function GeometryPanel() {
       ) : (
         <div className="mt-3 flex items-center gap-2 p-2.5 rounded-md bg-success-soft border border-success/30 text-[12px]"><Sparkles size={14} className="text-success" /> Clean topology: no small features below {(topology.healing_applied.small_feature_fraction * 100).toFixed(1)}% of the diagonal.</div>
       )}
+      <VirtualTopologySuggestion />
       {topology.warnings.map((w, i) => <div key={i} className="mt-2 text-[11.5px] text-warning">{w}</div>)}
       {project.geometry?.mapping && <MappingSummary />}
       <InterfacesSection topology={topology} />

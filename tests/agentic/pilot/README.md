@@ -10,7 +10,7 @@ nothing a pilot run produces is committed.
 | `run_pilot.py` | runs every `.step` / `.stp` of a folder, then `inp_validate` and a quick `ccx` check, then the report |
 | `pilot_session.ts` | one model in the real UI (FastAPI + Vite dev in server mode + Chromium): import, mesh, deck, screenshots, stress modes |
 | `report.py` | `PILOT_REPORT.md` from `pilot_results.json` (summary, gallery, friction log, Milestone 4 priority) |
-| `bench_wave_a.py` | Wave A benchmark B-KRC: N cold geometry jobs on one large assembly (time to geometry ready, stage table, memory of the worker and its children), every body checked against its solid of the file, the gates of `docs/qa-audit/WAVE_A_PLAN.md` §6, plus the mesh job's load time and optionally a default mesh. Writes `BENCH_WAVE_A.md` |
+| `bench_wave_a.py` | Wave A benchmarks, one sub-command each. `krc` (`bench_krc.py`, B-KRC): N cold geometry jobs on one large assembly (time to geometry ready, stage table, memory of the worker and its children), every body checked against its solid of the file, the gates of `docs/qa-audit/WAVE_A_PLAN.md` §6, plus the mesh job's load time and optionally a default mesh; writes `BENCH_KRC.md`. `imp` (`bench_imp.py`, B-IMP): the virtual-topology rows on the impeller |
 | `test_pilot.py` | offline unit tests (`python3 -m pytest -q tests/agentic/pilot/test_pilot.py`) |
 
 The smoke test `tests/agentic/suites/ui/pilot_smoke.test.ts` (`pilot/smoke server/ C04 B04`) runs the whole chain on

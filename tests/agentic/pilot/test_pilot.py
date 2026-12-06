@@ -139,9 +139,9 @@ def test_report_sections_gallery_and_friction():
     assert top[0] == "contact / inflation (PR-11 L)" and top[1] >= 4
 
 
-# ---- bench_wave_a.py (Wave A benchmark B-KRC): the gate table, offline ----------------------------------
+# ---- bench_krc.py (Wave A benchmark B-KRC): the gate table, offline ----------------------------------
 
-import bench_wave_a as B  # noqa: E402
+import bench_krc as B  # noqa: E402
 
 
 def _bench_run(ready: float, ok: bool = True, pss: float = 900.0) -> dict:
