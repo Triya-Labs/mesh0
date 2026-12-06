@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Prepare a machine for the mesh0 QA audit: system libraries for native gmsh, CalculiX, the mesher's Python
-# requirements and the web app's node modules. Idempotent. Never runs `playwright install`: the cloud container ships
+# Prepare a machine for the mesh0 QA audit: system libraries for native gmsh (the OCP geometry kernel needs no others),
+# CalculiX, the mesher's Python requirements and the web app's node modules. Idempotent. Never runs `playwright install`: the cloud container ships
 # Chromium; elsewhere set MESH0_QA_CHROMIUM to a Chromium/Chrome binary or install browsers yourself.
 #   tests/agentic/setup_env.sh            # everything
 #   SKIP_APT=1 tests/agentic/setup_env.sh # no root / not Debian
@@ -30,6 +30,7 @@ fi
 
 echo "--- environment"
 python3 -c "import gmsh; print('gmsh (python)', gmsh.__version__)"
+python3 -c "import OCP; print('OCP geometry kernel (cadquery-ocp-novtk)', OCP.__version__)"
 command -v ccx >/dev/null && echo "ccx $(ccx -v 2>&1 | grep -oiE 'version [0-9.]+' | head -1)" || echo "ccx: missing (solver checks will be skipped)"
 node --version | sed 's/^/node /'
 node -e "const p=require('./apps/web/node_modules/playwright');console.log('chromium', p.chromium.executablePath())"

@@ -12,3 +12,6 @@ pytest>=8
 # fastapi 0.165 calls opentelemetry's get_logger(name, version, provider, schema_url=...); opentelemetry-api 1.46.0
 # (released 2026-12-04) changed that signature and every request raises TypeError. Drop the pin once fastapi follows.
 opentelemetry-api>=1.44,<1.46
+# Geometry kernel (Wave A): OpenCASCADE 8.0.1 bindings without VTK. Pinned exactly: OCP renames parts of its API
+# between releases, and every OCP import goes through mesh0_mesher/geometry_kernel/_ocp.py.
+cadquery-ocp-novtk==8.0.1.1.0

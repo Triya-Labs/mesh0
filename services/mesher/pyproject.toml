@@ -1,7 +1,7 @@
 [project]
 name = "mesh0-mesher"
 version = "0.1.0"
-description = "mesh0 meshing service: geometry processing and FE meshing on gmsh/OpenCASCADE"
+description = "mesh0 meshing service: geometry kernel on OpenCASCADE (OCP), FE meshing on gmsh"
 requires-python = ">=3.11"
 dependencies = [
   "fastapi>=0.115",
@@ -11,6 +11,7 @@ dependencies = [
   "python-multipart>=0.0.9",
   "pydantic>=2.7",
   "pydantic-settings>=2.3",
+  "cadquery-ocp-novtk==8.0.1.1.0",
 ]
 
 [project.optional-dependencies]

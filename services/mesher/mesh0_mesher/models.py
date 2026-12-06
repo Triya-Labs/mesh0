@@ -84,6 +84,11 @@ class HealingSettings(BaseModel):
     large_assembly_small_feature_fixes: bool = False
     large_assembly_conformal: bool = False
     large_assembly_full_interfaces: bool = False
+    # Geometry kernel that reads the CAD file (Wave A). "gmsh": gmsh's own OpenCASCADE importer, as always. "ocp": the
+    # OCP kernel (geometry_kernel/, OpenCASCADE 8) reads the file and hands the shape to gmsh as BREP with a verified
+    # tag map; CAD files only. "auto": gmsh for now; later Wave A work routes large assemblies and recipe steps that
+    # need the kernel to "ocp". The path taken is in the topology report (GeometryTopology.kernel).
+    kernel: Literal["auto", "gmsh", "ocp"] = "auto"
 
 
 class SmallFeature(BaseModel):
@@ -203,6 +208,9 @@ class GeometryTopology(BaseModel):
     suggested: dict[str, Any]  # suggested default sizing (max/min size) etc.
     warnings: list[str] = []
     operations: list[dict[str, Any]] = []  # status of each replayed geometry operation
+    # which engine read the file: {"requested", "path": "gmsh" | "ocp", "api", "gmsh", "gmsh_occt"} and, on the OCP
+    # path, {"ocp", "occt", "handoff": counts + verified kinds + largest error, "check": geometry_kernel.check report}
+    kernel: dict[str, Any] | None = None
 
 
 # --------------------------------------------------------------------------------------

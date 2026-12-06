@@ -149,9 +149,40 @@ def large_assembly_warning(bodies: int, faces: int, healing: HealingSettings) ->
     return head + ". " + "; ".join(what) + ". Each can be turned back on in Healing & units."
 
 
+# Files the OCP kernel path takes in Wave A. IGES stays with gmsh's importer: an IGES of trimmed surfaces that has been
+# through a BREP file (written by the kernel or by gmsh itself) makes gmsh's small-edge fix throw (corpus D01 .iges),
+# and sewing surfaces into solids is still gmsh's job. The kernel can read IGES (shapes.read_iges); routing it here
+# waits until that healing runs in the kernel.
+KERNEL_FORMATS = {".step", ".stp", ".brep", ".brp"}
+
+
+def kernel_path(healing: HealingSettings, ext: str) -> str:
+    """Which engine reads the file: "ocp" (geometry_kernel) or "gmsh" (gmsh's own importer).
+
+    Opt-in in Wave A: only healing.kernel "ocp" on a STEP or BREP file takes the kernel path. "auto" and "gmsh" keep
+    the gmsh path, unchanged. Asking for "ocp" on a server without the kernel is an error, never a quiet switch to
+    gmsh; asking for it on a file the kernel path does not take is answered in notes["kernel"]["reason"]."""
+    if getattr(healing, "kernel", "auto") != "ocp" or ext not in KERNEL_FORMATS:
+        return "gmsh"
+    from .. import geometry_kernel as gk
+
+    if not gk.ocp_available():
+        raise ValueError(f"The OCP geometry kernel was requested (healing.kernel = \"ocp\") but {gk.OCP_DISTRIBUTION} "
+                         f"{gk.OCP_VERSION} is not installed on this server.")
+    return "ocp"
+
+
+def _kernel_read(path: str, ext: str, scale: float) -> Any:
+    """The file as a kernel shape in model units (scaled in the kernel: a similarity transform, as
+    Geometry.OCCScaling is on the gmsh path)."""
+    from ..geometry_kernel import shapes
+
+    return shapes.scaled(shapes.read_cad(path, ext), scale)
+
+
 def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_interfaces: bool = False,
                   operations: list[dict[str, Any]] | None = None,
-                  stages: Stages | None = None) -> dict[str, Any]:
+                  stages: Stages | None = None, check_geometry: bool = False) -> dict[str, Any]:
     """Import CAD or mesh geometry into the current gmsh model. Returns import notes;
     notes["operations"] holds one status per replayed geometry operation (see operations.py).
 
@@ -159,7 +190,10 @@ def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_inter
     (notes["interference"]). The checks leave the model and its entity tags exactly as without them.
 
     stages: records the wall time of each stage (notes["stage_seconds"] is its dict either way).
-    notes["large_assembly"]: whether large-assembly mode was on (see large_assembly_mode)."""
+    notes["large_assembly"]: whether large-assembly mode was on (see large_assembly_mode).
+    notes["kernel"]: which engine read the file and its versions (see kernel_path); on the OCP path also the verified
+    hand-off and, with check_geometry, the kernel's validity report of the bodies as imported (its findings are added
+    to the warnings). check_geometry does nothing on the gmsh path."""
     st = stages or Stages(log)
     ext = detect_format(path)
     notes: dict[str, Any] = {"format": ext, "warnings": [], "source_kind": "cad" if ext in CAD_FORMATS else "mesh", "operations": [],
@@ -171,6 +205,20 @@ def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_inter
     scale, source_unit = resolve_scale(ext, declared, healing)
     notes.update(declared_units=declared, source_unit=source_unit, units=healing.target_unit, scale=scale)
     notes["warnings"].extend(unit_warnings(ext, declared, healing))
+
+    from ..geometry_kernel import KERNEL_API, gmsh_versions
+
+    use_kernel = kernel_path(healing, ext) == "ocp"
+    notes["kernel"] = {"requested": getattr(healing, "kernel", "auto"), "path": "ocp" if use_kernel else "gmsh",
+                       "api": KERNEL_API, **gmsh_versions()}
+    if notes["kernel"]["requested"] == "ocp" and not use_kernel:
+        notes["kernel"]["reason"] = ("IGES files are read by gmsh's importer; the OCP kernel path takes STEP and BREP files."
+                                     if ext in CAD_FORMATS else
+                                     "The OCP kernel reads CAD files; this mesh file was read by gmsh.")
+        if ext in CAD_FORMATS:
+            notes["warnings"].append("The OCP kernel was requested, but " + notes["kernel"]["reason"][0].upper()
+                                     + notes["kernel"]["reason"][1:])
+    kernel: dict[str, Any] | None = None
 
     if ext in CAD_FORMATS:
         # Scale at import (a similarity transform, so planes, cylinders, ... stay analytic; occ.dilate would
@@ -188,8 +236,28 @@ def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_inter
                                          f"were read as {healing.source_unit}, the source unit you set.")
         else:
             fixed = None
-        with st("import", "Reading the CAD file (importShapes)"):
-            _import_cad(path, ext, fixed, sync=False)
+        if use_kernel:
+            # OCP kernel path: the kernel reads and scales the file; gmsh receives the shape as BREP, entity for entity
+            from ..geometry_kernel import _ocp, check as kernel_check
+
+            with st("kernel", "Reading the CAD file (OCP kernel)"):
+                kernel = {"shape": _kernel_read(path, ext, scale), "handoff": None}
+            notes["kernel"].update(ocp=_ocp.ocp_version(), occt=_ocp.occt_version())
+            if ext in (".step", ".stp"):
+                notes["warnings"].append("Read by the OCP kernel: part names, colours and NS_ named selections of the "
+                                         "STEP file are not read on this path yet, so bodies are numbered.")
+        with st("import", "Handing the shape to gmsh (BREP)" if use_kernel else "Reading the CAD file (importShapes)"):
+            _import_cad(path, ext, fixed, sync=False, kernel=kernel)
+        if kernel is not None:
+            h = kernel["handoff"]
+            notes["kernel"]["handoff"] = {k: h[k] for k in ("counts", "verified", "max_error", "brep_bytes", "seconds")}
+            log(f"OCP kernel {notes['kernel']['ocp']} read {h['counts']['bodies']} bodies, {h['counts']['faces']} faces; "
+                f"gmsh tags verified against kernel indices ({', '.join(h['verified'])})")
+            if check_geometry:
+                with st("kernel_check", "Checking the bodies (BRepCheck, self-intersection)"):
+                    report = kernel_check.check_shape(kernel["shape"])
+                notes["kernel"]["check"] = report
+                notes["warnings"].extend(kernel_check.check_warnings(report))
         # counts from the OpenCASCADE model: the gmsh model is not synchronized yet
         nvol = len(gmsh.model.occ.getEntities(3))
         nfaces = len(gmsh.model.occ.getEntities(2))
@@ -219,7 +287,7 @@ def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_inter
             if surface_only and healing.sew_faces and healing.make_solids and not gmsh.model.getEntities(3):
                 def restore_lite() -> None:
                     gmsh.clear()
-                    _import_cad(path, ext, fixed)
+                    _import_cad(path, ext, fixed, kernel=kernel)
                     _heal(lite, base, surface_only)
 
                 with st("sew", "Sewing surfaces"):
@@ -254,7 +322,7 @@ def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_inter
                 # face any more (F-4). Import again and leave those bodies unhealed.
                 with st("heal_keep", "Re-importing to keep the pole edges"):
                     gmsh.clear()
-                    _import_cad(path, ext, fixed)
+                    _import_cad(path, ext, fixed, kernel=kernel)
                     _heal(healing, base, surface_only, keep=keep)
                 what = ("body" if top == 3 else "face") if len(keep) == 1 else ("bodies" if top == 3 else "faces")
                 shown = ", ".join(str(t) for t in keep)
@@ -266,7 +334,7 @@ def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_inter
             if surface_only and healing.sew_faces and healing.make_solids and not gmsh.model.getEntities(3):
                 def restore() -> None:
                     gmsh.clear()
-                    _import_cad(path, ext, fixed)
+                    _import_cad(path, ext, fixed, kernel=kernel)
                     _heal(healing, base, surface_only, keep=keep)
 
                 with st("sew", "Sewing surfaces"):
@@ -432,9 +500,19 @@ def sew_ladder(base: float, diag: float) -> list[float]:
     return out
 
 
-def _import_cad(path: str, ext: str, fixed: bytes | None, sync: bool = True) -> None:
+def _import_cad(path: str, ext: str, fixed: bytes | None, sync: bool = True, kernel: dict[str, Any] | None = None) -> None:
     """importShapes, from a rewritten copy when the IGES units had to be fixed (see iges_units). Raises when nothing
-    was transferred. sync=False leaves the gmsh model unsynchronized (the caller synchronizes)."""
+    was transferred. sync=False leaves the gmsh model unsynchronized (the caller synchronizes).
+
+    kernel: {"shape": kernel shape, "handoff": ...} on the OCP kernel path. The shape is handed to gmsh as BREP
+    instead of reading the file again, and the verified tag map is stored in kernel["handoff"]."""
+    if kernel is not None:
+        from ..geometry_kernel import handoff
+
+        kernel["handoff"] = handoff.to_gmsh(kernel["shape"])
+        if sync:
+            gmsh.model.occ.synchronize()
+        return
     import_path = path
     if fixed is not None:
         fd, import_path = tempfile.mkstemp(suffix=ext)

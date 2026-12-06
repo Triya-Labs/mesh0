@@ -273,6 +273,7 @@ def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: d
         "suggested": suggested,
         "warnings": list(notes.get("warnings", [])) + warnings_extra,
         "operations": list(notes.get("operations", [])),
+        "kernel": notes.get("kernel"),
     }
 
 
@@ -626,7 +627,7 @@ def main(job_dir: str) -> None:
         gmsh.model.add("geometry")
         ipc.progress(5, "import", f"Importing {inp['filename']}")
         # each import stage reports progress (5-35 %, in pipeline order) and its elapsed seconds (F: pilot P1)
-        import_steps = ["units", "import", "synchronize", "pole_scan", "heal", "heal_keep", "sew", "interfaces",
+        import_steps = ["units", "kernel", "import", "kernel_check", "synchronize", "pole_scan", "heal", "heal_keep", "sew", "interfaces",
                         "duplicates", "operations", "groups", "fragment", "cleanup"]
 
         def on_start(name: str, label: str) -> None:
@@ -635,7 +636,7 @@ def main(job_dir: str) -> None:
 
         stages = Stages(ipc.log, on_start)
         notes = load_geometry(inp["source_path"], healing, detect_interfaces=True, operations=inp.get("operations") or [],
-                              stages=stages)
+                              stages=stages, check_geometry=True)
         for w in notes.get("warnings", []):
             ipc.log(w, "warning")
         stages.on_start = lambda name, label: None

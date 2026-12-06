@@ -276,7 +276,9 @@ def geometry_hash(source: bytes, healing: dict[str, Any], operations: list[dict[
     imported geometry."""
     h = hashlib.sha256(source)
     h.update(b"\0")
-    h.update(";".join(f"{k}={_num(healing[k])}" for k in sorted(healing) if k != "body_groups").encode())
+    # kernel "auto" is left out, so the hash of every geometry imported before the setting existed stays the same
+    keys = [k for k in sorted(healing) if k != "body_groups" and not (k == "kernel" and healing[k] == "auto")]
+    h.update(";".join(f"{k}={_num(healing[k])}" for k in keys).encode())
     groups = [g for g in healing.get("body_groups") or [] if g.get("bodies")]
     if groups:
         h.update(b"\0groups\0")
