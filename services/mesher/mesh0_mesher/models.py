@@ -218,7 +218,11 @@ class GeometryTopology(BaseModel):
     stats: dict[str, Any]
     suggested: dict[str, Any]  # suggested default sizing (max/min size) etc.
     warnings: list[str] = []
-    operations: list[dict[str, Any]] = []  # status of each replayed geometry operation
+    operations: list[dict[str, Any]] = []  # status of each replayed geometry operation (splits)
+    # what defeaturing did (None when there is no defeature step): {"steps", "features", "totals": volume / area before and
+    # after, percent change, centroid shift, "bodies", "engines", "valid", "cached", "seconds"}; the entity history is
+    # in defeatured.json next to the topology (geometry_kernel/defeature.py)
+    defeature: dict[str, Any] | None = None
     # which engine read the file: {"requested", "path": "gmsh" | "ocp", "api", "gmsh", "gmsh_occt"} and, on the OCP
     # path, {"ocp", "occt", "handoff": counts + verified kinds + largest error, "check": geometry_kernel.check report}
     # also "instanced" (bool), "reason", "prepared", and "labelled" (names and colours matched on the plain kernel path)
@@ -389,6 +393,46 @@ class SplitOperation(BaseModel):
     outdated: bool = False  # the body was not found when the operations were last replayed
 
 
+class DefeatureFace(BaseModel):
+    """A face named by a defeature step: what it looked like when it was picked (see remap.py), the tag it had then
+    (a hint only) and, once the kernel has found it, the digest of what it touches (geometry_kernel/signature.py), by
+    which it is found again when a revised CAD file moved it."""
+    tag: int | None = None
+    fingerprint: Fingerprint
+    adjacency: str = ""
+
+
+class DefeatureOperation(BaseModel):
+    """Remove small features before meshing (geometry_kernel/defeature.py; the `defeature` step of the Prep Recipe).
+    Kept in MeshSettings.defeature_steps and replayed by the OCP kernel in every job that imports the source, before
+    healing and before any split.
+
+    feature "holes" / "fillets" / "chamfers" / "text": every recognised feature of that kind up to max_size (diameter,
+    radius, strip width, face size); max_size None = automatic (healing.small_feature_fraction x the model diagonal).
+    `faces` then lists faces to keep: a feature that contains one of them is left alone.
+    feature "faces": exactly the faces listed are removed."""
+    id: str = Field(default_factory=lambda: new_id("op"))
+    name: str = "Defeature"
+    kind: Literal["defeature"] = "defeature"
+    enabled: bool = True
+    feature: Literal["holes", "fillets", "chamfers", "text", "faces"] = "faces"
+    max_size: float | None = Field(default=None, gt=0)  # model units
+    faces: list[DefeatureFace] = []
+    # "auto": OpenCASCADE 8 (OCP), then gmsh's own occ.defeature for a feature it cannot remove; the report names
+    # the engine per feature
+    engine: Literal["auto", "ocp", "gmsh"] = "auto"
+    # the step stops removing features when its total volume change would pass this (percent of the model volume)
+    max_volume_change_percent: float = Field(default=0.5, ge=0)
+    scale: float = 1.0  # scale_applied of the geometry max_size and the faces were defined on
+    outdated: bool = False  # nothing of the step was found, or nothing could be removed, at the last replay
+
+
+class DefeaturePreviewRequest(BaseModel):
+    """Which features to look for (POST .../geometry/defeature/preview): a size limit per kind in model units, None =
+    automatic; kinds left out are not looked for."""
+    limits: dict[Literal["holes", "fillets", "chamfers", "text"], float | None] = {"holes": None, "fillets": None, "chamfers": None, "text": None}
+
+
 class MergeFacesOperation(BaseModel):
     """Virtual topology 2.0 (worker/virtual_topology.py, Prep Recipe step "merge_faces"): after healing, every strip
     face narrower than max_width is taken out of the topology by the OCP kernel; the faces beside it then meet at one
@@ -452,8 +496,15 @@ class MeshSettings(BaseModel):
     # geometry operations, replayed after every import: split by plane in list order; the virtual-topology kinds
     # (merge_faces, collapse_edges) run once, right after healing and before any split
     operations: list[GeometryOperation] = []
+    # defeature steps, replayed by the OCP kernel in every import before healing and before the operations above
+    # (server). Together the two lists are the project's Prep Recipe.
+    defeature_steps: list[DefeatureOperation] = []
     # instanced meshing of repeated bodies (instanced imports only; see InstancingSettings)
     instancing: InstancingSettings = InstancingSettings()
+
+    def recipe_operations(self) -> list[dict[str, Any]]:
+        """Every geometry operation as the workers take them (load_geometry): defeature steps, then the others."""
+        return [o.model_dump() for o in self.defeature_steps] + [o.model_dump() for o in self.operations]
 
 
 # --------------------------------------------------------------------------------------
@@ -570,13 +621,14 @@ class GeometryState(BaseModel):
 
 
 class MappingItem(BaseModel):
-    owner_kind: Literal["sizing", "inflation", "selection", "virtual", "bodies", "body_name", "operation", "body_group", "instancing"]
+    owner_kind: Literal["sizing", "inflation", "selection", "virtual", "bodies", "body_name", "operation", "body_group", "defeature", "instancing"]
     owner_id: str
     owner_name: str
     dim: int
     old_tag: int
     new_tag: int | None = None
-    status: Literal["kept", "remapped", "unmatched", "ambiguous"]
+    # removed: the entity was removed by a defeature step (it is kept in the control's `unresolved` list)
+    status: Literal["kept", "remapped", "unmatched", "ambiguous", "removed"]
     candidates: list[int] = []
 
 

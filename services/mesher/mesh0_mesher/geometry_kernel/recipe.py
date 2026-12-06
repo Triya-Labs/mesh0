@@ -194,6 +194,22 @@ def dump_recipe(recipe: PrepRecipe) -> dict[str, Any]:
     return recipe.model_dump(mode="json", by_alias=True)
 
 
+def defeature_step(op: dict[str, Any], outcome: dict[str, Any] | None = None) -> DefeatureStep:
+    """The Prep Recipe step of a saved defeature operation (MeshSettings.defeature_steps: its faces are {"fingerprint",
+    "adjacency"}). outcome: the step's row in the delta report (GeometryTopology.defeature["steps"]), recorded as the
+    step's outcome when given. The kernel replays the dumped step as it replays the operation (defeature.plan)."""
+    faces = [Signature(kind="face", type=str(fp.get("type") or ""), size=float(fp.get("size") or 0.0), centroid=list(fp["centroid"]),
+                       bbox=list(fp["bbox"]) if fp.get("bbox") else None, adjacency=str(f.get("adjacency") or ""), tag=f.get("tag") or None)
+             for f in op.get("faces") or [] for fp in [f.get("fingerprint") or {}] if fp.get("centroid")]
+    done = None
+    if outcome and outcome.get("status") in ("applied", "partly_applied", "not_found", "failed", "skipped"):
+        done = StepOutcome(status=outcome["status"], message=str(outcome.get("message") or ""), engine=str(outcome.get("engine") or ""),
+                           numbers={k: float(v) for k, v in (outcome.get("numbers") or {}).items() if isinstance(v, (int, float))})
+    return DefeatureStep(id=str(op["id"]), name=str(op.get("name") or ""), enabled=bool(op.get("enabled", True)), scale=float(op.get("scale") or 1.0),
+                         feature=op.get("feature", "faces"), max_size=op.get("max_size") or None, faces=faces, engine=op.get("engine", "auto"),
+                         max_volume_change_percent=float(op.get("max_volume_change_percent", 0.5)), outcome=done)
+
+
 def recipe_json_schema() -> dict[str, Any]:
     """JSON Schema of version 1 (for the docs and for other tools that write recipes)."""
     return _ADAPTER.json_schema(by_alias=True)

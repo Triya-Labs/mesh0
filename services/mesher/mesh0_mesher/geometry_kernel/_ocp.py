@@ -9,8 +9,8 @@ from __future__ import annotations
 import OCP
 from OCP.Bnd import Bnd_Box
 from OCP.BRep import BRep_Builder, BRep_Tool
-from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Check
+from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Curve2d, BRepAdaptor_Surface
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Check, BRepAlgoAPI_Defeaturing
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex, BRepBuilderAPI_Transform
 from OCP.BRepCheck import BRepCheck_Analyzer, BRepCheck_Shell
@@ -48,7 +48,8 @@ from OCP.TopTools import TopTools_FormatVersion
 from OCP.XCAFDoc import XCAFDoc_ColorTool, XCAFDoc_ColorType, XCAFDoc_DocumentTool, XCAFDoc_ShapeTool
 
 __all__ = [
-    "BRepAdaptor_Curve", "BRepAdaptor_Surface", "BRepAlgoAPI_Check", "BRepBndLib", "BRepBuilderAPI_MakeVertex",
+    "BRepAdaptor_Curve", "BRepAdaptor_Curve2d", "BRepAdaptor_Surface", "BRepAlgoAPI_Check",
+    "BRepAlgoAPI_Defeaturing", "BRepBndLib", "BRepBuilderAPI_MakeVertex",
     "BRepBuilderAPI_Transform", "BRepCheck_Analyzer", "BRepCheck_Shell", "BRepExtrema_DistShapeShape", "BRepGProp",
     "BRepMesh_IncrementalMesh", "BRepTools", "BRepTools_ReShape", "BRepTools_WireExplorer", "BRep_Builder",
     "BRep_Tool", "Bnd_Box", "GCPnts_TangentialDeflection", "GProp_GProps", "IFSelect_RetDone", "IGESControl_Reader",

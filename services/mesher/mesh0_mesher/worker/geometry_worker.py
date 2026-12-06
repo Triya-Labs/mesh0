@@ -362,6 +362,7 @@ def topology_report(filename: str, fmt: str, healing: HealingSettings, notes: di
         "warnings": list(notes.get("warnings", [])) + warnings_extra,
         "operations": list(notes.get("operations", [])),
         "kernel": notes.get("kernel"),
+        "defeature": notes.get("defeature"),
         "virtual_topology": notes.get("virtual_topology"),
     }
 
@@ -716,7 +717,7 @@ def main(job_dir: str) -> None:
         gmsh.model.add("geometry")
         ipc.progress(5, "import", f"Importing {inp['filename']}")
         # each import stage reports progress (5-35 %, in pipeline order) and its elapsed seconds (F: pilot P1)
-        import_steps = ["units", "kernel", "instances", "import", "kernel_check", "synchronize", "pole_scan", "heal", "heal_keep", "sew",
+        import_steps = ["units", "kernel", "instances", "defeature", "import", "kernel_check", "synchronize", "pole_scan", "heal", "heal_keep", "sew",
                         "virtual_topology", "interfaces",
                         "duplicates", "operations", "groups", "fragment", "cleanup"]
 
@@ -725,9 +726,17 @@ def main(job_dir: str) -> None:
             ipc.progress(5 + 30 * k / len(import_steps), "import", f"{label} ({time.time() - t0:.0f} s)")
 
         stages = Stages(ipc.log, on_start)
+        def on_feature(done: int, total: int, label: str) -> None:
+            k = import_steps.index("defeature")
+            ipc.progress(5 + 30 * (k + done / max(total, 1)) / len(import_steps), "import",
+                         f"Removing small features: {label} ({time.time() - t0:.0f} s)")
+
         threads = max(1, int(inp.get("threads", 2)))
+        # prepared_dir: the shape after the defeature steps is written next to the other outputs; one that a previous
+        # job left there for the same source and steps is reused (the instanced path does not use it here)
         notes = load_geometry(inp["source_path"], healing, detect_interfaces=True, operations=inp.get("operations") or [],
-                              stages=stages, check_geometry=True, defer_gmsh=True, threads=threads)
+                              stages=stages, check_geometry=True, prepared_dir=str(out_dir), defer_gmsh=True, threads=threads,
+                              on_progress=on_feature)
         for w in notes.get("warnings", []):
             ipc.log(w, "warning")
         stages.on_start = lambda name, label: None

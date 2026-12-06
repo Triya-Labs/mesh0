@@ -4,7 +4,7 @@ import { meshStaleness } from '../../lib/meshStatus'
 import { solverType } from '../../engine/elements'
 import { isLocal } from '../../lib/api'
 import { fmtCredits, fmtDuration, fmtInt, fmtUsd } from '../../lib/format'
-import { activeJob, useWorkspace } from '../../store/workspace'
+import { activeJob, operationsPending, useWorkspace } from '../../store/workspace'
 import { ProgressBar, Tooltip } from '../ui'
 import { useReducer, useState } from 'react'
 
@@ -28,13 +28,15 @@ export function GenerateCard() {
   const settings = useWorkspace((s) => s.settings)
   const stale = useMemo(() => (activeMesh ? meshStaleness(activeMesh, currentHash, settings) : null), [activeMesh, currentHash, settings])
   const canGenerate = ready && !estimate?.too_large && !overBalance
+  const rebuilding = useWorkspace((s) => s.project?.geometry?.status === 'processing' || operationsPending(s))
 
   // auto-estimate once the geometry is ready or settings changed (debounced)
   useEffect(() => {
-    if (!ready || !estimateStale || estimating || running) return
+    // not while the geometry is being rebuilt or waits for its operations to be applied: the estimate would be of the old geometry
+    if (!ready || !estimateStale || estimating || running || rebuilding) return
     const t = setTimeout(() => void runEstimate(), 1200)
     return () => clearTimeout(t)
-  }, [ready, estimateStale, estimating, running, runEstimate, estimateJobId])
+  }, [ready, estimateStale, estimating, running, rebuilding, runEstimate, estimateJobId])
 
   return (
     <div className="border-t border-line-1 bg-bg-2 p-3 flex flex-col gap-2.5">

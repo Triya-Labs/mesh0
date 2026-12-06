@@ -81,6 +81,8 @@ The server is built around three engines with one direction of flow: the **geome
 | `check.py` | per body: `BRepCheck_Analyzer` plus a self-interference check under a time budget | yes |
 | `handoff.py` | BREP to gmsh with a kernel-index to gmsh-tag map, verified entity by entity on every hand-off | yes |
 | `recipe.py` | Prep Recipe v1 schema and validation (`split`, `defeature`, `merge_faces`, `collapse_edges`, `instancing`) | no |
+| `features.py` | recognises removable features on a body: small holes (through and blind), fillets, chamfers, engraved or embossed text; each with its faces, a size and a limit (PR-A4) | yes |
+| `defeature.py` | removes feature groups one by one (`BRepAlgoAPI_Defeaturing`, gmsh as the second engine), checks each result, rolls a failed group back, and reports volume / mass / area / centroid change, the engine and the face history (PR-A4) | yes |
 | `assembly.py` | STEP assembly through XDE (`STEPCAFControl`): every body with its product name, tree path, colour, face names and face colours; the matching writer for test parts | yes |
 | `instancing.py` | repeated bodies: candidates by signature, then a rigid transform per copy that is verified (volume, face and vertex positions) before it is accepted | yes |
 | `topology.py` | entity rows of one body (faces, edges, vertices, boxes, inertia) and how they move under a rigid transform | yes |
@@ -143,6 +145,33 @@ The server is built around three engines with one direction of flow: the **geome
   element set per body, named selections and surfaces on a copy's faces hold that copy's nodes, and the `.msh`
   master (and vtk / unv / bdf) holds every body. The summary carries `instancing` and each copied body's row its
   `mesh_of`. Touching bodies are not joined: their coincident nodes stay separate, as in every large-assembly mesh.
+* **Defeaturing (PR-A4).** `MeshSettings.defeature_steps` holds the steps: a rule (`holes`, `fillets`, `chamfers`,
+  `text` up to a size; no size means `small_feature_fraction` x diagonal; listed faces are kept) or an explicit list
+  of faces to remove. An enabled step puts a STEP or BREP import on the kernel path. `worker/prepare.py` replays the
+  steps right after the kernel reads the file and before the hand-off to gmsh, so healing, interfaces, groups and
+  splits all see the simplified shape. Each feature group is removed on its own and kept only if the body is still
+  valid, the faces are really gone and the volume change stays under the step's limit (0.5 % by default); otherwise
+  that group is rolled back and reported with the reason, and the rest is still applied. Engine order is OpenCASCADE,
+  then gmsh's `occ.defeature` in a scratch model; the report names the engine per feature. Nothing is simplified
+  without a number: the report (`topology.defeature`) carries volume before / after / percent, mass, area, centroid
+  shift and the faces removed, per step and in total. The geometry job stores the result as `defeatured.brep` +
+  `defeatured.json`; mesh and measure jobs read that instead of defeaturing again (a job without it replays the steps).
+  Steps target faces by signature (fingerprint + adjacency), so a recipe replays on revised CAD: a moved hole is
+  found and reported as `remapped`, a missing one as `not_found`. `POST .../geometry/defeature/preview` lists the
+  candidates without changing anything (`worker/defeature_worker.py`); `GET .../geometry/recipe` returns the steps
+  as a Prep Recipe. IGES and mesh files answer `unsupported`. The names and colours the STEP file gives follow the
+  history onto the defeatured bodies and faces (`prepare.relabel`). A file with defeature steps is never instanced
+  (`instanced.not_eligible`), and its cache files are `defeatured.*`, separate from the instanced import's
+  `prepared.*`.
+* **References after defeaturing.** The face history of each removal (modified, removed, kept) goes to
+  `remap_settings` first: a selection on a face that a removal reshaped follows the history even when the fingerprint
+  no longer matches; a selection on a removed face is reported as `removed` in the mapping dialog, never dropped
+  silently. When a step is undone, the previous import's history is traced backwards so the selection returns to the
+  original face. Look-alike faces (two sides of a thin wall) are told apart by exact coincidence when a history is in
+  play. `match_ref`, the rule shared with the browser engine, is unchanged.
+* **Bounded self-interference check.** `BRepAlgoAPI_Check` cannot be interrupted and ran for more than ten minutes on
+  the defeatured impeller, so `check.py` runs it in a forked child that streams one line per body and is killed at the
+  budget; bodies not reached are counted as not checked, as before.
 * **Why BREP and not a pointer.** gmsh links its own OpenCASCADE 7.8.1; passing an 8.0.1 shape through
   `importShapesNativePointer` would hand one library's objects to the other.
 * **Signatures.** A face's "normal" is its area-weighted mean outward normal, computed from the boundary loops
