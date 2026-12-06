@@ -235,6 +235,15 @@ def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: d
         "estimated_elements_default": int(total_volume / (0.14 * (sugg_max * 0.65) ** 3)) if total_volume > 0 else 0,
     }
 
+    if is_cad:
+        # virtual topology 2.0: strip faces and short edges the merge_faces / collapse_edges operations would suppress
+        # at the automatic limit; the key is absent when there are none
+        from .virtual_topology import suggest
+
+        vt = suggest(faces, edges, diag)
+        if vt:
+            suggested["virtual_topology"] = vt
+
     declared = notes.get("declared_units")
     units = notes.get("units") or healing.target_unit
     scale = float(notes.get("scale", 1.0))
@@ -275,6 +284,7 @@ def analyze_topology(filename: str, fmt: str, healing: HealingSettings, notes: d
         "operations": list(notes.get("operations", [])),
         "kernel": notes.get("kernel"),
         "defeature": notes.get("defeature"),
+        "virtual_topology": notes.get("virtual_topology"),
     }
 
 
@@ -628,7 +638,8 @@ def main(job_dir: str) -> None:
         gmsh.model.add("geometry")
         ipc.progress(5, "import", f"Importing {inp['filename']}")
         # each import stage reports progress (5-35 %, in pipeline order) and its elapsed seconds (F: pilot P1)
-        import_steps = ["units", "kernel", "defeature", "import", "kernel_check", "synchronize", "pole_scan", "heal", "heal_keep", "sew", "interfaces",
+        import_steps = ["units", "kernel", "defeature", "import", "kernel_check", "synchronize", "pole_scan", "heal", "heal_keep", "sew",
+                        "virtual_topology", "interfaces",
                         "duplicates", "operations", "groups", "fragment", "cleanup"]
 
         def on_start(name: str, label: str) -> None:

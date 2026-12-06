@@ -376,6 +376,29 @@ def test_steps_are_replayed_in_the_import_and_cached_for_later_jobs(gm, tmp_path
     assert third["defeature"]["history_counts"]["face"]["removed"] == 3
 
 
+def test_defeature_steps_and_strip_suppression_run_in_one_import(gm, tmp_path):
+    """Defeaturing (kernel, before the hand-off) and virtual topology 2.0 (after healing) in the same import, and
+    again from the cached shape: each reports its own work and the later job sees the same faces."""
+    strips = [{"id": "op_strips", "kind": "merge_faces", "max_width": 0.005}]
+    g03 = G02.parent / "G03_block_strip_faces.step"
+    for path, steps, statuses, features, strip_faces, faces in (
+            (G02, ALL_STEPS, ["applied"] * 4, 8, 0, 7),          # eight features removed, no strip to suppress
+            (g03, [step("holes")], ["not_found"], 0, 3, 8)):     # nothing to remove, three strips suppressed
+        ops = MeshSettings(defeature_steps=steps, operations=strips).recipe_operations()
+        assert [o["kind"] for o in ops] == ["defeature"] * len(steps) + ["merge_faces"]
+        seen = []
+        for cached in (False, True):
+            topo = topology_of(path, load_geometry(str(path), HealingSettings(), log=quiet, operations=ops, prepared_dir=str(tmp_path / path.stem)))
+            d, vt = topo["defeature"], topo["virtual_topology"]
+            assert d["cached"] is cached and [s["status"] for s in d["steps"]] == statuses
+            assert d["totals"]["features_removed"] == features and vt["strip_faces"] == strip_faces and vt["engine"] == "ocp"
+            assert [(o["id"], o["status"]) for o in topo["operations"]] == [("op_strips", "applied" if strip_faces else "not_found")]
+            assert topo["stats"]["faces"] == faces
+            seen.append(sorted((f["tag"], round(f["area"], 9)) for f in topo["faces"]))
+            gmsh.clear()
+        assert seen[0] == seen[1]
+
+
 def test_without_steps_the_import_is_the_gmsh_path_and_iges_says_unsupported(gm):
     plain = topology_of(G02, load_geometry(str(G02), HealingSettings(), log=quiet))
     assert plain["kernel"]["path"] == "gmsh" and plain["defeature"] is None and plain["stats"]["faces"] == 37

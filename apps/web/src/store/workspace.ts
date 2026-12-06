@@ -11,10 +11,11 @@ import { entitiesBox, type Projection, type StandardView } from '../lib/views'
 import { expandSelection, invertSelection, selectOther, type ExpandKind } from '../lib/selectionTools'
 import { bodiesOf, resolveScopedControls } from '../lib/scopedControls'
 import { restoreBodyStyles, saveBodyStyles, type BodyStyle } from '../lib/bodyStyles'
+import { geometryOperations, isVirtualTopologyOp, operationKey, operationsFor } from '../lib/virtualTopology'
 import {
   DEFAULT_SETTINGS, uid,
   type EntityRef, type Estimate, type GeometryTopology, type GlobalMeshSettings, type HealingSettings, type InflationControl, type Job, type MappingReport,
-  type DefeatureOperation, type MeshSettings, type MeshSummary, type NamedSelection, type SplitOperation, type PricingRates, type Account, type Project, type ProjectDisplay, type RefinementRegion, type SizingControl,
+  type DefeatureOperation, type GeometryOperation, type MeshSettings, type MeshSummary, type NamedSelection, type SplitOperation, type PricingRates, type Account, type Project, type ProjectDisplay, type RefinementRegion, type SizingControl,
 } from '../lib/types'
 
 /** 'node' picks mesh nodes (only with a mesh open); the others pick CAD entities */
@@ -174,7 +175,10 @@ interface WorkspaceState {
   setRenamingBody(tag: number | null): void
   /** add a split of the body by the section plane (or its mid-plane); not applied until applyOperations() */
   addSplit(bodyTag: number): string
-  updateOperation(id: string, p: Partial<SplitOperation>): void
+  updateOperation(id: string, p: Partial<GeometryOperation>): void
+  /** server only: add the "suppress strip faces" and "suppress short edges" operations at the limit the topology
+   * report suggests (or set the existing ones to it) and rebuild the geometry with them */
+  suppressSmallFeatures(): Promise<void>
   removeOperation(id: string): void
   /** replace the defeature steps, save them and rebuild the geometry with them (server) */
   applyDefeature(steps: DefeatureOperation[]): Promise<void>
@@ -608,7 +612,26 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set({ inspector: { kind: 'operation', id: op.id } })
     return op.id
   },
-  updateOperation(id, p) { mutateSettings(set, get, (s) => ({ ...s, operations: (s.operations ?? []).map((o) => (o.id === id ? { ...o, ...p } : o)) })) },
+  // the list is typed as splits (the browser engine's view); on the server it can hold the virtual-topology kinds too
+  updateOperation(id, p) { mutateSettings(set, get, (s) => ({ ...s, operations: (s.operations ?? []).map((o) => (o.id === id ? { ...o, ...p } as SplitOperation : o)) })) },
+  async suppressSmallFeatures() {
+    const { topology, settings } = get()
+    const sug = topology?.suggested.virtual_topology
+    if (isLocal || !topology || !sug) return
+    if (isBusy(get())) { get().toast({ kind: 'warning', title: 'A job is already running', detail: 'Wait for it to finish or cancel it first.' }); return }
+    const fresh = operationsFor(sug, topology.scale_applied, uid)
+    const have = geometryOperations(settings).filter(isVirtualTopologyOp)
+    // one operation of each kind is enough: an existing one is switched on and set to the suggested limit
+    const merged = geometryOperations(settings).map((o) => {
+      const f = fresh.find((x) => x.kind === o.kind)
+      return isVirtualTopologyOp(o) && f ? { ...f, id: o.id, name: o.name } : o
+    })
+    const added = fresh.filter((f) => !have.some((o) => o.kind === f.kind))
+    // before the splits: the operations run right after healing, whatever their place in the list
+    mutateSettings(set, get, (s) => ({ ...s, operations: [...added, ...merged] as SplitOperation[] }))
+    set({ inspector: { kind: 'operation', id: (added[0] ?? have[0]).id } })
+    await get().applyOperations()
+  },
   removeOperation(id) {
     mutateSettings(set, get, (s) => ({ ...s, operations: (s.operations ?? []).filter((o) => o.id !== id) }))
     set({ inspector: { kind: 'geometry' } })
@@ -647,7 +670,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const { projectId, settings, meshes } = get()
     if (!projectId) return
     if (isBusy(get())) { get().toast({ kind: 'warning', title: 'A job is already running', detail: 'Wait for it to finish or cancel it first.' }); return }
-    if (operationsPending(get())) { get().toast({ kind: 'warning', title: 'Apply the geometry operations first', detail: 'The split operations changed since the geometry was built.' }); return }
+    if (operationsPending(get())) { get().toast({ kind: 'warning', title: 'Apply the geometry operations first', detail: 'The geometry operations changed since the geometry was built.' }); return }
     await get().saveSettings()
     try {
       const job = await api.createMesh(projectId, name ?? `Mesh ${meshes.length + 1}`, settings)
@@ -775,7 +798,7 @@ function round6(v: number) { return Math.abs(v) < 1e-12 ? 0 : Number(v.toPrecisi
 
 /** The parts of the operations that change the geometry (not the outdated flag or the resolved tag). */
 function opsKey(s: MeshSettings): string {
-  const splits = (s.operations ?? []).map((o) => [o.id, o.enabled, o.keep, o.point, o.normal, o.body.fingerprint ?? o.body.tag])
+  const splits = geometryOperations(s).map(operationKey)
   const steps = s.defeature_steps ?? []
   if (!steps.length) return JSON.stringify(splits)
   // defeature steps (server): what they remove, not the face signatures the service refreshes after each rebuild

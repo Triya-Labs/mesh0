@@ -371,6 +371,10 @@ def remap_settings(settings: dict[str, Any], old_topo: dict[str, Any] | None, ne
         st = status_of.get(op.get("id"))
         if st is None or st.get("status") == "disabled":
             continue
+        if op.get("kind", "split") != "split":
+            # virtual-topology operations name no entity (they act on everything under their limit)
+            op["outdated"] = st.get("status") == "failed"
+            continue
         r = op.get("body") or {}
         dim, tag = int(r.get("dim", 3)), int(r.get("tag", -1))
         status = {"applied": "kept", "remapped": "remapped", "ambiguous": "ambiguous"}.get(st.get("status"), "unmatched")
@@ -455,6 +459,9 @@ def _op_key(op: dict[str, Any]) -> str:
             faces.append(_num(fp.get("size", 0)) + "@" + ",".join(_num(v) for v in fp.get("centroid", [])))
         return "|".join(["defeature", _num(bool(op.get("enabled", True))), str(op.get("feature", "faces")), _num(op.get("max_size")),
                          str(op.get("engine", "auto")), _num(op.get("max_volume_change_percent", 0.5)), ";".join(sorted(faces))])
+    if op.get("kind", "split") in ("merge_faces", "collapse_edges"):
+        limit = op.get("max_width") if op.get("kind") == "merge_faces" else op.get("max_length")
+        return "|".join([str(op["kind"]), _num(bool(op.get("enabled", True))), _num(limit), _num(op.get("scale", 1.0))])
     fp = (op.get("body") or {}).get("fingerprint") or {}
     parts = [str(op.get("kind", "split")), _num(bool(op.get("enabled", True))), str(op.get("keep", "both")),
              ",".join(_num(v) for v in op.get("point", [])), ",".join(_num(v) for v in op.get("normal", [])),

@@ -1,5 +1,6 @@
 /** When is a generated mesh out of date, and why. Pure functions, shared by the outline, the inspector and the Generate card. */
 import type { EntityRef, Job, MeshSettings, MeshSummary } from './types.ts'
+import { geometryOperations, operationMeshKey } from './virtualTopology.ts'
 
 export interface MeshStaleness {
   outOfDate: boolean
@@ -39,7 +40,7 @@ function meshingKey(s: MeshSettings, withGeometry: boolean) {
     virtual: sorted(s.virtual_topology.map((v) => [v.dim, [...v.tags].sort((a, b) => a - b)])),
     bodies: [...s.bodies].sort((a, b) => a - b),
     body_names: sorted((s.body_names ?? []).filter((b) => !b.outdated).map((b) => [b.entity.tag, b.name])),
-    geometry: withGeometry ? { healing: s.healing, operations: sorted((s.operations ?? []).filter((o) => o.enabled).map((o) => [o.body.tag, o.point, o.normal, o.keep])) } : null,
+    geometry: withGeometry ? { healing: s.healing, operations: sorted(geometryOperations(s).filter((o) => o.enabled).map(operationMeshKey)) } : null,
   }
 }
 

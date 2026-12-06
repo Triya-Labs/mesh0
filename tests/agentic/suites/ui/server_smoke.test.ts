@@ -3,7 +3,7 @@
  * (topology, tessellation, M0B mesh buffer and the .inp deck over HTTP). */
 import { after, test } from 'node:test'
 import { entry, withBrowserLock } from '../../harness/index.ts'
-import { ImportFailed, blockedRows, camera, clearSelection, loadCorpus, openUi, pickFace, row, selected, setView, shot, sorted, store, toScreen, uiResults, waitCameraStill, VIEW_DIRS, type Loaded, type UiSession, openQualityTab, parseNodes, waitMeshLoaded, tid } from './ui_lib.ts'
+import { ImportFailed, blockedRows, camera, clearSelection, loadCorpus, openUi, pickFace, row, selected, setView, shot, sorted, store, toScreen, uiResults, waitCameraStill, VIEW_DIRS, type Loaded, type UiSession, openQualityTab, parseNodes, waitMeshLoaded, waitStore, tid } from './ui_lib.ts'
 
 let s = null as unknown as UiSession
 let release: (() => void) | null = null
@@ -100,5 +100,45 @@ T('ui/server/mesh-views-histogram-node/A01', async () => {
     const ev = await shot(s.page, 'server-A01-node-mode')
     await s.page.keyboard.press('2')
     return { status: ok ? 'pass' : 'fail', expected: { deck_line: d, clicked_world_point: [37, 0, 61], distance_to_click: '< 10.4 mm' }, actual: { picked, distance_to_click: dist }, evidence: [ev] }
+  })
+})
+
+/** Wave A, PR-A5: virtual topology 2.0 from the workspace. G03 fails the default mesh as imported; the geometry
+ * panel offers to suppress its three strip faces, and the mesh made after that has no failing element. */
+T('ui/server/virtual-topology/G03', async () => {
+  const metas = ['suggest', 'apply', 'mesh'].map((k) => ({ id: `ui/server/virtual-topology-${k}/G03`, feature: 'virtual_topology', geometry: 'G03' }))
+  let L: Loaded
+  try { L = await loadCorpus(s, 'G03') } catch (e) { if (e instanceof ImportFailed) { await blockedRows(metas, e); return } throw e }
+  const want = (L.entry.mesh_expect as { virtual_topology: { strip_faces: number; after: { faces: number; edges: number } } }).virtual_topology
+  await row(s, metas[0], async () => {
+    await store(s.page, `(s) => { s.inspect({ kind: 'geometry' }); return null }`)
+    const card = s.page.locator(tid('vt-suggestion'))
+    await card.waitFor({ state: 'visible', timeout: 10_000 })
+    const text = (await card.innerText()).replace(/\s+/g, ' ')
+    const sug = await store<{ strip_faces: unknown[]; short_edges: unknown[]; limit: number } | null>(s.page, `(s) => s.topology.suggested.virtual_topology ?? null`)
+    const ok = !!sug && sug.strip_faces.length === want.strip_faces && text.includes(`${want.strip_faces} strip faces`)
+    return { status: ok ? 'pass' : 'fail', expected: { strip_faces: want.strip_faces }, actual: { suggestion: sug, text }, evidence: [await shot(s.page, 'server-G03-vt-suggestion')] }
+  })
+  await row(s, metas[1], async () => {
+    await s.page.locator(tid('vt-suppress')).click()
+    await waitStore(s.page, `(s) => !!s.topology && !!s.topology.virtual_topology && s.project?.geometry?.status === 'ready' && !s.geometryLoading`, null, 120_000)
+    // the rebuild opens the "Controls after rebuilding the geometry" report (nothing to re-attach here): close it
+    await store(s.page, `(s) => { s.showMapping(null); return null }`)
+    const got = await store<{ faces: number; edges: number; report: { applied: boolean; engine: string; strip_faces: number; max_deviation: number; volume_delta_percent: number }; ops: { status: string; message: string }[]; pending: boolean; left: boolean }>(s.page,
+      `(s) => ({ faces: s.topology.stats.faces, edges: s.topology.stats.edges, report: s.topology.virtual_topology, ops: s.topology.operations, pending: JSON.stringify((s.settings.operations ?? []).map((o) => o.id)) !== JSON.stringify(s.topology.operations.map((o) => o.id)), left: !!s.topology.suggested.virtual_topology })`)
+    const status = await s.page.locator(tid('vt-status')).innerText().catch(() => '')
+    const ok = got.faces === want.after.faces && got.edges === want.after.edges && got.report.applied && got.report.engine === 'ocp' && got.report.strip_faces === want.strip_faces
+      && Math.abs(got.report.volume_delta_percent) < 0.01 && got.ops.map((o) => o.status).join() === 'applied,not_found' && !got.pending && !got.left && status === 'Applied'
+    return { status: ok ? 'pass' : 'fail', expected: { ...want.after, statuses: 'applied,not_found', panel: 'Applied', volume_delta_percent: '< 0.01' },
+      actual: { faces: got.faces, edges: got.edges, statuses: got.ops.map((o) => o.status), messages: got.ops.map((o) => o.message), panel: status, max_deviation: got.report.max_deviation, volume_delta_percent: got.report.volume_delta_percent },
+      evidence: [await shot(s.page, 'server-G03-vt-applied')] }
+  })
+  await row(s, metas[2], async () => {
+    await s.page.locator(tid('generate-mesh')).click()
+    await waitMeshLoaded(s.page).catch(() => undefined)
+    const m = await store<{ verdict: string; failed: number; elements: number; strips: number | null } | null>(s.page,
+      `(s) => { const m = s.meshBuffers ? s.meshes.find((x) => x.id === s.activeMeshId) : null; return m ? { verdict: m.gates.verdict, failed: m.gates.failed_elements, elements: m.num_elements, strips: m.virtual_topology?.strip_faces ?? null } : null }`)
+    const ok = !!m && m.verdict !== 'fail' && m.failed === 0 && m.elements > 1000 && m.strips === want.strip_faces
+    return { status: ok ? 'pass' : 'fail', expected: { verdict: 'pass or warn', failed_elements: 0, strip_faces: want.strip_faces }, actual: m, evidence: [await shot(s.page, 'server-G03-vt-mesh')] }
   })
 })

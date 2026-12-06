@@ -1,6 +1,6 @@
 """Wave A, PR-A4: the defeaturing rows of benchmark B-IMP (docs/qa-audit/WAVE_A_PLAN.md section 6) on the impeller.
 
-    python3 tests/agentic/pilot/bench_wave_a_defeature.py [pilot-models/mit-corpus/impeller_gmn50.step] [--out DIR] [--no-mesh]
+    python3 tests/agentic/pilot/bench_wave_a.py imp-defeature [pilot-models/mit-corpus/impeller_gmn50.step] [--out DIR] [--no-mesh]
 
 Measures, with the real workers (geometry_worker, mesh_worker) and default settings:
   * volume: the automatic text / logo step, its volume change in percent (gate: absolute change under 0.5 %),
@@ -9,7 +9,8 @@ Measures, with the real workers (geometry_worker, mesh_worker) and default setti
     (untouched or rebuilt, the blade faces among them) must resolve through the kernel's history, and every face
     the step removed must be reported as removed; the same remap without the history is run for comparison;
   * mesh (reported, not gated here: the failing elements of this part sit on strip faces, which PR-A5 collapses):
-    default mesh (C3D10, fineness 0.5) without and with the step: verdict, failing and warned elements, seconds.
+    default mesh (C3D10, fineness 0.5) without the step, with it, and with it plus PR-A5's strip suppression (both
+    suggested operations at the suggested limit): verdict, failing and warned elements, seconds.
 Writes bench_wave_a_defeature.json into --out (default pilot-models/results) and prints the table.
 """
 from __future__ import annotations
@@ -25,6 +26,9 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 MESHER = REPO / "services" / "mesher"
 sys.path.insert(0, str(MESHER))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from bench_imp import round_limit_up  # noqa: E402  (the limit the workspace stores when the suggestion is accepted)
 
 STEP = {"id": "df_text", "name": "Text and logos", "kind": "defeature", "enabled": True, "feature": "text", "max_size": None, "faces": []}
 
@@ -50,12 +54,12 @@ def gate_counts(summary: dict) -> dict:
             "warned_elements": g.get("warned_elements"), "elements": sum(summary.get("element_counts", {}).values())}
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("model", nargs="?", default=str(REPO / "pilot-models" / "mit-corpus" / "impeller_gmn50.step"))
     ap.add_argument("--out", default=str(REPO / "pilot-models" / "results"))
-    ap.add_argument("--no-mesh", action="store_true", help="skip the two default mesh jobs")
-    args = ap.parse_args()
+    ap.add_argument("--no-mesh", action="store_true", help="skip the default mesh jobs")
+    args = ap.parse_args(argv)
     src = Path(args.model)
     if not src.exists():
         print(f"{src} is not there (python3 -I tests/agentic/pilot/fetch_mit_corpus.py fetches the pilot models)")
@@ -112,12 +116,25 @@ def main() -> int:
     res["selections"]["gate_every_surviving_face_resolves"] = sel_ok
 
     if not args.no_mesh:
-        for name, steps in (("mesh_before", []), ("mesh_after", [STEP])):
+        # the third row adds PR-A5's strip suppression at the limit the import suggests (what the workspace offers)
+        sug = ((topo1.get("suggested") or {}).get("virtual_topology") or {}).get("limit")
+        limit = round_limit_up(sug) if sug else None
+        strips = [{"id": "op_strips", "kind": "merge_faces", "max_width": limit}, {"id": "op_edges", "kind": "collapse_edges", "max_length": limit}] if sug else []
+        res["strip_limit"] = limit
+        rows = [("mesh_before", [], [], None), ("mesh_after", [STEP], [], str(g1 / "out"))]
+        if strips:
+            rows.append(("mesh_after_with_strips", [STEP], strips, str(g1 / "out")))
+        for name, steps, operations, prepared in rows:
             job = out / name
             try:
+                # prepared_dir: the defeatured shape of the geometry job, as the service passes it to its mesh jobs
                 r, t = run_worker("mesh0_mesher.worker.mesh_worker", job, {"source_path": str(src), "filename": src.name, "out_dir": str(job / "out"), "mode": "mesh",
-                                                                         "mesh_name": name, "settings": {"defeature_steps": steps}})
-                res[name] = {**gate_counts(r["summary"]), "seconds": round(t, 1)}
+                                                                         "mesh_name": name, "prepared_dir": prepared,
+                                                                         "settings": {"defeature_steps": steps, "operations": operations}})
+                vt = r["summary"].get("virtual_topology") or {}
+                worst = min(r["summary"].get("worst_elements") or [{}], key=lambda e: e.get("sicn", 9.0))
+                res[name] = {**gate_counts(r["summary"]), "strip_faces_suppressed": vt.get("strip_faces"), "worst_sicn": worst.get("sicn"),
+                             "worst_at": worst.get("centroid"), "seconds": round(t, 1)}
             except RuntimeError as e:
                 res[name] = {"error": str(e)[:400]}
 

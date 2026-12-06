@@ -7,6 +7,7 @@ import { lastFailedMeshJob, meshStaleness } from '../../lib/meshStatus'
 import { displayBodyName, entityKey, sameEntity, useWorkspace, type InspectorTarget } from '../../store/workspace'
 import { isLocal } from '../../lib/api'
 import { Badge, Spinner } from '../ui'
+import { geometryOperations } from '../../lib/virtualTopology'
 
 function Node({ depth = 0, icon, label, right, selected, hovered, onClick, onHover, expandable, open, onToggle, muted, className, data }: {
   depth?: number; icon?: ReactNode; label: ReactNode; right?: ReactNode; selected?: boolean; hovered?: boolean; onClick?: () => void; onHover?: (h: boolean) => void
@@ -74,9 +75,9 @@ export function OutlineTree() {
             )}
             {(settings.operations ?? []).length > 0 && (
               <Group label="Geometry operations" icon={<Scissors size={12} />} count={(settings.operations ?? []).length} onAdd={() => { const t = topology.bodies[0]?.tag; if (t !== undefined) addSplit(t) }}>
-                {(settings.operations ?? []).map((o) => (
+                {geometryOperations(settings).map((o) => (
                   <Node key={o.id} depth={2} label={<ControlLabel name={o.name} outdated={o.outdated} />} muted={!o.enabled} selected={is({ kind: 'operation', id: o.id })} onClick={() => inspect({ kind: 'operation', id: o.id })}
-                    right={<span className="text-fg-4 text-[10.5px]">{o.keep === 'both' ? 'split' : 'trim'}</span>} />
+                    right={<span className="text-fg-4 text-[10.5px]">{o.kind === 'merge_faces' ? 'strip faces' : o.kind === 'collapse_edges' ? 'short edges' : o.keep === 'both' ? 'split' : 'trim'}</span>} />
                 ))}
               </Group>
             )}

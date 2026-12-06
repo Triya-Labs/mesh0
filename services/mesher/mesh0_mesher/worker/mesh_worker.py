@@ -1525,6 +1525,8 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         "deterministic": runs_deterministic(gs), "threads_used": threads_for(gs), "algorithm_3d_used": algorithm_3d_for(gs) if dim == 3 else None,
         "gmsh_version": gmsh.__version__, "retries": list(retries or []), "high_order": ho_summary,
     }
+    if notes.get("virtual_topology"):   # only when a merge_faces / collapse_edges operation ran (PR-A5)
+        summary["virtual_topology"] = notes["virtual_topology"]
     (out_dir / "summary.json").write_text(json.dumps(summary))
     ipc.progress(100, "done", f"{n_elem:,} elements, {len(coords):,} nodes")
     ipc.result(summary=summary, seconds=round(wall, 3))

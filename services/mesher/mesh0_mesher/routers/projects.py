@@ -377,8 +377,8 @@ def defeature_preview(pid: str, req: DefeaturePreviewRequest) -> dict[str, Any]:
 @router.get("/projects/{pid}/geometry/recipe")
 def prep_recipe(pid: str) -> dict[str, Any]:
     """The project's geometry preparation as a Prep Recipe v1 document (geometry_kernel/recipe.py): the defeature
-    steps, each with the outcome of the last import, then the plane splits. Every entity is named by a signature, so
-    the document can be replayed on a revised file."""
+    steps, each with the outcome of the last import, then the other operations (strip faces and short edges by their
+    limit, plane splits). Every entity is named by a signature, so the document can be replayed on a revised file."""
     from ..geometry_kernel import recipe as R
 
     p = _project_or_404(pid)
@@ -387,6 +387,12 @@ def prep_recipe(pid: str) -> dict[str, Any]:
     outcomes = {s["id"]: s for s in ((topo.get("defeature") or {}).get("steps") or [])}
     steps: list[Any] = [R.defeature_step(d.model_dump(), outcomes.get(d.id)) for d in p.mesh_settings.defeature_steps]
     for o in p.mesh_settings.operations:
+        if o.kind == "merge_faces":
+            steps.append(R.MergeFacesStep(id=o.id, name=o.name, enabled=o.enabled, scale=o.scale or 1.0, max_width=o.max_width))
+            continue
+        if o.kind == "collapse_edges":
+            steps.append(R.CollapseEdgesStep(id=o.id, name=o.name, enabled=o.enabled, scale=o.scale or 1.0, max_length=o.max_length))
+            continue
         fp = o.body.fingerprint
         if fp is None:
             continue   # a split whose body was never fingerprinted cannot be named by signature
