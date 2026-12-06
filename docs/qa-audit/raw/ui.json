@@ -1,8 +1,8 @@
 {
   "lane": "ui",
-  "commit": "f019461e2b8f4baeec9303d9ce6b111c194b8ab6",
-  "started": "2026-12-04T18:39:18.699Z",
-  "finished": "2026-12-04T18:42:18.437Z",
+  "commit": "3011c19579891ba3faf2df14c837ad1edd530ff3",
+  "started": "2026-12-06T12:31:47.055Z",
+  "finished": "2026-12-06T12:34:29.039Z",
   "env": {
     "gmsh_py": "4.15.2",
     "gmsh_wasm": "5.0.0 (WebAssembly)",
@@ -50,7 +50,7 @@
         "localStorage": "{\"material\":\"aluminium\",\"kgm3\":2700}"
       },
       "metrics": {
-        "seconds": 3.8207245650000115,
+        "seconds": 3.9745156790000036,
         "ui_backend": "server"
       },
       "evidence": [
@@ -95,7 +95,7 @@
         "localStorage": "{\"material\":\"aluminium\",\"kgm3\":2700}"
       },
       "metrics": {
-        "seconds": 3.0570683729999875,
+        "seconds": 3.1693355210000007,
         "ui_backend": "server"
       },
       "evidence": [
@@ -140,7 +140,7 @@
         "localStorage": "{\"material\":\"aluminium\",\"kgm3\":2700}"
       },
       "metrics": {
-        "seconds": 2.680264792000002,
+        "seconds": 2.8578459739999964,
         "ui_backend": "server"
       },
       "evidence": [
@@ -185,7 +185,7 @@
         "localStorage": "{\"material\":\"steel\",\"kgm3\":7850}"
       },
       "metrics": {
-        "seconds": 3.7758383210000175,
+        "seconds": 3.7730614810000116,
         "ui_backend": "server"
       },
       "evidence": [
@@ -230,7 +230,7 @@
         "localStorage": "{\"material\":\"steel\",\"kgm3\":7850}"
       },
       "metrics": {
-        "seconds": 3.135717358999973,
+        "seconds": 3.4137039650000225,
         "ui_backend": "server"
       },
       "evidence": [
@@ -275,7 +275,7 @@
         "localStorage": "{\"material\":\"steel\",\"kgm3\":7850}"
       },
       "metrics": {
-        "seconds": 2.8282317960000074,
+        "seconds": 3.0857682769999957,
         "ui_backend": "server"
       },
       "evidence": [
@@ -322,7 +322,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.7325727279999992,
+        "seconds": 1.979463728999981,
         "ui_backend": "server"
       },
       "evidence": [
@@ -369,7 +369,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.8602701419999939,
+        "seconds": 1.8713650100000085,
         "ui_backend": "server"
       },
       "evidence": [
@@ -416,7 +416,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.7318494970000173,
+        "seconds": 1.7314398329999823,
         "ui_backend": "server"
       },
       "evidence": [
@@ -465,7 +465,7 @@
             }
           ],
           "point": [
-            8.95523,
+            7.07284,
             6.25,
             0
           ],
@@ -488,7 +488,7 @@
         ]
       },
       "metrics": {
-        "seconds": 6.028298011000007,
+        "seconds": 5.898031044000003,
         "ui_backend": "server"
       },
       "evidence": [
@@ -509,67 +509,67 @@
         "metrics": [
           {
             "metric": "element_quality",
-            "bin_sum": 28619,
-            "defined_values": 28619,
+            "bin_sum": 28558,
+            "defined_values": 28558,
             "pass": true
           },
           {
             "metric": "sicn",
-            "bin_sum": 28619,
-            "defined_values": 28619,
+            "bin_sum": 28558,
+            "defined_values": 28558,
             "pass": true
           },
           {
             "metric": "gamma",
-            "bin_sum": 28619,
-            "defined_values": 28619,
+            "bin_sum": 28558,
+            "defined_values": 28558,
             "pass": true
           },
           {
             "metric": "aspect",
-            "bin_sum": 28619,
-            "defined_values": 28619,
+            "bin_sum": 28558,
+            "defined_values": 28558,
             "pass": true
           },
           {
             "metric": "skewness",
-            "bin_sum": 28619,
-            "defined_values": 28619,
+            "bin_sum": 28558,
+            "defined_values": 28558,
             "pass": true
           },
           {
             "metric": "jacobian",
-            "bin_sum": 28619,
-            "defined_values": 28619,
+            "bin_sum": 28558,
+            "defined_values": 28558,
             "pass": true
           },
           {
             "metric": "min_angle",
-            "bin_sum": 28619,
-            "defined_values": 28619,
+            "bin_sum": 28558,
+            "defined_values": 28558,
             "pass": true
           },
           {
             "metric": "max_angle",
-            "bin_sum": 28619,
-            "defined_values": 28619,
+            "bin_sum": 28558,
+            "defined_values": 28558,
             "pass": true
           },
           {
             "metric": "shape_factor",
-            "bin_sum": 28619,
-            "defined_values": 28619,
+            "bin_sum": 28558,
+            "defined_values": 28558,
             "pass": true
           }
         ],
-        "bins_clicked": 110,
+        "bins_clicked": 112,
         "mismatches": []
       },
       "metrics": {
-        "seconds": 115.658323648,
+        "seconds": 106.851493609,
         "ui_backend": "server",
         "metrics_checked": 9,
-        "bins_clicked": 110
+        "bins_clicked": 112
       },
       "evidence": [],
       "notes": ""
@@ -587,344 +587,344 @@
           {
             "metric": "element_quality",
             "bin": 15,
-            "bin_count": 4448,
-            "dom_count": 4448,
-            "recount_in_range": 4448,
-            "label_count": 4448,
+            "bin_count": 4475,
+            "dom_count": 4475,
+            "recount_in_range": 4475,
+            "label_count": 4475,
             "range": [
               0.75,
               0.8
             ],
-            "chip": "Element quality (Ansys) 0.75–0.8 · 4,448 elements",
+            "chip": "Element quality (Ansys) 0.75–0.8 · 4,475 elements",
             "pass": true
           },
           {
             "metric": "element_quality",
             "bin": 5,
-            "bin_count": 10,
-            "dom_count": 10,
-            "recount_in_range": 10,
-            "label_count": 10,
-            "range": [
-              0.25,
-              0.30000000000000004
-            ],
-            "chip": "Element quality (Ansys) 0.25–0.3 · 10 elements",
-            "pass": true
-          },
-          {
-            "metric": "element_quality",
-            "bin": 19,
-            "bin_count": 546,
-            "dom_count": 546,
-            "recount_in_range": 546,
-            "label_count": 546,
-            "range": [
-              0.9500000000000001,
-              "Infinity"
-            ],
-            "chip": "Element quality (Ansys) ≥ 0.95 · 546 elements",
-            "pass": true
-          },
-          {
-            "metric": "sicn",
-            "bin": 17,
-            "bin_count": 6108,
-            "dom_count": 6108,
-            "recount_in_range": 6108,
-            "label_count": 6108,
-            "range": [
-              0.8500000000000001,
-              0.9
-            ],
-            "chip": "SICN (gmsh) 0.85–0.9 · 6,108 elements",
-            "pass": true
-          },
-          {
-            "metric": "sicn",
-            "bin": 7,
-            "bin_count": 188,
-            "dom_count": 188,
-            "recount_in_range": 188,
-            "label_count": 188,
-            "range": [
-              0.35000000000000003,
-              0.4
-            ],
-            "chip": "SICN (gmsh) 0.35–0.4 · 188 elements",
-            "pass": true
-          },
-          {
-            "metric": "sicn",
-            "bin": 19,
-            "bin_count": 1449,
-            "dom_count": 1449,
-            "recount_in_range": 1449,
-            "label_count": 1449,
-            "range": [
-              0.9500000000000001,
-              "Infinity"
-            ],
-            "chip": "SICN (gmsh) ≥ 0.95 · 1,449 elements",
-            "pass": true
-          },
-          {
-            "metric": "gamma",
-            "bin": 16,
-            "bin_count": 5258,
-            "dom_count": 5258,
-            "recount_in_range": 5258,
-            "label_count": 5258,
-            "range": [
-              0.8,
-              0.8500000000000001
-            ],
-            "chip": "Gamma (radius ratio) 0.8–0.85 · 5,258 elements",
-            "pass": true
-          },
-          {
-            "metric": "gamma",
-            "bin": 6,
-            "bin_count": 14,
-            "dom_count": 14,
-            "recount_in_range": 14,
-            "label_count": 14,
-            "range": [
-              0.30000000000000004,
-              0.35000000000000003
-            ],
-            "chip": "Gamma (radius ratio) 0.3–0.35 · 14 elements",
-            "pass": true
-          },
-          {
-            "metric": "gamma",
-            "bin": 19,
-            "bin_count": 941,
-            "dom_count": 941,
-            "recount_in_range": 941,
-            "label_count": 941,
-            "range": [
-              0.9500000000000001,
-              "Infinity"
-            ],
-            "chip": "Gamma (radius ratio) ≥ 0.95 · 941 elements",
-            "pass": true
-          },
-          {
-            "metric": "aspect",
-            "bin": 0,
-            "bin_count": 28364,
-            "dom_count": 28364,
-            "recount_in_range": 28364,
-            "label_count": 28364,
-            "range": [
-              "-Infinity",
-              2.45
-            ],
-            "chip": "Edge ratio (max/min edge) < 2.5 · 28,364 elements",
-            "pass": true
-          },
-          {
-            "metric": "aspect",
-            "bin": 1,
-            "bin_count": 21,
-            "dom_count": 21,
-            "recount_in_range": 21,
-            "label_count": 21,
-            "range": [
-              2.45,
-              3.9
-            ],
-            "chip": "Edge ratio (max/min edge) 2.5–3.9 · 21 elements",
-            "pass": true
-          },
-          {
-            "metric": "skewness",
-            "bin": 6,
-            "bin_count": 3309,
-            "dom_count": 3309,
-            "recount_in_range": 3309,
-            "label_count": 3309,
-            "range": [
-              0.30000000000000004,
-              0.35000000000000003
-            ],
-            "chip": "Skewness 0.3–0.35 · 3,309 elements",
-            "pass": true
-          },
-          {
-            "metric": "skewness",
-            "bin": 0,
-            "bin_count": 217,
-            "dom_count": 217,
-            "recount_in_range": 217,
-            "label_count": 217,
-            "range": [
-              "-Infinity",
-              0.05
-            ],
-            "chip": "Skewness < 0.05 · 217 elements",
-            "pass": true
-          },
-          {
-            "metric": "skewness",
-            "bin": 17,
-            "bin_count": 1,
-            "dom_count": 1,
-            "recount_in_range": 1,
-            "label_count": 1,
-            "range": [
-              0.8500000000000001,
-              0.9
-            ],
-            "chip": "Skewness 0.85–0.9 · 1 elements",
-            "pass": true
-          },
-          {
-            "metric": "jacobian",
-            "bin": 19,
-            "bin_count": 28385,
-            "dom_count": 28385,
-            "recount_in_range": 28385,
-            "label_count": 28385,
-            "range": [
-              0.9500000000000001,
-              "Infinity"
-            ],
-            "chip": "Jacobian (min/max det J) ≥ 0.95 · 28,385 elements",
-            "pass": true
-          },
-          {
-            "metric": "min_angle",
-            "bin": 10,
-            "bin_count": 4729,
-            "dom_count": 4729,
-            "recount_in_range": 4729,
-            "label_count": 4729,
-            "range": [
-              45,
-              49.5
-            ],
-            "chip": "Min angle (dihedral / corner) 45–50 · 4,729 elements",
-            "pass": true
-          },
-          {
-            "metric": "min_angle",
-            "bin": 3,
-            "bin_count": 59,
-            "dom_count": 59,
-            "recount_in_range": 59,
-            "label_count": 59,
-            "range": [
-              13.5,
-              18
-            ],
-            "chip": "Min angle (dihedral / corner) 14–18 · 59 elements",
-            "pass": true
-          },
-          {
-            "metric": "min_angle",
-            "bin": 15,
-            "bin_count": 17,
-            "dom_count": 17,
-            "recount_in_range": 17,
-            "label_count": 17,
-            "range": [
-              67.5,
-              72
-            ],
-            "chip": "Min angle (dihedral / corner) 68–72 · 17 elements",
-            "pass": true
-          },
-          {
-            "metric": "max_angle",
-            "bin": 5,
-            "bin_count": 5127,
-            "dom_count": 5127,
-            "recount_in_range": 5127,
-            "label_count": 5127,
-            "range": [
-              90,
-              96
-            ],
-            "chip": "Max angle (dihedral / corner) 90–96 · 5,127 elements",
-            "pass": true
-          },
-          {
-            "metric": "max_angle",
-            "bin": 1,
             "bin_count": 8,
             "dom_count": 8,
             "recount_in_range": 8,
             "label_count": 8,
             "range": [
-              66,
-              72
+              0.25,
+              0.30000000000000004
             ],
-            "chip": "Max angle (dihedral / corner) 66–72 · 8 elements",
+            "chip": "Element quality (Ansys) 0.25–0.3 · 8 elements",
             "pass": true
           },
           {
-            "metric": "max_angle",
-            "bin": 15,
-            "bin_count": 29,
-            "dom_count": 29,
-            "recount_in_range": 29,
-            "label_count": 29,
+            "metric": "element_quality",
+            "bin": 19,
+            "bin_count": 521,
+            "dom_count": 521,
+            "recount_in_range": 521,
+            "label_count": 521,
             "range": [
-              150,
-              156
+              0.9500000000000001,
+              "Infinity"
             ],
-            "chip": "Max angle (dihedral / corner) 150–156 · 29 elements",
+            "chip": "Element quality (Ansys) ≥ 0.95 · 521 elements",
             "pass": true
           },
           {
-            "metric": "shape_factor",
-            "bin": 13,
-            "bin_count": 3309,
-            "dom_count": 3309,
-            "recount_in_range": 3309,
-            "label_count": 3309,
+            "metric": "sicn",
+            "bin": 17,
+            "bin_count": 5896,
+            "dom_count": 5896,
+            "recount_in_range": 5896,
+            "label_count": 5896,
             "range": [
-              0.65,
-              0.7000000000000001
+              0.8500000000000001,
+              0.9
             ],
-            "chip": "Tet shape factor (Abaqus) 0.65–0.7 · 3,309 elements",
+            "chip": "SICN (gmsh) 0.85–0.9 · 5,896 elements",
             "pass": true
           },
           {
-            "metric": "shape_factor",
-            "bin": 2,
+            "metric": "sicn",
+            "bin": 6,
             "bin_count": 1,
             "dom_count": 1,
             "recount_in_range": 1,
             "label_count": 1,
             "range": [
-              0.1,
-              0.15000000000000002
+              0.30000000000000004,
+              0.35000000000000003
             ],
-            "chip": "Tet shape factor (Abaqus) 0.1–0.15 · 1 elements",
+            "chip": "SICN (gmsh) 0.3–0.35 · 1 elements",
+            "pass": true
+          },
+          {
+            "metric": "sicn",
+            "bin": 19,
+            "bin_count": 1437,
+            "dom_count": 1437,
+            "recount_in_range": 1437,
+            "label_count": 1437,
+            "range": [
+              0.9500000000000001,
+              "Infinity"
+            ],
+            "chip": "SICN (gmsh) ≥ 0.95 · 1,437 elements",
+            "pass": true
+          },
+          {
+            "metric": "gamma",
+            "bin": 16,
+            "bin_count": 5066,
+            "dom_count": 5066,
+            "recount_in_range": 5066,
+            "label_count": 5066,
+            "range": [
+              0.8,
+              0.8500000000000001
+            ],
+            "chip": "Gamma (radius ratio) 0.8–0.85 · 5,066 elements",
+            "pass": true
+          },
+          {
+            "metric": "gamma",
+            "bin": 6,
+            "bin_count": 23,
+            "dom_count": 23,
+            "recount_in_range": 23,
+            "label_count": 23,
+            "range": [
+              0.30000000000000004,
+              0.35000000000000003
+            ],
+            "chip": "Gamma (radius ratio) 0.3–0.35 · 23 elements",
+            "pass": true
+          },
+          {
+            "metric": "gamma",
+            "bin": 19,
+            "bin_count": 950,
+            "dom_count": 950,
+            "recount_in_range": 950,
+            "label_count": 950,
+            "range": [
+              0.9500000000000001,
+              "Infinity"
+            ],
+            "chip": "Gamma (radius ratio) ≥ 0.95 · 950 elements",
+            "pass": true
+          },
+          {
+            "metric": "aspect",
+            "bin": 0,
+            "bin_count": 28341,
+            "dom_count": 28341,
+            "recount_in_range": 28341,
+            "label_count": 28341,
+            "range": [
+              "-Infinity",
+              2.45
+            ],
+            "chip": "Edge ratio (max/min edge) < 2.5 · 28,341 elements",
+            "pass": true
+          },
+          {
+            "metric": "aspect",
+            "bin": 1,
+            "bin_count": 13,
+            "dom_count": 13,
+            "recount_in_range": 13,
+            "label_count": 13,
+            "range": [
+              2.45,
+              3.9
+            ],
+            "chip": "Edge ratio (max/min edge) 2.5–3.9 · 13 elements",
+            "pass": true
+          },
+          {
+            "metric": "skewness",
+            "bin": 6,
+            "bin_count": 3190,
+            "dom_count": 3190,
+            "recount_in_range": 3190,
+            "label_count": 3190,
+            "range": [
+              0.30000000000000004,
+              0.35000000000000003
+            ],
+            "chip": "Skewness 0.3–0.35 · 3,190 elements",
+            "pass": true
+          },
+          {
+            "metric": "skewness",
+            "bin": 0,
+            "bin_count": 202,
+            "dom_count": 202,
+            "recount_in_range": 202,
+            "label_count": 202,
+            "range": [
+              "-Infinity",
+              0.05
+            ],
+            "chip": "Skewness < 0.05 · 202 elements",
+            "pass": true
+          },
+          {
+            "metric": "skewness",
+            "bin": 18,
+            "bin_count": 1,
+            "dom_count": 1,
+            "recount_in_range": 1,
+            "label_count": 1,
+            "range": [
+              0.9,
+              0.9500000000000001
+            ],
+            "chip": "Skewness 0.9–0.95 · 1 elements",
+            "pass": true
+          },
+          {
+            "metric": "jacobian",
+            "bin": 19,
+            "bin_count": 28354,
+            "dom_count": 28354,
+            "recount_in_range": 28354,
+            "label_count": 28354,
+            "range": [
+              0.9500000000000001,
+              "Infinity"
+            ],
+            "chip": "Jacobian (min/max det J) ≥ 0.95 · 28,354 elements",
+            "pass": true
+          },
+          {
+            "metric": "min_angle",
+            "bin": 10,
+            "bin_count": 4621,
+            "dom_count": 4621,
+            "recount_in_range": 4621,
+            "label_count": 4621,
+            "range": [
+              45,
+              49.5
+            ],
+            "chip": "Min angle (dihedral / corner) 45–50 · 4,621 elements",
+            "pass": true
+          },
+          {
+            "metric": "min_angle",
+            "bin": 3,
+            "bin_count": 40,
+            "dom_count": 40,
+            "recount_in_range": 40,
+            "label_count": 40,
+            "range": [
+              13.5,
+              18
+            ],
+            "chip": "Min angle (dihedral / corner) 14–18 · 40 elements",
+            "pass": true
+          },
+          {
+            "metric": "min_angle",
+            "bin": 15,
+            "bin_count": 20,
+            "dom_count": 20,
+            "recount_in_range": 20,
+            "label_count": 20,
+            "range": [
+              67.5,
+              72
+            ],
+            "chip": "Min angle (dihedral / corner) 68–72 · 20 elements",
+            "pass": true
+          },
+          {
+            "metric": "max_angle",
+            "bin": 5,
+            "bin_count": 5020,
+            "dom_count": 5020,
+            "recount_in_range": 5020,
+            "label_count": 5020,
+            "range": [
+              90,
+              96
+            ],
+            "chip": "Max angle (dihedral / corner) 90–96 · 5,020 elements",
+            "pass": true
+          },
+          {
+            "metric": "max_angle",
+            "bin": 1,
+            "bin_count": 9,
+            "dom_count": 9,
+            "recount_in_range": 9,
+            "label_count": 9,
+            "range": [
+              66,
+              72
+            ],
+            "chip": "Max angle (dihedral / corner) 66–72 · 9 elements",
+            "pass": true
+          },
+          {
+            "metric": "max_angle",
+            "bin": 15,
+            "bin_count": 31,
+            "dom_count": 31,
+            "recount_in_range": 31,
+            "label_count": 31,
+            "range": [
+              150,
+              156
+            ],
+            "chip": "Max angle (dihedral / corner) 150–156 · 31 elements",
+            "pass": true
+          },
+          {
+            "metric": "shape_factor",
+            "bin": 13,
+            "bin_count": 3190,
+            "dom_count": 3190,
+            "recount_in_range": 3190,
+            "label_count": 3190,
+            "range": [
+              0.65,
+              0.7000000000000001
+            ],
+            "chip": "Tet shape factor (Abaqus) 0.65–0.7 · 3,190 elements",
+            "pass": true
+          },
+          {
+            "metric": "shape_factor",
+            "bin": 1,
+            "bin_count": 1,
+            "dom_count": 1,
+            "recount_in_range": 1,
+            "label_count": 1,
+            "range": [
+              0.05,
+              0.1
+            ],
+            "chip": "Tet shape factor (Abaqus) 0.05–0.1 · 1 elements",
             "pass": true
           },
           {
             "metric": "shape_factor",
             "bin": 19,
-            "bin_count": 217,
-            "dom_count": 217,
-            "recount_in_range": 217,
-            "label_count": 217,
+            "bin_count": 202,
+            "dom_count": 202,
+            "recount_in_range": 202,
+            "label_count": 202,
             "range": [
               0.9500000000000001,
               "Infinity"
             ],
-            "chip": "Tet shape factor (Abaqus) ≥ 0.95 · 217 elements",
+            "chip": "Tet shape factor (Abaqus) ≥ 0.95 · 202 elements",
             "pass": true
           }
         ],
         "isolate_after_second_click": null
       },
       "metrics": {
-        "seconds": 35.514747319,
+        "seconds": 32.043743507,
         "ui_backend": "server",
         "metrics_checked": 9
       },
@@ -977,15 +977,20 @@
             "source_unit": "auto",
             "target_unit": "mm",
             "scale_factor": 1,
-            "gap_tolerance": 0.1
+            "gap_tolerance": 0.1,
+            "large_assembly": "auto",
+            "large_assembly_small_feature_fixes": false,
+            "large_assembly_conformal": false,
+            "large_assembly_full_interfaces": false,
+            "kernel": "auto"
           },
           "sizing": [
             {
               "name": "Coarsen failing faces",
               "entities": [
+                8,
                 1,
-                9,
-                8
+                9
               ],
               "element_size": 0.706
             }
@@ -996,11 +1001,11 @@
         "retried_mesh": {
           "status": "failed",
           "error": "Volume meshing failed: PLC Error:  A segment and a facet intersect at point",
-          "seconds": 2.035
+          "seconds": 2.087
         }
       },
       "metrics": {
-        "seconds": 6.185914504,
+        "seconds": 6.517561925000002,
         "ui_backend": "server"
       },
       "evidence": [
@@ -1099,7 +1104,12 @@
             "source_unit": "auto",
             "target_unit": "mm",
             "scale_factor": 1,
-            "gap_tolerance": 0.1
+            "gap_tolerance": 0.1,
+            "large_assembly": "auto",
+            "large_assembly_small_feature_fixes": false,
+            "large_assembly_conformal": false,
+            "large_assembly_full_interfaces": false,
+            "kernel": "auto"
           },
           "sizing": [
             {
@@ -1118,11 +1128,11 @@
         "retried_mesh": {
           "status": "failed",
           "error": "Volume meshing failed: PLC Error:  A segment and a facet intersect at point",
-          "seconds": 16.21
+          "seconds": 16.212
         }
       },
       "metrics": {
-        "seconds": 20.607756846999997,
+        "seconds": 21.42461906899999,
         "ui_backend": "server"
       },
       "evidence": [
@@ -1162,7 +1172,12 @@
             "source_unit": "auto",
             "target_unit": "mm",
             "scale_factor": 1,
-            "gap_tolerance": 0.1
+            "gap_tolerance": 0.1,
+            "large_assembly": "auto",
+            "large_assembly_small_feature_fixes": false,
+            "large_assembly_conformal": false,
+            "large_assembly_full_interfaces": false,
+            "kernel": "auto"
           },
           "sizing": []
         },
@@ -1171,11 +1186,11 @@
         "retried_mesh": {
           "status": "failed",
           "error": "Volume meshing failed: PLC Error:  A segment and a facet intersect at point",
-          "seconds": 1.355
+          "seconds": 1.592
         }
       },
       "metrics": {
-        "seconds": 5.400974671999997,
+        "seconds": 5.887915336000005,
         "ui_backend": "server"
       },
       "evidence": [
@@ -1215,7 +1230,12 @@
             "source_unit": "auto",
             "target_unit": "mm",
             "scale_factor": 1,
-            "gap_tolerance": 0.1
+            "gap_tolerance": 0.1,
+            "large_assembly": "auto",
+            "large_assembly_small_feature_fixes": false,
+            "large_assembly_conformal": false,
+            "large_assembly_full_interfaces": false,
+            "kernel": "auto"
           },
           "sizing": []
         },
@@ -1224,11 +1244,11 @@
         "retried_mesh": {
           "status": "failed",
           "error": "Volume meshing failed: Volume 1 produced no elements (open shell or failed boundary recovery); check the geometry for gaps.",
-          "seconds": 2.023
+          "seconds": 1.988
         }
       },
       "metrics": {
-        "seconds": 6.996000038999991,
+        "seconds": 6.731486336999994,
         "ui_backend": "server"
       },
       "evidence": [
@@ -1268,7 +1288,12 @@
             "source_unit": "auto",
             "target_unit": "mm",
             "scale_factor": 1,
-            "gap_tolerance": 0.1
+            "gap_tolerance": 0.1,
+            "large_assembly": "auto",
+            "large_assembly_small_feature_fixes": false,
+            "large_assembly_conformal": false,
+            "large_assembly_full_interfaces": false,
+            "kernel": "auto"
           },
           "sizing": []
         },
@@ -1277,11 +1302,11 @@
         "retried_mesh": {
           "status": "failed",
           "error": "Volume meshing failed: PLC Error:  A segment and a facet intersect at point",
-          "seconds": 2.527
+          "seconds": 2.776
         }
       },
       "metrics": {
-        "seconds": 6.185535891000007,
+        "seconds": 7.17240391600001,
         "ui_backend": "server"
       },
       "evidence": [
@@ -1316,7 +1341,7 @@
         "old_mesh": null
       },
       "metrics": {
-        "seconds": 9.038126961000001,
+        "seconds": 11.164248450999999,
         "ui_backend": "server"
       },
       "evidence": [
@@ -1349,7 +1374,7 @@
         "remesh": "succeeded"
       },
       "metrics": {
-        "seconds": 7.988007252000003,
+        "seconds": 7.437795573999996,
         "ui_backend": "server"
       },
       "evidence": [
@@ -1413,7 +1438,7 @@
         "toasts_after_menu": []
       },
       "metrics": {
-        "seconds": 10.751986254000004,
+        "seconds": 10.409234005999998,
         "ui_backend": "server"
       },
       "evidence": [
@@ -1446,7 +1471,7 @@
         ]
       },
       "metrics": {
-        "seconds": 15.421149310000008,
+        "seconds": 13.165083402000018,
         "ui_backend": "server"
       },
       "evidence": [
@@ -1472,7 +1497,7 @@
         ]
       },
       "metrics": {
-        "seconds": 15.60021992799999,
+        "seconds": 13.277140581,
         "ui_backend": "server"
       },
       "evidence": [
@@ -1529,7 +1554,7 @@
         ]
       },
       "metrics": {
-        "seconds": 43.75439425900001,
+        "seconds": 42.770515110999995,
         "ui_backend": "server",
         "faces": 31
       },
@@ -1565,7 +1590,7 @@
         ]
       },
       "metrics": {
-        "seconds": 3.9435202200000057,
+        "seconds": 3.4360336790000003,
         "ui_backend": "server"
       },
       "evidence": [
@@ -1603,7 +1628,7 @@
         ]
       },
       "metrics": {
-        "seconds": 9.113864581000001,
+        "seconds": 9.59664343,
         "ui_backend": "server"
       },
       "evidence": [
@@ -1641,7 +1666,7 @@
         ]
       },
       "metrics": {
-        "seconds": 10.593348849999998,
+        "seconds": 10.099784409000002,
         "ui_backend": "server"
       },
       "evidence": [
@@ -1673,7 +1698,7 @@
         ]
       },
       "metrics": {
-        "seconds": 9.008684432999999,
+        "seconds": 9.006471712000002,
         "ui_backend": "server"
       },
       "evidence": [
@@ -1708,7 +1733,7 @@
         ]
       },
       "metrics": {
-        "seconds": 5.734002333999997,
+        "seconds": 6.652078356999999,
         "ui_backend": "server"
       },
       "evidence": [
@@ -1746,7 +1771,7 @@
           28
         ],
         "saved": {
-          "named_selection": "sel_3mcbueoa",
+          "named_selection": "sel_9xc0pj9r",
           "entities": [
             11,
             12,
@@ -1766,7 +1791,7 @@
         ],
         "control_kind": "face",
         "bound": {
-          "named_selection": "sel_3mcbueoa",
+          "named_selection": "sel_9xc0pj9r",
           "entities": [
             11,
             13,
@@ -1783,7 +1808,7 @@
           28
         ],
         "saved": {
-          "named_selection": "sel_3mcbueoa",
+          "named_selection": "sel_9xc0pj9r",
           "entities": [
             11,
             12,
@@ -1795,7 +1820,7 @@
         }
       },
       "metrics": {
-        "seconds": 72.465543764,
+        "seconds": 61.155275334,
         "ui_backend": "server"
       },
       "evidence": [
@@ -1846,7 +1871,7 @@
         ]
       },
       "metrics": {
-        "seconds": 5.650513849,
+        "seconds": 6.393827476999999,
         "ui_backend": "server"
       },
       "evidence": [
@@ -1869,10 +1894,87 @@
         "isLocal": false
       },
       "metrics": {
-        "seconds": 0.025942089000000123,
+        "seconds": 0.014007284999999684,
         "ui_backend": "server"
       },
       "evidence": [],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/server/defeature/apply-delta/G02\"",
+      "id": "ui/server/defeature/apply-delta/G02",
+      "feature": "defeature",
+      "geometry": "G02",
+      "status": "pass",
+      "expected": {
+        "volume_delta_percent": 0.051224234264101554,
+        "volume_after": 45738.0532894,
+        "faces": 7,
+        "engine": "ocp",
+        "removed": 8,
+        "valid": "true"
+      },
+      "actual": {
+        "volume_delta_percent": 0.05122423437580869,
+        "text": "+0.0512 %",
+        "volume_after": 45738.05328941514,
+        "faces": 7,
+        "topology_faces": 7,
+        "engine": "ocp",
+        "removed": 8,
+        "valid": "true",
+        "mapping_removed_notice": 0
+      },
+      "metrics": {
+        "seconds": 6.533344843999999,
+        "ui_backend": "server"
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/server-G02-defeature-after.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/server/defeature/candidates/G02\"",
+      "id": "ui/server/defeature/candidates/G02",
+      "feature": "defeature",
+      "geometry": "G02",
+      "status": "pass",
+      "expected": {
+        "counts": {
+          "holes": 2,
+          "fillets": 2,
+          "chamfers": 1,
+          "text": 3
+        },
+        "picked_within": [
+          10,
+          12,
+          32
+        ],
+        "faces": 37
+      },
+      "actual": {
+        "counts": {
+          "holes": 2,
+          "fillets": 2,
+          "chamfers": 1,
+          "text": 3
+        },
+        "picked": [
+          10
+        ],
+        "faces": 37
+      },
+      "metrics": {
+        "seconds": 9.824110027000001,
+        "ui_backend": "server"
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/server-G02-defeature-before.png"
+      ],
       "notes": ""
     },
     {
@@ -1885,17 +1987,296 @@
       "expected": {
         "metric": "element_quality",
         "bin": 15,
-        "count": 4552
+        "count": 4582
       },
       "actual": {
-        "recount": 4552
+        "recount": 4582
       },
       "metrics": {
-        "seconds": 1.9071934539999966,
+        "seconds": 1.3668284490000004,
         "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/server-A01-histogram.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/server/instances/inspector/G01\"",
+      "id": "ui/server/instances/inspector/G01",
+      "feature": "ui.instances",
+      "geometry": "G01",
+      "status": "pass",
+      "expected": {
+        "body": "M5_bolt (3)",
+        "shape": "M5_bolt × 12",
+        "position": "3 of 12",
+        "copy_of": "M5_bolt",
+        "instance_rows_for_unique_body": 0,
+        "summary": {
+          "prototypes": 5,
+          "bodies": 19
+        }
+      },
+      "actual": {
+        "copy": {
+          "prototype": 2,
+          "count": 12,
+          "text": "Repeated partM5_bolt × 12This body3 of 12Copy ofM5_boltMeshshared by 12 bodiesMake unique"
+        },
+        "instance_rows_for_unique_body": 0,
+        "summary": {
+          "prototypes": 5,
+          "bodies": 19
+        }
+      },
+      "metrics": {
+        "seconds": 2.1602697249999983,
+        "ui_backend": "server"
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/server-G01-instance-inspector.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/server/instances/instanced-mesh/G01\"",
+      "id": "ui/server/instances/instanced-mesh/G01",
+      "feature": "ui.instanced_mesh",
+      "geometry": "G01",
+      "status": "pass",
+      "expected": {
+        "before": "shared by 12 bodies",
+        "after_make_unique": "own mesh (made unique)",
+        "another_body": "shared by 11 bodies",
+        "mesh_panel": {
+          "meshed": 6,
+          "copied": 13
+        },
+        "copies_carry_mesh_of": 2,
+        "unique_body_has_own_mesh": true,
+        "every_body_has_elements": 19,
+        "detached": [
+          {
+            "body": 4,
+            "reason": "made unique"
+          }
+        ]
+      },
+      "actual": {
+        "before": {
+          "shared": "true",
+          "unique": "false",
+          "text": "Meshshared by 12 bodiesMake unique"
+        },
+        "after_make_unique": {
+          "shared": "false",
+          "unique": "true",
+          "text": "Meshown mesh (made unique)Share the mesh again"
+        },
+        "another_body": {
+          "shared": "true",
+          "unique": "false",
+          "text": "Meshshared by 11 bodiesMake unique"
+        },
+        "mesh_panel": {
+          "meshed": 6,
+          "copied": 13,
+          "text": "Instanced meshing6 of 19 bodies meshed13 carry a copy · 1 on their own"
+        },
+        "copies_ok": true,
+        "unique_ok": true,
+        "bodies_with_elements": 19,
+        "elements": {
+          "sum_per_body": 22381,
+          "total": 22381
+        },
+        "detached": [
+          {
+            "body": 4,
+            "reason": "made unique"
+          }
+        ]
+      },
+      "metrics": {
+        "seconds": 9.011005769000002,
+        "ui_backend": "server"
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/server-G01-make-unique.png",
+        "docs/qa-audit/evidence/ui/server-G01-instanced-mesh.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/server/instances/interfaces-checking/G01\"",
+      "id": "ui/server/instances/interfaces-checking/G01",
+      "feature": "ui.interfaces_status",
+      "geometry": "G01",
+      "status": "pass",
+      "expected": {
+        "final": {
+          "status": "done",
+          "interfaces": 0,
+          "gaps": 0
+        },
+        "while_checking": {
+          "status": "checking",
+          "says": "Checking interfaces…",
+          "claims_a_result": false
+        },
+        "after": "done"
+      },
+      "actual": {
+        "final": {
+          "status": "done",
+          "interfaces": 0,
+          "gaps": 0
+        },
+        "while_checking": {
+          "status": "checking",
+          "text": "InterfacesChecking interfaces… Contacts, overlaps and gaps between the 19 bodies appear here when the check ends. You can already view the model and set up the mesh."
+        },
+        "after": "done"
+      },
+      "metrics": {
+        "seconds": 5.534854321999999,
+        "ui_backend": "server",
+        "checking_seen_during_the_real_job": "yes"
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/server-G01-interfaces-checking.png"
+      ],
+      "notes": "The \"checking\" state of the real job lasts about a second on G01, so whether the page showed it during the re-import is recorded as a metric, not gated; the gated check serves the service's report with interface_status \"checking\"."
+    },
+    {
+      "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/server/instances/outline-groups/G01\"",
+      "id": "ui/server/instances/outline-groups/G01",
+      "feature": "ui.instances",
+      "geometry": "G01",
+      "status": "pass",
+      "expected": {
+        "plain_import": {
+          "groups": 0,
+          "body_rows": 19
+        },
+        "groups": [
+          {
+            "label": "Block × 4",
+            "count": 4
+          },
+          {
+            "label": "M5_bolt × 12",
+            "count": 12
+          }
+        ],
+        "single_body_rows": [
+          1,
+          18,
+          19
+        ],
+        "rows_after_opening_largest": 15,
+        "members_of_largest": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13
+        ],
+        "selected_by_group_click": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13
+        ]
+      },
+      "actual": {
+        "plain_import": {
+          "groups": 0,
+          "body_rows": 19,
+          "instancing": null
+        },
+        "groups": [
+          {
+            "label": "M5_bolt × 12",
+            "prototype": 2,
+            "count": 12
+          },
+          {
+            "label": "Block × 4",
+            "prototype": 14,
+            "count": 4
+          }
+        ],
+        "single_body_rows": [
+          {
+            "tag": 1,
+            "name": "Plate"
+          },
+          {
+            "tag": 18,
+            "name": "Bracket_L"
+          },
+          {
+            "tag": 19,
+            "name": "Bracket_R"
+          }
+        ],
+        "rows_after_opening_largest": 15,
+        "members_of_largest": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13
+        ],
+        "selected_by_group_click": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13
+        ]
+      },
+      "metrics": {
+        "seconds": 1.865253111,
+        "ui_backend": "server"
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/server-G01-instance-groups.png"
       ],
       "notes": ""
     },
@@ -1908,7 +2289,7 @@
       "status": "pass",
       "expected": {
         "deck_line": [
-          36.46422753,
+          36.18760183,
           0,
           63.15789474
         ],
@@ -1922,18 +2303,18 @@
       "actual": {
         "picked": [
           {
-            "id": 3761,
+            "id": 4010,
             "xyz": [
-              36.46422576904297,
+              36.18760299682617,
               0,
               63.157894134521484
             ]
           }
         ],
-        "distance_to_click": 2.2234120451144057
+        "distance_to_click": 2.3057528025718725
       },
       "metrics": {
-        "seconds": 3.4519085320000014,
+        "seconds": 3.544327497000002,
         "ui_backend": "server"
       },
       "evidence": [
@@ -1969,7 +2350,7 @@
         10
       ],
       "metrics": {
-        "seconds": 6.7692807870000005,
+        "seconds": 6.066668399000001,
         "ui_backend": "server"
       },
       "evidence": [
@@ -2004,11 +2385,133 @@
         ]
       },
       "metrics": {
-        "seconds": 3.2746902420000006,
+        "seconds": 3.4935335720000005,
         "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/server-A01-front-ortho.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/server/virtual-topology-apply/G03\"",
+      "id": "ui/server/virtual-topology-apply/G03",
+      "feature": "virtual_topology",
+      "geometry": "G03",
+      "status": "pass",
+      "expected": {
+        "bodies": 1,
+        "faces": 8,
+        "edges": 18,
+        "vertices": 12,
+        "statuses": "applied,not_found",
+        "panel": "Applied",
+        "volume_delta_percent": "< 0.01"
+      },
+      "actual": {
+        "faces": 8,
+        "edges": 18,
+        "statuses": [
+          "applied",
+          "not_found"
+        ],
+        "messages": [
+          "3 strip faces suppressed.",
+          "No short edge under 0.00439 mm in this geometry."
+        ],
+        "panel": "Applied",
+        "max_deviation": 0.003999999894020334,
+        "volume_delta_percent": -0.0022959294229280727
+      },
+      "metrics": {
+        "seconds": 2.2919922779999977,
+        "ui_backend": "server"
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/server-G03-vt-applied.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/server/virtual-topology-mesh/G03\"",
+      "id": "ui/server/virtual-topology-mesh/G03",
+      "feature": "virtual_topology",
+      "geometry": "G03",
+      "status": "pass",
+      "expected": {
+        "verdict": "pass or warn",
+        "failed_elements": 0,
+        "strip_faces": 3
+      },
+      "actual": {
+        "verdict": "pass",
+        "failed": 0,
+        "elements": 12149,
+        "strips": 3
+      },
+      "metrics": {
+        "seconds": 4.795493239999996,
+        "ui_backend": "server"
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/server-G03-vt-mesh.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/server/virtual-topology-suggest/G03\"",
+      "id": "ui/server/virtual-topology-suggest/G03",
+      "feature": "virtual_topology",
+      "geometry": "G03",
+      "status": "pass",
+      "expected": {
+        "strip_faces": 3
+      },
+      "actual": {
+        "suggestion": {
+          "limit": 0.004387618979584713,
+          "strip_faces": [
+            {
+              "tag": 3,
+              "width": 0.0019997333683586934,
+              "length": 15.001999999999473,
+              "into": [
+                2,
+                4
+              ]
+            },
+            {
+              "tag": 5,
+              "width": 0.0019997333688848164,
+              "length": 15.002,
+              "into": [
+                4,
+                6
+              ]
+            },
+            {
+              "tag": 8,
+              "width": 0.003998933617733544,
+              "length": 15.004000000000623,
+              "into": [
+                7,
+                9
+              ]
+            }
+          ],
+          "short_edges": []
+        },
+        "text": "3 strip faces (narrowest 0.002 mm) under 0.00439 mm (1/10,000 of the part size). Features this small usually give near-degenerate elements that fail the quality check. Suppress them and rebuild geometry No surface is changed: each strip is taken out of the topology and its neighbours meet at one edge. The report states the largest deviation and the volume before and after."
+      },
+      "metrics": {
+        "seconds": 0.6407365609999979,
+        "ui_backend": "server"
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/server-G03-vt-suggestion.png"
       ],
       "notes": ""
     },
@@ -2062,7 +2565,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.9130801530000026,
+        "seconds": 0.7289557720000012,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -2120,7 +2623,7 @@
         }
       },
       "metrics": {
-        "seconds": 5.428347169,
+        "seconds": 4.748129661999992,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -2215,7 +2718,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.4057155400000048,
+        "seconds": 1.1142548000000096,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -2271,7 +2774,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.8249000090000045,
+        "seconds": 0.7532832650000055,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -2327,7 +2830,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.7199301100000012,
+        "seconds": 0.6745922699999938,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -2383,7 +2886,7 @@
         }
       },
       "metrics": {
-        "seconds": 4.769375727000006,
+        "seconds": 4.339965351999999,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -2439,7 +2942,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.5913216329999995,
+        "seconds": 0.5118458810000011,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -2497,7 +3000,7 @@
         }
       },
       "metrics": {
-        "seconds": 5.7387890710000065,
+        "seconds": 5.834207478000011,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -2557,7 +3060,7 @@
         }
       },
       "metrics": {
-        "seconds": 4.950220137000011,
+        "seconds": 4.318881565000003,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -2613,7 +3116,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.5182049030000053,
+        "seconds": 0.4783626690000092,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -2669,7 +3172,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.5625982079999958,
+        "seconds": 0.34866230400001225,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -2725,7 +3228,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.5913503029999992,
+        "seconds": 0.3143303999999916,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -2781,7 +3284,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.4535016929999983,
+        "seconds": 0.37888392400000886,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -2837,7 +3340,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.5402668229999981,
+        "seconds": 0.4581786160000047,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -2897,7 +3400,7 @@
         }
       },
       "metrics": {
-        "seconds": 5.161164435999992,
+        "seconds": 4.816751965999996,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -2957,7 +3460,7 @@
         }
       },
       "metrics": {
-        "seconds": 4.91092296299999,
+        "seconds": 4.314377303000001,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -3013,7 +3516,7 @@
         }
       },
       "metrics": {
-        "seconds": 5.193894876000006,
+        "seconds": 4.5095043189999995,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -3069,7 +3572,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.5556896770000022,
+        "seconds": 0.44802720900000714,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -3125,7 +3628,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.5040166750000062,
+        "seconds": 0.4454750239999994,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -3181,7 +3684,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.6097126100000023,
+        "seconds": 0.3813894949999958,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -3237,7 +3740,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.534723376000009,
+        "seconds": 0.49218324199999913,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -3293,7 +3796,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.725200278999997,
+        "seconds": 0.5767488319999975,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -3349,7 +3852,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.7576612270000042,
+        "seconds": 0.6410457779999997,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -3405,7 +3908,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.5919052479999954,
+        "seconds": 0.6851918259999947,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -3500,7 +4003,7 @@
         }
       },
       "metrics": {
-        "seconds": 7.482480146000002,
+        "seconds": 6.946231409999993,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -3556,7 +4059,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.9811463680000015,
+        "seconds": 0.6780337370000052,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -3612,7 +4115,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.7320110839999979,
+        "seconds": 0.5900972160000092,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -3668,7 +4171,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.7218607519999932,
+        "seconds": 0.5389761330000038,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -3721,7 +4224,7 @@
         }
       },
       "metrics": {
-        "seconds": 17.64780882,
+        "seconds": 15.538851153000001,
         "ui_backend": "server"
       },
       "evidence": [
@@ -3795,7 +4298,7 @@
         }
       },
       "metrics": {
-        "seconds": 11.410127640999999,
+        "seconds": 10.479118399999999,
         "ui_backend": "server"
       },
       "evidence": [
@@ -3815,54 +4318,54 @@
         "deck_node_lines_match": true,
         "first_on_front_face_near_cursor": true,
         "panel_lists_ids": true,
-        "distance_matches_deck": 50.75605663212417
+        "distance_matches_deck": 53.414978177607615
       },
       "actual": {
         "picked": [
           {
-            "id": 3749,
+            "id": 4031,
             "picked": [
-              36.46422576904297,
+              36.842323303222656,
               0,
-              63.157894134521484
+              63.53564453125
             ],
             "deck": [
-              36.46422753,
+              36.84232484,
               0,
-              63.15789474
+              63.53564569
             ],
             "clicked_world_point": [
               37,
               0,
               61
             ],
-            "distance_to_click": 2.2234120451144057
+            "distance_to_click": 2.540542290449944
           },
           {
-            "id": 3865,
+            "id": 4027,
             "picked": [
-              68.37042999267578,
+              71.0526123046875,
               0,
-              23.6842098236084
+              22.513505935668945
             ],
             "deck": [
-              68.37042661,
+              71.05261432,
               0,
-              23.68421053
+              22.51350548
             ],
             "clicked_world_point": [
               70,
               0,
               22
             ],
-            "distance_to_click": 2.3435146977797445
+            "distance_to_click": 1.1711878627900687
           }
         ],
-        "panel_text": "Nodes\n3749\n36.4642, 0.0000, 63.1579\n3865\n68.3704, 0.0000, 23.6842\ndistance 50.7561 mm\nNode ids match the exported .inp deck; coordinates in mm.",
-        "distance_shown": "50.7561"
+        "panel_text": "Nodes\n4031\n36.8423, 0.0000, 63.5356\n4027\n71.0526, 0.0000, 22.5135\ndistance 53.4150 mm\nNode ids match the exported .inp deck; coordinates in mm.",
+        "distance_shown": "53.4150"
       },
       "metrics": {
-        "seconds": 8.148192725000001,
+        "seconds": 7.488444736999983,
         "ui_backend": "server"
       },
       "evidence": [
@@ -3881,54 +4384,54 @@
         "deck_node_lines_match": true,
         "first_on_front_face_near_cursor": true,
         "panel_lists_ids": true,
-        "distance_matches_deck": 50.75605663212417
+        "distance_matches_deck": 53.414978177607615
       },
       "actual": {
         "picked": [
           {
-            "id": 3749,
+            "id": 4031,
             "picked": [
-              36.46422576904297,
+              36.842323303222656,
               0,
-              63.157894134521484
+              63.53564453125
             ],
             "deck": [
-              36.46422753,
+              36.84232484,
               0,
-              63.15789474
+              63.53564569
             ],
             "clicked_world_point": [
               37,
               0,
               61
             ],
-            "distance_to_click": 2.2234120451144057
+            "distance_to_click": 2.540542290449944
           },
           {
-            "id": 3865,
+            "id": 4027,
             "picked": [
-              68.37042999267578,
+              71.0526123046875,
               0,
-              23.6842098236084
+              22.513505935668945
             ],
             "deck": [
-              68.37042661,
+              71.05261432,
               0,
-              23.68421053
+              22.51350548
             ],
             "clicked_world_point": [
               70,
               0,
               22
             ],
-            "distance_to_click": 2.3435146977797445
+            "distance_to_click": 1.1711878627900687
           }
         ],
-        "panel_text": "Nodes\n3749\n36.4642, 0.0000, 63.1579\n3865\n68.3704, 0.0000, 23.6842\ndistance 50.7561 mm\nNode ids match the exported .inp deck; coordinates in mm.",
-        "distance_shown": "50.7561"
+        "panel_text": "Nodes\n4031\n36.8423, 0.0000, 63.5356\n4027\n71.0526, 0.0000, 22.5135\ndistance 53.4150 mm\nNode ids match the exported .inp deck; coordinates in mm.",
+        "distance_shown": "53.4150"
       },
       "metrics": {
-        "seconds": 36.95091502099999,
+        "seconds": 36.15075401899998,
         "ui_backend": "server"
       },
       "evidence": [
@@ -3975,7 +4478,7 @@
         "apparent_size_ratio": 0.9288014677567222
       },
       "metrics": {
-        "seconds": 9.329809109000001,
+        "seconds": 7.868735488999999,
         "ui_backend": "server"
       },
       "evidence": [
@@ -4034,7 +4537,7 @@
         ]
       },
       "metrics": {
-        "seconds": 11.903322883999994,
+        "seconds": 9.308257693,
         "ui_backend": "server"
       },
       "evidence": [
@@ -4079,7 +4582,7 @@
         "ortho": false
       },
       "metrics": {
-        "seconds": 3.5131927489999946,
+        "seconds": 3.165220463999998,
         "ui_backend": "server"
       },
       "evidence": [
@@ -4120,7 +4623,7 @@
         "ortho": false
       },
       "metrics": {
-        "seconds": 3.480953392999996,
+        "seconds": 3.0372487870000042,
         "ui_backend": "server"
       },
       "evidence": [
@@ -4161,7 +4664,7 @@
         "ortho": false
       },
       "metrics": {
-        "seconds": 3.2555724399999963,
+        "seconds": 2.874542263999996,
         "ui_backend": "server"
       },
       "evidence": [
@@ -4198,7 +4701,7 @@
         "ortho": false
       },
       "metrics": {
-        "seconds": 2.561183855000003,
+        "seconds": 2.058133759000004,
         "ui_backend": "server"
       },
       "evidence": [
@@ -4239,7 +4742,7 @@
         "ortho": false
       },
       "metrics": {
-        "seconds": 3.269881503999997,
+        "seconds": 3.041491707000001,
         "ui_backend": "server"
       },
       "evidence": [
@@ -4280,7 +4783,7 @@
         "ortho": false
       },
       "metrics": {
-        "seconds": 3.395732863999998,
+        "seconds": 3.1256438069999932,
         "ui_backend": "server"
       },
       "evidence": [
@@ -4321,7 +4824,7 @@
         "ortho": false
       },
       "metrics": {
-        "seconds": 3.5453507630000023,
+        "seconds": 3.0611446919999943,
         "ui_backend": "server"
       },
       "evidence": [

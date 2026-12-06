@@ -1,0 +1,15 @@
+{
+  "id": "mesh_controls/proximity/B01/on_floor_off/server",
+  "expected": {
+    "cells_across": {
+      "thickness": ">= 2.25 (gap 1 / median wall edge)",
+      "slot": ">= 2.25 (gap 0.6 / median wall edge)"
+    },
+    "proximity_cells_across": 3,
+    "size_floor_from_defeature": false
+  },
+  "actual": {
+    "error": "mesh failed: Body 'Body 1' (volume 1) estimated at 1,039,173 tetrahedra (1,506,800 nodes) exceeds the per-part element cap of 500,000 tetrahedra (725,000 nodes). Coarser global sizes do not bring it under the cap: coarsen the local controls on this body, turn off curvature sizing, or split the part. No mesh was written."
+  },
+  "notes": ""
+}

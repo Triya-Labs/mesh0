@@ -8,7 +8,21 @@
     "layers_on_tip_ray": 3
   },
   "actual": {
-    "error": "mesh failed: Volume meshing failed: PLC Error:  A segment and a facet intersect at point"
+    "tip_face_edge": {
+      "n": 2808,
+      "min": 0.7387,
+      "median": 1.005,
+      "p90": 1.032,
+      "max": 1.219
+    },
+    "layers": {
+      "count": 0,
+      "thicknesses": [],
+      "first": null
+    },
+    "warnings": [
+      "Inflation layers removed: they intersect on body 1 (PLC Error:  A segment and a facet intersect at point). Remeshed once without inflation layers on any body (one thread, Delaunay)."
+    ]
   },
-  "notes": ""
+  "notes": "with prism layers on the body the 1.0 face sizing gives a median edge of 1.005 on that face"
 }

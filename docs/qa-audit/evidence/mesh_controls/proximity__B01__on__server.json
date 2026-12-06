@@ -8,32 +8,7 @@
     "proximity_cells_across": 3
   },
   "actual": {
-    "gaps": [
-      {
-        "gap": "thickness",
-        "width": 1,
-        "wall_median_edge": [
-          0.5349,
-          0.5349
-        ],
-        "cells_across": 1.869
-      },
-      {
-        "gap": "slot",
-        "width": 0.6,
-        "wall_median_edge": [
-          0.561,
-          0.5603
-        ],
-        "cells_across": 1.07
-      }
-    ],
-    "rays_crossed": [
-      {
-        "ray": "thickness",
-        "cells_crossed": 5
-      }
-    ]
+    "error": "mesh failed: Body 'Body 1' (volume 1) estimated at 1,039,165 tetrahedra (1,506,789 nodes) exceeds the per-part element cap of 500,000 tetrahedra (725,000 nodes). A maximum element size of about 5.79 and a minimum size of about 0.747 (1.39x coarser) would fit; or coarsen the local controls on this body. No mesh was written."
   },
-  "notes": "size floor on (default): min size = max(hmin, 0.5367 floor) caps proximity refinement"
+  "notes": ""
 }

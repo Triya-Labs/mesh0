@@ -267,6 +267,21 @@ def render(out: Path, data: dict) -> str:
         L.append(f"- **Healing / features:** {', '.join(f'{n} {k}' for k, n in sf.items()) or 'no small features'}; "
                  f"{len(imp.get('warnings') or [])} warning(s); interfaces: {fmt(inter.get('contact'))} contact, {fmt(inter.get('overlap'))} overlap, "
                  f"{fmt(inter.get('tied'))} tied; gaps < {fmt(gaps.get('tolerance'))}: {fmt(gaps.get('count'))}.")
+        rec = r.get("recipe")
+        if rec:
+            parts = []
+            for st in rec.get("steps") or []:
+                if st.get("kind") == "defeature":
+                    parts.append(f"text / logo defeature: {fmt(st.get('features_removed'))} of {fmt(st.get('features_found'))} features removed, faces "
+                                 f"{fmt(st.get('faces_before'))} to {fmt(st.get('faces_after'))}, volume {st.get('volume_delta_percent', 0):+.4f} %, valid {st.get('valid')}, {secs(st.get('seconds'))}")
+                elif st.get("skipped"):
+                    parts.append(f"virtual topology: {st['skipped']}")
+                else:
+                    parts.append(f"virtual topology at {fmt(st.get('limit'))}: {fmt(st.get('strip_faces'))} strip faces and {fmt(st.get('short_edges'))} short edges suppressed, "
+                                 f"largest deviation {fmt(st.get('max_deviation'))}, {secs(st.get('seconds'))}")
+            L.append(f"- **Automatic recipe (applied after import):** {'; '.join(parts)}. Volume against the part as imported: "
+                     f"{rec.get('volume_delta_percent') if rec.get('volume_delta_percent') is not None else '–'} %; faces {fmt(rec.get('faces_before'))} to {fmt(rec.get('faces_after'))}."
+                     + (f" Error: {rec['error']}" if rec.get("error") else ""))
         if m:
             if m.get("status") == "succeeded":
                 L.append(f"- **Default mesh:** {fmt(m.get('elements'))} elements ({', '.join(f'{k} {fmt(v)}' for k, v in (m.get('element_counts') or {}).items())}), "

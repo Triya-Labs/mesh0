@@ -60,7 +60,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", default=str(REPO / "pilot-models" / "results"))
     ap.add_argument("--no-mesh", action="store_true", help="skip the default mesh jobs")
     args = ap.parse_args(argv)
-    src = Path(args.model)
+    src = Path(args.model).resolve()   # the workers run in services/mesher: a relative path would not be found there
     if not src.exists():
         print(f"{src} is not there (python3 -I tests/agentic/pilot/fetch_mit_corpus.py fetches the pilot models)")
         return 2

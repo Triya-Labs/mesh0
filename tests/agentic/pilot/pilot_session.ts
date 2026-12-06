@@ -1,7 +1,12 @@
 /** One pilot model end to end in the real UI on server mode (called by run_pilot.py, one process per model so a
  * crash or a time cap never takes the other models down):
  *   node tests/agentic/pilot/pilot_session.ts --file x.step --id x --out <dir> [--try-hex --try-shell --try-inflation]
- *        [--import-budget-s 600] [--mesh-budget-s 600] [--stress-budget-s 300]
+ *        [--import-budget-s 600] [--mesh-budget-s 600] [--stress-budget-s 300] [--recipe]
+ *
+ * --recipe (Wave A gate run): after the import the automatic preparation recipe is applied through the service, the way
+ * the workspace's Defeature panel and its "Suppress" suggestion do it: the automatic "Text and logos" defeature step,
+ * geometry rebuilt, then the virtual-topology suggestion of the rebuilt part accepted (merge_faces + collapse_edges at
+ * the suggested limit, rounded up to three digits), geometry rebuilt again. The row records what each step did.
  *
  * A fresh FastAPI + Vite dev (VITE_BACKEND=server) + Chromium (ui_lib openUi('server')). Import through the harness
  * Driver, mesh with the workspace's own Generate button (C3D10, fineness 0.5), export the deck, then the optional stress
@@ -20,6 +25,7 @@ import { IDLE, cadDisplay, camera, decodePng, openQualityTab, openUi, setView, s
 const { values: args } = parseArgs({
   options: {
     file: { type: 'string' }, id: { type: 'string' }, out: { type: 'string' },
+    recipe: { type: 'boolean', default: false },
     'try-hex': { type: 'boolean', default: false }, 'try-shell': { type: 'boolean', default: false }, 'try-inflation': { type: 'boolean', default: false },
     'import-budget-s': { type: 'string', default: '600' }, 'mesh-budget-s': { type: 'string', default: '600' }, 'stress-budget-s': { type: 'string', default: '300' },
   },
@@ -158,6 +164,51 @@ function meshMetrics(m: MeshSummary) {
 
 const logLines = (j: DriverJob | null, levels = ['warning', 'error']) => (j?.log ?? []).filter((l) => levels.includes(l.level)).map((l) => l.text).slice(-40)
 
+/** Three significant digits, rounded up: what the workspace stores when a suggestion is accepted (lib/virtualTopology.ts). */
+function roundLimitUp(v: number): number {
+  const p = 10 ** (Math.floor(Math.log10(v)) - 2)
+  return Number((Math.ceil(v / p - 1e-9) * p).toPrecision(3))
+}
+
+type Loose = Record<string, any> // report fields newer than the harness types (defeature, virtual_topology, operations)
+
+/** The automatic preparation recipe through the service (see the header). Returns the topology to go on with. */
+async function applyRecipe(s: UiSession, pid: string, topo: GeometryTopology, budgetMs: number): Promise<GeometryTopology> {
+  const rec: Loose = { steps: [], volume_before: (topo.stats as Loose)?.volume ?? null, faces_before: topo.faces.length }
+  R.recipe = rec
+  const rebuild = async (label: string) => {
+    const t0 = t()
+    const st = await s.driver.getSettings(pid)
+    const j = await s.driver.waitJob((await s.driver.reprocessGeometry(pid, st.healing)).id, budgetMs)
+    if (j.status !== 'succeeded') throw new Error(`${label}: geometry rebuild ${j.status}: ${j.error ?? ''}`)
+    return { topo: (await s.driver.topology(pid)) as Loose, seconds: +(t() - t0).toFixed(1) }
+  }
+  // 1. text and logos (max_size null = automatic: healing.small_feature_fraction x the model diagonal)
+  let st = (await s.driver.getSettings(pid)) as Loose
+  st.defeature_steps = [{ id: 'df_text', name: 'Text and logos', kind: 'defeature', enabled: true, feature: 'text', max_size: null, faces: [] }]
+  await s.driver.putSettings(pid, st as MeshSettings)
+  let r = await rebuild('defeature')
+  const d = r.topo.defeature ?? {}
+  rec.steps.push({ kind: 'defeature', feature: 'text', seconds: r.seconds, valid: d.valid ?? null, engines: d.engines ?? null, ...(d.totals ?? {}) })
+  // 2. the virtual-topology suggestion of the rebuilt part
+  const sug = r.topo.suggested?.virtual_topology
+  if (sug) {
+    const limit = roundLimitUp(sug.limit), scale = r.topo.scale_applied ?? 1
+    st = (await s.driver.getSettings(pid)) as Loose
+    st.operations = [...(st.operations ?? []), { id: 'op_recipe_faces', kind: 'merge_faces', max_width: limit, scale }, { id: 'op_recipe_edges', kind: 'collapse_edges', max_length: limit, scale }]
+    await s.driver.putSettings(pid, st as MeshSettings)
+    r = await rebuild('virtual topology')
+    const vt = r.topo.virtual_topology ?? {}
+    rec.steps.push({ kind: 'virtual_topology', limit, seconds: r.seconds, engine: vt.engine ?? null, strip_faces: vt.strip_faces ?? null, short_edges: vt.short_edges ?? null,
+      max_deviation: vt.max_deviation ?? null, volume_delta_percent: vt.volume_delta_percent ?? null,
+      operations: (r.topo.operations ?? []).map((o: Loose) => ({ id: o.id, kind: o.kind, status: o.status })) })
+  } else rec.steps.push({ kind: 'virtual_topology', skipped: 'the rebuilt part has no virtual-topology suggestion' })
+  rec.volume_after = (r.topo.stats as Loose)?.volume ?? null
+  rec.faces_after = r.topo.faces.length
+  rec.volume_delta_percent = rec.volume_before ? +(((rec.volume_after / rec.volume_before) - 1) * 100).toFixed(5) : null
+  return r.topo as GeometryTopology
+}
+
 function defaultSettings(s: MeshSettings): MeshSettings {
   return { ...s, global_settings: { ...s.global_settings, element_type: 'tetrahedral', element_order: 2, fineness: 0.5, size_mode: 'auto', max_size: null, min_size: null } }
 }
@@ -184,6 +235,10 @@ async function main() {
     if (ij.status === 'succeeded') {
       topo = await s.driver.topology(p.id)
       Object.assign(imp, importMetrics(topo))
+      if (args.recipe) {
+        try { topo = await applyRecipe(s, p.id, topo, S('import-budget-s')) } catch (e) { (R.recipe as Loose).error = err(e); R.notes.push(`recipe: ${err(e)}`) }
+        flush()
+      }
       // the pilot's default mesh: C3D10 (quadratic tets), fineness 0.5, automatic sizes; set before the page loads it
       await s.driver.putSettings(p.id, defaultSettings(await s.driver.getSettings(p.id)))
     }

@@ -1,0 +1,23 @@
+{
+  "id": "mesh_controls/element_types/A01/quad2/server",
+  "expected": {
+    "deck_types": [
+      "S8"
+    ],
+    "area": 60000,
+    "area_rel": 0.001,
+    "quad_fraction": ">= 0.9"
+  },
+  "actual": {
+    "job": "failed",
+    "error": "mesh failed: Exception: Unknown element MSH type 0 for parent type, returning -1.",
+    "diagnostics": {
+      "message": "Meshing failed.",
+      "category": "other",
+      "entities": [],
+      "point": null,
+      "hint": "Open the log for details, or retry with another 3D algorithm or with geometry healing."
+    }
+  },
+  "notes": "mesh failed: Exception: Unknown element MSH type 0 for parent type, returning -1."
+}
