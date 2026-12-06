@@ -12,10 +12,11 @@ from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Check
 from OCP.BRepBndLib import BRepBndLib
-from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex, BRepBuilderAPI_Transform
 from OCP.BRepCheck import BRepCheck_Analyzer, BRepCheck_Shell
+from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepGProp import BRepGProp
-from OCP.BRepTools import BRepTools
+from OCP.BRepTools import BRepTools, BRepTools_ReShape, BRepTools_WireExplorer
 from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as _AncestorMap
 from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as _ShapeMap
 from OCP.gp import gp_Pnt, gp_Trsf, gp_Vec
@@ -23,20 +24,24 @@ from OCP.GProp import GProp_GProps
 from OCP.IFSelect import IFSelect_RetDone
 from OCP.IGESControl import IGESControl_Reader
 from OCP.Message import Message, Message_PrinterOStream
+from OCP.ShapeAnalysis import ShapeAnalysis_Edge
+from OCP.ShapeFix import ShapeFix_Edge
 from OCP.STEPControl import STEPControl_Reader
 from OCP.TopAbs import (TopAbs_EDGE, TopAbs_FACE, TopAbs_FORWARD, TopAbs_REVERSED, TopAbs_SHELL, TopAbs_SOLID,
                         TopAbs_VERTEX, TopAbs_WIRE)
 from OCP.TopExp import TopExp, TopExp_Explorer
-from OCP.TopoDS import TopoDS, TopoDS_Shape
+from OCP.TopoDS import TopoDS, TopoDS_Iterator, TopoDS_Shape, TopoDS_Wire
 from OCP.TopTools import TopTools_FormatVersion
 
 __all__ = [
-    "BRepAdaptor_Curve", "BRepAdaptor_Surface", "BRepAlgoAPI_Check", "BRepBndLib", "BRepBuilderAPI_Transform",
-    "BRepCheck_Analyzer", "BRepCheck_Shell", "BRepGProp", "BRepTools", "BRep_Builder", "BRep_Tool", "Bnd_Box",
-    "GProp_GProps", "IFSelect_RetDone", "IGESControl_Reader", "STEPControl_Reader", "TopAbs_EDGE", "TopAbs_FACE",
-    "TopAbs_FORWARD", "TopAbs_REVERSED", "TopAbs_SHELL", "TopAbs_SOLID", "TopAbs_VERTEX", "TopAbs_WIRE", "TopExp",
-    "TopExp_Explorer", "TopTools_FormatVersion", "TopoDS", "TopoDS_Shape", "gp_Pnt", "gp_Trsf", "gp_Vec",
-    "ancestor_map", "as_edge", "as_face", "as_shell", "as_solid", "as_vertex", "bbox_corners", "enum_name",
+    "BRepAdaptor_Curve", "BRepAdaptor_Surface", "BRepAlgoAPI_Check", "BRepBndLib", "BRepBuilderAPI_MakeVertex",
+    "BRepBuilderAPI_Transform", "BRepCheck_Analyzer", "BRepCheck_Shell", "BRepExtrema_DistShapeShape", "BRepGProp",
+    "BRepTools", "BRepTools_ReShape", "BRepTools_WireExplorer", "BRep_Builder", "BRep_Tool", "Bnd_Box",
+    "GProp_GProps", "IFSelect_RetDone", "IGESControl_Reader", "STEPControl_Reader", "ShapeAnalysis_Edge",
+    "ShapeFix_Edge", "TopAbs_EDGE", "TopAbs_FACE", "TopAbs_FORWARD", "TopAbs_REVERSED", "TopAbs_SHELL",
+    "TopAbs_SOLID", "TopAbs_VERTEX", "TopAbs_WIRE", "TopExp", "TopExp_Explorer", "TopTools_FormatVersion", "TopoDS",
+    "TopoDS_Iterator", "TopoDS_Shape", "TopoDS_Wire", "gp_Pnt", "gp_Trsf", "gp_Vec",
+    "ancestor_map", "as_edge", "as_face", "as_shell", "as_solid", "as_vertex", "as_wire", "bbox_corners", "enum_name",
     "ocp_version", "occt_version", "shape_map",
 ]
 
@@ -85,6 +90,10 @@ def as_solid(shape: TopoDS_Shape):
 
 def as_shell(shape: TopoDS_Shape):
     return TopoDS.Shell(shape)
+
+
+def as_wire(shape: TopoDS_Shape):
+    return TopoDS.Wire(shape)
 
 
 def enum_name(value: object) -> str:
