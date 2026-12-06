@@ -1,8 +1,8 @@
 {
   "lane": "import_healing",
-  "commit": "f019461e2b8f4baeec9303d9ce6b111c194b8ab6",
-  "started": "2026-12-04T17:58:45.564Z",
-  "finished": "2026-12-04T17:59:03.211Z",
+  "commit": "3011c19579891ba3faf2df14c837ad1edd530ff3",
+  "started": "2026-12-06T12:06:24.251Z",
+  "finished": "2026-12-06T12:06:41.557Z",
   "env": {
     "gmsh_py": "4.15.2",
     "gmsh_wasm": "5.0.0 (WebAssembly)",
@@ -79,7 +79,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.5218203109999995,
+        "seconds": 0.5229845089999999,
         "volume": 249999.99999999997
       },
       "evidence": [],
@@ -151,7 +151,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.5206595100000013,
+        "seconds": 0.5229542039999997,
         "volume": 249999.99999999997
       },
       "evidence": [],
@@ -218,7 +218,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.5246725850000002
+        "seconds": 0.5258366590000005
       },
       "evidence": [],
       "notes": "conformal on (default): the contact face is one shared face"
@@ -346,7 +346,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.7887425750000002
+        "seconds": 0.5268123109999997
       },
       "evidence": [],
       "notes": "deck *TIE and solver load transfer are lane 2C"
@@ -462,7 +462,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.7798943769999988
+        "seconds": 0.5289254340000007
       },
       "evidence": [],
       "notes": ""
@@ -606,7 +606,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.1349263849999998
+        "seconds": 1.2207516460000005
       },
       "evidence": [],
       "notes": ""
@@ -724,7 +724,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.4102700239999995
+        "seconds": 1.258439972000001
       },
       "evidence": [],
       "notes": ""
@@ -842,7 +842,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.4481434529999997
+        "seconds": 1.1994195599999993
       },
       "evidence": [],
       "notes": ""
@@ -906,7 +906,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 1.0360224319999998
+        "seconds": 1.0397695759999996
       },
       "evidence": [],
       "notes": ""
@@ -1024,7 +1024,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.154835873
+        "seconds": 1.4085242979999983
       },
       "evidence": [],
       "notes": "a 1e-3 mm healing tolerance is below every feature of the part (smallest 0.02 mm), so nothing may change"
@@ -1140,7 +1140,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.6560644319999992
+        "seconds": 0.6151211500000009
       },
       "evidence": [],
       "notes": ""
@@ -1256,7 +1256,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.6392216110000009
+        "seconds": 0.8780264859999989
       },
       "evidence": [],
       "notes": ""
@@ -1372,7 +1372,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.6601832940000004
+        "seconds": 0.6275524839999999
       },
       "evidence": [],
       "notes": ""
@@ -1436,7 +1436,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 0.5293023479999992
+        "seconds": 0.5338468489999996
       },
       "evidence": [],
       "notes": ""
@@ -1552,7 +1552,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.8997300990000003
+        "seconds": 0.6217880989999994
       },
       "evidence": [],
       "notes": "a 1e-3 mm healing tolerance is below every feature of the part (smallest 0.02 mm), so nothing may change"
@@ -1620,7 +1620,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 0.5346947769999997
+        "seconds": 0.5244319380000002
       },
       "evidence": [],
       "notes": ""
@@ -1862,7 +1862,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.2214007990000004
+        "seconds": 0.6227057690000002
       },
       "evidence": [],
       "notes": "corpus: OpenCASCADE sews it into the solid at tolerance 1e-4 mm; at 1e-6 mm or tighter (the mesher's default healing tolerance is 1e-8) no solid forms"
@@ -1918,7 +1918,7 @@
         "small_features": []
       },
       "metrics": {
-        "seconds": 0.5264942349999999
+        "seconds": 0.5205772689999999
       },
       "evidence": [],
       "notes": "healing off: the five faces as written (unshared edges and vertices)"
@@ -1978,7 +1978,7 @@
         "small_features": []
       },
       "metrics": {
-        "seconds": 0.5230039579999998
+        "seconds": 0.5205204890000003
       },
       "evidence": [],
       "notes": "tolerance 1e-5 ≥ the 0.000001 mm corner offset: fully sewn open box (4 free edges)"
@@ -2042,7 +2042,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.543108017
+        "seconds": 0.5419033929999999
       },
       "evidence": [],
       "notes": "the mesher heals at 1e-8 mm, below the 1e-6 mm offset: the lifted corner may stay unsewn (an extra edge and vertex)"
@@ -2161,8 +2161,8 @@
         "oracle_failures": []
       },
       "metrics": {
-        "seconds": 0.6271808849999998,
-        "import_s": 0.5160066689999999
+        "seconds": 0.4166402450000001,
+        "import_s": 0.25910283200000006
       },
       "evidence": [],
       "notes": ""
@@ -2281,8 +2281,8 @@
         "oracle_failures": []
       },
       "metrics": {
-        "seconds": 0.6089941099999996,
-        "import_s": 0.5144056579999997
+        "seconds": 0.6162361870000023,
+        "import_s": 0.5133870060000009
       },
       "evidence": [],
       "notes": ""
@@ -2348,7 +2348,7 @@
         "after": "A01 after: succeeded"
       },
       "metrics": {
-        "seconds": 1.0501416009999993
+        "seconds": 1.0449419409999996
       },
       "evidence": [],
       "notes": ""
@@ -2414,7 +2414,7 @@
         "after": "A01 after: succeeded"
       },
       "metrics": {
-        "seconds": 1.047066193999999
+        "seconds": 1.0507876849999997
       },
       "evidence": [],
       "notes": ""
@@ -2480,7 +2480,7 @@
         "after": "A01 after: succeeded"
       },
       "metrics": {
-        "seconds": 0.7880145489999996
+        "seconds": 1.05655066
       },
       "evidence": [],
       "notes": ""
@@ -2546,7 +2546,7 @@
         "after": "A01 after: succeeded"
       },
       "metrics": {
-        "seconds": 1.3135533699999997
+        "seconds": 0.8053565420000001
       },
       "evidence": [],
       "notes": ""
@@ -2665,8 +2665,8 @@
         "oracle_failures": []
       },
       "metrics": {
-        "seconds": 0.6461811789999993,
-        "import_s": 0.521127120000001
+        "seconds": 0.6029134779999986,
+        "import_s": 0.5125087710000007
       },
       "evidence": [],
       "notes": "corpus note: 7 trimmed faces, no solid; OpenCASCADE sews it into the solid at tolerance 1e-4 mm; at 1e-6 mm or tighter (the mesher's default healing tolerance is 1e-8) no solid forms"
@@ -2739,7 +2739,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.003971152000000075
+        "seconds": 0.0026398589999998877
       },
       "evidence": [],
       "notes": ""
@@ -2808,8 +2808,8 @@
         }
       },
       "metrics": {
-        "seconds": 0.7922749340000009,
-        "import_s": 0.7689525900000008
+        "seconds": 0.5322977189999992,
+        "import_s": 0.514359587
       },
       "evidence": [],
       "notes": ""
@@ -2894,8 +2894,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.549791221,
-        "import_s": 0.526425442
+        "seconds": 0.538654803,
+        "import_s": 0.522891146
       },
       "evidence": [],
       "notes": ""
@@ -2980,8 +2980,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5262565029999996,
-        "import_s": 0.5144587219999999
+        "seconds": 0.5230004160000004,
+        "import_s": 0.5133016950000001
       },
       "evidence": [],
       "notes": ""
@@ -3070,8 +3070,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5309445110000006,
-        "import_s": 0.5179330770000006
+        "seconds": 0.5219611660000001,
+        "import_s": 0.5126197900000002
       },
       "evidence": [],
       "notes": ""
@@ -3156,8 +3156,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7834470220000003,
-        "import_s": 0.7714683210000003
+        "seconds": 0.5202382459999999,
+        "import_s": 0.5127550299999993
       },
       "evidence": [],
       "notes": ""
@@ -3242,8 +3242,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.0363243860000002,
-        "import_s": 1.023174239000001
+        "seconds": 1.026127985,
+        "import_s": 1.0174253660000003
       },
       "evidence": [],
       "notes": ""
@@ -3328,8 +3328,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5265077809999993,
-        "import_s": 0.5157972119999995
+        "seconds": 0.26713589500000035,
+        "import_s": 0.2590017820000003
       },
       "evidence": [],
       "notes": ""
@@ -3414,8 +3414,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5298043349999989,
-        "import_s": 0.5163839399999998
+        "seconds": 0.5243088469999994,
+        "import_s": 0.5153435160000008
       },
       "evidence": [],
       "notes": ""
@@ -3500,8 +3500,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5300840550000012,
-        "import_s": 0.5180923540000003
+        "seconds": 0.5276110929999995,
+        "import_s": 0.5177955240000011
       },
       "evidence": [],
       "notes": ""
@@ -3586,8 +3586,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.0364351700000007,
-        "import_s": 1.0211857289999988
+        "seconds": 0.7763110959999995,
+        "import_s": 0.7650185220000003
       },
       "evidence": [],
       "notes": ""
@@ -3672,8 +3672,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5310828710000005,
-        "import_s": 0.5143238379999985
+        "seconds": 0.5212149289999998,
+        "import_s": 0.512300518
       },
       "evidence": [],
       "notes": ""
@@ -3758,8 +3758,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.2945976119999996,
-        "import_s": 1.2781992530000006
+        "seconds": 1.0348921539999991,
+        "import_s": 1.0205221330000005
       },
       "evidence": [],
       "notes": ""
@@ -3862,8 +3862,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5275341040000003,
-        "import_s": 0.5160731540000015
+        "seconds": 0.5234114260000006,
+        "import_s": 0.5144663120000005
       },
       "evidence": [],
       "notes": ""
@@ -3968,8 +3968,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5279977980000004,
-        "import_s": 0.516021487
+        "seconds": 0.5239030899999998,
+        "import_s": 0.5138450779999985
       },
       "evidence": [],
       "notes": ""
@@ -4062,8 +4062,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5261406139999999,
-        "import_s": 0.5148774029999986
+        "seconds": 0.522763472999999,
+        "import_s": 0.5129929460000003
       },
       "evidence": [],
       "notes": ""
@@ -4182,8 +4182,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7835785419999993,
-        "import_s": 0.7713892850000011
+        "seconds": 0.5236824510000005,
+        "import_s": 0.5150449669999998
       },
       "evidence": [],
       "notes": ""
@@ -4276,8 +4276,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.785388168999998,
-        "import_s": 0.7692613869999987
+        "seconds": 0.5240805489999985,
+        "import_s": 0.5138680940000013
       },
       "evidence": [],
       "notes": ""
@@ -4362,8 +4362,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5263894639999999,
-        "import_s": 0.5152272459999986
+        "seconds": 0.5274517190000005,
+        "import_s": 0.5173883710000009
       },
       "evidence": [],
       "notes": ""
@@ -4448,8 +4448,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5246217329999999,
-        "import_s": 0.5134744839999985
+        "seconds": 0.5264297570000017,
+        "import_s": 0.5166511520000022
       },
       "evidence": [],
       "notes": ""
@@ -4534,8 +4534,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5246376510000009,
-        "import_s": 0.5130117619999983
+        "seconds": 0.5283797699999996,
+        "import_s": 0.5177118789999986
       },
       "evidence": [],
       "notes": ""
@@ -4622,8 +4622,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5254357080000008,
-        "import_s": 0.5151026979999987
+        "seconds": 0.5220066609999995,
+        "import_s": 0.5133588549999986
       },
       "evidence": [],
       "notes": ""
@@ -4667,8 +4667,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7776251649999977,
-        "import_s": 0.7663388269999996
+        "seconds": 0.778298265999998,
+        "import_s": 0.7686217250000045
       },
       "evidence": [],
       "notes": ""
@@ -4755,8 +4755,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7807117770000004,
-        "import_s": 0.7685380160000023
+        "seconds": 0.7762476979999993,
+        "import_s": 0.7653675120000007
       },
       "evidence": [],
       "notes": ""
@@ -4845,8 +4845,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5276977220000008,
-        "import_s": 0.5164587429999993
+        "seconds": 0.5221306360000016,
+        "import_s": 0.5133052379999972
       },
       "evidence": [],
       "notes": ""
@@ -4933,8 +4933,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5255979219999972,
-        "import_s": 0.5148976690000018
+        "seconds": 0.523674278999999,
+        "import_s": 0.513255806000001
       },
       "evidence": [],
       "notes": ""
@@ -5021,8 +5021,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5257641410000032,
-        "import_s": 0.5153397870000008
+        "seconds": 0.7853184450000008,
+        "import_s": 0.772371776
       },
       "evidence": [],
       "notes": ""
@@ -5107,8 +5107,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5287630769999996,
-        "import_s": 0.517623220999998
+        "seconds": 0.5260294429999994,
+        "import_s": 0.5153466670000016
       },
       "evidence": [],
       "notes": ""
@@ -5199,8 +5199,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5288488109999963,
-        "import_s": 0.5182575020000004
+        "seconds": 0.5263494580000005,
+        "import_s": 0.5158042559999995
       },
       "evidence": [],
       "notes": ""
@@ -5285,8 +5285,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 24.511746273999997,
-        "import_s": 24.348987437
+        "seconds": 24.553830318,
+        "import_s": 24.393395716
       },
       "evidence": [],
       "notes": ""
@@ -5371,8 +5371,155 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5285739489999978,
-        "import_s": 0.5178087680000026
+        "seconds": 0.5281113350000014,
+        "import_s": 0.5172354300000006
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/import.step/G01/server",
+      "feature": "import.step",
+      "geometry": "G01",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import G01 server\"",
+      "status": "pass",
+      "expected": {
+        "job": "succeeded"
+      },
+      "actual": {
+        "job": {
+          "status": "succeeded",
+          "error": null,
+          "message": "Geometry ready"
+        },
+        "topology": {
+          "bodies": 19,
+          "faces": 212,
+          "edges": 486,
+          "vertices": 324,
+          "volumes": [
+            54829.11528,
+            359.1145868,
+            359.1145868,
+            359.1145868,
+            359.1145868,
+            359.1145868,
+            359.1145868,
+            359.1145868,
+            359.1145868,
+            359.1145868,
+            359.1145868,
+            359.1145868,
+            359.1145868,
+            1216,
+            1216,
+            1216,
+            1216,
+            3566.902664,
+            3566.902664
+          ],
+          "area": 34717.09360203535,
+          "source_units": "mm",
+          "scale_applied": 1,
+          "units": "mm",
+          "warnings": [],
+          "small_features": 0,
+          "interfaces": [],
+          "gaps": [],
+          "operations": []
+        },
+        "page_errors": []
+      },
+      "metrics": {
+        "seconds": 3.3301505069999986,
+        "import_s": 3.297314035999996
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/import.step/G02/server",
+      "feature": "import.step",
+      "geometry": "G02",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import G02 server\"",
+      "status": "pass",
+      "expected": {
+        "job": "succeeded"
+      },
+      "actual": {
+        "job": {
+          "status": "succeeded",
+          "error": null,
+          "message": "Geometry ready"
+        },
+        "topology": {
+          "bodies": 1,
+          "faces": 37,
+          "edges": 89,
+          "vertices": 58,
+          "volumes": [
+            45714.63632
+          ],
+          "area": 9391.681619014373,
+          "source_units": "mm",
+          "scale_applied": 1,
+          "units": "mm",
+          "warnings": [],
+          "small_features": 63,
+          "interfaces": [],
+          "gaps": [],
+          "operations": []
+        },
+        "page_errors": []
+      },
+      "metrics": {
+        "seconds": 1.5396509030000016,
+        "import_s": 1.5236613429999997
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/import.step/G03/server",
+      "feature": "import.step",
+      "geometry": "G03",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import G03 server\"",
+      "status": "pass",
+      "expected": {
+        "job": "succeeded"
+      },
+      "actual": {
+        "job": {
+          "status": "succeeded",
+          "error": null,
+          "message": "Geometry ready"
+        },
+        "topology": {
+          "bodies": 1,
+          "faces": 11,
+          "edges": 27,
+          "vertices": 18,
+          "volumes": [
+            5839.584251
+          ],
+          "area": 2214.295379910059,
+          "source_units": "mm",
+          "scale_applied": 1,
+          "units": "mm",
+          "warnings": [],
+          "small_features": 9,
+          "interfaces": [],
+          "gaps": [],
+          "operations": []
+        },
+        "page_errors": []
+      },
+      "metrics": {
+        "seconds": 0.5250969130000013,
+        "import_s": 0.5150740910000022
       },
       "evidence": [],
       "notes": ""
@@ -5479,8 +5626,8 @@
         "oracle": []
       },
       "metrics": {
-        "seconds": 1.6632525569999999,
-        "import_s": 1.5458667480000003
+        "seconds": 1.6531562779999986,
+        "import_s": 1.534909008999999
       },
       "evidence": [],
       "notes": ""
@@ -5563,8 +5710,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.8091138300000003,
-        "import_s": 1.795743431000001
+        "seconds": 1.5496160159999999,
+        "import_s": 1.537775512
       },
       "evidence": [],
       "notes": ""
@@ -5653,8 +5800,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.5562157200000002,
-        "import_s": 1.5388965370000005
+        "seconds": 1.0344025139999977,
+        "import_s": 1.0253734670000012
       },
       "evidence": [],
       "notes": ""
@@ -5778,7 +5925,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00011275999999998021,
+        "seconds": 0.00008300099999996746,
         "faces": 6,
         "bodies": 1
       },
@@ -5904,7 +6051,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000036611000000448256,
+        "seconds": 0.00003431099999988874,
         "faces": 3,
         "bodies": 1
       },
@@ -6030,7 +6177,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00004983799999990879,
+        "seconds": 0.00005073999999967782,
         "faces": 1,
         "bodies": 1
       },
@@ -6156,7 +6303,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003726999999980762,
+        "seconds": 0.000030382999999346792,
         "faces": 4,
         "bodies": 1
       },
@@ -6282,7 +6429,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00007545299999947019,
+        "seconds": 0.00003637400000025082,
         "faces": 1,
         "bodies": 1
       },
@@ -6408,7 +6555,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003572799999892595,
+        "seconds": 0.00003101800000058574,
         "faces": 6,
         "bodies": 1
       },
@@ -6534,7 +6681,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003000400000018999,
+        "seconds": 0.000033558000000084574,
         "faces": 11,
         "bodies": 1
       },
@@ -6660,7 +6807,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00002871700000105193,
+        "seconds": 0.000023008000000118047,
         "faces": 11,
         "bodies": 1
       },
@@ -6786,7 +6933,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000028546999999889523,
+        "seconds": 0.000059173999999984516,
         "faces": 10,
         "bodies": 1
       },
@@ -6912,7 +7059,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000028906999999890105,
+        "seconds": 0.00002567500000077416,
         "faces": 13,
         "bodies": 1
       },
@@ -7038,7 +7185,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003252199999951699,
+        "seconds": 0.000029199999999036664,
         "faces": 31,
         "bodies": 1
       },
@@ -7164,7 +7311,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003559799999857205,
+        "seconds": 0.00003122000000075787,
         "faces": 11,
         "bodies": 2
       },
@@ -7290,7 +7437,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000032193999999435616,
+        "seconds": 0.00002315900000030524,
         "faces": 16,
         "bodies": 3
       },
@@ -7416,7 +7563,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003654499999902327,
+        "seconds": 0.00002655800000138697,
         "faces": 18,
         "bodies": 3
       },
@@ -7542,7 +7689,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003058299999975134,
+        "seconds": 0.000035453999998935615,
         "faces": 18,
         "bodies": 3
       },
@@ -7668,7 +7815,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000030529999999998835,
+        "seconds": 0.000038713000001735056,
         "faces": 16,
         "bodies": 3
       },
@@ -7794,7 +7941,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000037818000000697795,
+        "seconds": 0.00003051499999855878,
         "faces": 7,
         "bodies": 1
       },
@@ -7920,7 +8067,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00007450199999948381,
+        "seconds": 0.00003346800000144867,
         "faces": 6,
         "bodies": 1
       },
@@ -8046,7 +8193,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003175300000293646,
+        "seconds": 0.00003563800000119954,
         "faces": 6,
         "bodies": 1
       },
@@ -8109,7 +8256,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00002985400000034133,
+        "seconds": 0.00003056000000651693,
         "faces": 16,
         "bodies": 3
       },
@@ -8235,7 +8382,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000041463999998086364,
+        "seconds": 0.000027752999998483574,
         "faces": 16,
         "bodies": 2
       },
@@ -8361,7 +8508,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000027685000000928995,
+        "seconds": 0.00003032600000005914,
         "faces": 15,
         "bodies": 3
       },
@@ -8487,7 +8634,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000027126000000862406,
+        "seconds": 0.00004278599999815924,
         "faces": 14,
         "bodies": 2
       },
@@ -8613,7 +8760,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003543599999829894,
+        "seconds": 0.00003929599999901257,
         "faces": 12,
         "bodies": 2
       },
@@ -8739,7 +8886,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003811500000301749,
+        "seconds": 0.00003484600000228966,
         "faces": 12,
         "bodies": 2
       },
@@ -8865,7 +9012,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000025852999999187886,
+        "seconds": 0.00005347200000687735,
         "faces": 106,
         "bodies": 1
       },
@@ -8991,8 +9138,197 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000027518999995663762,
+        "seconds": 0.000039801000006264074,
         "faces": 6,
+        "bodies": 1
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/inertia/G01/server",
+      "feature": "inertia",
+      "geometry": "G01",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import G01 server\"",
+      "status": "pass",
+      "expected": {
+        "centroid": [
+          60.589326585,
+          37.3769824259,
+          3.4639563534
+        ],
+        "inertia": [
+          [
+            86635807.2156,
+            -3236717.06211,
+            -56952.1908076
+          ],
+          [
+            -3236717.06211,
+            97603905.939,
+            831514.724632
+          ],
+          [
+            -56952.1908076,
+            831514.724632,
+            183152223.212
+          ]
+        ]
+      },
+      "actual": {
+        "centroid": [
+          60.58932658498889,
+          37.37698242591733,
+          3.4639563534000524
+        ],
+        "inertia": [
+          [
+            86635807.21564195,
+            -3236717.0621054377,
+            -56952.19080753217
+          ],
+          [
+            -3236717.0621054377,
+            97603905.93898053,
+            831514.7246323032
+          ],
+          [
+            -56952.19080753217,
+            831514.7246323032,
+            183152223.21163926
+          ]
+        ]
+      },
+      "metrics": {
+        "seconds": 0.000023857000000134575,
+        "faces": 212,
+        "bodies": 19
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/inertia/G02/server",
+      "feature": "inertia",
+      "geometry": "G02",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import G02 server\"",
+      "status": "pass",
+      "expected": {
+        "centroid": [
+          29.5134423948,
+          20.0032634973,
+          9.99934789745
+        ],
+        "inertia": [
+          [
+            7899912.94897,
+            3229.36540946,
+            -577.710745133
+          ],
+          [
+            3229.36540946,
+            15655143.6791,
+            298.474684356
+          ],
+          [
+            -577.710745133,
+            298.474684356,
+            20507615.3236
+          ]
+        ]
+      },
+      "actual": {
+        "centroid": [
+          29.513442394774934,
+          20.00326349727777,
+          9.99934789744533
+        ],
+        "inertia": [
+          [
+            7899912.948968302,
+            3229.3654094301164,
+            -577.7107451390475
+          ],
+          [
+            3229.3654094301164,
+            15655143.679120377,
+            298.47468435019255
+          ],
+          [
+            -577.7107451390475,
+            298.47468435019255,
+            20507615.323617764
+          ]
+        ]
+      },
+      "metrics": {
+        "seconds": 0.000031006999997771344,
+        "faces": 37,
+        "bodies": 1
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/inertia/G03/server",
+      "feature": "inertia",
+      "geometry": "G03",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import G03 server\"",
+      "status": "pass",
+      "expected": {
+        "centroid": [
+          20.5192125735,
+          7.5,
+          5.00035781816
+        ],
+        "inertia": [
+          [
+            156934.207183,
+            0,
+            26.1794134432
+          ],
+          [
+            0,
+            788446.215725,
+            5.82076609135e-11
+          ],
+          [
+            26.1794134432,
+            5.82076609135e-11,
+            850496.417938
+          ]
+        ]
+      },
+      "actual": {
+        "centroid": [
+          20.51921257345001,
+          7.500000000000001,
+          5.000357818156716
+        ],
+        "inertia": [
+          [
+            156934.2071828026,
+            -1.1641532182693481e-10,
+            26.17941344191786
+          ],
+          [
+            -1.1641532182693481e-10,
+            788446.2157252207,
+            2.9103830456733704e-11
+          ],
+          [
+            26.17941344191786,
+            2.9103830456733704e-11,
+            850496.4179383828
+          ]
+        ]
+      },
+      "metrics": {
+        "seconds": 0.00006786500000453088,
+        "faces": 11,
         "bodies": 1
       },
       "evidence": [],
@@ -9135,7 +9471,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.0005799210000004678
+        "seconds": 0.00032473600000048464
       },
       "evidence": [],
       "notes": ""
@@ -9287,7 +9623,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.00008720100000027741
+        "seconds": 0.0000928539999986242
       },
       "evidence": [],
       "notes": ""
@@ -9323,7 +9659,7 @@
       },
       "actual": [],
       "metrics": {
-        "seconds": 0.6199225130000013
+        "seconds": 0.5925134700000017
       },
       "evidence": [],
       "notes": ""
@@ -9371,7 +9707,7 @@
         0.5
       ],
       "metrics": {
-        "seconds": 0.8783760369999982
+        "seconds": 0.5954401910000015
       },
       "evidence": [],
       "notes": ""
@@ -9497,7 +9833,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.00025445699999909267
+        "seconds": 0.00015870499999982713
       },
       "evidence": [],
       "notes": ""
@@ -9569,7 +9905,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 0.7809167399999969
+        "seconds": 0.5176061249999985
       },
       "evidence": [],
       "notes": ""
@@ -9779,7 +10115,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.00016494800000145914
+        "seconds": 0.00007868199999938952
       },
       "evidence": [],
       "notes": ""
@@ -9891,7 +10227,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.0000586909999983618
+        "seconds": 0.00008376399999906426
       },
       "evidence": [],
       "notes": ""
@@ -9943,7 +10279,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.00015474900000117487
+        "seconds": 0.0001517069999972591
       },
       "evidence": [],
       "notes": "line contacts (manifest): a/b along 50 mm; reported interfaces: 0 (FINDINGS_LOG F-10: edge-only contact gives no interface; recorded, not graded)"
@@ -9987,7 +10323,7 @@
         "mass[aluminium]": 2.7
       },
       "metrics": {
-        "seconds": 0.00010386800000014772,
+        "seconds": 0.00007411299999967013,
         "faces": 6,
         "bodies": 1
       },
@@ -10033,7 +10369,7 @@
         "mass[aluminium]": 0.5301437602932777
       },
       "metrics": {
-        "seconds": 0.0000454650000001493,
+        "seconds": 0.00003421299999990879,
         "faces": 3,
         "bodies": 1
       },
@@ -10079,7 +10415,7 @@
         "mass[aluminium]": 1.413716694115407
       },
       "metrics": {
-        "seconds": 0.00007028600000012375,
+        "seconds": 0.00005103400000007241,
         "faces": 1,
         "bodies": 1
       },
@@ -10125,7 +10461,7 @@
         "mass[aluminium]": 0.38170350741116826
       },
       "metrics": {
-        "seconds": 0.00003677599999991799,
+        "seconds": 0.00003674799999953393,
         "faces": 4,
         "bodies": 1
       },
@@ -10171,7 +10507,7 @@
         "mass[aluminium]": 0.31977518259530796
       },
       "metrics": {
-        "seconds": 0.000038945999999668854,
+        "seconds": 0.00003074800000013056,
         "faces": 1,
         "bodies": 1
       },
@@ -10217,7 +10553,7 @@
         "mass[aluminium]": 0.21599999999999997
       },
       "metrics": {
-        "seconds": 0.000050005999999484626,
+        "seconds": 0.00002993700000024546,
         "faces": 6,
         "bodies": 1
       },
@@ -10263,7 +10599,7 @@
         "mass[aluminium]": 0.019255683197364967
       },
       "metrics": {
-        "seconds": 0.000042250000000422,
+        "seconds": 0.000050470999999561174,
         "faces": 11,
         "bodies": 1
       },
@@ -10309,7 +10645,7 @@
         "mass[aluminium]": 0.062163449999999995
       },
       "metrics": {
-        "seconds": 0.00003969600000164064,
+        "seconds": 0.00002730100000007951,
         "faces": 11,
         "bodies": 1
       },
@@ -10355,7 +10691,7 @@
         "mass[aluminium]": 0.3374306661500824
       },
       "metrics": {
-        "seconds": 0.000024413999999524093,
+        "seconds": 0.00002804400000059104,
         "faces": 10,
         "bodies": 1
       },
@@ -10401,7 +10737,7 @@
         "mass[aluminium]": 0.04316934574123147
       },
       "metrics": {
-        "seconds": 0.000029452000000674162,
+        "seconds": 0.000053544999998848655,
         "faces": 13,
         "bodies": 1
       },
@@ -10447,7 +10783,7 @@
         "mass[aluminium]": 0.502858871940713
       },
       "metrics": {
-        "seconds": 0.000038969999999608265,
+        "seconds": 0.00002775900000051479,
         "faces": 31,
         "bodies": 1
       },
@@ -10493,7 +10829,7 @@
         "mass[aluminium]": 0.675
       },
       "metrics": {
-        "seconds": 0.00004208300000027521,
+        "seconds": 0.00003196100000059232,
         "faces": 11,
         "bodies": 2
       },
@@ -10539,7 +10875,7 @@
         "mass[aluminium]": 0.6615
       },
       "metrics": {
-        "seconds": 0.00003153299999939918,
+        "seconds": 0.000025969000000259258,
         "faces": 16,
         "bodies": 3
       },
@@ -10585,7 +10921,7 @@
         "mass[aluminium]": 0.2187
       },
       "metrics": {
-        "seconds": 0.00004506599999876926,
+        "seconds": 0.00002923700000064855,
         "faces": 18,
         "bodies": 3
       },
@@ -10631,7 +10967,7 @@
         "mass[aluminium]": 0.20520000000000002
       },
       "metrics": {
-        "seconds": 0.00003280099999756203,
+        "seconds": 0.00003354399999989255,
         "faces": 18,
         "bodies": 3
       },
@@ -10677,7 +11013,7 @@
         "mass[aluminium]": 0.23269208098968405
       },
       "metrics": {
-        "seconds": 0.000036194000000250525,
+        "seconds": 0.00004107400000066264,
         "faces": 16,
         "bodies": 3
       },
@@ -10723,7 +11059,7 @@
         "mass[aluminium]": 0.21175884991765362
       },
       "metrics": {
-        "seconds": 0.00004414600000018254,
+        "seconds": 0.000025050000000192086,
         "faces": 7,
         "bodies": 1
       },
@@ -10769,7 +11105,7 @@
         "mass[aluminium]": 2.8316846592
       },
       "metrics": {
-        "seconds": 0.00004329599999982747,
+        "seconds": 0.00004514299999937066,
         "faces": 6,
         "bodies": 1
       },
@@ -10815,7 +11151,7 @@
         "mass[aluminium]": 2.7
       },
       "metrics": {
-        "seconds": 0.00003095000000030268,
+        "seconds": 0.00003565900000103284,
         "faces": 6,
         "bodies": 1
       },
@@ -10838,7 +11174,7 @@
         "mass[aluminium]": 0.07890809706422994
       },
       "metrics": {
-        "seconds": 0.00003659799999877578,
+        "seconds": 0.00006952900000032968,
         "faces": 16,
         "bodies": 3
       },
@@ -10884,7 +11220,7 @@
         "mass[aluminium]": 0.2273364168007219
       },
       "metrics": {
-        "seconds": 0.00003846900000280584,
+        "seconds": 0.000048364999998739224,
         "faces": 16,
         "bodies": 2
       },
@@ -10930,7 +11266,7 @@
         "mass[aluminium]": 0.11454690049407734
       },
       "metrics": {
-        "seconds": 0.000030771999998250975,
+        "seconds": 0.00006174399999872549,
         "faces": 15,
         "bodies": 3
       },
@@ -10976,7 +11312,7 @@
         "mass[aluminium]": 0.16855884991765366
       },
       "metrics": {
-        "seconds": 0.000029217999999673337,
+        "seconds": 0.000046098999999230725,
         "faces": 14,
         "bodies": 2
       },
@@ -11022,7 +11358,7 @@
         "mass[aluminium]": 0.3402
       },
       "metrics": {
-        "seconds": 0.00003970699999990757,
+        "seconds": 0.0000310620000018389,
         "faces": 12,
         "bodies": 2
       },
@@ -11068,7 +11404,7 @@
         "mass[aluminium]": 0.675
       },
       "metrics": {
-        "seconds": 0.00003768300000228919,
+        "seconds": 0.000047899999997753186,
         "faces": 12,
         "bodies": 2
       },
@@ -11114,7 +11450,7 @@
         "mass[aluminium]": 1.1471415986824613
       },
       "metrics": {
-        "seconds": 0.00004263999999966472,
+        "seconds": 0.00003527000000030967,
         "faces": 106,
         "bodies": 1
       },
@@ -11160,8 +11496,77 @@
         "mass[aluminium]": 0.0026999999999999993
       },
       "metrics": {
-        "seconds": 0.000029482000005373265,
+        "seconds": 0.000051266000002215154,
         "faces": 6,
+        "bodies": 1
+      },
+      "evidence": [],
+      "notes": "API volume x density (the UI mass panel is lane 2D)"
+    },
+    {
+      "id": "import_healing/mass/G01/server",
+      "feature": "mass",
+      "geometry": "G01",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import G01 server\"",
+      "status": "pass",
+      "expected": {
+        "mass[steel]": 0.55841992085,
+        "mass[aluminium]": 0.192067998254
+      },
+      "actual": {
+        "mass[steel]": 0.558419920849735,
+        "mass[aluminium]": 0.19206799825404897
+      },
+      "metrics": {
+        "seconds": 0.00002404700000624871,
+        "faces": 212,
+        "bodies": 19
+      },
+      "evidence": [],
+      "notes": "API volume x density (the UI mass panel is lane 2D)"
+    },
+    {
+      "id": "import_healing/mass/G02/server",
+      "feature": "mass",
+      "geometry": "G02",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import G02 server\"",
+      "status": "pass",
+      "expected": {
+        "mass[steel]": 0.358859895088,
+        "mass[aluminium]": 0.123429518056
+      },
+      "actual": {
+        "mass[steel]": 0.3588598950881681,
+        "mass[aluminium]": 0.12342951805580306
+      },
+      "metrics": {
+        "seconds": 0.00008323400000517722,
+        "faces": 37,
+        "bodies": 1
+      },
+      "evidence": [],
+      "notes": "API volume x density (the UI mass panel is lane 2D)"
+    },
+    {
+      "id": "import_healing/mass/G03/server",
+      "feature": "mass",
+      "geometry": "G03",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import G03 server\"",
+      "status": "pass",
+      "expected": {
+        "mass[steel]": 0.0458407363669,
+        "mass[aluminium]": 0.0157668774765
+      },
+      "actual": {
+        "mass[steel]": 0.04584073636688882,
+        "mass[aluminium]": 0.01576687747650953
+      },
+      "metrics": {
+        "seconds": 0.00004234800000267569,
+        "faces": 11,
         "bodies": 1
       },
       "evidence": [],
@@ -11244,7 +11649,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00011309099999971295
+        "seconds": 0.00007815300000038406
       },
       "evidence": [],
       "notes": ""
@@ -11298,7 +11703,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.0001446300000006886
+        "seconds": 0.00012661900000011884
       },
       "evidence": [],
       "notes": ""
@@ -11352,7 +11757,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00010000599999966653
+        "seconds": 0.0000713610000002518
       },
       "evidence": [],
       "notes": ""
@@ -11422,7 +11827,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00008481199999914679
+        "seconds": 0.0000845259999996415
       },
       "evidence": [],
       "notes": ""
@@ -11476,7 +11881,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000044250999999349005
+        "seconds": 0.00003508799999872281
       },
       "evidence": [],
       "notes": ""
@@ -11530,7 +11935,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000032062000000223636
+        "seconds": 0.00003275700000085635
       },
       "evidence": [],
       "notes": ""
@@ -11584,7 +11989,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00004172199999993609
+        "seconds": 0.000029176000000006752
       },
       "evidence": [],
       "notes": ""
@@ -11650,7 +12055,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00006051500000103261
+        "seconds": 0.00003356699999858392
       },
       "evidence": [],
       "notes": ""
@@ -11716,7 +12121,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00004396899999846937
+        "seconds": 0.00005121399999916321
       },
       "evidence": [],
       "notes": ""
@@ -11770,7 +12175,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003302299999995739
+        "seconds": 0.00002196900000126334
       },
       "evidence": [],
       "notes": ""
@@ -11824,7 +12229,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00004563399999824469
+        "seconds": 0.000040518000001611654
       },
       "evidence": [],
       "notes": ""
@@ -11878,7 +12283,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00011209099999905448
+        "seconds": 0.00003560600000128034
       },
       "evidence": [],
       "notes": ""
@@ -11932,7 +12337,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00004544799999712268
+        "seconds": 0.00006587399999989429
       },
       "evidence": [],
       "notes": ""
@@ -12154,7 +12559,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.0006829239999988204
+        "seconds": 0.0006135530000010476
       },
       "evidence": [],
       "notes": ""
@@ -12380,7 +12785,120 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00015962299999955576
+        "seconds": 0.00012925800000084564
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/small_features/G03/server",
+      "feature": "small_features",
+      "geometry": "G03",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import G03 server\"",
+      "status": "pass",
+      "expected": {
+        "counts": {
+          "short_edge": 6,
+          "small_face": 2,
+          "sliver_face": 1
+        },
+        "threshold": 0.175504757998,
+        "items": [
+          "short_edge chamfer_edge_y0 0.002",
+          "short_edge chamfer_edge_y15 0.002",
+          "short_edge step_edge_y0 0.002",
+          "short_edge step_edge_y15 0.002",
+          "short_edge sliver_arc_y0 0.004",
+          "short_edge sliver_arc_y15 0.004",
+          "small_face chamfer_strip 0.03",
+          "small_face step_strip 0.03",
+          "sliver_face tangent_sliver 0.0000666311253283"
+        ]
+      },
+      "actual": {
+        "counts": {
+          "small_features[short_edge]": 6,
+          "small_features[sliver_face]": 1,
+          "small_features[small_face]": 2
+        },
+        "reported": [
+          {
+            "kind": "short_edge",
+            "dim": 1,
+            "tag": 8,
+            "value": 0.0019999999994731485,
+            "threshold": 0.17550475918338854,
+            "hint": "Short edge forces tiny elements nearby. Consider merging adjacent faces (virtual topology) or a local minimum size."
+          },
+          {
+            "kind": "short_edge",
+            "dim": 1,
+            "tag": 10,
+            "value": 0.0019999999994731485,
+            "threshold": 0.17550475918338854,
+            "hint": "Short edge forces tiny elements nearby. Consider merging adjacent faces (virtual topology) or a local minimum size."
+          },
+          {
+            "kind": "short_edge",
+            "dim": 1,
+            "tag": 14,
+            "value": 0.002000000000000668,
+            "threshold": 0.17550475918338854,
+            "hint": "Short edge forces tiny elements nearby. Consider merging adjacent faces (virtual topology) or a local minimum size."
+          },
+          {
+            "kind": "short_edge",
+            "dim": 1,
+            "tag": 16,
+            "value": 0.002000000000000668,
+            "threshold": 0.17550475918338854,
+            "hint": "Short edge forces tiny elements nearby. Consider merging adjacent faces (virtual topology) or a local minimum size."
+          },
+          {
+            "kind": "short_edge",
+            "dim": 1,
+            "tag": 23,
+            "value": 0.00400000000062364,
+            "threshold": 0.17550475918338854,
+            "hint": "Short edge forces tiny elements nearby. Consider merging adjacent faces (virtual topology) or a local minimum size."
+          },
+          {
+            "kind": "short_edge",
+            "dim": 1,
+            "tag": 25,
+            "value": 0.00400000000062364,
+            "threshold": 0.17550475918338854,
+            "hint": "Short edge forces tiny elements nearby. Consider merging adjacent faces (virtual topology) or a local minimum size."
+          },
+          {
+            "kind": "small_face",
+            "dim": 2,
+            "tag": 3,
+            "value": 0.029999999992116066,
+            "threshold": 0.0308019204960192,
+            "hint": "Very small face. It will be captured by small elements; merge it into a neighbour if it is not structurally relevant."
+          },
+          {
+            "kind": "small_face",
+            "dim": 2,
+            "tag": 5,
+            "value": 0.03000000000001002,
+            "threshold": 0.0308019204960192,
+            "hint": "Very small face. It will be captured by small elements; merge it into a neighbour if it is not structurally relevant."
+          },
+          {
+            "kind": "sliver_face",
+            "dim": 2,
+            "tag": 8,
+            "value": 0.00006663112532880195,
+            "threshold": 0.006,
+            "hint": "Sliver face (very high aspect ratio). Expect poorly shaped elements unless it is merged or refined."
+          }
+        ]
+      },
+      "metrics": {
+        "seconds": 0.0004522289999949862
       },
       "evidence": [],
       "notes": ""
@@ -12444,7 +12962,7 @@
         "shared_faces": 1
       },
       "metrics": {
-        "seconds": 1.102537499
+        "seconds": 1.090820705
       },
       "evidence": [],
       "notes": ""
@@ -12502,7 +13020,7 @@
         "shared_faces": 0
       },
       "metrics": {
-        "seconds": 1.0617436789999997
+        "seconds": 1.0495607859999996
       },
       "evidence": [],
       "notes": "analytic: 100 × 100 × 30"
@@ -12560,7 +13078,7 @@
         "shared_faces": 0
       },
       "metrics": {
-        "seconds": 1.06218245
+        "seconds": 1.052183744
       },
       "evidence": [],
       "notes": ""
@@ -12624,7 +13142,7 @@
         "shared_faces": 1
       },
       "metrics": {
-        "seconds": 1.056970493
+        "seconds": 1.0540220169999994
       },
       "evidence": [],
       "notes": "analytic: 20 × 20 section, 50 / 150 mm"
@@ -12682,7 +13200,7 @@
         "shared_faces": 0
       },
       "metrics": {
-        "seconds": 1.0574386950000008
+        "seconds": 1.0582346200000001
       },
       "evidence": [],
       "notes": "analytic: the 150 mm on the -x side"
@@ -12740,7 +13258,7 @@
         "shared_faces": 0
       },
       "metrics": {
-        "seconds": 1.059141670000001
+        "seconds": 1.0707702980000013
       },
       "evidence": [],
       "notes": "analytic: an oblique plane through the centroid halves the bar (point symmetry)"
@@ -12804,7 +13322,7 @@
         "shared_faces": 1
       },
       "metrics": {
-        "seconds": 1.0714396239999988
+        "seconds": 1.3242472359999993
       },
       "evidence": [],
       "notes": "inch cube, split at mid-height (50.8 mm)"
@@ -12864,7 +13382,7 @@
         "total_volume": 84198.67288915624
       },
       "metrics": {
-        "seconds": 1.5884987529999999
+        "seconds": 1.5641104589999995
       },
       "evidence": [],
       "notes": ""
@@ -12926,7 +13444,7 @@
         "total_volume": 42424.77796076938
       },
       "metrics": {
-        "seconds": 1.0534528640000007
+        "seconds": 1.0527971149999993
       },
       "evidence": [],
       "notes": ""
@@ -12986,7 +13504,7 @@
         "total_volume": 62429.20367320505
       },
       "metrics": {
-        "seconds": 1.3125861450000011
+        "seconds": 1.046834123999999
       },
       "evidence": [],
       "notes": ""
@@ -13064,7 +13582,7 @@
         "operation_items": []
       },
       "metrics": {
-        "seconds": 0.5323405549999998
+        "seconds": 0.5238511990000007
       },
       "evidence": [],
       "notes": "re-heal with healing off: the split is replayed unchanged"
@@ -13142,7 +13660,7 @@
         "operation_items": []
       },
       "metrics": {
-        "seconds": 0.530031301
+        "seconds": 0.5235517339999997
       },
       "evidence": [],
       "notes": "re-heal with another tolerance: the split is replayed unchanged"
@@ -13220,7 +13738,7 @@
         "operation_items": []
       },
       "metrics": {
-        "seconds": 0.5288962959999999
+        "seconds": 0.5299021710000006
       },
       "evidence": [],
       "notes": "scale 2: the split point follows (z = 100), halves of 8e6 mm³"
@@ -13298,7 +13816,7 @@
         "operation_items": []
       },
       "metrics": {
-        "seconds": 0.5290610480000005
+        "seconds": 0.5307592510000004
       },
       "evidence": [],
       "notes": "model unit metre: the split point follows the scale (z = 0.05 m), halves of 1e-3 m³"
@@ -13364,7 +13882,7 @@
         "scale_applied": 2
       },
       "metrics": {
-        "seconds": 0.5256887580000003
+        "seconds": 0.5342256940000006
       },
       "evidence": [],
       "notes": "manifest override 1: the split point follows the unit change and still halves the cube"
@@ -13430,7 +13948,7 @@
         "scale_applied": 0.03937007874015748
       },
       "metrics": {
-        "seconds": 0.5249735779999992
+        "seconds": 0.5286813149999998
       },
       "evidence": [],
       "notes": "manifest override 0: the split point follows the unit change and still halves the cube"
@@ -13598,7 +14116,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.7802433499999988
+        "seconds": 0.7796366060000001
       },
       "evidence": [],
       "notes": ""
@@ -13804,7 +14322,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.5280417309999993
+        "seconds": 0.5240168460000004
       },
       "evidence": [],
       "notes": ""
@@ -13980,7 +14498,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.7802025930000018
+        "seconds": 0.5327799000000014
       },
       "evidence": [],
       "notes": ""
@@ -14132,7 +14650,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.10042868599999974,
+        "seconds": 0.08546955100000014,
         "faces": 6,
         "bodies": 1
       },
@@ -14282,7 +14800,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.10563882299999977,
+        "seconds": 0.07584383000000025,
         "faces": 6,
         "bodies": 1
       },
@@ -14432,7 +14950,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.10749911900000006,
+        "seconds": 0.08203257799999983,
         "faces": 3,
         "bodies": 1
       },
@@ -14574,7 +15092,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.10387507300000015,
+        "seconds": 0.07667375999999967,
         "faces": 1,
         "bodies": 1
       },
@@ -14724,7 +15242,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.10273863999999958,
+        "seconds": 0.09551351199999954,
         "faces": 4,
         "bodies": 1
       },
@@ -14862,7 +15380,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.15409440199999971,
+        "seconds": 0.07683686699999999,
         "faces": 1,
         "bodies": 1
       },
@@ -15012,7 +15530,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.10933713999999964,
+        "seconds": 0.09240942799999993,
         "faces": 6,
         "bodies": 1
       },
@@ -15150,7 +15668,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.09812896499999987,
+        "seconds": 0.07626362100000006,
         "faces": 11,
         "bodies": 1
       },
@@ -15300,7 +15818,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.10311222700000144,
+        "seconds": 0.07666050499999982,
         "faces": 11,
         "bodies": 1
       },
@@ -15450,7 +15968,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.12411681899999893,
+        "seconds": 0.08576243799999975,
         "faces": 10,
         "bodies": 1
       },
@@ -15588,7 +16106,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.11611156300000039,
+        "seconds": 0.09605852300000152,
         "faces": 13,
         "bodies": 1
       },
@@ -15726,7 +16244,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.09821422100000018,
+        "seconds": 0.08852919199999996,
         "faces": 31,
         "bodies": 1
       },
@@ -15894,7 +16412,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.0982862499999992,
+        "seconds": 0.09730999899999915,
         "faces": 11,
         "bodies": 2
       },
@@ -16064,7 +16582,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.104213436,
+        "seconds": 0.1127552140000007,
         "faces": 16,
         "bodies": 3
       },
@@ -16222,7 +16740,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.11741203900000255,
+        "seconds": 0.08423519699999997,
         "faces": 18,
         "bodies": 3
       },
@@ -16394,7 +16912,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.11833853900000031,
+        "seconds": 0.09591504699999859,
         "faces": 18,
         "bodies": 3
       },
@@ -16508,7 +17026,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.08226102099999844,
+        "seconds": 0.07779426800000147,
         "faces": 16,
         "bodies": 3
       },
@@ -16662,7 +17180,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.11459493900000234,
+        "seconds": 0.11863542299999971,
         "faces": 7,
         "bodies": 1
       },
@@ -16816,7 +17334,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.13761856900000202,
+        "seconds": 0.1009615870000016,
         "faces": 7,
         "bodies": 1
       },
@@ -16966,7 +17484,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.10679079300000012,
+        "seconds": 0.07638226500000019,
         "faces": 7,
         "bodies": 1
       },
@@ -17056,7 +17574,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.14123076799999762,
+        "seconds": 0.10465438500000164,
         "faces": 24,
         "bodies": 1
       },
@@ -17206,7 +17724,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.10327063500000076,
+        "seconds": 0.12105971599999975,
         "faces": 6,
         "bodies": 1
       },
@@ -17356,7 +17874,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.10582888200000161,
+        "seconds": 0.11280737899999804,
         "faces": 6,
         "bodies": 1
       },
@@ -17436,7 +17954,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.09579940699999862,
+        "seconds": 0.1162843040000007,
         "faces": 5,
         "bodies": 0
       },
@@ -17526,7 +18044,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.11098635800000192,
+        "seconds": 0.0992964690000008,
         "faces": 8,
         "bodies": 1
       },
@@ -17603,7 +18121,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.11108263499999885,
+        "seconds": 0.09875782799999433,
         "faces": 16,
         "bodies": 3
       },
@@ -17707,7 +18225,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.17033078099999693,
+        "seconds": 0.08015472600000066,
         "faces": 16,
         "bodies": 2
       },
@@ -17813,7 +18331,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.13629671400000007,
+        "seconds": 0.0857220159999997,
         "faces": 15,
         "bodies": 3
       },
@@ -17917,7 +18435,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.09081311500000083,
+        "seconds": 0.13776913699999932,
         "faces": 14,
         "bodies": 2
       },
@@ -18021,7 +18539,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.11255270099999688,
+        "seconds": 0.13793685800000094,
         "faces": 12,
         "bodies": 2
       },
@@ -18099,7 +18617,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.10299474000000192,
+        "seconds": 0.10925423299999966,
         "faces": 9,
         "bodies": 1
       },
@@ -18243,7 +18761,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.10123141000000033,
+        "seconds": 0.10156333399999858,
         "faces": 12,
         "bodies": 2
       },
@@ -18393,7 +18911,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.13424070799999754,
+        "seconds": 0.08931699800000206,
         "faces": 106,
         "bodies": 1
       },
@@ -18543,8 +19061,251 @@
         }
       },
       "metrics": {
-        "seconds": 0.1098862669999944,
+        "seconds": 0.09706678300000203,
         "faces": 6,
+        "bodies": 1
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/topology/G01/server",
+      "feature": "topology",
+      "geometry": "G01",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import G01 server\"",
+      "status": "pass",
+      "expected": {
+        "topology.bodies": 19,
+        "topology.faces": 212,
+        "topology.edges": 486,
+        "topology.vertices": 324,
+        "volume": 71136.2956496,
+        "area": 34717.093602,
+        "centroid": [
+          60.589326585,
+          37.3769824259,
+          3.4639563534
+        ],
+        "bbox": [
+          0,
+          -40,
+          -4,
+          130.972710201,
+          115,
+          20
+        ]
+      },
+      "actual": {
+        "topology.bodies": 19,
+        "topology.faces": 212,
+        "topology.edges": 486,
+        "topology.vertices": 324,
+        "volume": 71136.29564964776,
+        "area": 34717.09360203535,
+        "centroid": [
+          60.58932658498889,
+          37.37698242591733,
+          3.4639563534000524
+        ],
+        "bbox": [
+          -1e-7,
+          -40.0000001,
+          -4.0000001,
+          130.97271030094,
+          115.0000001,
+          20.0000001
+        ],
+        "report": {
+          "bodies": 19,
+          "faces": 212,
+          "edges": 486,
+          "vertices": 324,
+          "volumes": [
+            54829.11528,
+            359.1145868,
+            359.1145868,
+            359.1145868,
+            359.1145868,
+            359.1145868,
+            359.1145868,
+            359.1145868,
+            359.1145868,
+            359.1145868,
+            359.1145868,
+            359.1145868,
+            359.1145868,
+            1216,
+            1216,
+            1216,
+            1216,
+            3566.902664,
+            3566.902664
+          ],
+          "area": 34717.09360203535,
+          "source_units": "mm",
+          "scale_applied": 1,
+          "units": "mm",
+          "warnings": [],
+          "small_features": 0,
+          "interfaces": [],
+          "gaps": [],
+          "operations": []
+        }
+      },
+      "metrics": {
+        "seconds": 0.09680386900000303,
+        "faces": 212,
+        "bodies": 19
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/topology/G02/server",
+      "feature": "topology",
+      "geometry": "G02",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import G02 server\"",
+      "status": "pass",
+      "expected": {
+        "topology.bodies": 1,
+        "topology.faces": 37,
+        "topology.edges": 89,
+        "topology.vertices": 58,
+        "volume": 45714.636317,
+        "area": 9391.68161901,
+        "centroid": [
+          29.5134423948,
+          20.0032634973,
+          9.99934789745
+        ],
+        "bbox": [
+          0,
+          0,
+          0,
+          60,
+          40,
+          20
+        ]
+      },
+      "actual": {
+        "topology.bodies": 1,
+        "topology.faces": 37,
+        "topology.edges": 89,
+        "topology.vertices": 58,
+        "volume": 45714.63631696409,
+        "area": 9391.681619014373,
+        "centroid": [
+          29.513442394774934,
+          20.00326349727777,
+          9.99934789744533
+        ],
+        "bbox": [
+          -1.0000000002775557e-7,
+          -1.000000001110223e-7,
+          -1e-7,
+          60.0000001,
+          40.0000001,
+          20.0000001
+        ],
+        "report": {
+          "bodies": 1,
+          "faces": 37,
+          "edges": 89,
+          "vertices": 58,
+          "volumes": [
+            45714.63632
+          ],
+          "area": 9391.681619014373,
+          "source_units": "mm",
+          "scale_applied": 1,
+          "units": "mm",
+          "warnings": [],
+          "small_features": 63,
+          "interfaces": [],
+          "gaps": [],
+          "operations": []
+        }
+      },
+      "metrics": {
+        "seconds": 0.1659133339999971,
+        "faces": 37,
+        "bodies": 1
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/topology/G03/server",
+      "feature": "topology",
+      "geometry": "G03",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import G03 server\"",
+      "status": "pass",
+      "expected": {
+        "topology.bodies": 1,
+        "topology.faces": 11,
+        "topology.edges": 27,
+        "topology.vertices": 18,
+        "volume": 5839.58425056,
+        "area": 2214.29537991,
+        "centroid": [
+          20.5192125735,
+          7.5,
+          5.00035781816
+        ],
+        "bbox": [
+          -0.001,
+          0,
+          0,
+          40,
+          15,
+          10.002
+        ]
+      },
+      "actual": {
+        "topology.bodies": 1,
+        "topology.faces": 11,
+        "topology.edges": 27,
+        "topology.vertices": 18,
+        "volume": 5839.5842505590845,
+        "area": 2214.295379910059,
+        "centroid": [
+          20.51921257345001,
+          7.500000000000001,
+          5.000357818156716
+        ],
+        "bbox": [
+          -0.001000100000000334,
+          -1e-7,
+          -1e-7,
+          40.0000001,
+          15.0000001,
+          10.0020001
+        ],
+        "report": {
+          "bodies": 1,
+          "faces": 11,
+          "edges": 27,
+          "vertices": 18,
+          "volumes": [
+            5839.584251
+          ],
+          "area": 2214.295379910059,
+          "source_units": "mm",
+          "scale_applied": 1,
+          "units": "mm",
+          "warnings": [],
+          "small_features": 9,
+          "interfaces": [],
+          "gaps": [],
+          "operations": []
+        }
+      },
+      "metrics": {
+        "seconds": 0.09733569500000158,
+        "faces": 11,
         "bodies": 1
       },
       "evidence": [],
@@ -18609,7 +19370,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 0.5248286430000008
+        "seconds": 0.5287994099999996
       },
       "evidence": [],
       "notes": ""
@@ -18661,7 +19422,7 @@
         "scale_applied": 0.001
       },
       "metrics": {
-        "seconds": 0.522113476999999
+        "seconds": 0.5240038539999987
       },
       "evidence": [],
       "notes": "analytic: model unit metre → lengths ×1e-3, volume ×1e-9, unit-density inertia ×1e-15"
@@ -18711,7 +19472,7 @@
         "units": "mm"
       },
       "metrics": {
-        "seconds": 0.5210464629999988
+        "seconds": 0.5234103489999997
       },
       "evidence": [],
       "notes": "manifest override"
@@ -18761,7 +19522,7 @@
         "units": "mm"
       },
       "metrics": {
-        "seconds": 0.5226962109999986
+        "seconds": 0.5308978849999985
       },
       "evidence": [],
       "notes": "manifest override"
@@ -18841,7 +19602,7 @@
         "scale_applied": 1
       },
       "metrics": {
-        "seconds": 0.00013954200000080165,
+        "seconds": 0.0001429229999994277,
         "faces": 6,
         "bodies": 1
       },
@@ -18893,7 +19654,7 @@
         "units": "mm"
       },
       "metrics": {
-        "seconds": 0.5208146720000004
+        "seconds": 0.521951982999999
       },
       "evidence": [],
       "notes": "declaring the unit the file already declares (INCH) must change nothing (analytic: same as auto)"
@@ -18957,7 +19718,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 0.527712110999997
+        "seconds": 0.5321809269999994
       },
       "evidence": [],
       "notes": ""
@@ -19048,7 +19809,7 @@
         "units": "mm"
       },
       "metrics": {
-        "seconds": 0.5230951290000012
+        "seconds": 0.520535323
       },
       "evidence": [],
       "notes": "analytic: scale 2 → edge ×2, volume ×8"
@@ -19087,7 +19848,7 @@
         "scale_applied": 1
       },
       "metrics": {
-        "seconds": 0.0000588610000013432,
+        "seconds": 0.0000479830000003858,
         "faces": 6,
         "bodies": 1
       },
@@ -19139,7 +19900,7 @@
         "units": "mm"
       },
       "metrics": {
-        "seconds": 0.5229388359999976
+        "seconds": 0.5200930379999991
       },
       "evidence": [],
       "notes": "declaring the unit the file already declares (METRE) must change nothing"
@@ -19189,7 +19950,7 @@
         "units": "mm"
       },
       "metrics": {
-        "seconds": 0.5251648129999994
+        "seconds": 0.5204118289999969
       },
       "evidence": [],
       "notes": "numbers read as mm: the 0.1 (m) cube becomes a 0.1 mm cube, scale 1/1000 (same rule as the D02 manifest override)"
@@ -19253,7 +20014,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 0.5296528760000001
+        "seconds": 0.523146456999999
       },
       "evidence": [],
       "notes": ""
@@ -19297,7 +20058,7 @@
         "source_units": "mm"
       },
       "metrics": {
-        "seconds": 0.000045824000000720846,
+        "seconds": 0.00004408699999839882,
         "faces": 16,
         "bodies": 2
       },
@@ -19343,7 +20104,7 @@
         "source_units": "mm"
       },
       "metrics": {
-        "seconds": 0.00002602800000022398,
+        "seconds": 0.000017957000000023982,
         "faces": 15,
         "bodies": 3
       },
@@ -19389,7 +20150,7 @@
         "source_units": "mm"
       },
       "metrics": {
-        "seconds": 0.000037615000001096635,
+        "seconds": 0.00007547800000247661,
         "faces": 14,
         "bodies": 2
       },
@@ -19511,7 +20272,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.3103380350000007
+        "seconds": 1.3091129619999993
       },
       "evidence": [],
       "notes": ""
@@ -19555,7 +20316,7 @@
         "source_units": "mm"
       },
       "metrics": {
-        "seconds": 0.000028807999999116873,
+        "seconds": 0.00004150899999876856,
         "faces": 12,
         "bodies": 2
       },

@@ -86,12 +86,12 @@ def kill_tree(pid: int) -> None:
 
 # ---- per-model session -------------------------------------------------------------------------------------------
 
-def run_session(mid: str, f: Path, out: Path, a: argparse.Namespace) -> dict:
+def run_session(mid: str, f: Path, out: Path, a: argparse.Namespace, recipe: bool = False) -> dict:
     raw = out / "raw" / f"{mid}.json"
     raw.unlink(missing_ok=True)
     cmd = ["node", str(HERE / "pilot_session.ts"), "--file", str(f), "--id", mid, "--out", str(out),
            "--import-budget-s", str(a.import_budget_s), "--mesh-budget-s", str(a.mesh_budget_s), "--stress-budget-s", str(a.stress_budget_s)]
-    cmd += [f"--try-{m}" for m in ("hex", "shell", "inflation") if getattr(a, f"try_{m}")]
+    cmd += [f"--try-{m}" for m in ("hex", "shell", "inflation") if getattr(a, f"try_{m}")] if not recipe else ["--recipe"]
     log = out / "logs" / f"{mid}.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
@@ -209,6 +209,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--stress-budget-s", type=int, default=300)
     ap.add_argument("--ccx-timeout-s", type=float, default=300.0)
     ap.add_argument("--ccx-max-nodes", type=int, default=400_000)
+    ap.add_argument("--recipe", default="", help="comma-separated model ids that get a second row '<id>_recipe': the same model with the automatic "
+                    "preparation recipe applied after import (text / logo defeature step, then the virtual-topology suggestion accepted)")
     ap.add_argument("--title", default="")
     ap.add_argument("--report-only", action="store_true", help="rebuild the report from <out>/pilot_results.json")
     a = ap.parse_args(argv)
@@ -226,11 +228,16 @@ def main(argv: list[str] | None = None) -> int:
         print(f"no .step/.stp files in {folder}" + (f" matching {sorted(only)}" if only else ""), file=sys.stderr)
         return 2
     sources = folder / "SOURCES.md"
+    recipe = {s.strip() for s in a.recipe.split(",") if s.strip()}
+    jobs = [(mid, f, False) for mid, f in models]
+    for mid, f in models:   # the recipe row right after the model's default row
+        if mid in recipe or f.name in recipe:
+            jobs.insert(jobs.index((mid, f, False)) + 1, (f"{mid}_recipe", f, True))
     rows = []
     t0 = time.time()
-    for k, (mid, f) in enumerate(models, 1):
-        print(f"[{k}/{len(models)}] {mid} ({f.stat().st_size / 1e6:.2f} MB)", flush=True)
-        row = run_session(mid, f, out, a)
+    for k, (mid, f, with_recipe) in enumerate(jobs, 1):
+        print(f"[{k}/{len(jobs)}] {mid} ({f.stat().st_size / 1e6:.2f} MB)", flush=True)
+        row = run_session(mid, f, out, a, with_recipe)
         row["inp_validate"] = validate_deck(row)
         row["ccx"] = ccx_quick(row, out, a.ccx_timeout_s, a.ccx_max_nodes)
         rows.append(row)

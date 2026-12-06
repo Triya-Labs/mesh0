@@ -1,0 +1,31 @@
+{
+  "id": "mesh_controls/element_types/A01/hex1/server",
+  "expected": {
+    "deck_types": [
+      "C3D8"
+    ],
+    "volume": 1000000,
+    "volume_rel": 0.03
+  },
+  "actual": {
+    "job": "failed",
+    "error": "mesh failed: Body 'Body 1' (volume 1) meshed with 126,968 hexahedra (144,939 nodes) exceeds the per-part element cap of 2,000,000 hexahedra (135,000 nodes). A maximum element size of about 6 and a minimum size of about 0.774 (1.12x coarser) would fit; or coarsen the local controls on this body. No mesh was written.",
+    "diagnostics": {
+      "message": "Body 'Body 1' (volume 1) meshed with 126,968 hexahedra (144,939 nodes) exceeds the per-part element cap of 2,000,000 hexahedra (135,000 nodes). A maximum element size of about 6 and a minimum size of about 0.774 (1.12x coarser) would fit; or coarsen the local controls on this body. No mesh was written.",
+      "category": "part_cap",
+      "entities": [
+        {
+          "dim": 3,
+          "tag": 1
+        }
+      ],
+      "point": null,
+      "hint": "Every part is limited to a number of elements that keeps the solver's memory bounded. Mesh with coarser sizes, coarsen the local controls on this body, or split the part.",
+      "fit_sizes": {
+        "max_size": 6,
+        "min_size": 0.774
+      }
+    }
+  },
+  "notes": "mesh failed: Body 'Body 1' (volume 1) meshed with 126,968 hexahedra (144,939 nodes) exceeds the per-part element cap of 2,000,000 hexahedra (135,000 nodes). A maximum element size of about 6 and a minimum size of about 0.774 (1.12x coarser) would fit; or coarsen the local controls on this body. No mesh was written."
+}

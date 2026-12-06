@@ -13,7 +13,12 @@ Gate (plan): PASS or WARN in every run with sicn_fail = inverted = jacobian_fail
 under 0.5 %; quality gate constants as pinned below; deck valid and accepted by ccx. `--baseline` adds one mesh of
 the part as imported, for the before / after row. Writes bench_imp.json and bench_imp.md into --out.
 
+`--defeature` runs the plan's whole automatic recipe (PR-A6 gate run): the automatic "Text and logos" defeature step
+(PR-A4) is applied first, the geometry rebuilt, and the virtual-topology suggestion of the DEFEATURED part accepted;
+the volume gate then counts the change of both steps against the part as imported.
+
     python3 tests/agentic/pilot/bench_imp.py pilot-models/mit-corpus/impeller_gmn50.step --out /tmp/bench_imp --baseline
+    python3 tests/agentic/pilot/bench_imp.py pilot-models/mit-corpus/impeller_gmn50.step --out /tmp/bench_imp_full --defeature
 
 Exit code 0 when every gate row passes, 1 when one fails, 2 when the harness broke.
 """
@@ -88,6 +93,7 @@ def mesh_run(svc: Service, pid: str, settings: dict, name: str, deterministic: b
                job_seconds=s["wall_seconds"], algorithm_3d=s.get("algorithm_3d_used"), threads=s.get("threads_used"),
                retries=s.get("retries", []), high_order=(s.get("high_order") or {}).get("mode"),
                virtual_topology={k: (s.get("virtual_topology") or {}).get(k) for k in ("strip_faces", "short_edges", "max_deviation", "volume_delta_percent")})
+    row["worst_sicn"] = next((q.get("min") for q in s.get("quality") or [] if q.get("name") == "sicn"), None)
     row["gate"] = row["verdict"] in ("pass", "warn") and not any(row["fail_rules"].values())
     return row
 
@@ -98,6 +104,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", type=Path, default=Path(tempfile.gettempdir()) / "bench_imp")
     ap.add_argument("--hxt-runs", type=int, default=5)
     ap.add_argument("--baseline", action="store_true", help="also mesh the part as imported (one HXT run)")
+    ap.add_argument("--defeature", action="store_true", help="the whole automatic recipe: the text / logo defeature step first, then the suggestion")
     ap.add_argument("--timeout", type=float, default=900.0, help="per job, seconds")
     ap.add_argument("--any-file", action="store_true", help="do not insist on the impeller's sha256")
     a = ap.parse_args(argv)
@@ -112,7 +119,7 @@ def main(argv: list[str] | None = None) -> int:
     svc = Service(Path(tempfile.mkdtemp(prefix="mesh0_bench_imp_")))
     from mesh0_mesher.worker import quality as Q
 
-    res: dict = {"benchmark": "B-IMP (virtual topology rows)", "input": src.name, "sha256": sha, "cpu_count": os.cpu_count(),
+    res: dict = {"benchmark": "B-IMP (automatic recipe: text defeature + virtual topology)" if a.defeature else "B-IMP (virtual topology rows)", "input": src.name, "sha256": sha, "cpu_count": os.cpu_count(),
                  "gate_constants": {k: getattr(Q, k) for k in GATE_CONSTANTS}, "runs": []}
     try:
         c = svc.client
@@ -132,6 +139,28 @@ def main(argv: list[str] | None = None) -> int:
         if a.baseline:
             res["baseline"] = mesh_run(svc, pid, settings, "baseline", False, a.timeout)
             print("baseline", json.dumps(res["baseline"])[:400], flush=True)
+        if a.defeature:
+            # the automatic text / logo step (max_size None = healing.small_feature_fraction x diagonal), as the Defeature panel adds it
+            settings["defeature_steps"] = [{"id": "df_text", "name": "Text and logos", "kind": "defeature", "enabled": True, "feature": "text", "max_size": None, "faces": []}]
+            assert c.put(f"/api/projects/{pid}/mesh-settings", json=settings).status_code == 200
+            t0 = time.time()
+            j = svc.wait(c.post(f"/api/projects/{pid}/geometry/reprocess", json=settings["healing"]).json()["id"], a.timeout)
+            if j["status"] != "succeeded":
+                print(f"rebuild with the defeature step failed: {j.get('error')}", file=sys.stderr)
+                return 2
+            topo_d = c.get(f"/api/projects/{pid}/geometry/topology").json()
+            d = topo_d.get("defeature") or {}
+            tot = d.get("totals") or {}
+            res["defeature"] = {"seconds": round(time.time() - t0, 1), "valid": d.get("valid"), "engines": d.get("engines"),
+                                **{k: tot.get(k) for k in ("features_found", "features_removed", "features_failed", "features_skipped", "faces_before", "faces_after",
+                                                           "volume_before", "volume_after", "volume_delta_percent")}}
+            print("defeature", json.dumps(res["defeature"]), flush=True)
+            if not d.get("valid") or not tot.get("features_removed"):
+                print("the defeature step removed nothing or left an invalid solid", file=sys.stderr)
+                return 2
+            sug = topo_d["suggested"].get("virtual_topology")
+            res["suggestion_after_defeature"] = sug and {"limit": sug["limit"], "strip_faces": len(sug["strip_faces"]), "short_edges": len(sug["short_edges"])}
+            settings = c.get(f"/api/projects/{pid}/mesh-settings").json()
         if not sug:
             print("the topology report suggests no virtual-topology operation for this file", file=sys.stderr)
             return 2
@@ -175,6 +204,11 @@ def main(argv: list[str] | None = None) -> int:
 
     runs = res["runs"]
     dv = abs((res["accepted"]["report"].get("volume_delta_percent") or 0.0))
+    if res.get("defeature"):   # both steps against the part as imported (CAD volume of the import report)
+        v0 = res["import"]["stats"]["volume"]
+        res["volume_total"] = {"imported": v0, "after_recipe": res["accepted"]["stats"]["volume"], "defeature_percent": res["defeature"]["volume_delta_percent"],
+                               "virtual_topology_percent": res["accepted"]["report"].get("volume_delta_percent")}
+        dv = abs(res["accepted"]["stats"]["volume"] / v0 - 1.0) * 100.0
     res["gate"] = {
         "verdict": {"pass": len(runs) == a.hxt_runs + 1 and all(r.get("gate") for r in runs), "runs": [r.get("verdict", r["status"]) for r in runs],
                     "failing": [r.get("failed_elements") for r in runs]},
@@ -185,15 +219,18 @@ def main(argv: list[str] | None = None) -> int:
     }
     ok = all(g["pass"] for g in res["gate"].values())
     (a.out / "bench_imp.json").write_text(json.dumps(res, indent=1))
-    lines = [f"# B-IMP, virtual topology rows: {'PASS' if ok else 'FAIL'}", "",
+    lines = [f"# B-IMP, {'automatic recipe (text defeature + virtual topology)' if a.defeature else 'virtual topology rows'}: {'PASS' if ok else 'FAIL'}", "",
              f"Input `{res['input']}` (sha256 `{sha[:16]}…`), {res['cpu_count']} CPUs. Limit accepted: {res['accepted']['limit']:g} "
              f"({res['accepted']['report'].get('strip_faces')} strip faces, {res['accepted']['report'].get('short_edges')} short edges suppressed, "
              f"largest deviation {res['accepted']['report'].get('max_deviation'):.3g}, kernel volume change {res['accepted']['report'].get('volume_delta_percent'):+.4f} %).", "",
-             "| run | verdict | failing | warned | sicn_fail / inverted / jacobian_fail / non_finite | elements | job s | retries |", "|---|---|---|---|---|---|---|---|"]
+             *([f"Defeature step first: {res['defeature']['features_removed']} of {res['defeature']['features_found']} text features removed, faces "
+                f"{res['defeature']['faces_before']} to {res['defeature']['faces_after']}, volume {res['defeature']['volume_delta_percent']:+.4f} %, {res['defeature']['seconds']} s.", ""]
+               if res.get("defeature") else []),
+             "| run | verdict | failing | warned | sicn_fail / inverted / jacobian_fail / non_finite | worst SICN | elements | job s | retries |", "|---|---|---|---|---|---|---|---|---|"]
     for r in ([res["baseline"]] if res.get("baseline") else []) + runs:
         fr = r.get("fail_rules") or {}
         lines.append(f"| {r['name']} | {str(r.get('verdict', r['status'])).upper()} | {r.get('failed_elements', '')} | {r.get('warned_elements', '')} | "
-                     f"{' / '.join(str(fr.get(k, '')) for k in FAIL_RULES)} | {r.get('elements', '')} | {r.get('job_seconds', r['wall_seconds'])} | {'; '.join(r.get('retries') or []) or 'none'} |")
+                     f"{' / '.join(str(fr.get(k, '')) for k in FAIL_RULES)} | {(format(r['worst_sicn'], '.3g') if r.get('worst_sicn') is not None else '')} | {r.get('elements', '')} | {r.get('job_seconds', r['wall_seconds'])} | {'; '.join(r.get('retries') or []) or 'none'} |")
     lines += ["", "| gate | result |", "|---|---|"] + [f"| {k} | {'pass' if g['pass'] else 'FAIL'}: {json.dumps({x: y for x, y in g.items() if x != 'pass'})} |" for k, g in res["gate"].items()]
     (a.out / "bench_imp.md").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))

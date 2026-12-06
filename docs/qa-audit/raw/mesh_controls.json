@@ -1,8 +1,8 @@
 {
   "lane": "mesh_controls",
-  "commit": "f019461e2b8f4baeec9303d9ce6b111c194b8ab6",
-  "started": "2026-12-04T18:12:03.426Z",
-  "finished": "2026-12-04T18:14:48.149Z",
+  "commit": "3011c19579891ba3faf2df14c837ad1edd530ff3",
+  "started": "2026-12-06T12:14:05.815Z",
+  "finished": "2026-12-06T12:15:01.572Z",
   "env": {
     "gmsh_py": "4.15.2",
     "gmsh_wasm": "5.0.0 (WebAssembly)",
@@ -49,7 +49,7 @@
             "retries": [],
             "deck_ok": true,
             "deck_failed": [],
-            "seconds": 1.548
+            "seconds": 1.791
           },
           {
             "run": 1,
@@ -66,7 +66,7 @@
             "retries": [],
             "deck_ok": true,
             "deck_failed": [],
-            "seconds": 1.801
+            "seconds": 2.049
           },
           {
             "run": 2,
@@ -83,14 +83,14 @@
             "retries": [],
             "deck_ok": true,
             "deck_failed": [],
-            "seconds": 1.799
+            "seconds": 1.542
           }
         ]
       },
       "metrics": {
-        "seconds": 9.678765554000012,
+        "seconds": 9.699635874000007,
         "elements": 55219,
-        "seconds_mesh": 5.148
+        "seconds_mesh": 5.382
       },
       "evidence": [],
       "notes": ""
@@ -136,7 +136,7 @@
       "geometry": "A01",
       "mode": "server",
       "command": "tests/agentic/run.sh mesh_controls --grep element_types/A01",
-      "status": "pass",
+      "status": "fail",
       "expected": {
         "deck_types": [
           "C3D8"
@@ -145,24 +145,33 @@
         "volume_rel": 0.03
       },
       "actual": {
-        "deck_types": {
-          "C3D8": 126712
-        },
-        "volume": 1000000.0000000005,
-        "volume_rel_err": 4.657e-16,
-        "failed_checks": [],
-        "warnings": [
-          "Linear hexes are written as C3D8 (full integration). Hexes made by subdividing tets are distorted and stiff in bending; quadratic hexes (C3D20R) are recommended."
-        ]
+        "job": "failed",
+        "error": "mesh failed: Body 'Body 1' (volume 1) meshed with 126,968 hexahedra (144,939 nodes) exceeds the per-part element cap of 2,000,000 hexahedra (135,000 nodes). A maximum element size of about 6 and a minimum size of about 0.774 (1.12x coarser) would fit; or coarsen the local controls on this body. No mesh was written.",
+        "diagnostics": {
+          "message": "Body 'Body 1' (volume 1) meshed with 126,968 hexahedra (144,939 nodes) exceeds the per-part element cap of 2,000,000 hexahedra (135,000 nodes). A maximum element size of about 6 and a minimum size of about 0.774 (1.12x coarser) would fit; or coarsen the local controls on this body. No mesh was written.",
+          "category": "part_cap",
+          "entities": [
+            {
+              "dim": 3,
+              "tag": 1
+            }
+          ],
+          "point": null,
+          "hint": "Every part is limited to a number of elements that keeps the solver's memory bounded. Mesh with coarser sizes, coarsen the local controls on this body, or split the part.",
+          "fit_sizes": {
+            "max_size": 6,
+            "min_size": 0.774
+          }
+        }
       },
       "metrics": {
-        "seconds": 21.791204359,
-        "elements": 126712,
-        "nodes": 144649,
-        "seconds_mesh": 4.092
+        "seconds": 1.5448298500000002,
+        "seconds_mesh": 1.5444403109999993
       },
-      "evidence": [],
-      "notes": ""
+      "evidence": [
+        "docs/qa-audit/evidence/mesh_controls/element_types__A01__hex1__server.json"
+      ],
+      "notes": "mesh failed: Body 'Body 1' (volume 1) meshed with 126,968 hexahedra (144,939 nodes) exceeds the per-part element cap of 2,000,000 hexahedra (135,000 nodes). A maximum element size of about 6 and a minimum size of about 0.774 (1.12x coarser) would fit; or coarsen the local controls on this body. No mesh was written."
     },
     {
       "id": "mesh_controls/element_types/A01/hex2/pwa",
@@ -214,7 +223,7 @@
       },
       "actual": {
         "deck_types": {
-          "C3D20R": 126704
+          "C3D20R": 126540
         },
         "volume": 1000000,
         "volume_rel_err": 0,
@@ -222,10 +231,10 @@
         "warnings": []
       },
       "metrics": {
-        "seconds": 66.32680697100001,
-        "elements": 126704,
-        "nodes": 550417,
-        "seconds_mesh": 9.974
+        "seconds": 50.088473457,
+        "elements": 126540,
+        "nodes": 549758,
+        "seconds_mesh": 9.702
       },
       "evidence": [],
       "notes": ""
@@ -288,10 +297,10 @@
         "failed_checks": []
       },
       "metrics": {
-        "seconds": 0.8447948100000067,
+        "seconds": 0.763912949999998,
         "elements": 2400,
         "nodes": 2402,
-        "seconds_mesh": 0.5203
+        "seconds_mesh": 0.5197
       },
       "evidence": [],
       "notes": ""
@@ -335,7 +344,7 @@
       "geometry": "A01",
       "mode": "server",
       "command": "tests/agentic/run.sh mesh_controls --grep element_types/A01",
-      "status": "pass",
+      "status": "fail",
       "expected": {
         "deck_types": [
           "S8"
@@ -345,22 +354,24 @@
         "quad_fraction": ">= 0.9"
       },
       "actual": {
-        "deck_types": {
-          "S8": 2400
-        },
-        "area": 60000,
-        "area_rel_err": 2.425e-16,
-        "quad_fraction": 1,
-        "failed_checks": []
+        "job": "failed",
+        "error": "mesh failed: Exception: Unknown element MSH type 0 for parent type, returning -1.",
+        "diagnostics": {
+          "message": "Meshing failed.",
+          "category": "other",
+          "entities": [],
+          "point": null,
+          "hint": "Open the log for details, or retry with another 3D algorithm or with geometry healing."
+        }
       },
       "metrics": {
-        "seconds": 1.1674661429999977,
-        "elements": 2400,
-        "nodes": 7202,
-        "seconds_mesh": 0.783
+        "seconds": 0.5211298319999987,
+        "seconds_mesh": 0.5208239059999978
       },
-      "evidence": [],
-      "notes": ""
+      "evidence": [
+        "docs/qa-audit/evidence/mesh_controls/element_types__A01__quad2__server.json"
+      ],
+      "notes": "mesh failed: Exception: Unknown element MSH type 0 for parent type, returning -1."
     },
     {
       "id": "mesh_controls/element_types/A01/tet1/pwa",
@@ -412,7 +423,7 @@
       },
       "actual": {
         "deck_types": {
-          "C3D4": 28533
+          "C3D4": 28500
         },
         "volume": 1000000.0000004161,
         "volume_rel_err": 4.161e-13,
@@ -420,10 +431,10 @@
         "warnings": []
       },
       "metrics": {
-        "seconds": 2.1390884949999998,
-        "elements": 28533,
-        "nodes": 5937,
-        "seconds_mesh": 0.7814
+        "seconds": 1.9793197009999999,
+        "elements": 28500,
+        "nodes": 5936,
+        "seconds_mesh": 0.7809
       },
       "evidence": [],
       "notes": ""
@@ -478,7 +489,7 @@
       },
       "actual": {
         "deck_types": {
-          "C3D10": 28347
+          "C3D10": 28388
         },
         "volume": 1000000.000000416,
         "volume_rel_err": 4.16e-13,
@@ -486,10 +497,10 @@
         "warnings": []
       },
       "metrics": {
-        "seconds": 3.0991245980000004,
-        "elements": 28347,
-        "nodes": 42717,
-        "seconds_mesh": 1.292
+        "seconds": 2.8120663150000005,
+        "elements": 28388,
+        "nodes": 42765,
+        "seconds_mesh": 1.309
       },
       "evidence": [],
       "notes": ""
@@ -542,7 +553,7 @@
       },
       "actual": {
         "deck_types": {
-          "S3": 5118
+          "S3": 5110
         },
         "area": 60000,
         "area_rel_err": 1.94e-15,
@@ -550,10 +561,10 @@
         "failed_checks": []
       },
       "metrics": {
-        "seconds": 0.893788029000003,
-        "elements": 5118,
-        "nodes": 2561,
-        "seconds_mesh": 0.5294
+        "seconds": 0.8556962819999971,
+        "elements": 5110,
+        "nodes": 2557,
+        "seconds_mesh": 0.5259
       },
       "evidence": [],
       "notes": ""
@@ -606,7 +617,7 @@
       },
       "actual": {
         "deck_types": {
-          "S6": 5126
+          "S6": 5116
         },
         "area": 60000,
         "area_rel_err": 1.94e-15,
@@ -614,10 +625,10 @@
         "failed_checks": []
       },
       "metrics": {
-        "seconds": 0.9781103329999896,
-        "elements": 5126,
-        "nodes": 10254,
-        "seconds_mesh": 0.544
+        "seconds": 1.1533448639999988,
+        "elements": 5116,
+        "nodes": 10234,
+        "seconds_mesh": 0.7775
       },
       "evidence": [],
       "notes": ""
@@ -673,9 +684,9 @@
       },
       "actual": {
         "deck_types": {
-          "C3D8": 72968
+          "C3D8": 72080
         },
-        "volume": 195810.86152269205,
+        "volume": 195810.86152269208,
         "volume_rel_err": 0.002743,
         "failed_checks": [],
         "warnings": [
@@ -683,10 +694,10 @@
         ]
       },
       "metrics": {
-        "seconds": 12.135150718999997,
-        "elements": 72968,
-        "nodes": 83949,
-        "seconds_mesh": 2.572
+        "seconds": 8.527814618999997,
+        "elements": 72080,
+        "nodes": 83005,
+        "seconds_mesh": 2.048
       },
       "evidence": [],
       "notes": ""
@@ -741,18 +752,18 @@
       },
       "actual": {
         "deck_types": {
-          "C3D20R": 72816
+          "C3D20R": 72080
         },
-        "volume": 195810.86152346674,
+        "volume": 195810.86152346677,
         "volume_rel_err": 0.002743,
         "failed_checks": [],
         "warnings": []
       },
       "metrics": {
-        "seconds": 37.629153509,
-        "elements": 72816,
-        "nodes": 318244,
-        "seconds_mesh": 5.88
+        "seconds": 30.718654037999993,
+        "elements": 72080,
+        "nodes": 315212,
+        "seconds_mesh": 4.853
       },
       "evidence": [],
       "notes": ""
@@ -807,18 +818,18 @@
       },
       "actual": {
         "deck_types": {
-          "C3D4": 16150
+          "C3D4": 16183
         },
-        "volume": 195810.86152261042,
+        "volume": 195810.86152261044,
         "volume_rel_err": 0.002743,
         "failed_checks": [],
         "warnings": []
       },
       "metrics": {
-        "seconds": 1.4428392040000035,
-        "elements": 16150,
-        "nodes": 3494,
-        "seconds_mesh": 0.7774
+        "seconds": 1.0081504249999997,
+        "elements": 16183,
+        "nodes": 3500,
+        "seconds_mesh": 0.5188
       },
       "evidence": [],
       "notes": ""
@@ -873,7 +884,7 @@
       },
       "actual": {
         "deck_types": {
-          "C3D10": 16190
+          "C3D10": 16183
         },
         "volume": 196349.42893438344,
         "volume_rel_err": 5.7e-7,
@@ -881,10 +892,10 @@
         "warnings": []
       },
       "metrics": {
-        "seconds": 2.188859260000012,
-        "elements": 16190,
-        "nodes": 24868,
-        "seconds_mesh": 1.038
+        "seconds": 1.7761635919999972,
+        "elements": 16183,
+        "nodes": 24863,
+        "seconds_mesh": 1.029
       },
       "evidence": [],
       "notes": ""
@@ -941,7 +952,7 @@
       },
       "actual": {
         "deck_types": {
-          "C3D8": 68040
+          "C3D8": 68044
         },
         "volume": 521521.9102574616,
         "volume_rel_err": 0.003967,
@@ -952,10 +963,10 @@
         ]
       },
       "metrics": {
-        "seconds": 10.05152827499999,
-        "elements": 68040,
-        "nodes": 77757,
-        "seconds_mesh": 2.304
+        "seconds": 8.47713361399999,
+        "elements": 68044,
+        "nodes": 77761,
+        "seconds_mesh": 2.05
       },
       "evidence": [],
       "notes": ""
@@ -1011,7 +1022,7 @@
       },
       "actual": {
         "deck_types": {
-          "C3D20R": 68040
+          "C3D20R": 68044
         },
         "volume": 521521.91025664995,
         "volume_rel_err": 0.003967,
@@ -1021,10 +1032,10 @@
         ]
       },
       "metrics": {
-        "seconds": 33.02802426800001,
-        "elements": 68040,
-        "nodes": 295799,
-        "seconds_mesh": 5.118
+        "seconds": 28.457216447,
+        "elements": 68044,
+        "nodes": 295815,
+        "seconds_mesh": 5.882
       },
       "evidence": [],
       "notes": ""
@@ -1080,9 +1091,9 @@
       },
       "actual": {
         "deck_types": {
-          "C3D4": 16376
+          "C3D4": 16348
         },
-        "volume": 521521.910255967,
+        "volume": 521521.91025596694,
         "volume_rel_err": 0.003967,
         "failed_checks": [],
         "warnings": [
@@ -1090,10 +1101,10 @@
         ]
       },
       "metrics": {
-        "seconds": 1.6153349820000003,
-        "elements": 16376,
-        "nodes": 3379,
-        "seconds_mesh": 0.7826
+        "seconds": 1.3319062850000045,
+        "elements": 16348,
+        "nodes": 3375,
+        "seconds_mesh": 0.7748
       },
       "evidence": [],
       "notes": ""
@@ -1149,9 +1160,9 @@
       },
       "actual": {
         "deck_types": {
-          "C3D10": 16376
+          "C3D10": 16348
         },
-        "volume": 523597.7657370067,
+        "volume": 523597.7657370066,
         "volume_rel_err": 0.000001929,
         "failed_checks": [],
         "warnings": [
@@ -1159,10 +1170,10 @@
         ]
       },
       "metrics": {
-        "seconds": 2.051474328000011,
-        "elements": 16376,
-        "nodes": 24535,
-        "seconds_mesh": 1.037
+        "seconds": 1.501893121000001,
+        "elements": 16348,
+        "nodes": 24499,
+        "seconds_mesh": 0.7705
       },
       "evidence": [],
       "notes": ""
@@ -1228,10 +1239,10 @@
         ]
       },
       "metrics": {
-        "seconds": 2.8183432730000058,
+        "seconds": 2.636579655999987,
         "elements": 19672,
         "nodes": 26372,
-        "seconds_mesh": 1.035
+        "seconds_mesh": 0.7702
       },
       "evidence": [],
       "notes": ""
@@ -1286,18 +1297,18 @@
       },
       "actual": {
         "deck_types": {
-          "C3D20R": 19464
+          "C3D20R": 19460
         },
-        "volume": 141221.25206379942,
-        "volume_rel_err": 0.001064,
+        "volume": 141227.42131619327,
+        "volume_rel_err": 0.00102,
         "failed_checks": [],
         "warnings": []
       },
       "metrics": {
-        "seconds": 8.357906810000015,
-        "elements": 19464,
-        "nodes": 96116,
-        "seconds_mesh": 1.797
+        "seconds": 7.453237685,
+        "elements": 19460,
+        "nodes": 96100,
+        "seconds_mesh": 1.288
       },
       "evidence": [],
       "notes": ""
@@ -1360,10 +1371,10 @@
         "warnings": []
       },
       "metrics": {
-        "seconds": 1.0496433419999958,
+        "seconds": 0.805816576000012,
         "elements": 4914,
         "nodes": 1675,
-        "seconds_mesh": 0.7763
+        "seconds_mesh": 0.5206
       },
       "evidence": [],
       "notes": ""
@@ -1420,16 +1431,16 @@
         "deck_types": {
           "C3D10": 4869
         },
-        "volume": 141372.60369384376,
+        "volume": 141372.60369384353,
         "volume_rel_err": 0.000006609,
         "failed_checks": [],
         "warnings": []
       },
       "metrics": {
-        "seconds": 1.211297407999984,
+        "seconds": 0.8369350330000161,
         "elements": 4869,
         "nodes": 9855,
-        "seconds_mesh": 0.7765
+        "seconds_mesh": 0.5212
       },
       "evidence": [],
       "notes": ""
@@ -1493,9 +1504,9 @@
       },
       "actual": {
         "deck_types": {
-          "C3D8": 71240
+          "C3D8": 71244
         },
-        "volume": 116973.81046952712,
+        "volume": 116973.8104695271,
         "volume_rel_err": 0.01234,
         "failed_checks": [],
         "warnings": [
@@ -1503,10 +1514,10 @@
         ]
       },
       "metrics": {
-        "seconds": 12.284386838999984,
-        "elements": 71240,
-        "nodes": 85764,
-        "seconds_mesh": 2.31
+        "seconds": 10.227630101000017,
+        "elements": 71244,
+        "nodes": 85768,
+        "seconds_mesh": 2.308
       },
       "evidence": [],
       "notes": ""
@@ -1583,10 +1594,10 @@
         "warnings": []
       },
       "metrics": {
-        "seconds": 4.343878049999999,
+        "seconds": 3.384692201000027,
         "elements": 8692,
         "nodes": 42917,
-        "seconds_mesh": 1.039
+        "seconds_mesh": 0.7736
       },
       "evidence": [
         "docs/qa-audit/evidence/mesh_controls/element_types__A05__hex2__server.json"
@@ -1651,7 +1662,7 @@
       },
       "actual": {
         "deck_types": {
-          "C3D4": 17416
+          "C3D4": 17415
         },
         "volume": 116973.81046971591,
         "volume_rel_err": 0.01234,
@@ -1659,10 +1670,10 @@
         "warnings": []
       },
       "metrics": {
-        "seconds": 1.5688754780000018,
-        "elements": 17416,
+        "seconds": 1.522292186000006,
+        "elements": 17415,
         "nodes": 4375,
-        "seconds_mesh": 0.7821
+        "seconds_mesh": 0.7818
       },
       "evidence": [],
       "notes": ""
@@ -1717,18 +1728,20 @@
       },
       "actual": {
         "deck_types": {
-          "C3D10": 2433
+          "C3D10": 2398
         },
-        "volume": 118410.6594719176,
-        "volume_rel_err": 0.0002077,
+        "volume": 118359.37501792886,
+        "volume_rel_err": 0.0006407,
         "failed_checks": [],
-        "warnings": []
+        "warnings": [
+          "3 quadratic elements would be invalid with curved mid-side nodes and use straight edges instead (0.13% of 2,398); all other elements follow the curved geometry."
+        ]
       },
       "metrics": {
-        "seconds": 0.7944710220000124,
-        "elements": 2433,
-        "nodes": 4796,
-        "seconds_mesh": 0.5226
+        "seconds": 0.7393964710000146,
+        "elements": 2398,
+        "nodes": 4751,
+        "seconds_mesh": 0.5275
       },
       "evidence": [],
       "notes": ""
@@ -1784,7 +1797,7 @@
       },
       "actual": {
         "deck_types": {
-          "C3D8": 8332
+          "C3D8": 8280
         },
         "volume": 80000.00000000003,
         "volume_rel_err": 3.638e-16,
@@ -1794,10 +1807,10 @@
         ]
       },
       "metrics": {
-        "seconds": 1.886001871000015,
-        "elements": 8332,
-        "nodes": 10837,
-        "seconds_mesh": 0.7771
+        "seconds": 1.2251466099999961,
+        "elements": 8280,
+        "nodes": 10781,
+        "seconds_mesh": 0.5275
       },
       "evidence": [],
       "notes": ""
@@ -1852,7 +1865,7 @@
       },
       "actual": {
         "deck_types": {
-          "C3D20R": 8212
+          "C3D20R": 8232
         },
         "volume": 80000,
         "volume_rel_err": 0,
@@ -1860,10 +1873,10 @@
         "warnings": []
       },
       "metrics": {
-        "seconds": 3.924305071999988,
-        "elements": 8212,
-        "nodes": 39577,
-        "seconds_mesh": 1.035
+        "seconds": 4.703025381000014,
+        "elements": 8232,
+        "nodes": 39649,
+        "seconds_mesh": 0.7737
       },
       "evidence": [],
       "notes": ""
@@ -1918,7 +1931,7 @@
       },
       "actual": {
         "deck_types": {
-          "C3D4": 2161
+          "C3D4": 2223
         },
         "volume": 80000.00000003328,
         "volume_rel_err": 4.16e-13,
@@ -1926,10 +1939,10 @@
         "warnings": []
       },
       "metrics": {
-        "seconds": 0.801476616,
-        "elements": 2161,
-        "nodes": 686,
-        "seconds_mesh": 0.5257
+        "seconds": 0.6909300060000096,
+        "elements": 2223,
+        "nodes": 691,
+        "seconds_mesh": 0.5178
       },
       "evidence": [],
       "notes": ""
@@ -1984,7 +1997,7 @@
       },
       "actual": {
         "deck_types": {
-          "C3D10": 2249
+          "C3D10": 2226
         },
         "volume": 80000.00000003327,
         "volume_rel_err": 4.158e-13,
@@ -1992,10 +2005,10 @@
         "warnings": []
       },
       "metrics": {
-        "seconds": 0.8655852749999904,
-        "elements": 2249,
-        "nodes": 4222,
-        "seconds_mesh": 0.5243
+        "seconds": 0.708802537999989,
+        "elements": 2226,
+        "nodes": 4193,
+        "seconds_mesh": 0.5188
       },
       "evidence": [],
       "notes": ""
@@ -2058,10 +2071,10 @@
         "failed_checks": []
       },
       "metrics": {
-        "seconds": 1.0679215069999919,
+        "seconds": 0.8183817889999773,
         "elements": 2964,
         "nodes": 2966,
-        "seconds_mesh": 0.7754
+        "seconds_mesh": 0.5205
       },
       "evidence": [],
       "notes": ""
@@ -2105,7 +2118,7 @@
       "geometry": "B02",
       "mode": "server",
       "command": "tests/agentic/run.sh mesh_controls --grep element_types/B02",
-      "status": "pass",
+      "status": "fail",
       "expected": {
         "deck_types": [
           "S8"
@@ -2115,22 +2128,24 @@
         "quad_fraction": ">= 0.9"
       },
       "actual": {
-        "deck_types": {
-          "S8": 2964
-        },
-        "area": 31120,
-        "area_rel_err": 2.338e-16,
-        "quad_fraction": 1,
-        "failed_checks": []
+        "job": "failed",
+        "error": "mesh failed: Exception: Unknown element MSH type 0 for parent type, returning -1.",
+        "diagnostics": {
+          "message": "Meshing failed.",
+          "category": "other",
+          "entities": [],
+          "point": null,
+          "hint": "Open the log for details, or retry with another 3D algorithm or with geometry healing."
+        }
       },
       "metrics": {
-        "seconds": 1.136769994000002,
-        "elements": 2964,
-        "nodes": 8894,
-        "seconds_mesh": 0.783
+        "seconds": 0.5176813629999815,
+        "seconds_mesh": 0.5174317359999986
       },
-      "evidence": [],
-      "notes": ""
+      "evidence": [
+        "docs/qa-audit/evidence/mesh_controls/element_types__B02__quad2__server.json"
+      ],
+      "notes": "mesh failed: Exception: Unknown element MSH type 0 for parent type, returning -1."
     },
     {
       "id": "mesh_controls/element_types/B02/tet1/pwa",
@@ -2182,18 +2197,18 @@
       },
       "actual": {
         "deck_types": {
-          "C3D4": 10351
+          "C3D4": 10356
         },
-        "volume": 23023.500000009575,
-        "volume_rel_err": 4.159e-13,
+        "volume": 23023.50000000958,
+        "volume_rel_err": 4.16e-13,
         "failed_checks": [],
         "warnings": []
       },
       "metrics": {
-        "seconds": 0.9690931130000099,
-        "elements": 10351,
-        "nodes": 3524,
-        "seconds_mesh": 0.5228
+        "seconds": 0.8885219050000014,
+        "elements": 10356,
+        "nodes": 3528,
+        "seconds_mesh": 0.5302
       },
       "evidence": [],
       "notes": ""
@@ -2248,7 +2263,7 @@
       },
       "actual": {
         "deck_types": {
-          "C3D10": 10357
+          "C3D10": 10384
         },
         "volume": 23023.50000000957,
         "volume_rel_err": 4.157e-13,
@@ -2256,10 +2271,10 @@
         "warnings": []
       },
       "metrics": {
-        "seconds": 1.6243336230000132,
-        "elements": 10357,
-        "nodes": 20938,
-        "seconds_mesh": 0.784
+        "seconds": 1.3417849639999913,
+        "elements": 10384,
+        "nodes": 20953,
+        "seconds_mesh": 0.78
       },
       "evidence": [],
       "notes": ""
@@ -2312,18 +2327,18 @@
       },
       "actual": {
         "deck_types": {
-          "S3": 7036
+          "S3": 7050
         },
         "area": 31120,
-        "area_rel_err": 1.987e-15,
+        "area_rel_err": 1.871e-15,
         "quad_fraction": 0,
         "failed_checks": []
       },
       "metrics": {
-        "seconds": 0.9173655569999828,
-        "elements": 7036,
-        "nodes": 3520,
-        "seconds_mesh": 0.5227
+        "seconds": 0.8312507580000092,
+        "elements": 7050,
+        "nodes": 3527,
+        "seconds_mesh": 0.5263
       },
       "evidence": [],
       "notes": ""
@@ -2376,7 +2391,7 @@
       },
       "actual": {
         "deck_types": {
-          "S6": 7050
+          "S6": 7046
         },
         "area": 31120,
         "area_rel_err": 2.104e-15,
@@ -2384,10 +2399,10 @@
         "failed_checks": []
       },
       "metrics": {
-        "seconds": 1.2194937640000134,
-        "elements": 7050,
-        "nodes": 14102,
-        "seconds_mesh": 0.7807
+        "seconds": 0.8882872479999787,
+        "elements": 7046,
+        "nodes": 14094,
+        "seconds_mesh": 0.5296
       },
       "evidence": [],
       "notes": ""
@@ -2398,7 +2413,7 @@
       "geometry": "F03",
       "mode": "server",
       "command": "tests/agentic/run.sh mesh_controls --grep fineness/F03",
-      "status": "pass",
+      "status": "fail",
       "expected": {
         "count_at_0_8_over_count_at_0_2": ">= 1.5",
         "fineness": [
@@ -2408,28 +2423,23 @@
       },
       "actual": {
         "0.2": {
-          "elements": 304597,
-          "seconds": 23.15,
+          "elements": 305036,
+          "seconds": 14.74,
           "error": null,
           "status": "succeeded"
         },
         "0.8": {
-          "elements": 2293607,
-          "seconds": 102.6,
-          "error": null,
-          "status": "succeeded"
-        },
-        "ratio": 7.53
+          "elements": null,
+          "seconds": 3.342,
+          "error": "mesh failed: Body 'Body 1' (volume 1) estimated at 901,244 tetrahedra (1,306,803 nodes) exceeds the per-part element cap of 500,000 tetrahedra (725,000 nodes). Its small edges set tiny element sizes across its faces: with 'Extend sizes from boundary' off it is about 404,995 tetrahedra (maximum element size of about 3.74 and a minimum size of about 0.852, as now); or coarsen the local controls on this body. No mesh was written.",
+          "status": "failed"
+        }
       },
       "metrics": {
-        "seconds": 128.12402441400002,
-        "elements_0_2": 304597,
-        "elements_0_8": 2293607,
-        "ratio": 7.53,
-        "seconds_mesh": 125.8
+        "seconds": 18.305382817
       },
       "evidence": [],
-      "notes": ""
+      "notes": "a mesh did not complete"
     },
     {
       "id": "mesh_controls/inflation/A01/prism_body/pwa",
@@ -2551,9 +2561,9 @@
         ]
       },
       "metrics": {
-        "seconds": 5.767944539,
+        "seconds": 4.4298099870000005,
         "elements": 55219,
-        "seconds_mesh": 1.798,
+        "seconds_mesh": 1.796,
         "body_volume_sum": 1000000
       },
       "evidence": [],
@@ -2628,9 +2638,9 @@
         "warnings": []
       },
       "metrics": {
-        "seconds": 6.809640462999998,
-        "elements": 37949,
-        "seconds_mesh": 5.367
+        "seconds": 5.385306659999999,
+        "elements": 38044,
+        "seconds_mesh": 4.333
       },
       "evidence": [],
       "notes": ""
@@ -2747,9 +2757,9 @@
         "deck_failed": []
       },
       "metrics": {
-        "seconds": 4.496526555,
+        "seconds": 3.6007528280000005,
         "elements": 14830,
-        "seconds_mesh": 2.058
+        "seconds_mesh": 1.537
       },
       "evidence": [],
       "notes": ""
@@ -2817,15 +2827,15 @@
           "p90": 0.5505,
           "max": 0.9129
         },
-        "first_element_along_ray": 0.1852,
+        "first_element_along_ray": 0.24,
         "prism_types": [],
         "fallback_warning": false,
         "warnings": []
       },
       "metrics": {
-        "seconds": 1.845611298,
-        "elements": 18069,
-        "seconds_mesh": 1.297
+        "seconds": 1.7321247819999999,
+        "elements": 18122,
+        "seconds_mesh": 1.282
       },
       "evidence": [],
       "notes": ""
@@ -2903,7 +2913,7 @@
         ]
       },
       "metrics": {
-        "seconds": 2.1691875899999995,
+        "seconds": 2.1154139489999997,
         "elements": 7549
       },
       "evidence": [
@@ -3023,9 +3033,9 @@
         "deck_failed": []
       },
       "metrics": {
-        "seconds": 2.2430944520000002,
+        "seconds": 1.9142032489999998,
         "elements": 5563,
-        "seconds_mesh": 1.306
+        "seconds_mesh": 1.036
       },
       "evidence": [],
       "notes": ""
@@ -3094,7 +3104,7 @@
           "p90": 0.5505,
           "max": 0.9129
         },
-        "first_element_along_ray": 0.1522,
+        "first_element_along_ray": 0.24,
         "prism_types": [],
         "fallback_warning": true,
         "warnings": [
@@ -3102,9 +3112,9 @@
         ]
       },
       "metrics": {
-        "seconds": 2.3766712059999993,
-        "elements": 18098,
-        "seconds_mesh": 1.808
+        "seconds": 1.7353784590000005,
+        "elements": 18014,
+        "seconds_mesh": 1.291
       },
       "evidence": [],
       "notes": ""
@@ -3170,19 +3180,19 @@
         "outcome": "layers left out with a warning",
         "prisms": 0,
         "deck_types": {
-          "C3D10": 46971
+          "C3D10": 41629
         },
         "layer_warnings": [
-          "Body 1: total inflation thickness 1.488 exceeds half the thinnest wall between its faces (1.5); prism layers would collide there, so graded near-wall refinement was used instead (near-wall size 1.488: the layer stack's height or the global minimum size)."
+          "Body 1: total inflation thickness 1.488 exceeds half the thinnest wall between its faces (1.5); prism layers would collide there, so graded near-wall refinement was used instead (near-wall size 1.646: the layer stack's height or the global minimum size, raised to fit the per-part cap)."
         ],
         "retries": [],
         "deck_failed": []
       },
       "metrics": {
-        "seconds": 13.811788909999999,
-        "elements": 46971,
+        "seconds": 3.4071229999999995,
+        "elements": 41629,
         "prisms": 0,
-        "seconds_mesh": 11.23
+        "seconds_mesh": 1.788
       },
       "evidence": [],
       "notes": "layers left out with a warning"
@@ -3261,10 +3271,10 @@
         "deck_failed": []
       },
       "metrics": {
-        "seconds": 9.746924768999998,
+        "seconds": 8.23163336,
         "elements": 60336,
         "prisms": 0,
-        "seconds_mesh": 6.703
+        "seconds_mesh": 6.163
       },
       "evidence": [],
       "notes": "layers left out with a warning"
@@ -3343,10 +3353,10 @@
         "deck_failed": []
       },
       "metrics": {
-        "seconds": 4.789836084000003,
+        "seconds": 4.217040571999998,
         "elements": 25925,
         "prisms": 0,
-        "seconds_mesh": 3.643
+        "seconds_mesh": 3.369
       },
       "evidence": [],
       "notes": "layers left out with a warning"
@@ -3414,7 +3424,7 @@
         "outcome": "layers left out with a warning",
         "prisms": 0,
         "deck_types": {
-          "C3D10": 2594
+          "C3D10": 2604
         },
         "layer_warnings": [
           "Inflation layers removed: they intersect on body 1 (4 inflation layer elements are inverted). Remeshed once without inflation layers on any body (one thread, Delaunay)."
@@ -3425,10 +3435,10 @@
         "deck_failed": []
       },
       "metrics": {
-        "seconds": 1.2071856049999987,
-        "elements": 2594,
+        "seconds": 1.2380505090000007,
+        "elements": 2604,
         "prisms": 0,
-        "seconds_mesh": 1.033
+        "seconds_mesh": 1.037
       },
       "evidence": [],
       "notes": "layers left out with a warning"
@@ -3490,13 +3500,13 @@
             "Triangle 6": 1160
           },
           "3": {
-            "Tetrahedron 10": 2205
+            "Tetrahedron 10": 2241
           }
         },
-        "bytes": 400631
+        "bytes": 405335
       },
       "metrics": {
-        "seconds": 0.6665891380000103
+        "seconds": 0.9173581120000163
       },
       "evidence": [],
       "notes": ""
@@ -3553,16 +3563,16 @@
       },
       "actual": {
         "elsets": {
-          "ALL_C3D10": 26924,
-          "EALL": 26924,
-          "BODY_BODY_1": 26924,
-          "FIXTURE": 26924,
-          "QUALITY_WARN": 4
+          "ALL_C3D10": 26835,
+          "EALL": 26835,
+          "BODY_BODY_1": 26835,
+          "FIXTURE": 26835,
+          "QUALITY_WARN": 1
         },
         "nsets": {
-          "NALL": 42674,
+          "NALL": 42558,
           "PADS": 315,
-          "FIXTURE": 42674,
+          "FIXTURE": 42558,
           "EDGE_SEL": 9
         },
         "surfaces": {
@@ -3572,7 +3582,7 @@
         "problems": []
       },
       "metrics": {
-        "seconds": 2.5045870649999995
+        "seconds": 2.210993625999996
       },
       "evidence": [],
       "notes": ""
@@ -3616,14 +3626,14 @@
       "actual": {
         "job": "succeeded",
         "error": null,
-        "elements": 130037,
+        "elements": 129586,
         "warnings": [
           "Body 3: inflation on a subset of faces uses graded near-wall refinement (extruded prism layers need the whole body surface)."
         ]
       },
       "metrics": {
-        "seconds": 28.473242608,
-        "seconds_mesh": 28.34
+        "seconds": 27.897508380999998,
+        "seconds_mesh": 27.78
       },
       "evidence": [],
       "notes": ""
@@ -3684,7 +3694,7 @@
         "mismatches": []
       },
       "metrics": {
-        "seconds": 0.0252003279999999,
+        "seconds": 0.021071129999999813,
         "references": 14
       },
       "evidence": [],
@@ -3772,7 +3782,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.8140130119999999,
+        "seconds": 0.7996336289999999,
         "references": 14
       },
       "evidence": [],
@@ -3834,7 +3844,7 @@
         "mismatches": []
       },
       "metrics": {
-        "seconds": 3.2097478800000028,
+        "seconds": 3.2098238839999977,
         "references": 14
       },
       "evidence": [],
@@ -3880,15 +3890,15 @@
       "actual": {
         "job": "succeeded",
         "error": null,
-        "elements": 5706,
+        "elements": 5730,
         "warnings": [
           "Sizing 'B top' applies to a suppressed body; it is skipped.",
           "Inflation 'B wall layers' applies to a suppressed body; it is skipped."
         ]
       },
       "metrics": {
-        "seconds": 0.7978269049999944,
-        "seconds_mesh": 0.781
+        "seconds": 0.7821807899999985,
+        "seconds_mesh": 0.7731
       },
       "evidence": [],
       "notes": ""
@@ -3949,7 +3959,7 @@
         "mismatches": []
       },
       "metrics": {
-        "seconds": 0.010575589000000036,
+        "seconds": 0.007590752999996766,
         "references": 14
       },
       "evidence": [],
@@ -4059,7 +4069,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.5415020850000001,
+        "seconds": 0.5428688760000004,
         "references": 14
       },
       "evidence": [],
@@ -4121,7 +4131,7 @@
         "mismatches": []
       },
       "metrics": {
-        "seconds": 2.6700960820000037,
+        "seconds": 2.1346476670000047,
         "references": 14
       },
       "evidence": [],
@@ -4166,14 +4176,14 @@
       "actual": {
         "job": "succeeded",
         "error": null,
-        "elements": 52451,
+        "elements": 52403,
         "warnings": [
           "Body 4: inflation on a subset of faces uses graded near-wall refinement (extruded prism layers need the whole body surface)."
         ]
       },
       "metrics": {
-        "seconds": 18.928899065,
-        "seconds_mesh": 18.88
+        "seconds": 14.790793373,
+        "seconds_mesh": 14.75
       },
       "evidence": [],
       "notes": ""
@@ -4234,7 +4244,7 @@
         "mismatches": []
       },
       "metrics": {
-        "seconds": 0.01395079099999566,
+        "seconds": 0.012175355999999738,
         "references": 13
       },
       "evidence": [],
@@ -4314,7 +4324,7 @@
         "items_reported": []
       },
       "metrics": {
-        "seconds": 0.8020607690000033,
+        "seconds": 0.5402255620000069,
         "references": 13
       },
       "evidence": [],
@@ -4376,7 +4386,7 @@
         "mismatches": []
       },
       "metrics": {
-        "seconds": 2.921325974000007,
+        "seconds": 2.4005312849999974,
         "references": 13
       },
       "evidence": [],
@@ -4421,14 +4431,14 @@
       "actual": {
         "job": "succeeded",
         "error": null,
-        "elements": 215429,
+        "elements": 215415,
         "warnings": [
           "Body 2: inflation on a subset of faces uses graded near-wall refinement (extruded prism layers need the whole body surface)."
         ]
       },
       "metrics": {
-        "seconds": 10.967642473,
-        "seconds_mesh": 10.74
+        "seconds": 11.391557100999998,
+        "seconds_mesh": 11.23
       },
       "evidence": [],
       "notes": ""
@@ -4489,7 +4499,7 @@
         "mismatches": []
       },
       "metrics": {
-        "seconds": 0.012266834000009112,
+        "seconds": 0.01034926699999778,
         "references": 15
       },
       "evidence": [],
@@ -4609,7 +4619,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.5478675999999978,
+        "seconds": 0.8010802739999999,
         "references": 15
       },
       "evidence": [],
@@ -4671,7 +4681,7 @@
         "mismatches": []
       },
       "metrics": {
-        "seconds": 2.1835609149999944,
+        "seconds": 2.142764305000004,
         "references": 15
       },
       "evidence": [],
@@ -4750,9 +4760,9 @@
         ]
       },
       "metrics": {
-        "seconds": 1.3275391340000207,
+        "seconds": 1.0079512890000042,
         "elements": 4862,
-        "seconds_mesh": 0.7784
+        "seconds_mesh": 0.5192
       },
       "evidence": [],
       "notes": ""
@@ -4825,14 +4835,14 @@
         "rays_crossed": [
           {
             "ray": "wall",
-            "cells_crossed": 8
+            "cells_crossed": 10
           }
         ]
       },
       "metrics": {
-        "seconds": 12.124401177000022,
-        "elements": 139766,
-        "seconds_mesh": 7.668
+        "seconds": 10.134186648000002,
+        "elements": 140051,
+        "seconds_mesh": 6.373
       },
       "evidence": [],
       "notes": ""
@@ -4893,7 +4903,7 @@
       "geometry": "B01",
       "mode": "server",
       "command": "tests/agentic/run.sh mesh_controls --grep proximity/B01",
-      "status": "pass",
+      "status": "skip",
       "expected": {
         "cells_across": {
           "thickness": "fewer than with proximity on",
@@ -4930,12 +4940,12 @@
         ]
       },
       "metrics": {
-        "seconds": 1.3805146359999927,
+        "seconds": 1.2171007129999998,
         "elements": 4108,
-        "seconds_mesh": 0.7948
+        "seconds_mesh": 0.7787
       },
       "evidence": [],
-      "notes": ""
+      "notes": "skipped: the proximity-on mesh of this geometry did not finish, nothing to compare with"
     },
     {
       "id": "mesh_controls/proximity/B01/on_floor_off/pwa",
@@ -4969,7 +4979,7 @@
       "geometry": "B01",
       "mode": "server",
       "command": "tests/agentic/run.sh mesh_controls --grep proximity/B01",
-      "status": "pass",
+      "status": "fail",
       "expected": {
         "cells_across": {
           "thickness": ">= 2.25 (gap 1 / median wall edge)",
@@ -4979,40 +4989,16 @@
         "size_floor_from_defeature": false
       },
       "actual": {
-        "gaps": [
-          {
-            "gap": "thickness",
-            "width": 1,
-            "wall_median_edge": [
-              0.3173,
-              0.3173
-            ],
-            "cells_across": 3.151
-          },
-          {
-            "gap": "slot",
-            "width": 0.6,
-            "wall_median_edge": [
-              0.2068,
-              0.2068
-            ],
-            "cells_across": 2.902
-          }
-        ],
-        "rays_crossed": [
-          {
-            "ray": "thickness",
-            "cells_crossed": 9
-          }
-        ]
+        "error": "mesh failed: Body 'Body 1' (volume 1) estimated at 1,039,173 tetrahedra (1,506,800 nodes) exceeds the per-part element cap of 500,000 tetrahedra (725,000 nodes). Coarser global sizes do not bring it under the cap: coarsen the local controls on this body, turn off curvature sizing, or split the part. No mesh was written."
       },
       "metrics": {
-        "seconds": 106.18952302100001,
-        "elements": 1188767,
-        "seconds_mesh": 62.04,
+        "seconds": 15.549595868000003,
+        "seconds_mesh": 15.55,
         "budget_s": 120
       },
-      "evidence": [],
+      "evidence": [
+        "docs/qa-audit/evidence/mesh_controls/proximity__B01__on_floor_off__server.json"
+      ],
       "notes": ""
     },
     {
@@ -5046,7 +5032,7 @@
       "geometry": "B01",
       "mode": "server",
       "command": "tests/agentic/run.sh mesh_controls --grep proximity/B01",
-      "status": "pass",
+      "status": "fail",
       "expected": {
         "cells_across": {
           "thickness": ">= 2.25 (gap 1 / median wall edge)",
@@ -5055,40 +5041,16 @@
         "proximity_cells_across": 3
       },
       "actual": {
-        "gaps": [
-          {
-            "gap": "thickness",
-            "width": 1,
-            "wall_median_edge": [
-              0.3172,
-              0.3171
-            ],
-            "cells_across": 3.153
-          },
-          {
-            "gap": "slot",
-            "width": 0.6,
-            "wall_median_edge": [
-              0.2065,
-              0.2065
-            ],
-            "cells_across": 2.906
-          }
-        ],
-        "rays_crossed": [
-          {
-            "ray": "thickness",
-            "cells_crossed": 9
-          }
-        ]
+        "error": "mesh failed: Body 'Body 1' (volume 1) estimated at 1,039,165 tetrahedra (1,506,789 nodes) exceeds the per-part element cap of 500,000 tetrahedra (725,000 nodes). A maximum element size of about 5.79 and a minimum size of about 0.747 (1.39x coarser) would fit; or coarsen the local controls on this body. No mesh was written."
       },
       "metrics": {
-        "seconds": 100.404137947,
-        "elements": 1189641,
-        "seconds_mesh": 61.56,
+        "seconds": 10.215385802,
+        "seconds_mesh": 10.21,
         "budget_s": 120
       },
-      "evidence": [],
+      "evidence": [
+        "docs/qa-audit/evidence/mesh_controls/proximity__B01__on__server.json"
+      ],
       "notes": ""
     },
     {
@@ -5137,7 +5099,7 @@
       "geometry": "B02",
       "mode": "server",
       "command": "tests/agentic/run.sh mesh_controls --grep proximity/B02",
-      "status": "pass",
+      "status": "skip",
       "expected": {
         "cells_across": {
           "wall_ymin": "fewer than with proximity on"
@@ -5164,12 +5126,12 @@
         ]
       },
       "metrics": {
-        "seconds": 1.4471508400000166,
-        "elements": 10346,
-        "seconds_mesh": 0.7971
+        "seconds": 1.3914335219999994,
+        "elements": 10342,
+        "seconds_mesh": 0.7849
       },
       "evidence": [],
-      "notes": ""
+      "notes": "skipped: the proximity-on mesh of this geometry did not finish, nothing to compare with"
     },
     {
       "id": "mesh_controls/proximity/B02/on/pwa",
@@ -5218,7 +5180,7 @@
       "geometry": "B02",
       "mode": "server",
       "command": "tests/agentic/run.sh mesh_controls --grep proximity/B02",
-      "status": "pass",
+      "status": "fail",
       "expected": {
         "cells_across": {
           "wall_ymin": ">= 2.25 (gap 1.5 / median wall edge)"
@@ -5226,31 +5188,16 @@
         "proximity_cells_across": 3
       },
       "actual": {
-        "gaps": [
-          {
-            "gap": "wall_ymin",
-            "width": 1.5,
-            "wall_median_edge": [
-              0.5,
-              0.5
-            ],
-            "cells_across": 3
-          }
-        ],
-        "rays_crossed": [
-          {
-            "ray": "wall",
-            "cells_crossed": 10
-          }
-        ]
+        "error": "mesh failed: Body 'Body 1' (volume 1) estimated at 736,631 tetrahedra (1,068,114 nodes) exceeds the per-part element cap of 500,000 tetrahedra (725,000 nodes). Coarser global sizes do not bring it under the cap: coarsen the local controls on this body, turn off curvature sizing, or split the part. No mesh was written."
       },
       "metrics": {
-        "seconds": 70.10238949200001,
-        "elements": 833298,
-        "seconds_mesh": 42.86,
+        "seconds": 6.899950280999998,
+        "seconds_mesh": 6.9,
         "budget_s": 120
       },
-      "evidence": [],
+      "evidence": [
+        "docs/qa-audit/evidence/mesh_controls/proximity__B02__on__server.json"
+      ],
       "notes": ""
     },
     {
@@ -5311,27 +5258,27 @@
       },
       "actual": {
         "inside": {
-          "n": 20442,
-          "min": 1.801,
-          "median": 2.789,
-          "p90": 3.595,
-          "max": 4.832
+          "n": 23298,
+          "min": 2.001,
+          "median": 2.636,
+          "p90": 3.363,
+          "max": 3.968
         },
         "outside_corner": {
-          "n": 120,
-          "min": 4.841,
-          "median": 7.62,
-          "p90": 9.507,
-          "max": 10.7
+          "n": 192,
+          "min": 4.719,
+          "median": 7.267,
+          "p90": 9.017,
+          "max": 10.48
         }
       },
       "metrics": {
-        "seconds": 2.938536077999997,
-        "elements": 57082,
-        "seconds_mesh": 2.559
+        "seconds": 3.6632018439999956,
+        "elements": 61964,
+        "seconds_mesh": 3.321
       },
       "evidence": [],
-      "notes": "inside p90 3.595 is above the manifest's local_h_max_inside 3 (not graded, see expected)"
+      "notes": "inside p90 3.363 is above the manifest's local_h_max_inside 3 (not graded, see expected)"
     },
     {
       "id": "mesh_controls/regions/A01/sphere_r20_h2/pwa",
@@ -5391,27 +5338,27 @@
       },
       "actual": {
         "inside": {
-          "n": 20328,
-          "min": 2,
-          "median": 2.78,
-          "p90": 3.591,
-          "max": 4.917
+          "n": 23760,
+          "min": 1.857,
+          "median": 2.625,
+          "p90": 3.346,
+          "max": 4.003
         },
         "outside_corner": {
-          "n": 144,
-          "min": 4.889,
-          "median": 7.466,
-          "p90": 9.155,
-          "max": 10.79
+          "n": 120,
+          "min": 5.317,
+          "median": 7.66,
+          "p90": 8.835,
+          "max": 10.28
         }
       },
       "metrics": {
-        "seconds": 2.725261381999997,
-        "elements": 55833,
-        "seconds_mesh": 2.312
+        "seconds": 3.7433724329999967,
+        "elements": 64097,
+        "seconds_mesh": 3.324
       },
       "evidence": [],
-      "notes": "inside p90 3.591 is above the manifest's local_h_max_inside 3 (not graded, see expected)"
+      "notes": "inside p90 3.346 is above the manifest's local_h_max_inside 3 (not graded, see expected)"
     },
     {
       "id": "mesh_controls/size_floor/B03/off/pwa",
@@ -5470,27 +5417,29 @@
       },
       "actual": {
         "near_feature_edge": {
-          "n": 5652,
+          "n": 5718,
           "min": 0.1012,
-          "median": 0.224,
-          "p90": 0.3358,
-          "max": 0.524
+          "median": 0.2232,
+          "p90": 0.334,
+          "max": 0.4748
         },
-        "near_feature_elements": 942,
+        "near_feature_elements": 953,
         "global_min_edge_per_element": {
-          "n": 102976,
+          "n": 103048,
           "min": 0.05,
-          "median": 0.7005,
-          "p90": 2.686,
-          "max": 4.349
+          "median": 0.6917,
+          "p90": 2.685,
+          "max": 4.177
         },
-        "elements_with_min_edge_below_floor": 32880,
-        "warnings": []
+        "elements_with_min_edge_below_floor": 33004,
+        "warnings": [
+          "27 quadratic elements would be invalid with curved mid-side nodes and use straight edges instead (0.026% of 103,048); all other elements follow the curved geometry."
+        ]
       },
       "metrics": {
-        "seconds": 5.274817704999994,
-        "elements": 102976,
-        "seconds_mesh": 4.612
+        "seconds": 5.099803111999994,
+        "elements": 103048,
+        "seconds_mesh": 4.588
       },
       "evidence": [],
       "notes": ""
@@ -5550,27 +5499,29 @@
       },
       "actual": {
         "near_feature_edge": {
-          "n": 696,
+          "n": 684,
           "min": 0.2292,
-          "median": 0.5005,
-          "p90": 0.7052,
-          "max": 0.8556
+          "median": 0.4708,
+          "p90": 0.7225,
+          "max": 0.8384
         },
-        "near_feature_elements": 116,
+        "near_feature_elements": 114,
         "global_min_edge_per_element": {
-          "n": 56554,
+          "n": 56789,
           "min": 0.05,
-          "median": 2.25,
-          "p90": 2.857,
-          "max": 4.104
+          "median": 2.236,
+          "p90": 2.856,
+          "max": 4.347
         },
-        "elements_with_min_edge_below_floor": 1998,
-        "warnings": []
+        "elements_with_min_edge_below_floor": 2002,
+        "warnings": [
+          "3 quadratic elements would be invalid with curved mid-side nodes and use straight edges instead (0.0053% of 56,789); all other elements follow the curved geometry."
+        ]
       },
       "metrics": {
-        "seconds": 2.714392320999992,
-        "elements": 56554,
-        "seconds_mesh": 2.313
+        "seconds": 2.8944110969999963,
+        "elements": 56789,
+        "seconds_mesh": 2.561
       },
       "evidence": [],
       "notes": ""
@@ -5630,27 +5581,29 @@
       },
       "actual": {
         "near_feature_edge": {
-          "n": 642,
+          "n": 732,
           "min": 0.2292,
-          "median": 0.52,
-          "p90": 0.7115,
-          "max": 0.9452
+          "median": 0.4752,
+          "p90": 0.6879,
+          "max": 0.8774
         },
-        "near_feature_elements": 107,
+        "near_feature_elements": 122,
         "global_min_edge_per_element": {
-          "n": 56286,
+          "n": 56298,
           "min": 0.05,
           "median": 2.244,
-          "p90": 2.862,
-          "max": 4.371
+          "p90": 2.868,
+          "max": 4.305
         },
-        "elements_with_min_edge_below_floor": 2002,
-        "warnings": []
+        "elements_with_min_edge_below_floor": 1996,
+        "warnings": [
+          "11 quadratic elements would be invalid with curved mid-side nodes and use straight edges instead (0.02% of 56,298); all other elements follow the curved geometry."
+        ]
       },
       "metrics": {
-        "seconds": 2.688852446999983,
-        "elements": 56286,
-        "seconds_mesh": 2.315
+        "seconds": 2.578245754000003,
+        "elements": 56298,
+        "seconds_mesh": 2.3
       },
       "evidence": [],
       "notes": ""
@@ -5712,27 +5665,27 @@
       },
       "actual": {
         "near_feature_edge": {
-          "n": 9558,
+          "n": 9534,
           "min": 0.1282,
-          "median": 0.2716,
-          "p90": 0.42,
-          "max": 0.7993
+          "median": 0.2668,
+          "p90": 0.4184,
+          "max": 0.7289
         },
-        "near_feature_elements": 1593,
+        "near_feature_elements": 1589,
         "global_min_edge_per_element": {
-          "n": 19381,
+          "n": 19482,
           "min": 0.02,
-          "median": 0.8271,
-          "p90": 2.483,
-          "max": 4.028
+          "median": 0.8332,
+          "p90": 2.486,
+          "max": 4.368
         },
-        "elements_with_min_edge_below_floor": 5240,
+        "elements_with_min_edge_below_floor": 5219,
         "warnings": []
       },
       "metrics": {
-        "seconds": 1.2428310390000115,
-        "elements": 19381,
-        "seconds_mesh": 1.031
+        "seconds": 1.283263085999999,
+        "elements": 19482,
+        "seconds_mesh": 1.038
       },
       "evidence": [],
       "notes": ""
@@ -5792,27 +5745,29 @@
       },
       "actual": {
         "near_feature_edge": {
-          "n": 1956,
-          "min": 0.19,
-          "median": 0.512,
-          "p90": 0.6981,
-          "max": 0.9235
+          "n": 1884,
+          "min": 0.1935,
+          "median": 0.52,
+          "p90": 0.6886,
+          "max": 0.8807
         },
-        "near_feature_elements": 326,
+        "near_feature_elements": 314,
         "global_min_edge_per_element": {
-          "n": 15037,
+          "n": 15057,
           "min": 0.02,
-          "median": 1.275,
+          "median": 1.272,
           "p90": 2.564,
-          "max": 3.646
+          "max": 3.949
         },
-        "elements_with_min_edge_below_floor": 870,
-        "warnings": []
+        "elements_with_min_edge_below_floor": 874,
+        "warnings": [
+          "43 quadratic elements would be invalid with curved mid-side nodes and use straight edges instead (0.29% of 15,057); all other elements follow the curved geometry."
+        ]
       },
       "metrics": {
-        "seconds": 2.5546692390000096,
-        "elements": 15037,
-        "seconds_mesh": 2.303
+        "seconds": 1.4461312679999974,
+        "elements": 15057,
+        "seconds_mesh": 1.281
       },
       "evidence": [],
       "notes": ""
@@ -5872,27 +5827,29 @@
       },
       "actual": {
         "near_feature_edge": {
-          "n": 1950,
+          "n": 1884,
           "min": 0.1935,
-          "median": 0.512,
-          "p90": 0.6939,
-          "max": 0.9288
+          "median": 0.52,
+          "p90": 0.6886,
+          "max": 0.8807
         },
-        "near_feature_elements": 325,
+        "near_feature_elements": 314,
         "global_min_edge_per_element": {
-          "n": 15044,
+          "n": 15060,
           "min": 0.02,
-          "median": 1.259,
-          "p90": 2.556,
-          "max": 4.107
+          "median": 1.271,
+          "p90": 2.564,
+          "max": 4.115
         },
-        "elements_with_min_edge_below_floor": 879,
-        "warnings": []
+        "elements_with_min_edge_below_floor": 874,
+        "warnings": [
+          "40 quadratic elements would be invalid with curved mid-side nodes and use straight edges instead (0.27% of 15,060); all other elements follow the curved geometry."
+        ]
       },
       "metrics": {
-        "seconds": 2.5093268030000035,
-        "elements": 15044,
-        "seconds_mesh": 2.302
+        "seconds": 1.2256669610000026,
+        "elements": 15060,
+        "seconds_mesh": 1.022
       },
       "evidence": [],
       "notes": ""
@@ -5956,25 +5913,25 @@
       "actual": {
         "tag": 1,
         "after": {
-          "n": 85176,
-          "min": 2.056,
-          "median": 3.809,
-          "p90": 5.107,
-          "max": 6.852
+          "n": 84600,
+          "min": 2.068,
+          "median": 3.817,
+          "p90": 5.101,
+          "max": 6.931
         },
         "before_default": {
-          "n": 13194,
+          "n": 13092,
           "min": 3.528,
-          "median": 6.69,
-          "p90": 10.02,
-          "max": 12.65
+          "median": 6.704,
+          "p90": 10.16,
+          "max": 11.98
         },
-        "elements_on_entity": 14196
+        "elements_on_entity": 14100
       },
       "metrics": {
-        "seconds": 1.0932990440000003,
-        "elements": 14196,
-        "seconds_mesh": 0.7772
+        "seconds": 1.0659177150000005,
+        "elements": 14100,
+        "seconds_mesh": 0.7732
       },
       "evidence": [],
       "notes": ""
@@ -6058,9 +6015,9 @@
         "segments_on_edge": 40
       },
       "metrics": {
-        "seconds": 0.840577381,
-        "elements": 2226,
-        "seconds_mesh": 0.5233
+        "seconds": 0.7819504099999994,
+        "elements": 2255,
+        "seconds_mesh": 0.5255
       },
       "evidence": [],
       "notes": ""
@@ -6140,9 +6097,9 @@
         "elements_on_entity": 182
       },
       "metrics": {
-        "seconds": 1.6206694040000003,
-        "elements": 12588,
-        "seconds_mesh": 1.292
+        "seconds": 1.3047209479999997,
+        "elements": 12579,
+        "seconds_mesh": 1.035
       },
       "evidence": [],
       "notes": ""
@@ -6222,9 +6179,9 @@
         "elements_on_entity": 936
       },
       "metrics": {
-        "seconds": 1.744882492,
-        "elements": 7074,
-        "seconds_mesh": 0.784
+        "seconds": 1.564406062,
+        "elements": 7153,
+        "seconds_mesh": 0.7843
       },
       "evidence": [],
       "notes": ""
@@ -6297,15 +6254,15 @@
         "before_default": {
           "n": 12,
           "min": 5,
-          "median": 5.241,
-          "p90": 5.282,
+          "median": 5.24,
+          "p90": 5.241,
           "max": 6.25
         },
         "elements_on_entity": null
       },
       "metrics": {
-        "seconds": 0.8015075349999997,
-        "elements": 2881,
+        "seconds": 0.9217129000000004,
+        "elements": 2903,
         "seconds_mesh": 0.529
       },
       "evidence": [],
@@ -6370,25 +6327,25 @@
       "actual": {
         "tag": 1,
         "after": {
-          "n": 170382,
+          "n": 170778,
           "min": 1.206,
-          "median": 3.936,
-          "p90": 5.571,
-          "max": 8.231
+          "median": 3.924,
+          "p90": 5.573,
+          "max": 8.702
         },
         "before_default": {
-          "n": 160404,
+          "n": 161610,
           "min": 1.254,
-          "median": 3.993,
-          "p90": 5.707,
+          "median": 3.98,
+          "p90": 5.68,
           "max": 8.786
         },
-        "elements_on_entity": 28397
+        "elements_on_entity": 28463
       },
       "metrics": {
-        "seconds": 3.249500231,
-        "elements": 28397,
-        "seconds_mesh": 2.824
+        "seconds": 3.2320171410000005,
+        "elements": 28463,
+        "seconds_mesh": 2.817
       },
       "evidence": [],
       "notes": ""
@@ -6468,9 +6425,9 @@
         "elements_on_entity": 2283
       },
       "metrics": {
-        "seconds": 5.621865008,
-        "elements": 45987,
-        "seconds_mesh": 3.592
+        "seconds": 6.405297092999999,
+        "elements": 45885,
+        "seconds_mesh": 4.359
       },
       "evidence": [],
       "notes": ""
@@ -6550,7 +6507,7 @@
         ]
       },
       "metrics": {
-        "seconds": 9.723199864000001
+        "seconds": 9.670117422000002
       },
       "evidence": [],
       "notes": ""
@@ -6652,7 +6609,7 @@
         "set_v2_ok": true
       },
       "metrics": {
-        "seconds": 21.744983496
+        "seconds": 20.013870414
       },
       "evidence": [],
       "notes": ""
@@ -6718,17 +6675,17 @@
       },
       "actual": {
         "nodes_inside_block2": 0,
-        "nodes_inside_block2_unsuppressed": 963,
+        "nodes_inside_block2_unsuppressed": 1010,
         "per_body": [
           {
             "tag": 1,
             "name": "Body 1",
-            "elements": 6665
+            "elements": 6662
           },
           {
             "tag": 2,
             "name": "Body 2",
-            "elements": 1142
+            "elements": 1115
           }
         ],
         "body_elsets": [
@@ -6740,11 +6697,11 @@
           "BODY_BODY_2",
           "BODY_BODY_3"
         ],
-        "elements": 7807,
-        "elements_unsuppressed": 8968
+        "elements": 7777,
+        "elements_unsuppressed": 8985
       },
       "metrics": {
-        "seconds": 1.9622259820000036
+        "seconds": 1.9160068089999986
       },
       "evidence": [],
       "notes": ""
@@ -6793,12 +6750,12 @@
         "log_tail": [
           "Done writing 'mesh.msh'",
           "Packing viewer buffers",
-          "26,716 elements, 42,394 nodes"
+          "26,718 elements, 42,401 nodes"
         ]
       },
       "metrics": {
-        "seconds": 1.5893401939999967,
-        "seconds_mesh": 1.547
+        "seconds": 1.5782696829999987,
+        "seconds_mesh": 1.544
       },
       "evidence": [],
       "notes": ""
@@ -6857,8 +6814,8 @@
         "warnings": []
       },
       "metrics": {
-        "seconds": 4.018585052000002,
-        "seconds_mesh": 2.052
+        "seconds": 4.062080242000004,
+        "seconds_mesh": 2.067
       },
       "evidence": [],
       "notes": ""
@@ -6920,8 +6877,8 @@
         ]
       },
       "metrics": {
-        "seconds": 3.500211804999999,
-        "seconds_mesh": 1.549
+        "seconds": 3.5329744070000015,
+        "seconds_mesh": 1.302
       },
       "evidence": [],
       "notes": ""
