@@ -272,7 +272,7 @@ def entry(gid: str, slug: str, files: dict[str, str], *, bodies: list[dict], are
                          "topology": topology_source, **extra.pop("truth_source", {})},
     })
     for k in list(extra):
-        if k in ("selection_sets", "scenarios", "solver", "formats", "stl", "expect_import", "notes", "line_contacts", "cad_names", "instancing"):
+        if k in ("selection_sets", "scenarios", "solver", "formats", "stl", "expect_import", "notes", "line_contacts", "cad_names", "instancing", "defeature"):
             truth[k] = extra.pop(k)
     e = {
         "id": gid, "slug": slug, "tier": gid[0], "files": files, "source_unit": truth["units"]["source_unit"] or "mm",
@@ -1643,12 +1643,96 @@ def G01(w: Writer) -> dict:
                  features=["import.step", "import.assembly_instances", "import.face_names", "mesh.tet"])
 
 
+def G02(w: Writer) -> dict:
+    """Defeaturing fixture: a block with two small holes (one through, one blind), one large hole, two small fillets,
+    a small chamfer and three engraved glyphs ("LIT", 0.1 deep). Every feature has a closed-form volume, so the delta
+    report of a defeature step can be graded exactly."""
+    X, Y, Z = 60.0, 40.0, 20.0
+    r_small, blind, R = 0.5, 5.0, 6.0
+    rf, c, d = 0.5, 0.4, 0.1
+    glyphs = {  # name -> boxes (x, y, dx, dy) on the top face
+        "L": [(20.0, 31.0, 0.15, 0.6), (20.15, 31.0, 0.30, 0.15)],
+        "I": [(21.0, 31.0, 0.15, 0.6)],
+        "T": [(22.15, 31.0, 0.15, 0.45), (22.0, 31.45, 0.45, 0.15)],
+    }
+    occ = model("G02")
+    blk = occ.addBox(0, 0, 0, X, Y, Z)
+    tools = [occ.addCylinder(10, 10, -1, 0, 0, Z + 2, r_small), occ.addCylinder(10, 30, Z - blind, 0, 0, blind + 1, r_small),
+             occ.addCylinder(40, 20, -1, 0, 0, Z + 2, R)]
+    tools += [occ.addBox(x, y, Z - d, dx, dy, d + 1) for boxes in glyphs.values() for (x, y, dx, dy) in boxes]
+    out, _ = occ.cut([(3, blk)], [(3, t) for t in tools])
+    sync()
+    def edge_at(x, y):
+        for _, t in gmsh.model.getEntities(1):
+            b = gmsh.model.getBoundingBox(1, t)
+            if abs(b[0] - x) < 1e-6 and abs(b[3] - x) < 1e-6 and abs(b[1] - y) < 1e-6 and abs(b[4] - y) < 1e-6 and b[5] - b[2] > Z - 1e-6:
+                return t
+        raise RuntimeError("edge not found")
+    out = occ.fillet([out[0][1]], [edge_at(X, 0), edge_at(X, Y)], [rf], removeVolume=True)
+    sync()
+    left = [t for _, t in gmsh.model.getEntities(2) if abs(gmsh.model.getBoundingBox(2, t)[3]) < 1e-6][0]
+    occ.chamfer([out[0][1]], [edge_at(0, 0)], [left], [c], removeVolume=True)
+    sync()
+    files = {"step": w.step("G/G02_block_defeature_fixture.step")}
+    done()
+    glyph_mp = {k: mp.total([mp.box(x, y, Z - d, dx, dy, d) for (x, y, dx, dy) in boxes]) for k, boxes in glyphs.items()}
+    parts = {
+        "hole_through": mp.cylinder("z", 10, 10, r_small, 0, Z), "hole_blind": mp.cylinder("z", 10, 30, r_small, Z - blind, Z),
+        "fillet_y0": mp.prism(mp.spandrel(X, 0, rf, -1, 1), "z", 0, Z), "fillet_y40": mp.prism(mp.spandrel(X, Y, rf, -1, -1), "z", 0, Z),
+        "chamfer": mp.prism(mp.right_triangle(0, 0, c, c, 1, 1), "z", 0, Z),
+        **{f"text_{k}": v for k, v in glyph_mp.items()},
+    }
+    plain = mp.box(0, 0, 0, X, Y, Z) - mp.cylinder("z", 40, 20, R, 0, Z)  # what is left when every small feature is removed
+    m = plain
+    for part in parts.values():
+        m = m - part
+    perimeter = {"L": 2 * (0.45 + 0.6), "I": 2 * (0.15 + 0.6), "T": 2 * (0.45 + 0.6)}
+    area_plain = 2 * (X * Y + X * Z + Y * Z) - 2 * PI * R * R + 2 * PI * R * Z
+    area = (area_plain
+            + (-2 * PI * r_small ** 2 + 2 * PI * r_small * Z)                      # through hole: two rims lost, wall gained
+            + 2 * PI * r_small * blind                                            # blind hole: the bottom replaces the opening
+            + 2 * (-2 * rf * Z + PI / 2 * rf * Z - 2 * (1 - PI / 4) * rf * rf)    # two fillets
+            + (-2 * c * Z + math.sqrt(2) * c * Z - c * c)                         # chamfer
+            + sum(perimeter.values()) * d)                                        # glyph walls (the floor replaces the top)
+    s45 = math.cos(PI / 4)
+    loc = {"body": F(3, [30, 5, 10]), "end_fixed": F(2, [0, 20, 10], [-1, 0, 0]), "end_load": F(2, [X, 20, 10], [1, 0, 0]),
+           "top": F(2, [50, 10, Z], [0, 0, 1]), "bottom": F(2, [50, 10, 0], [0, 0, -1]),
+           "large_hole": F(2, [40, 20 - R, 10], [0, 1, 0]),
+           "hole_through": F(2, [10, 10 - r_small, 10], [0, 1, 0]), "hole_blind": F(2, [10, 30 - r_small, Z - blind / 2], [0, 1, 0]),
+           "hole_blind_bottom": F(2, [10, 30, Z - blind], [0, 0, 1]),
+           "fillet_y0": F(2, [X - rf + rf * s45, rf - rf * s45, 10]), "fillet_y40": F(2, [X - rf + rf * s45, Y - rf + rf * s45, 10]),
+           "chamfer": F(2, [c / 2, c / 2, 10])}
+    # the glyph faces are smaller than the locator tolerance, so each glyph gets a point on its floor instead
+    at = {"L": [20.075, 31.3, Z - d], "I": [21.075, 31.3, Z - d], "T": [22.225, 31.2, Z - d]}
+    defeature = {
+        "limits": {"holes": 2.0, "fillets": 1.0, "chamfers": 1.0, "text": None},
+        "features": [
+            {"name": "hole_through", "kind": "holes", "size": 2 * r_small, "volume": parts["hole_through"].volume},
+            {"name": "hole_blind", "kind": "holes", "size": 2 * r_small, "volume": parts["hole_blind"].volume},
+            {"name": "fillet_y0", "kind": "fillets", "size": rf, "volume": parts["fillet_y0"].volume},
+            {"name": "fillet_y40", "kind": "fillets", "size": rf, "volume": parts["fillet_y40"].volume},
+            {"name": "chamfer", "kind": "chamfers", "size": c * math.sqrt(2), "volume": parts["chamfer"].volume},
+            {"name": "text_L", "kind": "text", "volume": glyph_mp["L"].volume, "at": at["L"]},
+            {"name": "text_I", "kind": "text", "volume": glyph_mp["I"].volume, "at": at["I"]},
+            {"name": "text_T", "kind": "text", "volume": glyph_mp["T"].volume, "at": at["T"]},
+        ],
+        "kept": [{"name": "large_hole", "kind": "holes", "size": 2 * R}],
+        "counts": {"holes": 2, "fillets": 2, "chamfers": 1, "text": 3},
+        "after": {"volume": plain.volume, "centroid": plain.centroid, "area": area_plain, "faces": 7},
+        "note": "features removed with the limits above (text: automatic = small-feature fraction x diagonal) leave the block with the large hole only; every feature adds material, so the volume grows by the sum of the feature volumes",
+    }
+    return entry("G02", "block_defeature_fixture", files, bodies=[B(m, loc["body"], area, "block")], area=area,
+                 topology=topo(1, 37, 89, 58), topology_source="occ", bbox=[0, 0, 0, X, Y, Z], locators=loc, defeature=defeature,
+                 features=["import.step", "topology", "mass", "defeature", "mesh.tet", "export.inp"])
+
+
 GEOMETRIES: dict[str, Callable[[Writer], dict]] = {f.__name__: f for f in (
     A01, A02, A03, A04, A05, A06, B01, B02, B03, B04, B05, C01, C02, C03, C04, C05,
     D01, D02, D03, D04, D05, E01, E02, E03, E04, F01, F02, F03, F04, F05,
     D06,   # after F05: OCC numbers the STEP products of a session, so inserting it earlier would change later files
     G03,   # tier G (Wave A) is appended in order of arrival for the same reason
-    G01)}  # G01's assembly file is written by the OCP kernel
+    G01,   # G01's assembly file is written by the OCP kernel
+    G02)}
 
 
 # ================================================================================================

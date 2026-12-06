@@ -19,14 +19,9 @@ import time
 from typing import Any
 
 from . import _ocp as K
-from . import shapes
+from . import import_brep, shapes
 
 DIMS = {"body": 3, "face": 2, "edge": 1, "vertex": 0}
-# gmsh must import the kernel's shape exactly as written: no scaling, no import-time ShapeFix, no sewing
-_NEUTRAL_OPTIONS = {"Geometry.OCCScaling": 1.0, "Geometry.OCCFixDegenerated": 0, "Geometry.OCCFixSmallEdges": 0,
-                    "Geometry.OCCFixSmallFaces": 0, "Geometry.OCCSewFaces": 0, "Geometry.OCCMakeSolids": 0}
-
-
 class HandoffError(RuntimeError):
     """gmsh did not reproduce the kernel's shape entity for entity."""
 
@@ -75,17 +70,12 @@ def to_gmsh(shape: Any, verify: tuple[str, ...] = ("body", "face", "edge", "vert
     if path is None:
         fd, path = tempfile.mkstemp(suffix=".brep", prefix="mesh0_kernel_")
         os.close(fd)
-    saved = {name: gmsh.option.getNumber(name) for name in _NEUTRAL_OPTIONS}
     try:
         shapes.write_brep(shape, path)
         size = os.path.getsize(path)
         t_write = time.monotonic()
-        for name, value in _NEUTRAL_OPTIONS.items():
-            gmsh.option.setNumber(name, value)
-        out = gmsh.model.occ.importShapes(path, highestDimOnly=False, format="brep")
+        out = import_brep(path)
     finally:
-        for name, value in saved.items():
-            gmsh.option.setNumber(name, value)
         if brep_path is None:
             try:
                 os.unlink(path)

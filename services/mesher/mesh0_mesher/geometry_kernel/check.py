@@ -7,12 +7,18 @@ Two independent checks:
 * Self-interference (BOPAlgo, through BRepAlgoAPI_Check): do faces of one body pass through each other? BRepCheck
   does not see that (corpus part F01 passes BRepCheck). It intersects face pairs, so it runs body by body under a
   wall-clock budget; bodies it did not reach are counted in "self_intersection_skipped", never reported as clean.
+  One body can take minutes (the blades of the pilot impeller: over 150 s for 114 faces) and the check cannot be
+  interrupted, so where the platform can fork it runs in a child process that is stopped when the budget is spent.
 
 Faces of different bodies that touch or overlap are not a defect of either body; that is the interface check's job.
 """
 from __future__ import annotations
 
+import os
+import select
+import signal
 import time
+import warnings
 from typing import Any
 
 from . import _ocp as K
@@ -55,6 +61,65 @@ def _self_intersections(body: Any, face_index: Any) -> list[int]:
     return sorted(faces) or [0]   # [0]: reported invalid without naming a face
 
 
+def _self_intersections_within(parts: list[tuple[int, Any]], face_index: Any, budget_s: float) -> dict[int, list[int]]:
+    """Self-interference of the given (index, body) pairs under one wall-clock budget: {index: faces as
+    _self_intersections returns them} for every body that was finished in time. A body that is missing from the
+    result was not checked (out of budget, or the checker failed on it)."""
+    out: dict[int, list[int]] = {}
+    if not parts or budget_s <= 0:
+        return out
+    t0 = time.monotonic()
+    if not hasattr(os, "fork"):   # no fork: in this process, the budget is only seen between bodies
+        for index, body in parts:
+            if time.monotonic() - t0 > budget_s:
+                break
+            try:
+                out[index] = _self_intersections(body, face_index)
+            except Exception:  # pragma: no cover - the checker itself failed on this body: not checked
+                pass
+        return out
+    r, w = os.pipe()
+    with warnings.catch_warnings():
+        # Python warns that a fork of a threaded process can deadlock in the child (gmsh keeps idle OpenMP threads).
+        # The child runs single-threaded OpenCASCADE code only; if it ever did block, the parent stops it at the
+        # budget and the bodies count as not checked, which is the safe answer.
+        warnings.simplefilter("ignore", DeprecationWarning)
+        pid = os.fork()
+    if pid == 0:   # the child: one line per finished body, nothing else (it must not touch the parent's stdout)
+        try:
+            os.close(r)
+            for index, body in parts:
+                try:
+                    hit = _self_intersections(body, face_index)
+                except Exception:
+                    continue
+                os.write(w, (f"{index}:" + ",".join(str(f) for f in hit) + "\n").encode())
+        finally:
+            os._exit(0)
+    os.close(w)
+    data = b""
+    try:
+        while True:
+            left = budget_s - (time.monotonic() - t0)
+            if left <= 0 or not select.select([r], [], [], left)[0]:
+                break
+            chunk = os.read(r, 65536)
+            if not chunk:
+                break
+            data += chunk
+    finally:
+        os.close(r)
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:  # pragma: no cover - already gone
+            pass
+        os.waitpid(pid, 0)
+    for line in data.decode().splitlines():
+        index, _, faces = line.partition(":")
+        out[int(index)] = [int(f) for f in faces.split(",") if f]
+    return out
+
+
 def check_shape(shape: Any, self_intersection: bool = True, budget_s: float = 20.0) -> dict[str, Any]:
     """Check every body of the shape (the shape itself as one part when it has no bodies).
 
@@ -70,7 +135,8 @@ def check_shape(shape: Any, self_intersection: bool = True, budget_s: float = 20
         face_index.Add(f)
     bodies = shapes.subshapes(shape, "body")
     parts = list(enumerate(bodies, start=1)) or [(0, shape)]
-    invalid: list[dict[str, Any]] = []
+    entries: list[dict[str, Any]] = []
+    wanted: list[tuple[int, Any]] = []
     si_checked = si_skipped = 0
     for index, body in parts:
         analyzer = K.BRepCheck_Analyzer(body)
@@ -80,21 +146,19 @@ def check_shape(shape: Any, self_intersection: bool = True, budget_s: float = 20
         if not ok:
             entry["problems"] = _invalid_parts(analyzer, body, face_index)
         if self_intersection and index > 0:
-            if shapes.count(body, "face") > SELF_INTERSECTION_MAX_FACES or time.monotonic() - t0 > budget_s:
+            if shapes.count(body, "face") > SELF_INTERSECTION_MAX_FACES:
                 si_skipped += 1
             else:
-                si_checked += 1
-                try:
-                    hit = _self_intersections(body, face_index)
-                except Exception:  # pragma: no cover - the checker itself failed on this body: not checked
-                    si_checked -= 1
-                    si_skipped += 1
-                    hit = None
-                if hit is not None:
-                    entry["self_intersecting"] = bool(hit)
-                    entry["self_intersecting_faces"] = [f for f in hit if f > 0][:MAX_LISTED]
-        if not ok or entry["self_intersecting"]:
-            invalid.append(entry)
+                wanted.append((index, body))
+        entries.append(entry)
+    hits = _self_intersections_within(wanted, face_index, budget_s - (time.monotonic() - t0))
+    si_checked, si_skipped = len(hits), si_skipped + len(wanted) - len(hits)
+    for entry in entries:
+        hit = hits.get(entry["index"])
+        if hit is not None:
+            entry["self_intersecting"] = bool(hit)
+            entry["self_intersecting_faces"] = [f for f in hit if f > 0][:MAX_LISTED]
+    invalid = [e for e in entries if not e["brepcheck"] or e["self_intersecting"]]
     return {"valid": not invalid, "bodies": len(bodies), "checked": len(parts), "invalid": invalid,
             "self_intersection_checked": si_checked, "self_intersection_skipped": si_skipped,
             "seconds": round(time.monotonic() - t0, 3)}

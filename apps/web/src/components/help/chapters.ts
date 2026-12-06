@@ -16,7 +16,7 @@ export type HelpChapterId =
 export const HELP_CHAPTERS: HelpChapter[] = [
   { id: 'quickstart', n: 1, title: 'Quickstart', summary: 'Import a STEP file, inspect it, mesh it, check the quality and export a CalculiX deck.' },
   { id: 'workspace-tour', n: 2, title: 'Workspace & viewport tour', summary: 'Outline, inspector, toolbar, views, render modes, body colours, hide / isolate and Node mode.' },
-  { id: 'geometry-prep', n: 3, title: 'Importing & preparing geometry', summary: 'File formats, units, healing, small features, plane splits, contacts and gaps, measuring and body groups.' },
+  { id: 'geometry-prep', n: 3, title: 'Importing & preparing geometry', summary: 'File formats, units, healing, small features, defeaturing, plane splits, contacts and gaps, measuring and body groups.' },
   { id: 'selection-and-controls', n: 4, title: 'Selection tools & mesh controls', summary: 'Picking and expanding selections, named selections, element types and every local mesh control.' },
   { id: 'quality-and-failures', n: 5, title: 'Quality diagnostics & fixing failures', summary: 'Pass / Warn / Fail, the quality histograms, out-of-date meshes and the retry actions of a failed job.' },
   { id: 'export', n: 6, title: 'Exporting to CalculiX / Abaqus', summary: 'What the .inp deck holds, which element types it uses, quality sets and *TIE.' },

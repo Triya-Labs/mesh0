@@ -2,7 +2,7 @@
  * in-browser backend (src/local) that runs gmsh/OpenCASCADE as WebAssembly with the same API surface. */
 import { localApi } from '../local/localApi'
 import { ApiError } from './apiError'
-import type { Account, EntityRef, Estimate, GeometryTopology, HealingSettings, Job, Measurement, MeshSettings, MeshSummary, PricingRates, Project, Sample } from './types'
+import type { Account, DefeatureKind, DefeaturePreview, EntityRef, Estimate, GeometryTopology, HealingSettings, Job, Measurement, MeshSettings, MeshSummary, PricingRates, Project, Sample } from './types'
 
 export { ApiError }
 export type BackendMode = 'local' | 'server'
@@ -131,6 +131,13 @@ export const remoteApi = {
 }
 
 export type Api = typeof remoteApi
+
+/** Calls only the meshing service answers (the in-browser backend has no OCP kernel): use behind `!isLocal`. */
+export const serverApi = {
+  /** The features the limits would remove (null = automatic size), without changing the geometry. */
+  defeaturePreview: (id: string, limits: Partial<Record<DefeatureKind, number | null>>) =>
+    request<DefeaturePreview>(`/api/projects/${id}/geometry/defeature/preview`, { method: 'POST', body: JSON.stringify({ limits }) }),
+}
 
 export const api: Api = import.meta.env.VITE_BACKEND === 'server' ? remoteApi : localApi
 /** Meshing runs in this browser (WebAssembly): nothing is billed and data stays on the device. */

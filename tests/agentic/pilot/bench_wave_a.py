@@ -4,8 +4,10 @@
     python3 tests/agentic/pilot/bench_wave_a.py imp pilot-models/mit-corpus/impeller_gmn50.step --out <dir> --baseline
     python3 tests/agentic/pilot/bench_wave_a.py krc pilot-models/mit-corpus/krc_actuator.step --out <dir>
 
-`imp`: B-IMP, the virtual-topology rows (PR-A5, bench_imp.py). The defeaturing rows of B-IMP (PR-A4) are added by
-their pull request.
+    python3 tests/agentic/pilot/bench_wave_a.py imp-defeature pilot-models/mit-corpus/impeller_gmn50.step --out <dir>
+
+`imp`: B-IMP, the virtual-topology rows (PR-A5, bench_imp.py). `imp-defeature`: B-IMP, the defeaturing rows (PR-A4,
+bench_imp_defeature.py: volume change, selections surviving, default mesh before and after).
 `krc`: B-KRC, the instanced import of a large assembly (PR-A2, bench_krc.py): cold geometry jobs, time to geometry
 ready, instances, every body checked against the file, memory.
 """
@@ -16,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-BENCHMARKS = {"imp": "bench_imp", "krc": "bench_krc"}
+BENCHMARKS = {"imp": "bench_imp", "imp-defeature": "bench_imp_defeature", "krc": "bench_krc"}
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -1,11 +1,12 @@
 import { clsx } from 'clsx'
-import { AlertTriangle, Box, XCircle, ChevronRight, Circle, Copy, Eye, EyeOff, Hexagon, Layers, Minus, Plus, Ruler, Settings2, Square, Tag, Wrench, Boxes, Crosshair, Scissors, Focus } from 'lucide-react'
+import { AlertTriangle, Box, XCircle, ChevronRight, Circle, Copy, Eye, EyeOff, Hexagon, Layers, Minus, Plus, Ruler, Settings2, Square, Tag, Wrench, Boxes, Crosshair, Scissors, Focus, Eraser } from 'lucide-react'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { fmtCompact, fmtInt } from '../../lib/format'
 import { groupLabel, outlineItems, type InstanceGroup } from '../../lib/instances'
 import type { BodyInfo, EntityRef } from '../../lib/types'
 import { lastFailedMeshJob, meshStaleness } from '../../lib/meshStatus'
 import { displayBodyName, entityKey, sameEntity, useWorkspace, type InspectorTarget } from '../../store/workspace'
+import { isLocal } from '../../lib/api'
 import { Badge, Spinner } from '../ui'
 import { geometryOperations } from '../../lib/virtualTopology'
 
@@ -107,6 +108,12 @@ export function OutlineTree() {
         {topology && (
           <>
             <Node depth={1} icon={<Settings2 size={12} />} label={healWarnings.length ? <StatusLabel name={topology.source_filename} tone="warning" why={`Geometry healing reported ${healWarnings.length} warning${healWarnings.length > 1 ? 's' : ''}:\n${healWarnings.join('\n')}`} /> : topology.source_filename} right={<span className="text-fg-4 text-[11px]">{topology.units}</span>} data={{ 'data-testid': 'outline-geometry-file' }} selected={is({ kind: 'geometry' })} onClick={() => inspect({ kind: 'geometry' })} />
+            {!isLocal && (
+              <Node depth={1} icon={<Eraser size={12} />} data={{ 'data-testid': 'outline-defeature' }} selected={is({ kind: 'defeature' })} onClick={() => inspect({ kind: 'defeature' })}
+                label={(settings.defeature_steps ?? []).some((d) => d.outdated) || (topology.defeature && (!topology.defeature.valid || topology.defeature.steps.some((d) => d.status === 'failed' || d.status === 'unsupported')))
+                  ? <StatusLabel name="Defeature" tone="warning" why="Some defeature steps did not apply. Open the panel for the report." /> : 'Defeature'}
+                right={topology.defeature?.totals ? <span className="text-fg-4 text-[10.5px] mono">{topology.defeature.totals.features_removed} removed</span> : null} />
+            )}
             {(settings.operations ?? []).length > 0 && (
               <Group label="Geometry operations" icon={<Scissors size={12} />} count={(settings.operations ?? []).length} onAdd={() => { const t = topology.bodies[0]?.tag; if (t !== undefined) addSplit(t) }}>
                 {geometryOperations(settings).map((o) => (
