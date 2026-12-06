@@ -622,6 +622,8 @@ def _load_instanced(path: str, ext: str, scale: float, healing: HealingSettings,
     with st("synchronize", "Binding the imported shapes"):
         gmsh.model.occ.synchronize()
     notes["instancing"] = {"enabled": True, "bodies": nvol, "prototypes": len(set(cached["meta"]["instances"]["prototype"]))}
+    # the table instanced meshing works from (worker/instancing.py): the prototype of every body and its placement
+    notes["instances"] = {"prototype": cached["meta"]["instances"]["prototype"], "matrix": cached["meta"]["instances"]["matrix"]}
     if detect_interfaces and nvol > 1:
         check_interfaces(healing, notes, st, True)
     return True

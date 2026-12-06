@@ -1,7 +1,7 @@
 /** Repeated parts of an instanced import (server, large-assembly mode): how the outline groups the copies of one
  * shape and what the inspector says about a body. Topology reports without `instancing` (the plain import path and the
  * in-browser engine) give no groups, so every body shows as before. */
-import type { BodyInfo, GeometryTopology } from './types.ts'
+import type { BodyInfo, EntityRef, GeometryTopology, InstancingSettings, MeshSettings, MeshSummary } from './types.ts'
 
 export interface InstanceGroup {
   /** tag of the body whose shape the others repeat */
@@ -66,4 +66,47 @@ export function instanceOf(topology: Pick<GeometryTopology, 'bodies' | 'instanci
   if (!group) return null
   const proto = group.bodies.find((x) => x.tag === group.prototype)
   return { group, index: group.bodies.indexOf(b), prototypeName: proto?.name ?? group.name, found: FOUND[b.instance ?? ''] ?? '' }
+}
+
+/* ---- instanced meshing (server): the bodies of one shape share a mesh ---- */
+
+export const DEFAULT_INSTANCING: InstancingSettings = { mode: 'auto', unique: [] }
+
+export const instancingOf = (settings: Pick<MeshSettings, 'instancing'>): InstancingSettings => settings.instancing ?? DEFAULT_INSTANCING
+
+/** Is this body taken out of the sharing ("made unique")? */
+export function isUnique(settings: Pick<MeshSettings, 'instancing'>, tag: number): boolean {
+  return instancingOf(settings).unique.some((e) => e.dim === 3 && e.tag === tag)
+}
+
+/** The instancing settings with the body made unique (ref given) or put back with the others (ref null). */
+export function withUnique(settings: Pick<MeshSettings, 'instancing'>, tag: number, ref: EntityRef | null): InstancingSettings {
+  const cur = instancingOf(settings)
+  const rest = cur.unique.filter((e) => !(e.dim === 3 && e.tag === tag))
+  return { ...cur, unique: ref ? [...rest, ref].sort((a, b) => a.tag - b.tag) : rest }
+}
+
+/** How the mesher will treat a body of a repeated part, in the inspector's words. */
+export function meshSharing(settings: Pick<MeshSettings, 'instancing'>, group: InstanceGroup, tag: number): { shared: boolean; text: string; hint: string } {
+  const inst = instancingOf(settings)
+  if (inst.mode === 'off') return { shared: false, text: 'own mesh (instanced meshing is off)', hint: 'Every body is meshed on its own. Switch instanced meshing on in the global mesh settings to mesh each repeated part once.' }
+  if (isUnique(settings, tag)) return { shared: false, text: 'own mesh (made unique)', hint: 'This body is meshed on its own and only controls set on it apply to it.' }
+  const sharing = group.bodies.filter((b) => !isUnique(settings, b.tag)).length
+  if (sharing < 2) return { shared: false, text: 'own mesh (the others are unique)', hint: 'Every other body of this shape was made unique.' }
+  return {
+    shared: true,
+    text: `shared by ${sharing} bodies`,
+    hint: 'The part is meshed once and the mesh is copied onto every body of this shape (moved, not re-meshed). A size or inflation control set on one of them applies to all. Bodies inside a region of influence, or with prism layers, are still meshed one by one.',
+  }
+}
+
+/** "313 of 1,607 bodies meshed, 1,294 carry a copy" for a mesh made with instancing; null otherwise. */
+export function meshInstancingLine(m: Pick<MeshSummary, 'instancing'>, fmt: (n: number) => string = String): { value: string; sub: string } | null {
+  const i = m.instancing
+  if (!i?.enabled || !i.copied_bodies) return null
+  const own = i.detached?.length ?? 0
+  return {
+    value: `${fmt(i.meshed_bodies ?? 0)} of ${fmt(i.bodies ?? 0)} bodies meshed`,
+    sub: `${fmt(i.copied_bodies)} carry a copy${own ? ` · ${fmt(own)} on their own` : ''}`,
+  }
 }

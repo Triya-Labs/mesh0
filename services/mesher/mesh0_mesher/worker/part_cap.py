@@ -18,6 +18,11 @@ those, checks them, then clears the mesh so that the normal run is unchanged.
 A body over the cap stops the job with :class:`PartCapError`; the message names the body, its count, the cap, and
 the sizes that would fit. ``diagnostics`` turns that message into the failed job's diagnostics card (Locate frames the
 body). The workspace limit ``max_elements`` (whole job) is unchanged.
+
+Instanced meshing (Wave A PR-A3, worker/instancing.py): a body placed many times is meshed once, so the cap is checked
+on the body that is meshed and holds for each of its copies. Every function that looks at the model takes
+``instances`` (the instancing plan): the copies it hides are neither meshed nor counted, hiding and showing bodies
+leaves them hidden, and a row over the cap says how many times the part is placed and what that makes in all.
 """
 from __future__ import annotations
 
@@ -125,13 +130,20 @@ def message(rows: list[dict[str, Any]], stage: str) -> str:
         fit = (" Coarser global sizes do not bring it under the cap: coarsen the local controls on this body, turn off "
                "curvature sizing, or split the part.")
     more = f" {len(rows) - 1} more bod{'y is' if len(rows) == 2 else 'ies are'} over the cap." if len(rows) > 1 else ""
-    return head + fit + more + " No mesh was written."
+    placed = ""
+    if int(r.get("instances") or 1) > 1:
+        k = int(r["instances"])
+        placed = (f" This part is placed {k:,} times in the assembly and meshed once: {k * r['elements']:,} {unit} "
+                  f"({k * r['nodes']:,} nodes) in all, and the cap applies to each placement.")
+    return head + placed + fit + more + " No mesh was written."
 
 
 def over_cap(counts: dict[int, int], cap_tets: int, order: int, element_type: str, hmax: float, hmin: float,
-             names: dict[int, str] | None = None, nodes: dict[int, int] | None = None) -> list[dict[str, Any]]:
+             names: dict[int, str] | None = None, nodes: dict[int, int] | None = None,
+             placed: dict[int, int] | None = None) -> list[dict[str, Any]]:
     """Rows for the bodies whose element count (tets, or hexes for hex jobs) or node count passes the cap, largest
-    first. nodes: real node counts per body; without it nodes are derived from the element count."""
+    first. nodes: real node counts per body; without it nodes are derived from the element count. placed: how many
+    bodies carry the mesh of a meshed body (instanced meshing); a row of such a body gets "instances"."""
     names = names or {}
     hexes = element_type == "hexahedral"
     cap = element_cap(cap_tets, element_type)
@@ -145,6 +157,8 @@ def over_cap(counts: dict[int, int], cap_tets: int, order: int, element_type: st
         f = max(fit_factor(n, cap), fit_factor(nn, ncap))
         rows.append({"body": int(body), "name": names.get(int(body)), "elements": int(n), "nodes": int(nn), "cap": cap,
                      "node_cap": ncap, "hex": hexes, "factor": f, "max_size": hmax * f, "min_size": hmin * f})
+        if placed and placed.get(int(body), 1) > 1:
+            rows[-1]["instances"] = int(placed[int(body)])
     rows.sort(key=lambda r: -r["elements"])
     return rows
 
@@ -152,6 +166,45 @@ def over_cap(counts: dict[int, int], cap_tets: int, order: int, element_type: st
 # --------------------------------------------------------------------------------------------------------------------
 # gmsh side
 # --------------------------------------------------------------------------------------------------------------------
+def _hidden(instances: Any) -> set[int]:
+    """The volumes instanced meshing keeps out of the mesher (copies of a meshed body); empty without a plan."""
+    return set(instances.hidden) if instances is not None else set()
+
+
+def _placed(instances: Any) -> dict[int, int]:
+    return instances.counts() if instances is not None else {}
+
+
+def _volumes(instances: Any = None) -> list[int]:
+    """The volumes that are meshed: all of the model, without the copies instanced meshing hides."""
+    import gmsh
+
+    skip = _hidden(instances)
+    return [v for _, v in gmsh.model.getEntities(3) if v not in skip]
+
+
+def _show_only(bodies: list[int]) -> list[tuple[int, int]]:
+    """Hide every volume but these (with their boundaries) and mesh only what is visible. Returns all volumes."""
+    import gmsh
+
+    everything = gmsh.model.getEntities(3)
+    gmsh.model.setVisibility(everything, 0, recursive=True)
+    gmsh.model.setVisibility([(3, v) for v in bodies], 1, recursive=True)
+    gmsh.option.setNumber("Mesh.MeshOnlyVisible", 1)
+    return everything
+
+
+def _show_all(everything: list[tuple[int, int]], instances: Any = None) -> None:
+    """Undo _show_only: everything visible again, except the copies instanced meshing keeps hidden."""
+    import gmsh
+
+    hidden = _hidden(instances)
+    gmsh.model.setVisibility(everything, 1, recursive=True)
+    if hidden:
+        gmsh.model.setVisibility([(3, v) for v in sorted(hidden)], 0, recursive=True)
+    gmsh.option.setNumber("Mesh.MeshOnlyVisible", 1 if hidden else 0)
+
+
 def _body_of(volume_map: dict[int, list[int]] | None) -> dict[int, int]:
     """Volume -> original body (inflation layers replace a body by several volumes)."""
     out: dict[int, int] = {}
@@ -188,14 +241,15 @@ def _mesh_volume_area(faces: list[tuple[int, int]]) -> tuple[float, float]:
 
 
 def surface_estimates(volume_map: dict[int, list[int]] | None = None, hmax: float | None = None,
-                      growth: float = 1.5, only: Iterable[int] | None = None) -> dict[int, int]:
+                      growth: float = 1.5, only: Iterable[int] | None = None, instances: Any = None) -> dict[int, int]:
     """Estimated linear tets per body from the current surface mesh (needs generate(2) done). Faces shared between
-    bodies count for both; inflation layer volumes add to their original body. only: these volumes alone."""
+    bodies count for both; inflation layer volumes add to their original body. only: these volumes alone.
+    instances: the instancing plan; its hidden copies have no mesh of their own and are left out."""
     import gmsh
 
     owner = _body_of(volume_map)
     out: dict[int, int] = {}
-    vols = [v for _, v in gmsh.model.getEntities(3)] if only is None else sorted(set(only))
+    vols = _volumes(instances) if only is None else sorted(set(only))
     for v in vols:
         bnd = gmsh.model.getBoundary([(3, v)], combined=False, oriented=True, recursive=False)
         faces = [(1 if t > 0 else -1, abs(t)) for _, t in bnd]
@@ -216,14 +270,15 @@ def surface_estimates(volume_map: dict[int, list[int]] | None = None, hmax: floa
     return out
 
 
-def volume_counts(volume_map: dict[int, list[int]] | None = None) -> tuple[dict[int, int], dict[int, int]]:
-    """Real (elements, nodes) per body of the current volume mesh; nodes include the body's boundary nodes."""
+def volume_counts(volume_map: dict[int, list[int]] | None = None, instances: Any = None) -> tuple[dict[int, int], dict[int, int]]:
+    """Real (elements, nodes) per body of the current volume mesh; nodes include the body's boundary nodes.
+    instances: the instancing plan; its hidden copies (not meshed yet) are left out."""
     import gmsh
 
     owner = _body_of(volume_map)
     elems: dict[int, int] = {}
     nodes: dict[int, set[int] | int] = {}
-    for _, v in gmsh.model.getEntities(3):
+    for v in _volumes(instances):
         _, etags, _ = gmsh.model.mesh.getElements(3, v)
         body = owner.get(v, v)
         elems[body] = elems.get(body, 0) + int(sum(len(t) for t in etags))
@@ -234,12 +289,13 @@ def volume_counts(volume_map: dict[int, list[int]] | None = None) -> tuple[dict[
 
 def check_surface(cap_tets: int, order: int, element_type: str, hmax: float, hmin: float,
                   names: dict[int, str] | None = None, volume_map: dict[int, list[int]] | None = None,
-                  log=None, growth: float = 1.5, only: Iterable[int] | None = None) -> dict[int, int]:
+                  log=None, growth: float = 1.5, only: Iterable[int] | None = None, instances: Any = None) -> dict[int, int]:
     """Before the volume mesh: raise PartCapError when a body's estimate passes the cap. Returns the estimates.
-    only: check these volumes alone (their surfaces must be meshed)."""
-    est = surface_estimates(volume_map, hmax, growth, only)
+    only: check these volumes alone (their surfaces must be meshed). instances: the instancing plan (the cap is
+    checked on the bodies that are meshed; a row says how many times its part is placed)."""
+    est = surface_estimates(volume_map, hmax, growth, only, instances)
     counts = {b: n * HEX_PER_TET if element_type == "hexahedral" else n for b, n in est.items()}
-    rows = over_cap(counts, cap_tets, order, element_type, hmax, hmin, names)
+    rows = over_cap(counts, cap_tets, order, element_type, hmax, hmin, names, placed=_placed(instances))
     if log and counts:
         b = max(counts, key=lambda k: counts[k])
         log(f"Per-part cap: {element_cap(cap_tets, element_type):,} elements per body; largest estimate {counts[b]:,} (body {b})")
@@ -256,11 +312,12 @@ PRECHECK_TOP = 6
 PRECHECK_TOP_VOLUME = 3
 
 
-def precheck_candidates(top: int = PRECHECK_TOP, top_volume: int = PRECHECK_TOP_VOLUME) -> list[int]:
-    """The volumes the fail-fast pre-check meshes first (empty below PRECHECK_MIN_BODIES bodies)."""
+def precheck_candidates(top: int = PRECHECK_TOP, top_volume: int = PRECHECK_TOP_VOLUME, instances: Any = None) -> list[int]:
+    """The volumes the fail-fast pre-check meshes first (empty below PRECHECK_MIN_BODIES bodies). instances: the
+    instancing plan; only the bodies that are meshed are candidates and count towards the threshold."""
     import gmsh
 
-    vols = [v for _, v in gmsh.model.getEntities(3)]
+    vols = _volumes(instances)
     if len(vols) < PRECHECK_MIN_BODIES:
         return []
     area: dict[int, float] = {}
@@ -282,34 +339,31 @@ def precheck_candidates(top: int = PRECHECK_TOP, top_volume: int = PRECHECK_TOP_
 
 def precheck(cap_tets: int, order: int, element_type: str, hmax: float, hmin: float,
              names: dict[int, str] | None = None, log=None, growth: float = 1.5,
-             candidates: list[int] | None = None) -> dict[int, int]:
+             candidates: list[int] | None = None, instances: Any = None) -> dict[int, int]:
     """Fail fast on a large assembly: surface-mesh the candidate bodies alone (size fields must exist), check them
     (PartCapError when one passes the cap), then clear the mesh so that the full run is the same as without the
-    pre-check. Returns the candidates' estimates ({} when the model is too small to need it)."""
+    pre-check. Returns the candidates' estimates ({} when the model is too small to need it).
+    instances: the instancing plan (see the module text)."""
     import time
 
     import gmsh
 
-    cands = precheck_candidates() if candidates is None else candidates
+    cands = precheck_candidates(instances=instances) if candidates is None else candidates
     if not cands:
         return {}
     t0 = time.time()
-    everything = gmsh.model.getEntities(3)
-    gmsh.model.setVisibility(everything, 0, recursive=True)
-    gmsh.model.setVisibility([(3, v) for v in cands], 1, recursive=True)
-    gmsh.option.setNumber("Mesh.MeshOnlyVisible", 1)
+    everything = _show_only(cands)
     tripped: PartCapError | None = None
     try:
         gmsh.model.mesh.generate(2)
-        counts = check_surface(cap_tets, order, element_type, hmax, hmin, names, None, None, growth, only=cands)
+        counts = check_surface(cap_tets, order, element_type, hmax, hmin, names, None, None, growth, only=cands, instances=instances)
     except PartCapError as e:
         tripped = e
     finally:
-        gmsh.option.setNumber("Mesh.MeshOnlyVisible", 0)
-        gmsh.model.setVisibility(everything, 1, recursive=True)
+        _show_all(everything, instances)
         gmsh.model.mesh.clear()
     if tripped is not None:
-        raise verify_suggestion(tripped, cap_tets, order, element_type, hmax, hmin, names, growth, log)
+        raise verify_suggestion(tripped, cap_tets, order, element_type, hmax, hmin, names, growth, log, instances)
     if log:
         b = max(counts, key=lambda k: counts[k]) if counts else None
         log(f"Per-part cap pre-check: {len(cands)} largest bodies surface-meshed first in {time.time() - t0:.1f} s; "
@@ -317,24 +371,20 @@ def precheck(cap_tets: int, order: int, element_type: str, hmax: float, hmin: fl
     return counts
 
 
-def _remesh_surfaces(bodies: list[int]) -> None:
+def _remesh_surfaces(bodies: list[int], instances: Any = None) -> None:
     """Surface-mesh these bodies alone (the rest hidden); the caller clears the mesh."""
     import gmsh
 
-    everything = gmsh.model.getEntities(3)
     gmsh.model.mesh.clear()
-    gmsh.model.setVisibility(everything, 0, recursive=True)
-    gmsh.model.setVisibility([(3, b) for b in bodies], 1, recursive=True)
-    gmsh.option.setNumber("Mesh.MeshOnlyVisible", 1)
+    everything = _show_only(bodies)
     try:
         gmsh.model.mesh.generate(2)
     finally:
-        gmsh.option.setNumber("Mesh.MeshOnlyVisible", 0)
-        gmsh.model.setVisibility(everything, 1, recursive=True)
+        _show_all(everything, instances)
 
 
 def verify_suggestion(err: PartCapError, cap_tets: int, order: int, element_type: str, hmax: float, hmin: float,
-                      names: dict[int, str] | None = None, growth: float = 1.5, log=None) -> PartCapError:
+                      names: dict[int, str] | None = None, growth: float = 1.5, log=None, instances: Any = None) -> PartCapError:
     """The suggestion of a surface-estimate cap error, tried on the largest body over the cap (surface mesh of that body
     alone, seconds): coarser global sizes do nothing for a body whose surface size comes from many small edges through
     'Extend sizes from boundary' (krc_actuator's board: 315 holes, 1.6 M tets at the default and at 1.6x coarser sizes,
@@ -363,7 +413,7 @@ def verify_suggestion(err: PartCapError, cap_tets: int, order: int, element_type
     try:
         if opts["Mesh.MeshSizeExtendFromBoundary"] != 0:
             gmsh.option.setNumber("Mesh.MeshSizeExtendFromBoundary", 0)
-            _remesh_surfaces([body])
+            _remesh_surfaces([body], instances)
             n = estimate(hmax)
             gmsh.option.setNumber("Mesh.MeshSizeExtendFromBoundary", opts["Mesh.MeshSizeExtendFromBoundary"])
             if log:
@@ -374,7 +424,7 @@ def verify_suggestion(err: PartCapError, cap_tets: int, order: int, element_type
         if r.get("max_size"):
             gmsh.option.setNumber("Mesh.MeshSizeMax", r["max_size"])
             gmsh.option.setNumber("Mesh.MeshSizeMin", r["min_size"])
-            _remesh_surfaces([body])
+            _remesh_surfaces([body], instances)
             n = estimate(r["max_size"])
             if log:
                 log(f"Per-part cap: body {body} at max {r['max_size']:.4g} / min {r['min_size']:.4g}: about {n:,} elements")
@@ -392,16 +442,18 @@ def verify_suggestion(err: PartCapError, cap_tets: int, order: int, element_type
 
 
 def check_linear(cap_tets: int, order: int, element_type: str, hmax: float, hmin: float,
-                 names: dict[int, str] | None = None, volume_map: dict[int, list[int]] | None = None) -> dict[int, int]:
+                 names: dict[int, str] | None = None, volume_map: dict[int, list[int]] | None = None,
+                 instances: Any = None) -> dict[int, int]:
     """After the linear volume mesh, before setOrder(2): raise PartCapError when a body's real element count passes the
-    cap (nodes are checked against the node cap of the final order: linear node count x the order's ratio)."""
-    elems, lin_nodes = volume_counts(volume_map)
+    cap (nodes are checked against the node cap of the final order: linear node count x the order's ratio).
+    instances: the instancing plan (the bodies that are meshed are counted; their copies get the same mesh)."""
+    elems, lin_nodes = volume_counts(volume_map, instances)
     if order == 2:
         # quadratic nodes are not there yet: derive them from the element count like the estimate does
         nodes = None
     else:
         nodes = lin_nodes
-    rows = over_cap(elems, cap_tets, order, element_type, hmax, hmin, names, nodes)
+    rows = over_cap(elems, cap_tets, order, element_type, hmax, hmin, names, nodes, _placed(instances))
     if rows:
         raise PartCapError(message(rows, "mesh"), rows)
     return elems

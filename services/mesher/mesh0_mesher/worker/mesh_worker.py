@@ -17,14 +17,14 @@ from typing import Any
 import numpy as np
 
 from ..models import GlobalMeshSettings, MeshSettings
-from . import high_order, intersect, ipc, part_cap
+from . import high_order, instancing, intersect, ipc, part_cap
 from .binary import pack
 from .elements import CCX_SUPPORTED, FAMILY, GMSH_TYPES, PYRAMID_TYPES, WEDGE_QUADS, bilinear_centre_equation, diagonal_rotation, face_centre_equation, face_keys, hash_keys, hex_formulation_warning, solver_type, split_pyramids_centre, split_pyramids_quadratic, to_abaqus, unsupported_types
 from .geometry_io import init_gmsh, load_geometry, model_bbox
 from .inp_writer import renamed, write_inp
 from .quality import compute_metrics, evaluate_gates, gate_masks, gate_summary, node_checks, summarize, viewer_values, worst_elements
 from .scoped_controls import resolve_scoped_controls
-from .sizing import PROXIMITY_PARALLEL, _face_normal, algorithm_3d_for, apply_global, build_fields, find_proximity, layer_heights, proximity_floor_notes, PRISM_CURVATURE_LOG, PRISM_DETERMINISTIC_LOG, for_prism_layers, proximity_limit, resolve_sizes, runs_deterministic, size_floor, threads_for
+from .sizing import PROXIMITY_PARALLEL, _face_normal, algorithm_3d_for, apply_global, build_fields, find_proximity, layer_heights, proximity_floor_notes, PRISM_CURVATURE_LOG, PRISM_DETERMINISTIC_LOG, for_prism_layers, proximity_limit, region_boxes, resolve_sizes, runs_deterministic, size_floor, threads_for
 
 # M3-N1: the job manager relaunches a job whose worker crashed in Blossom quad recombination with this flag set
 BLOSSOM_FALLBACK_WARNING = "Blossom quad recombination crashed; meshed with simple recombination instead."
@@ -643,12 +643,17 @@ def _volume_and_area(vols, faces) -> tuple[float, float]:
     return V, A or 1.0
 
 
-def _estimate(diag: float, hmax: float, settings: MeshSettings) -> dict[str, Any]:
-    """Cheap estimate from the surface mesh: N3D ~ k * V * (T/A)^1.5 for a size-graded tet mesh."""
+def _estimate(diag: float, hmax: float, settings: MeshSettings, inst: instancing.Plan | None = None) -> dict[str, Any]:
+    """Cheap estimate from the surface mesh: N3D ~ k * V * (T/A)^1.5 for a size-graded tet mesh.
+    inst: the instancing plan; only the meshed bodies carry triangles then, and those of a body that is copied count
+    once for every body that gets its mesh (volume and area are those of all bodies either way)."""
     import gmsh
 
     etypes, etags, _ = gmsh.model.mesh.getElements(2)
     T = int(sum(len(t) for t in etags))
+    if inst is not None:
+        for src, copies in inst.copies.items():
+            T += len(copies) * sum(len(t) for f in inst.entities[src][2] for t in gmsh.model.mesh.getElements(2, int(f))[1])
     vols = gmsh.model.getEntities(3)
     V, A = _volume_and_area(vols, gmsh.model.getEntities(2))
     gs = settings.global_settings
@@ -975,12 +980,15 @@ class CrossingBodiesError(RuntimeError):
     """More than SKIP_LIMIT of a large assembly's bodies have a surface mesh that crosses itself: nothing is retried."""
 
 
-def _skip_crossing_bodies(names: dict[int, str], warnings: list[str], log, hmin: float | None = None) -> list[int]:
+def _skip_crossing_bodies(names: dict[int, str], warnings: list[str], log, hmin: float | None = None,
+                          inst: instancing.Plan | None = None) -> list[int]:
     """Large assemblies that are not fragmented: remove the bodies whose own surface mesh crosses itself before the
     volume mesh, with a warning that names them. Bodies that share a face with another body (share-topology groups)
     are kept (removing one would open its neighbour; the volume mesh then fails as before). When more than SKIP_LIMIT
     of the bodies would go, the sizes are wrong for the model, not for a few bodies: CrossingBodiesError names them
-    (krc_actuator: 613 of 1,607 bodies, its 0.35 mm vias under the 0.75 minimum size). Returns the removed volumes."""
+    (krc_actuator: 613 of 1,607 bodies, its 0.35 mm vias under the 0.75 minimum size). Returns the removed volumes.
+    inst (instanced meshing): only the meshed bodies carry a surface mesh; one that crosses itself goes with every
+    body that would get its mesh, and all of them count towards the limit and are returned."""
     import gmsh
 
     t0 = time.time()
@@ -990,7 +998,8 @@ def _skip_crossing_bodies(names: dict[int, str], warnings: list[str], log, hmin:
         log(f"Self-intersection check per body skipped: {e}", "info")
         return []
     vols = [v for _, v in gmsh.model.getEntities(3)]
-    log(f"Self-intersection check per body: {len(bad)} of {len(vols):,} bodies cross themselves ({time.time() - t0:.1f} s)")
+    placed = (lambda v: inst.count(v)) if inst is not None else (lambda v: 1)
+    log(f"Self-intersection check per body: {sum(placed(v) for v in bad)} of {len(vols):,} bodies cross themselves ({time.time() - t0:.1f} s)")
     if not bad:
         return []
     shared: set[int] = set()
@@ -1002,33 +1011,41 @@ def _skip_crossing_bodies(names: dict[int, str], warnings: list[str], log, hmin:
     skip = sorted(v for v in bad if v not in shared)
     if not skip:
         return []
-    label = ", ".join(f"'{names.get(v, f'Body {v}')}' (volume {v})" for v in skip[:10])
+    def named(v: int) -> str:
+        n = placed(v) - 1
+        return f"'{names.get(v, f'Body {v}')}' (volume {v})" + (f" with the {n:,} other bod{'y' if n == 1 else 'ies'} of its shape" if n else "")
+
+    label = ", ".join(named(v) for v in skip[:10])
     more = f" and {len(skip) - 10} more" if len(skip) > 10 else ""
-    if len(skip) > max(1, int(SKIP_LIMIT * len(vols))):
+    total = sum(placed(v) for v in skip)   # with the copies of every crossing body
+    if total > max(1, int(SKIP_LIMIT * len(vols))):
         # too many to leave out quietly: the sizes are wrong for these bodies; stop now with the list instead of a
         # PLC error from the volume mesher minutes later
         raise CrossingBodiesError(
-            f"{len(bad):,} of {len(vols):,} bodies have a surface mesh that crosses itself at these sizes (they have "
+            f"{sum(placed(v) for v in bad):,} of {len(vols):,} bodies have a surface mesh that crosses itself at these sizes (they have "
             f"features smaller than the minimum size{f' {hmin:.4g}' if hmin else ''}), so no volume mesh can be made: "
             f"{label}{more}. Lower the minimum size (or a local size on these bodies), or leave them out with "
             "Bodies to mesh.")
-    gmsh.model.removeEntities([(3, v) for v in skip], recursive=True)
-    warnings.append(f"{len(skip)} bod{'y was' if len(skip) == 1 else 'ies were'} left out of the volume mesh because "
-                    f"{'its' if len(skip) == 1 else 'their'} surface mesh crosses itself at these sizes (features "
+    gone = instancing.drop(inst, skip) if inst is not None else skip
+    gmsh.model.removeEntities([(3, v) for v in gone], recursive=True)
+    warnings.append(f"{total} bod{'y was' if total == 1 else 'ies were'} left out of the volume mesh because "
+                    f"{'its' if total == 1 else 'their'} surface mesh crosses itself at these sizes (features "
                     f"smaller than the minimum size): {label}{more}. Lower the minimum size or local size on "
-                    f"{'it' if len(skip) == 1 else 'them'}, or leave {'it' if len(skip) == 1 else 'them'} out of the "
+                    f"{'it' if total == 1 else 'them'}, or leave {'it' if total == 1 else 'them'} out of the "
                     "analysis.")
     for v in skip[:10]:
         log(f"Left out of the volume mesh: volume {v}, {bad[v]['pairs']} crossing triangle pairs on surfaces "
             f"{', '.join(map(str, bad[v]['faces'][:6]))}", "warning")
-    return skip
+    return gone
 
 
-def _empty_volumes() -> list[int]:
-    """Volumes that carry no 3D elements after a volume mesh (open shell, failed boundary recovery, Frontal giving up)."""
+def _empty_volumes(skip: set[int] | None = None) -> list[int]:
+    """Volumes that carry no 3D elements after a volume mesh (open shell, failed boundary recovery, Frontal giving up).
+    skip: volumes that are not meshed by gmsh (the copies of instanced meshing, filled in afterwards)."""
     import gmsh
 
-    return [v for _, v in gmsh.model.getEntities(3) if len(gmsh.model.mesh.getElements(3, v)[0]) == 0]
+    return [v for _, v in gmsh.model.getEntities(3)
+            if not (skip and v in skip) and len(gmsh.model.mesh.getElements(3, v)[0]) == 0]
 
 
 def _split_pyramids_in_model(order: int, warnings: list[str]) -> tuple[int, list[list[tuple[int, float]]]]:
@@ -1129,6 +1146,12 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         # the warned surface fallback below
         raise NoVolumeError(no_volume_message(notes))
 
+    # instanced meshing (PR-A3): on an instanced import every repeated body is meshed once and its mesh is copied
+    # onto the other bodies of its shape. Planned on the model as imported; controls move onto the meshed bodies.
+    inst, inst_note = _plan_instancing(settings, notes, diag)
+    if inst is not None:
+        settings = instancing.map_settings(settings, inst)
+
     # restrict to selected bodies; controls on the bodies left out are reported as suppressed, not stale (C-8)
     if settings.bodies:
         keep = set(settings.bodies)
@@ -1138,6 +1161,8 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
             gmsh.model.removeEntities(drop, recursive=True)
             left = {(d, t) for d, t in gmsh.model.getEntities()}
             settings = drop_suppressed(settings, owned - left, warnings)
+    instancing.hide(inst)   # from here on gmsh meshes only the bodies that are not copies
+    hidden = inst.hidden if inst is not None else None
     want_volume = solid and bool(gmsh.model.getEntities(3))
     if solid and not gmsh.model.getEntities(3):
         warnings.append("No solid body available; generating a surface mesh instead.")
@@ -1205,7 +1230,8 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     # proximity pairs are measured on the CAD faces, before inflation layers replace any of them
     proximity: list[tuple[int, int, float]] = []
     if gs.capture_proximity:
-        proximity = find_proximity(proximity_limit(gs, sizes["hmax"]), diag)
+        proximity = (find_proximity(proximity_limit(gs, sizes["hmax"]), diag, skip_bodies=hidden) if hidden
+                     else find_proximity(proximity_limit(gs, sizes["hmax"]), diag))
         if proximity:
             ipc.log(f"Proximity: {len(proximity)} narrow face pair(s), smallest gap {min(p[2] for p in proximity):.4g}")
             for line in proximity_floor_notes(proximity, face_tags, sizes, gs.proximity_cells_across):
@@ -1213,7 +1239,7 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
 
     if mode == "estimate":
         notes_f = build_fields(settings, sizes["hmax"], sizes["hmin"], face_tags, edge_tags, vol_tags, vertex_tags, proximity=proximity,
-                               floor=sizes["floor"], hmin_free=sizes["hmin_free"])
+                               floor=sizes["floor"], hmin_free=sizes["hmin_free"], own_bodies_only=inst is not None)
         warnings += notes_f
         ipc.progress(20, "estimate", "Surface meshing for estimate")
         gmsh.option.setNumber("Mesh.ElementOrder", 1)
@@ -1223,15 +1249,16 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
             try:
                 announce("mesh_2d", None if runs_deterministic(gs) or stage_fb else "deterministic")
                 part_cap.precheck(cap_tets, gs.element_order, gs.element_type, sizes["hmax"], sizes["effective_min"],
-                                        _body_labels(body_names), ipc.log, gs.growth_rate)
+                                        _body_labels(body_names), ipc.log, gs.growth_rate, instances=inst)
                 announce(None)
             except part_cap.PartCapError as e:
                 announce(None)
                 warnings.append(str(e).replace(" No mesh was written.", " Meshing with these settings will stop before the volume mesh."))
                 # the whole model has at least the elements of the parts over the cap (a lower bound: the rest was
-                # not surface-meshed)
-                est = {"surface_elements": 0, "elements": sum(r["elements"] for r in e.rows),
-                       "nodes": sum(r["nodes"] for r in e.rows), "partial": True, "hmax": sizes["hmax"], "hmin": sizes["hmin"]}
+                # not surface-meshed); a part that is placed several times counts for each placement
+                est = {"surface_elements": 0, "elements": sum(r["elements"] * int(r.get("instances") or 1) for r in e.rows),
+                       "nodes": sum(r["nodes"] * int(r.get("instances") or 1) for r in e.rows), "partial": True,
+                       "hmax": sizes["hmax"], "hmin": sizes["hmin"]}
                 ipc.progress(100, "done", "Estimate ready")
                 ipc.result(estimate=est, seconds=round(time.time() - t_start, 3), warnings=warnings)
                 return
@@ -1240,15 +1267,15 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         announce("mesh_2d", None if runs_deterministic(gs) or stage_fb else "deterministic")
         gmsh.model.mesh.generate(2)
         announce(None)
-        est = _estimate(diag, sizes["hmax"], settings)
+        est = _estimate(diag, sizes["hmax"], settings, inst)
         est["hmax"], est["hmin"] = sizes["hmax"], sizes["hmin"]
         if want_volume:
             try:
                 part_cap.check_surface(cap_tets, gs.element_order, gs.element_type, sizes["hmax"], sizes["effective_min"],
-                                       _body_labels(body_names), growth=gs.growth_rate)
+                                       _body_labels(body_names), growth=gs.growth_rate, instances=inst)
             except part_cap.PartCapError as e:
                 e = part_cap.verify_suggestion(e, cap_tets, gs.element_order, gs.element_type, sizes["hmax"], sizes["effective_min"],
-                                               _body_labels(body_names), gs.growth_rate, ipc.log)
+                                               _body_labels(body_names), gs.growth_rate, ipc.log, inst)
                 warnings.append(str(e).replace(" No mesh was written.", " Meshing with these settings will stop before the volume mesh."))
         ipc.progress(100, "done", "Estimate ready")
         ipc.result(estimate=est, seconds=round(time.time() - t_start, 3), warnings=warnings)
@@ -1259,7 +1286,7 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     if plan:
         # every size field exists before the surface pre-mesh: gmsh does not remesh meshed surfaces (F-20, F-21)
         warnings += build_fields(settings, sizes["hmax"], sizes["hmin"], face_tags, edge_tags, vol_tags, vertex_tags, proximity=proximity,
-                                floor=sizes["floor"], hmin_free=sizes["hmin_free"])
+                                floor=sizes["floor"], hmin_free=sizes["hmin_free"], own_bodies_only=inst is not None)
         ipc.progress(8, "surface", "Surface meshing before inflation layers")
         gmsh.option.setNumber("Mesh.ElementOrder", 1)
         gmsh.model.mesh.generate(2)
@@ -1276,7 +1303,7 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     # size fields (rebuilt after the layer step) so that body-scoped controls follow the replacement volumes
     face_tags, edge_tags, vol_tags, vertex_tags = _entity_sets()
     notes_f = build_fields(settings, sizes["hmax"], sizes["hmin"], face_tags, edge_tags, vol_tags, vertex_tags, volume_map=replaced, proximity=proximity,
-                           floor=sizes["floor"], hmin_free=sizes["hmin_free"])
+                           floor=sizes["floor"], hmin_free=sizes["hmin_free"], own_bodies_only=inst is not None)
     warnings += [n for n in notes_f if n not in warnings]
 
     groups = _physical_groups(settings, body_names, replaced, warnings)
@@ -1297,7 +1324,7 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
             if want_volume:
                 # fail fast on a large assembly: the riskiest bodies are surface-meshed and checked first
                 part_cap.precheck(cap_tets, order, gs.element_type, sizes["hmax"], sizes["effective_min"], names, ipc.log,
-                                  gs.growth_rate)
+                                  gs.growth_rate, instances=inst)
             gmsh.model.mesh.generate(2)
         if want_volume:
             # per-part cap (PR-P3): from the surface mesh before the volume mesh, and on the real linear count before
@@ -1305,24 +1332,25 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
             # made here explicitly after the check, the same elements as generate(3) at order 2 gave.
             try:
                 part_cap.check_surface(cap_tets, order, gs.element_type, sizes["hmax"], sizes["effective_min"], names, replaced,
-                                       ipc.log, gs.growth_rate)
+                                       ipc.log, gs.growth_rate, instances=inst)
             except part_cap.PartCapError as e:
                 if replaced:
                     raise
                 # the job stops: try the suggestion on that body so that the error names what fits
                 raise part_cap.verify_suggestion(e, cap_tets, order, gs.element_type, sizes["hmax"], sizes["effective_min"],
-                                                 names, gs.growth_rate, ipc.log) from None
+                                                 names, gs.growth_rate, ipc.log, inst) from None
             if notes.get("large_assembly") and not plan:
                 # bodies meshed on their own (not fragmented): one body whose surface mesh crosses itself stops gmsh's
                 # whole volume mesh (krc_actuator: a 0.35 mm via under the 0.75 minimum size); leave it out, named
-                if _skip_crossing_bodies(names, warnings, ipc.log, sizes["effective_min"]):
+                if _skip_crossing_bodies(names, warnings, ipc.log, sizes["effective_min"], inst):
                     groups = _physical_groups(settings, body_names, replaced, warnings)
             if order == 2 and plan:
                 gmsh.option.setNumber("Mesh.ElementOrder", 1)
             announce("mesh_3d", mesh_fb)
             gmsh.model.mesh.generate(3)
             announce(None)
-            part_cap.check_linear(cap_tets, order, gs.element_type, sizes["hmax"], sizes["effective_min"], names, replaced)
+            part_cap.check_linear(cap_tets, order, gs.element_type, sizes["hmax"], sizes["effective_min"], names, replaced,
+                                  instances=inst)
             if order == 2 and plan:
                 gmsh.option.setNumber("Mesh.ElementOrder", 2)
                 gmsh.model.mesh.setOrder(2)
@@ -1339,7 +1367,7 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         raise
     if want_volume:
         # a volume without elements is a failed volume mesh, never a surface-only "success" (F-27)
-        empty = _empty_volumes()
+        empty = _empty_volumes(inst.hidden if inst is not None else None)
         if empty:
             intersect.report(ipc.log)
             raise VolumeMeshError(
@@ -1365,6 +1393,11 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     dropped = _purge_unused_gmsh_nodes()
     if dropped:
         ipc.log(f"Removed {dropped:,} node(s) no element uses (virtual topology / inflation leftovers)")
+    if inst is not None:
+        # the meshed bodies are final (quadratic nodes placed, leftovers gone): write their copies into the model.
+        # Everything below reads the model, so quality, sets, deck, .msh and viewer hold every instance.
+        ipc.progress(70, "instances", "Copying the mesh onto repeated bodies")
+        instancing.copy_meshes(inst, ipc.log, scratch=str(out_dir))
     mesh_seconds = time.time() - t_mesh
     ipc.progress(72, "quality", "Computing quality metrics")
 
@@ -1416,6 +1449,8 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
                     elem_body[off + pos[ok]] = bi
                     count += int(ok.sum())
             per_body.append({"tag": g["tag"], "name": g["name"], "elements": count})
+            if inst is not None and inst.source.get(g["tag"], g["tag"]) != g["tag"]:
+                per_body[-1]["mesh_of"] = inst.source[g["tag"]]   # this body carries a copy of that body's mesh
 
     ipc.progress(86, "export", "Writing solver files")
     exports: list[str] = []
@@ -1473,7 +1508,7 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     surfaces = {k: [(e, l) for e, l in v if written[e]] for k, v in surfaces.items()}
     info = write_inp(str(out_dir / EXPORTS["inp"]), heading=f"mesh0 - {inp.get('mesh_name', 'mesh')} - {inp['filename']}",
                      nodes=coords, blocks=inp_blocks, node_sets=node_sets, element_sets=elsets, surfaces=surfaces,
-                     units=settings.healing.target_unit, ties=ties,
+                     units=settings.healing.target_unit, ties=ties, comments=_deck_comments(inst),
                      equations=[[(int(_ids(lut, n)) + 1, c) for n, c in eq] for eq in pyramid_equations])
     exports.append("inp")
     warnings += solver_name_warnings(info["names"], groups)
@@ -1527,9 +1562,56 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     }
     if notes.get("virtual_topology"):   # only when a merge_faces / collapse_edges operation ran (PR-A5)
         summary["virtual_topology"] = notes["virtual_topology"]
+    if inst is not None:                # instanced imports only (PR-A3)
+        summary["instancing"] = inst.summary()
+    elif inst_note:
+        summary["instancing"] = {"enabled": False, "reason": inst_note}
     (out_dir / "summary.json").write_text(json.dumps(summary))
     ipc.progress(100, "done", f"{n_elem:,} elements, {len(coords):,} nodes")
     ipc.result(summary=summary, seconds=round(wall, 3))
+
+
+def _plan_instancing(settings: MeshSettings, notes: dict[str, Any], diag: float) -> tuple[instancing.Plan | None, str | None]:
+    """The instancing plan of this job, or (None, why not). (None, None): the import was not instanced."""
+    table = notes.get("instances")
+    if not table:
+        return None, None
+    if settings.instancing.mode == "off":
+        ipc.log("Instanced meshing is off in the settings: every body is meshed on its own")
+        return None, "instanced meshing is off in the settings"
+    gs = settings.global_settings
+    hmax, hmin = resolve_sizes(gs, diag)
+    layered = [(e.dim, e.tag) for c in settings.inflation_controls if c.enabled and c.method == "prism_layers" for e in c.entities]
+    p = instancing.plan(table, diag, keep=settings.bodies or None, unique=[e.tag for e in settings.instancing.unique if e.dim == 3],
+                        regions=region_boxes(settings, hmax, hmin), layered=layered, log=ipc.log)
+    if p is None:
+        ipc.log("Instanced meshing: no shape is meshed more than once with these settings; every body is meshed on its own")
+        return None, "no shape is meshed more than once"
+    n, meshed = len(p.source), len(p.meshed())
+    ipc.log(f"Instanced meshing: {meshed:,} of {n:,} bodies are meshed, {n - meshed:,} receive a copy "
+            f"({len(p.copies):,} shapes placed more than once; planned in {p.seconds['plan']:.1f} s)")
+    if p.one_by_one:
+        k = sum(1 for b in p.source if p.family[b] in p.one_by_one)
+        ipc.log(f"Instanced meshing: {k:,} bodies of {len(p.one_by_one):,} shape(s) carry prism inflation layers and are "
+                "meshed one by one (the control is applied to each)")
+    reasons: dict[str, list[int]] = {}
+    for d in p.detached:
+        reasons.setdefault(d["reason"], []).append(d["body"])
+    for why, bodies in reasons.items():
+        ipc.log(f"Instanced meshing: {len(bodies):,} bod{'y is' if len(bodies) == 1 else 'ies are'} meshed on "
+                f"{'its' if len(bodies) == 1 else 'their'} own ({why}): {', '.join(map(str, bodies[:12]))}"
+                f"{' ...' if len(bodies) > 12 else ''}", "info" if why == instancing.REASON_UNIQUE or why.startswith(instancing.REASON_REGION) else "warning")
+    return p, None
+
+
+def _deck_comments(inst: instancing.Plan | None) -> list[str]:
+    """Lines for the head of the deck that say how an instanced mesh was made."""
+    if inst is None or not inst.copies:
+        return []
+    n = sum(len(c) for c in inst.copies.values())
+    # CalculiX reads at most 132 characters per line
+    return [f"Instanced mesh: {n:,} bodies carry a copy of the mesh of one of {len(inst.copies):,} meshed bodies:",
+            "the same elements moved by a rigid motion, with their own node ids, element ids and element set."]
 
 
 def _body_labels(body_names: dict[int, str]) -> dict[int, str]:
