@@ -445,3 +445,57 @@ def test_missing_kernel_is_reported_not_skipped(monkeypatch):
         gmsh.finalize()
     assert [o["status"] for o in out.values()] == ["failed", "failed"]
     assert "cadquery-ocp-novtk" in notes["warnings"][0] and "geometry is unchanged" in notes["warnings"][0]
+
+
+def test_limit_follows_a_unit_change(tmp_path):
+    """The limit is stored with the scale it was defined at (like a split's point): 4.4 micron stays 4.4 micron when
+    the same file is imported in metres."""
+    job = tmp_path / "m"
+    run_worker("mesh0_mesher.worker.geometry_worker", job,
+               {"source_path": str(G03), "filename": G03.name, "healing": {"target_unit": "m"},
+                "operations": [{**o, "scale": 1.0} for o in vt_ops()], "out_dir": str(job / "out")})
+    topo = json.loads((job / "out" / "topology.json").read_text())
+    assert topo["units"] == "m" and topo["stats"]["faces"] == 8
+    assert [o["status"] for o in topo["operations"]] == ["applied", "not_found"]
+    assert topo["operations"][0]["numbers"]["limit"] == pytest.approx(LIMIT * 1e-3, rel=1e-9)
+    assert topo["virtual_topology"]["max_deviation"] == pytest.approx(SLIVER * 1e-3, rel=1e-3)
+
+
+def test_api_operations_are_saved_replayed_and_reported_on_the_mesh():
+    """Through the service: the operations are stored with the project, replayed by the geometry and the mesh job,
+    change the geometry hash, and the mesh summary carries the kernel's report."""
+    from fastapi.testclient import TestClient
+
+    from mesh0_mesher.main import app
+    from test_api import wait_job
+
+    client = TestClient(app)
+    pid = client.post("/api/projects", json={"name": "wa5"}).json()["id"]
+    try:
+        with G03.open("rb") as f:
+            j = client.post(f"/api/projects/{pid}/geometry", files={"file": (G03.name, f, "application/step")}).json()
+        assert wait_job(j["id"])["status"] == "succeeded"
+        proj = client.get(f"/api/projects/{pid}").json()
+        hash_plain = proj["geometry"]["hash"]
+        topo = client.get(f"/api/projects/{pid}/geometry/topology").json()
+        limit = topo["suggested"]["virtual_topology"]["limit"]
+        s = client.get(f"/api/projects/{pid}/mesh-settings").json()
+        s["operations"] = vt_ops(limit)
+        assert client.put(f"/api/projects/{pid}/mesh-settings", json=s).status_code == 200
+        j = client.post(f"/api/projects/{pid}/geometry/reprocess", json=s["healing"]).json()
+        assert wait_job(j["id"])["status"] == "succeeded"
+        proj = client.get(f"/api/projects/{pid}").json()
+        assert proj["geometry"]["stats"]["faces"] == 8 and proj["geometry"]["hash"] != hash_plain
+        ops = proj["mesh_settings"]["operations"]
+        assert [o["kind"] for o in ops] == ["merge_faces", "collapse_edges"] and not any(o["outdated"] for o in ops)
+        topo = client.get(f"/api/projects/{pid}/geometry/topology").json()
+        assert topo["virtual_topology"]["strip_faces"] == 3 and "virtual_topology" not in topo["suggested"]
+        m = client.post(f"/api/projects/{pid}/meshes", json={"name": "t", "settings": proj["mesh_settings"]}).json()
+        j = wait_job(m["id"])
+        assert j["status"] == "succeeded", j
+        mesh = next(x for x in client.get(f"/api/projects/{pid}/meshes").json() if x["name"] == "t")
+        assert mesh["gates"]["failed_elements"] == 0 and mesh["gates"]["verdict"] in ("pass", "warn")
+        assert mesh["virtual_topology"]["engine"] == "ocp" and mesh["virtual_topology"]["strip_faces"] == 3
+        assert mesh["geometry_hash"] == proj["geometry"]["hash"]
+    finally:
+        client.delete(f"/api/projects/{pid}")
