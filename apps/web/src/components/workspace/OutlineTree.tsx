@@ -1,8 +1,9 @@
 import { clsx } from 'clsx'
-import { AlertTriangle, Box, XCircle, ChevronRight, Circle, Eye, EyeOff, Hexagon, Layers, Minus, Plus, Ruler, Settings2, Square, Tag, Wrench, Boxes, Crosshair, Scissors, Focus } from 'lucide-react'
+import { AlertTriangle, Box, XCircle, ChevronRight, Circle, Copy, Eye, EyeOff, Hexagon, Layers, Minus, Plus, Ruler, Settings2, Square, Tag, Wrench, Boxes, Crosshair, Scissors, Focus } from 'lucide-react'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { fmtCompact, fmtInt } from '../../lib/format'
-import type { EntityRef } from '../../lib/types'
+import { groupLabel, outlineItems, type InstanceGroup } from '../../lib/instances'
+import type { BodyInfo, EntityRef } from '../../lib/types'
 import { lastFailedMeshJob, meshStaleness } from '../../lib/meshStatus'
 import { displayBodyName, entityKey, sameEntity, useWorkspace, type InspectorTarget } from '../../store/workspace'
 import { Badge, Spinner } from '../ui'
@@ -44,6 +45,9 @@ export function OutlineTree() {
   const [open, setOpen] = useState<Record<string, boolean>>({ geometry: true, mesh: true, meshes: true })
   const [openBody, setOpenBody] = useState<Record<number, boolean>>({})
   const [faceLimit, setFaceLimit] = useState<Record<number, number>>({})
+  const [openGroup, setOpenGroup] = useState<Record<number, boolean>>({})
+  // copies of one shape (instanced import, server) are gathered under one row; other reports give one row per body
+  const items = useMemo(() => (topology ? outlineItems(topology) : []), [topology])
   const toggle = (k: string) => setOpen((o) => ({ ...o, [k]: !o[k] }))
   const is = (t: InspectorTarget) => JSON.stringify(inspector) === JSON.stringify(t)
   const isSel = (e: EntityRef) => selected.some((x) => sameEntity(x, e))
@@ -54,6 +58,43 @@ export function OutlineTree() {
   const stale = useMemo(() => Object.fromEntries(meshes.map((m) => [m.id, meshStaleness(m, currentHash, settings)])), [meshes, currentHash, settings])
   const healWarnings = topology?.warnings ?? []
   const small = topology?.small_features ?? []
+  const bodyRow = (b: BodyInfo, depth: number) => {
+    const hidden = hiddenBodies.includes(b.tag)
+    const ref: EntityRef = { dim: 3, tag: b.tag }
+    const name = displayBodyName({ settings }, b.tag, b.name)
+    const label = renamingBody === b.tag
+      ? <RenameInput initial={name} onDone={(v) => { if (v !== null) useWorkspace.getState().renameBody(b.tag, v); useWorkspace.getState().setRenamingBody(null) }} />
+      : <span title={name !== b.name ? `Renamed from ${b.name} (F2)` : 'F2 to rename'} onDoubleClick={(e) => { e.stopPropagation(); useWorkspace.getState().setRenamingBody(b.tag) }}>{name}</span>
+    return (
+      <div key={b.tag}>
+        <Node depth={depth} icon={<Boxes size={12} />} label={label} expandable open={openBody[b.tag]} onToggle={() => setOpenBody((o) => ({ ...o, [b.tag]: !o[b.tag] }))}
+          selected={isSel(ref) || is({ kind: 'body', tag: b.tag })} hovered={sameEntity(hovered, ref)} muted={hidden}
+          data={{ 'data-testid': 'outline-body', 'data-body-tag': b.tag, 'data-hidden': hidden ? 'true' : 'false' }}
+          onClick={() => { setSelectionMode('body'); select(ref); inspect({ kind: 'body', tag: b.tag }) }} onHover={(h) => hover(h ? ref : null)}
+          right={
+            <span className="flex items-center gap-1">
+              {bodyStyles[b.tag] && <span className="size-2.5 rounded-full border border-line-2" title="Display colour" style={{ background: bodyStyles[b.tag].color ?? '#9fb0c3', opacity: Math.max(0.3, bodyStyles[b.tag].opacity) }} />}
+              <button className="icon-btn size-5 opacity-0 group-hover:opacity-100" title="Zoom to body" onClick={(e) => { e.stopPropagation(); focus(b.bbox) }}><Crosshair size={11} /></button>
+              <button className="icon-btn size-5 opacity-0 group-hover:opacity-100" title="Isolate (I)" data-testid="outline-body-isolate" onClick={(e) => { e.stopPropagation(); useWorkspace.getState().isolateBodies([b.tag]) }}><Focus size={11} /></button>
+              <button className={clsx('icon-btn size-5', hidden ? 'opacity-100 text-fg-4' : 'opacity-0 group-hover:opacity-100')} title={hidden ? 'Show body' : 'Hide body'} data-testid="outline-body-visibility" onClick={(e) => { e.stopPropagation(); toggleBodyHidden(b.tag) }}>{hidden ? <EyeOff size={11} /> : <Eye size={11} />}</button>
+            </span>
+          } />
+        {openBody[b.tag] && (
+          <>
+            <Node depth={depth + 1} icon={<Square size={11} />} label={`Faces`} right={<span className="text-fg-4 text-[11px]">{b.face_tags.length}</span>} onClick={() => { setSelectionMode('face'); useWorkspace.getState().setSelected(b.face_tags.map((t) => ({ dim: 2, tag: t }))) }} />
+            {b.face_tags.slice(0, faceLimit[b.tag] ?? 200).map((t) => {
+              const f = topology?.faces.find((x) => x.tag === t)
+              const r: EntityRef = { dim: 2, tag: t }
+              return <Node key={t} depth={depth + 2} label={f?.name ? `Face ${t} · ${f.name}` : `Face ${t}`} right={<span className="text-fg-4 text-[10.5px]">{f?.type}</span>} selected={isSel(r)} hovered={sameEntity(hovered, r)}
+                onClick={() => { setSelectionMode('face'); select(r) }} onHover={(h) => hover(h ? r : null)} />
+            })}
+            {b.face_tags.length > (faceLimit[b.tag] ?? 200) && <Node depth={depth + 2} label={`+${b.face_tags.length - (faceLimit[b.tag] ?? 200)} more faces…`} onClick={() => setFaceLimit((o) => ({ ...o, [b.tag]: (o[b.tag] ?? 200) + 500 }))} />}
+            <Node depth={depth + 1} icon={<Minus size={11} />} label="Edges" right={<span className="text-fg-4 text-[11px]">{b.edge_tags.length}</span>} onClick={() => { setSelectionMode('edge'); useWorkspace.getState().setSelected(b.edge_tags.map((t) => ({ dim: 1, tag: t }))) }} />
+          </>
+        )}
+      </div>
+    )
+  }
   return (
     <div className="flex flex-col h-full overflow-y-auto overflow-x-hidden text-[12.5px]">
       <Section id="geometry" title="Geometry" icon={<Box size={12} />} open={open} toggle={toggle} right={small.length > 0 ? <button className="chip text-warning border-warning/30" onClick={() => setDock(true, 'issues')} title="Small features detected"><AlertTriangle size={10} />{small.length}</button> : null}>
@@ -73,40 +114,27 @@ export function OutlineTree() {
                 ))}
               </Group>
             )}
-            {topology.bodies.map((b) => {
-              const hidden = hiddenBodies.includes(b.tag)
-              const ref: EntityRef = { dim: 3, tag: b.tag }
-              const name = displayBodyName({ settings }, b.tag, b.name)
-              const label = renamingBody === b.tag
-                ? <RenameInput initial={name} onDone={(v) => { if (v !== null) useWorkspace.getState().renameBody(b.tag, v); useWorkspace.getState().setRenamingBody(null) }} />
-                : <span title={name !== b.name ? `Renamed from ${b.name} (F2)` : 'F2 to rename'} onDoubleClick={(e) => { e.stopPropagation(); useWorkspace.getState().setRenamingBody(b.tag) }}>{name}</span>
+            {items.map((item) => {
+              if (item.kind === 'body') return bodyRow(item.body, 1)
+              const g = item.group
+              const refs: EntityRef[] = g.bodies.map((x) => ({ dim: 3, tag: x.tag }))
+              const allSelected = refs.every(isSel)
+              const allHidden = g.bodies.every((x) => hiddenBodies.includes(x.tag))
+              const isOpen = !!openGroup[g.prototype]
               return (
-                <div key={b.tag}>
-                  <Node depth={1} icon={<Boxes size={12} />} label={label} expandable open={openBody[b.tag]} onToggle={() => setOpenBody((o) => ({ ...o, [b.tag]: !o[b.tag] }))}
-                    selected={isSel(ref) || is({ kind: 'body', tag: b.tag })} hovered={sameEntity(hovered, ref)} muted={hidden}
-                    data={{ 'data-testid': 'outline-body', 'data-body-tag': b.tag, 'data-hidden': hidden ? 'true' : 'false' }}
-                    onClick={() => { setSelectionMode('body'); select(ref); inspect({ kind: 'body', tag: b.tag }) }} onHover={(h) => hover(h ? ref : null)}
+                <div key={`group-${g.prototype}`}>
+                  <Node depth={1} icon={<Copy size={12} />} label={<span title={`${g.bodies.length} bodies with the same shape. Click to select them all.`}>{groupLabel(g)}</span>}
+                    expandable open={isOpen} onToggle={() => setOpenGroup((o) => ({ ...o, [g.prototype]: !o[g.prototype] }))}
+                    selected={allSelected} muted={allHidden}
+                    data={{ 'data-testid': 'outline-instance-group', 'data-prototype': g.prototype, 'data-count': g.bodies.length, 'data-open': isOpen ? 'true' : 'false' }}
+                    onClick={() => { setSelectionMode('body'); useWorkspace.getState().setSelected(refs); inspect({ kind: 'body', tag: g.prototype }) }}
                     right={
                       <span className="flex items-center gap-1">
-                        {bodyStyles[b.tag] && <span className="size-2.5 rounded-full border border-line-2" title="Display colour" style={{ background: bodyStyles[b.tag].color ?? '#9fb0c3', opacity: Math.max(0.3, bodyStyles[b.tag].opacity) }} />}
-                        <button className="icon-btn size-5 opacity-0 group-hover:opacity-100" title="Zoom to body" onClick={(e) => { e.stopPropagation(); focus(b.bbox) }}><Crosshair size={11} /></button>
-                        <button className="icon-btn size-5 opacity-0 group-hover:opacity-100" title="Isolate (I)" data-testid="outline-body-isolate" onClick={(e) => { e.stopPropagation(); useWorkspace.getState().isolateBodies([b.tag]) }}><Focus size={11} /></button>
-                        <button className={clsx('icon-btn size-5', hidden ? 'opacity-100 text-fg-4' : 'opacity-0 group-hover:opacity-100')} title={hidden ? 'Show body' : 'Hide body'} data-testid="outline-body-visibility" onClick={(e) => { e.stopPropagation(); toggleBodyHidden(b.tag) }}>{hidden ? <EyeOff size={11} /> : <Eye size={11} />}</button>
+                        <button className="icon-btn size-5 opacity-0 group-hover:opacity-100" title="Zoom to these bodies" onClick={(e) => { e.stopPropagation(); focus(groupBox(g)) }}><Crosshair size={11} /></button>
+                        <button className="icon-btn size-5 opacity-0 group-hover:opacity-100" title="Isolate these bodies" onClick={(e) => { e.stopPropagation(); useWorkspace.getState().isolateBodies(g.bodies.map((x) => x.tag)) }}><Focus size={11} /></button>
                       </span>
                     } />
-                  {openBody[b.tag] && (
-                    <>
-                      <Node depth={2} icon={<Square size={11} />} label={`Faces`} right={<span className="text-fg-4 text-[11px]">{b.face_tags.length}</span>} onClick={() => { setSelectionMode('face'); useWorkspace.getState().setSelected(b.face_tags.map((t) => ({ dim: 2, tag: t }))) }} />
-                      {b.face_tags.slice(0, faceLimit[b.tag] ?? 200).map((t) => {
-                        const f = topology.faces.find((x) => x.tag === t)
-                        const r: EntityRef = { dim: 2, tag: t }
-                        return <Node key={t} depth={3} label={`Face ${t}`} right={<span className="text-fg-4 text-[10.5px]">{f?.type}</span>} selected={isSel(r)} hovered={sameEntity(hovered, r)}
-                          onClick={() => { setSelectionMode('face'); select(r) }} onHover={(h) => hover(h ? r : null)} />
-                      })}
-                      {b.face_tags.length > (faceLimit[b.tag] ?? 200) && <Node depth={3} label={`+${b.face_tags.length - (faceLimit[b.tag] ?? 200)} more faces…`} onClick={() => setFaceLimit((o) => ({ ...o, [b.tag]: (o[b.tag] ?? 200) + 500 }))} />}
-                      <Node depth={2} icon={<Minus size={11} />} label="Edges" right={<span className="text-fg-4 text-[11px]">{b.edge_tags.length}</span>} onClick={() => { setSelectionMode('edge'); useWorkspace.getState().setSelected(b.edge_tags.map((t) => ({ dim: 1, tag: t }))) }} />
-                    </>
-                  )}
+                  {isOpen && g.bodies.map((x) => bodyRow(x, 2))}
                 </div>
               )
             })}
@@ -117,7 +145,7 @@ export function OutlineTree() {
       <Section id="mesh" title="Mesh" icon={<Hexagon size={12} />} open={open} toggle={toggle}>
         <Node depth={1} icon={<Settings2 size={12} />} label="Global settings" data={{ 'data-testid': 'outline-global-settings' }} selected={is({ kind: 'global' })} onClick={() => inspect({ kind: 'global' })}
           right={<span className="text-fg-4 text-[10.5px] capitalize">{settings.global_settings.element_type.replace('_', ' ')} · {settings.global_settings.element_order === 2 ? 'quadratic' : 'linear'}</span>} />
-        <Node depth={1} icon={<Wrench size={12} />} label="Healing & units" selected={is({ kind: 'healing' })} onClick={() => inspect({ kind: 'healing' })} />
+        <Node depth={1} icon={<Wrench size={12} />} label="Healing & units" data={{ 'data-testid': 'outline-healing' }} selected={is({ kind: 'healing' })} onClick={() => inspect({ kind: 'healing' })} />
 
         <Group label="Sizing controls" icon={<Ruler size={12} />} count={settings.sizing_controls.length} onAdd={() => addSizing()}>
           {settings.sizing_controls.map((c) => (
@@ -161,6 +189,13 @@ export function OutlineTree() {
       </Section>
     </div>
   )
+}
+
+/** The box around all bodies of a group (for zoom). */
+function groupBox(g: InstanceGroup): number[] {
+  const box = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]
+  for (const b of g.bodies) for (let k = 0; k < 3; k++) { box[k] = Math.min(box[k], b.bbox[k]); box[k + 3] = Math.max(box[k + 3], b.bbox[k + 3]) }
+  return box
 }
 
 /** A tree label with a status mark in front (warning triangle or failure cross); the tooltip says why. */

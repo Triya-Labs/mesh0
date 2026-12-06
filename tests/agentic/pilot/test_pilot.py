@@ -137,3 +137,72 @@ def test_report_sections_gallery_and_friction():
     assert ("asm", "Contacts/*TIE") in cats and ("thin", "Quality Verdict") in cats and ("broken", "Import/Healing") in cats and ("asm", "Export/Solver") in cats
     top = R.m4_priority(items)[0]
     assert top[0] == "contact / inflation (PR-11 L)" and top[1] >= 4
+
+
+# ---- bench_wave_a.py (Wave A benchmark B-KRC): the gate table, offline ----------------------------------
+
+import bench_wave_a as B  # noqa: E402
+
+
+def _bench_run(ready: float, ok: bool = True, pss: float = 900.0) -> dict:
+    raw = {"rc": 0 if ok else 2, "wall_s": ready + 100.0, "ready_wall_s": ready + 1.0, "error": None if ok else "HandoffMismatch: body 3",
+           "ready": {"event": "ready", "seconds": ready, "stage_seconds": {"kernel": ready - 5.0, "tessellate": 5.0}, "stats": {"bodies": 1607}},
+           "result": {"event": "result", "seconds": ready, "seconds_total": ready + 100.0, "interface_seconds": 100.0, "interface_status": "done",
+                      "stage_seconds": {"kernel": ready - 5.0, "tessellate": 5.0, "interfaces": 90.0}, "instancing": {"prototypes": 313, "bodies": 1607}} if ok else None,
+           "memory": {"tree_pss_mb": pss, "tree_rss_mb": pss * 2, "process_hwm_mb": pss - 100.0, "processes": 5}, "memory_at_ready": None}
+    return B.summarise_run(raw)
+
+
+def _bench_topo(volume: float = 533011.2886, area: float = 294704.0713, bodies: int = 1607, prototypes: int = 313) -> dict:
+    return {"instancing": {"prototypes": prototypes, "bodies": bodies}, "stats": {"bodies": bodies, "faces": 27798, "volume": volume, "area": area}}
+
+
+def _bench_verify(failed: int = 0, centroid: float = 3e-9, bodies: int = 1607) -> dict:
+    return {"solids_in_file": 1607, "bodies_in_report": 1607, "bodies_checked": bodies, "faces_checked": 27798, "unpaired_solids": 1607 - bodies,
+            "worst": {"volume_rel": 2e-12, "centroid_over_diag": 1e-12, "face_centroid_over_diag": centroid, "face_area_rel": 1e-10}, "failed": [], "failed_count": failed, "seconds": 30.0}
+
+
+def test_bench_summary_separates_ready_from_the_follow_on_stage():
+    r = _bench_run(41.0)
+    assert r["ok"] and r["ready_s"] == 41.0 and r["interface_s"] == 100.0 and r["total_s"] == 141.0
+    assert set(r["ready_stage_seconds"]) == {"kernel", "tessellate"} and "interfaces" in r["stage_seconds"]
+    failed = _bench_run(41.0, ok=False)
+    assert not failed["ok"] and failed["error"].startswith("HandoffMismatch")
+
+
+def test_bench_gates_pass_on_the_plan_numbers():
+    g = {x["gate"]: x for x in B.gates([_bench_run(t) for t in (39.6, 41.1, 44.9)], _bench_topo(), _bench_verify(), B.KRC)}
+    assert all(x["pass"] for x in g.values()), g
+    assert "median 41.1 s" in g["import time"]["measured"]
+    assert g["memory"]["target_met"] is True
+
+
+def test_bench_gates_fail_when_they_should():
+    runs = [_bench_run(t) for t in (39.6, 41.1, 44.9)]
+    gate = lambda **k: {x["gate"]: x for x in B.gates(k.get("runs", runs), k.get("topo", _bench_topo()), k.get("verify", _bench_verify()), k.get("expect", B.KRC))}  # noqa: E731
+    assert gate(runs=[_bench_run(t) for t in (44.0, 45.0, 46.0)])["import time"]["pass"] is False     # median 45.0 is not under 45
+    assert gate(runs=[_bench_run(40.0), _bench_run(40.0), _bench_run(40.0, ok=False)])["import time"]["pass"] is False   # a failed run is not dropped
+    assert gate(runs=[])["import time"]["pass"] is False
+    assert gate(topo=_bench_topo(prototypes=331))["instances"]["pass"] is False
+    assert gate(topo={"stats": _bench_topo()["stats"]})["instances"]["pass"] is False                   # not instanced at all
+    assert gate(topo=_bench_topo(volume=533011.29 * (1 + 3e-6)))["nothing lost"]["pass"] is False
+    assert gate(topo=_bench_topo(bodies=1606))["nothing lost"]["pass"] is False
+    assert gate(verify=None)["copies are real"]["pass"] is False                                        # not run is not a pass
+    assert gate(verify=_bench_verify(failed=1))["copies are real"]["pass"] is False
+    assert gate(verify=_bench_verify(centroid=2e-6))["copies are real"]["pass"] is False
+    assert gate(verify=_bench_verify(bodies=1606))["copies are real"]["pass"] is False
+    over = gate(runs=[_bench_run(40.0, pss=1600.0)] * 3)["memory"]
+    assert over["pass"] is True and over["target_met"] is False                                         # reported; the target is not a gate
+    other = gate(expect=None)["nothing lost"]
+    assert other["pass"] is None                                                                        # another file: no known totals, no verdict
+
+
+def test_bench_report_lists_gates_and_stages():
+    runs = [_bench_run(t) for t in (39.6, 41.1, 44.9)]
+    data = {"file": "krc_actuator.step", "sha256": "85ad9c97aecfdece" + "0" * 48, "threads": 4, "commit": "abc1234", "cpus": 4, "runs": runs, "median_run": runs[1],
+            "verify": _bench_verify(), "gates": B.gates(runs, _bench_topo(), _bench_verify(), B.KRC)}
+    data["median_run"]["instancing"] = {"prototypes": 313, "bodies": 1607, "repeated_prototypes": 114, "instanced_bodies": 1408, "file_instances": 101, "geometric_instances": 1193,
+                                        "candidates_rejected": 28, "max_deviation": 3.14e-6}
+    md = B.report_md(data)
+    assert "| import time |" in md and "| kernel | 36.1 | geometry ready |" in md and "| interfaces | 90.0 | follow-on |" in md
+    assert "313 prototypes for 1607 bodies" in md and "FAIL" not in md

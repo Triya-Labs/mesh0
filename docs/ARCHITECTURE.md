@@ -81,6 +81,11 @@ The server is built around three engines with one direction of flow: the **geome
 | `check.py` | per body: `BRepCheck_Analyzer` plus a self-interference check under a time budget | yes |
 | `handoff.py` | BREP to gmsh with a kernel-index to gmsh-tag map, verified entity by entity on every hand-off | yes |
 | `recipe.py` | Prep Recipe v1 schema and validation (`split`, `defeature`, `merge_faces`, `collapse_edges`, `instancing`) | no |
+| `assembly.py` | STEP assembly through XDE (`STEPCAFControl`): every body with its product name, tree path, colour, face names and face colours; the matching writer for test parts | yes |
+| `instancing.py` | repeated bodies: candidates by signature, then a rigid transform per copy that is verified (volume, face and vertex positions) before it is accepted | yes |
+| `topology.py` | entity rows of one body (faces, edges, vertices, boxes, inertia) and how they move under a rigid transform | yes |
+| `tessellate.py` | display triangles of a body from `BRepMesh`, per face | yes |
+| `parallel.py` | forked children for kernel work (`fork_map`, `Background`): OCP holds the GIL, so threads do not help | no |
 
 * **Lazy import.** OCP costs 0.6 to 1 s and about 230 MB of resident memory per process. Modules that import it are
   imported at the point of use inside a worker; the FastAPI process and a gmsh-path import never load it
@@ -90,8 +95,34 @@ The server is built around three engines with one direction of flow: the **geome
   area / length and centre within 1e-9) for every body, face, edge and vertex, or stops the import. The rest of
   `load_geometry` (healing, interfaces, groups, fragment) is unchanged. `"auto"` and `"gmsh"` keep gmsh's own importer,
   untouched. The topology report's `kernel` block records the path taken, the versions of both engines, the hand-off
-  and the geometry check. Not on the kernel path yet: STEP part names, colours and `NS_` selections (PR-A2), and IGES
-  (stays with gmsh; see `KERNEL_FORMATS` in `geometry_io.py`).
+  and the geometry check. STEP files are read through `assembly.py`, so bodies carry their product names and colours
+  and faces their names and colours; a face named `NS_<name>` becomes a CAD named selection of faces (gmsh's importer
+  reads body names only). IGES stays with gmsh (see `KERNEL_FORMATS` in `geometry_io.py`).
+* **Instanced import of large assemblies (PR-A2, `worker/instanced.py`).** In large-assembly mode (auto above 250
+  bodies or 10,000 faces, or `large_assembly = "on"`) a STEP file takes the kernel path with instancing unless
+  `healing.kernel = "gmsh"`, split operations, share-topology groups, or one of the large-assembly opt-ins
+  (small-feature fixes, conformal fragment) rules it out: each of those changes individual bodies in gmsh, so copies
+  would stop being copies. `topology.kernel.reason` says which way the file went and why.
+  1. `assembly.read_step_assembly` reads the file once. Bodies the file itself places several times are instances
+     already; `instancing.find_instances` adds the bodies that are separate solids of the same shape. A copy is
+     accepted only when its rigid transform maps every face centre and vertex of the prototype onto the body within
+     1e-6 of the model diagonal (and 1e-5 of the body's own size) and the volumes and face areas agree to 1e-6; a
+     rejected candidate stays a prototype of its own.
+     Mirrored parts are never copies (chirality).
+  2. Every prototype is measured once (`topology.body_rows`) and triangulated once (`tessellate`, in a forked child
+     beside the measuring); rows and triangles of a copy are the prototype's, moved by its transform. Entity tags are
+     gmsh's for one compound of all bodies in file order, written as `prepared.brep` with `prepared.json` /
+     `prepared.npz` (what each tag must measure).
+  3. `topology.json` and `tess.m0b` are written and the worker sends a `ready` event: **geometry ready**. The job
+     manager publishes the files, the project shows the model, and `seconds` of the job is this time.
+  4. Follow-on stage, same job: gmsh loads `prepared.brep` and every body and face is compared with the report
+     (`instanced.import_prepared`; a mismatch fails the job and withdraws the geometry), the interface checks of the
+     gmsh path run unchanged, and the kernel checks each prototype for validity. `topology.interface_status` goes
+     from `"checking"` to `"done"` (or `"failed"`: the geometry stays, the interfaces are reported as not checked).
+  Mesh and measure jobs load `prepared.brep` with the same verification (`route` / `prepared_dir` in their input)
+  instead of reading the STEP file again; the prepared files are rebuilt when missing and refused when they do not
+  belong to the source file. The report carries `instancing` (counts, families, largest deviation) and each body
+  its `prototype`, `instance` kind and `transform`.
 * **Why BREP and not a pointer.** gmsh links its own OpenCASCADE 7.8.1; passing an 8.0.1 shape through
   `importShapesNativePointer` would hand one library's objects to the other.
 * **Signatures.** A face's "normal" is its area-weighted mean outward normal, computed from the boundary loops

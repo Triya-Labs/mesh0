@@ -58,6 +58,9 @@ def _payload(p, ms: MeshSettings, out_dir: Path, mode: str, name: str) -> dict[s
         "body_names": body_names(topo, ms), "mesh_name": name,
         "units": topo.get("units", "mm"),
         "max_tets_per_part": max_tets_per_part(),
+        # the mesh job reads the geometry the way the geometry job did (which engine, instanced or not), and from the
+        # prepared files of that import when there are any (worker/instanced.py)
+        "route": topo.get("kernel"), "prepared_dir": str(store.geometry_dir(p.id)),
     }
 
 

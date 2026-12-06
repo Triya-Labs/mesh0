@@ -21,6 +21,7 @@ from ..jobs import manager
 from ..models import EntityRef, GeometryState, HealingSettings, Job, MappingReport, MeasureRequest, Measurement, MeshSettings, NamedSelection, Project, ProjectCreate, ProjectUpdate, utcnow
 from ..remap import fingerprint_of, geometry_hash, remap_settings
 from ..worker.geometry_io import SUPPORTED, detect_format
+from ..worker.instanced import PREPARED_FILES
 
 router = APIRouter(prefix="/api", tags=["projects"])
 
@@ -145,31 +146,79 @@ def _ingest_geometry(p: Project, src: Path, filename: str, healing: HealingSetti
 
     store.update_project(p.id, _start)
 
+    published = threading.Event()  # this job's geometry was published at "geometry ready", before the job ended
+
+    def ready(j: Job) -> None:
+        """Large assemblies (instanced import): the worker's report and display buffers are complete while its
+        interface checks still run. Publish them now; done() publishes the final report."""
+        def mutate(proj: Project) -> None:
+            if not proj.geometry or proj.geometry.job_id != j.id:
+                return  # superseded by a newer upload
+            # copies: the worker still reads its prepared BREP for the interface checks, and rewrites its
+            # topology.json when they end
+            for name in ("tess.m0b", *PREPARED_FILES, "topology.json"):
+                if (work_dir / name).exists():
+                    shutil.copyfile(work_dir / name, gdir / (name + ".tmp"))
+                    (gdir / (name + ".tmp")).replace(gdir / name)
+            proj.geometry.status = "ready"
+            proj.geometry.stats = (j.result or {}).get("stats", {})
+            proj.geometry.error = None
+            proj.geometry.hash = ghash
+            _reattach(proj, old_topo, gdir / "topology.json", j.id, reason, previous_filename)
+            published.set()
+
+        store.update_project(p.id, mutate)
+
     def done(j: Job) -> None:
         def mutate(proj: Project) -> None:
             if not proj.geometry or proj.geometry.job_id != j.id:
                 return  # superseded by a newer upload
+            early = published.is_set()
             if j.status == "succeeded" and j.result:
                 # atomically publish this job's output as the project's geometry
-                for name in ("topology.json", "tess.m0b"):
-                    (work_dir / name).replace(gdir / name)
+                for name in ("topology.json", "tess.m0b", *PREPARED_FILES):
+                    if (work_dir / name).exists():
+                        (work_dir / name).replace(gdir / name)
                 proj.geometry.status = "ready"
                 proj.geometry.stats = j.result.get("stats", {})
                 proj.geometry.error = None
                 proj.geometry.hash = ghash
-                _reattach(proj, old_topo, gdir / "topology.json", j.id, reason, previous_filename)
+                if not early:  # the entity tags are those published at "geometry ready": re-attached once
+                    _reattach(proj, old_topo, gdir / "topology.json", j.id, reason, previous_filename)
+            elif early and not (j.error or "").startswith("HandoffMismatch"):
+                # the geometry was ready and stays ready; only its interface checks did not finish
+                _interfaces_unfinished(gdir / "topology.json", "the job was cancelled" if j.status == "cancelled" else (j.error or "the job failed"))
             else:
                 proj.geometry.status = "failed"
                 proj.geometry.error = j.error or "Geometry processing failed"
-                for name in ("topology.json", "tess.m0b"):
+                for name in ("topology.json", "tess.m0b", *PREPARED_FILES):
                     (gdir / name).unlink(missing_ok=True)
 
         store.update_project(p.id, mutate)
         shutil.rmtree(work_dir, ignore_errors=True)
 
     manager.start(job, "mesh0_mesher.worker.geometry_worker", store.jobs_dir(p.id) / job.id,
-                  {"source_path": str(dest), "filename": filename, "healing": healing.model_dump(), "operations": operations, "out_dir": str(work_dir), "threads": 2}, done)
+                  {"source_path": str(dest), "filename": filename, "healing": healing.model_dump(), "operations": operations, "out_dir": str(work_dir), "threads": 2},
+                  done, on_ready=ready)
     return job
+
+
+def _interfaces_unfinished(topo_path: Path, why: str) -> None:
+    """The follow-on interface checks of a published geometry ended without a result (worker crash, time limit,
+    cancel): mark the report, so nobody reads "no interfaces" as "checked, none found"."""
+    from ..worker.geometry_worker import INTERFACES_NOT_FINISHED
+
+    try:
+        topo = json.loads(topo_path.read_text())
+    except (OSError, ValueError):
+        return
+    if topo.get("interface_status") != "checking":
+        return
+    topo["interface_status"] = "failed"
+    topo.setdefault("warnings", []).append(INTERFACES_NOT_FINISHED.format(why=why.strip().splitlines()[0][:300]))
+    tmp = topo_path.with_name(topo_path.name + ".tmp")
+    tmp.write_text(json.dumps(topo))
+    tmp.replace(topo_path)
 
 
 def _reattach(proj: Project, old_topo: dict | None, topo_path: Path, job_id: str, reason: str, previous_filename: str) -> None:
@@ -283,13 +332,15 @@ def measure(pid: str, req: MeasureRequest) -> Measurement:
     if not p.geometry or p.geometry.status != "ready" or not src or not src.exists():
         raise HTTPException(409, "Geometry is not ready")
     topo_file = store.geometry_dir(pid) / "topology.json"
-    healing = json.loads(topo_file.read_text()).get("healing_applied") if topo_file.exists() else None
+    topo = json.loads(topo_file.read_text()) if topo_file.exists() else {}
+    healing = topo.get("healing_applied")
     job_dir = store.project_dir(pid) / f"measure-{os.getpid()}-{threading.get_ident()}"
     job_dir.mkdir(parents=True, exist_ok=True)
     try:
         (job_dir / "input.json").write_text(json.dumps({"source_path": str(src), "filename": p.geometry.filename,
                                                         "healing": healing or p.mesh_settings.healing.model_dump(), "a": req.a.model_dump(), "b": req.b.model_dump(),
-                                                        "operations": [o.model_dump() for o in p.mesh_settings.operations]}))
+                                                        "operations": [o.model_dump() for o in p.mesh_settings.operations],
+                                                        "route": topo.get("kernel"), "prepared_dir": str(store.geometry_dir(pid))}))
         try:
             proc = subprocess.run([sys.executable, "-m", "mesh0_mesher.worker.measure_worker", str(job_dir)], capture_output=True, text=True,
                                   cwd=str(Path(__file__).resolve().parents[2]), timeout=MEASURE_TIMEOUT_S)

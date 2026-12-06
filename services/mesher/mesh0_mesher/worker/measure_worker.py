@@ -1,7 +1,8 @@
 """Measure job: minimum distance and angle between two entities of the processed geometry.
 
 Usage: python -m mesh0_mesher.worker.measure_worker <job_dir>
-job_dir/input.json: {"source_path": str, "filename": str, "healing": HealingSettings, "a": EntityRef, "b": EntityRef}
+job_dir/input.json: {"source_path": str, "filename": str, "healing": HealingSettings, "a": EntityRef, "b": EntityRef,
+                     "route": the topology report's "kernel" entry, "prepared_dir": folder of the prepared geometry}
 Re-imports the geometry with the same deterministic sequence as the geometry job, so the tags are the topology's.
 """
 from __future__ import annotations
@@ -58,7 +59,7 @@ def main(job_dir: str) -> None:
     try:
         gmsh.model.add("measure")
         load_geometry(inp["source_path"], HealingSettings.model_validate(inp.get("healing", {})), log=lambda *a, **k: None,
-                      operations=inp.get("operations") or [])
+                      operations=inp.get("operations") or [], route=inp.get("route"), prepared_dir=inp.get("prepared_dir"))
         ipc.result(measurement=measure(inp["a"], inp["b"]))
     except Exception as e:
         ipc.error(f"{type(e).__name__}: {e}", traceback=traceback.format_exc())

@@ -182,7 +182,9 @@ def test_tessellation_bbox_clips_to_the_occ_box():
 
 def test_many_body_assembly_imports_in_large_assembly_mode(tmp_path, assembly):
     path, n = assembly
-    topo, ev = geometry(tmp_path, path, {}, "auto")
+    # Wave A PR-A2: by default a large assembly is now read by the OCP kernel and instanced (test_wa2_*). This test
+    # keeps proving gmsh's own large-assembly import, which healing.kernel = "gmsh" still selects.
+    topo, ev = geometry(tmp_path, path, {"kernel": "gmsh"}, "auto")
     s = topo["stats"]
     assert s["large_assembly"] and s["bodies"] == n
     assert not s["fragmented"] and shared_faces(topo) == 0  # bodies mesh independently

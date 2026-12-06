@@ -1,10 +1,10 @@
 # Synthetic CAD corpus (QA audit lane 1A)
 
-30 deterministic geometries in six tiers (plan: `docs/qa-audit/EXECUTION_PLAN.md` §2), 46 files, 4.6 MB, with
+32 deterministic geometries in seven tiers (plan: `docs/qa-audit/EXECUTION_PLAN.md` §2; tier G: `docs/qa-audit/WAVE_A_PLAN.md`), 48 files, 4.9 MB, with
 analytic ground truth in `manifest.json` (schema `manifest.schema.json`, conventions in `tests/agentic/README.md`).
 
 ```bash
-python3 tests/corpus/generate_corpus.py           # rewrite A/ … F/ and manifest.json
+python3 tests/corpus/generate_corpus.py           # rewrite A/ … G/ and manifest.json
 python3 tests/corpus/generate_corpus.py --check   # regenerate in a temp dir: every file must match its sha256
 python3 -m pytest -q tests/corpus                 # integrity tests (about 90 s), or tests/agentic/run.sh corpus
 ```
@@ -17,6 +17,7 @@ python3 -m pytest -q tests/corpus                 # integrity tests (about 90 s)
 | D dirty CAD / formats | D01 bar in STEP / IGES / BREP / STL, D02 inch STEP, D03 metre STEP, D04 open shell, D05 closed and leaky STL, D06 three parts with named STEP products (one `NS_` tag) |
 | E replace / remap pairs | E01 hole moved, E02 bodies reordered, E03 mm vs inch, E04 fillet added; each with `E0x.settings.json` |
 | F failure / stress | F01 self-intersecting, F02 edge-only contact, F03 100 holes, F04 1000:1 needle, F05 corrupt inputs |
+| G assemblies with repeated parts (Wave A) | G01 plate with 12 bolts placed by the file (two of them turned over), 4 identical blocks written as separate solids (one at 37°), a mirrored bracket pair that must not be instanced, face names (`NS_fixed`, `NS_bolt_tips`, `NS_pad`, `datum_A`) and colours |
 
 **How the truth is made.** Every solid is built from primitives with closed-form mass properties (`massprops.py`:
 prisms of rectangles, discs, quarter discs, fillet spandrels and triangles; spheres; tori; rigid motions), so volume,

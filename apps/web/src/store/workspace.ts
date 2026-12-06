@@ -121,6 +121,8 @@ interface WorkspaceState {
   openProject(id: string): Promise<void>
   refreshProject(): Promise<void>
   loadGeometry(): Promise<void>
+  /** Fetch the topology report again and keep the view, the display buffers and the selection (same entity tags). */
+  refreshTopology(): Promise<void>
   reprocess(h: HealingSettings): Promise<void>
   uploadGeometry(file: File): Promise<void>
   setSelectionMode(m: SelectionMode): void
@@ -343,6 +345,15 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     } catch (e) {
       get().toast({ kind: 'error', title: 'Re-import failed', detail: (e as Error).message })
     }
+  },
+
+  async refreshTopology() {
+    const id = get().projectId
+    if (!id) return
+    try {
+      const topology = await api.topology(id)
+      if (get().projectId === id) set({ topology })
+    } catch { /* the report shown stays */ }
   },
 
   async uploadGeometry(file) {
@@ -653,10 +664,29 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
   watchJob(job) {
     if (get().watchers[job.id]) return
+    /** The project and its new geometry, with the settings the service re-attached to the new entity tags. */
+    const takeGeometry = async (j: Job, early = false) => {
+      await get().refreshProject()
+      const p = get().project
+      if ((j.status === 'succeeded' || (early && p?.geometry?.status === 'ready')) && p && !get().settingsDirty) {
+        // the controls were re-attached to the new entity tags by the service: take its settings
+        set({ settings: p.mesh_settings, settingsRevision: get().settingsRevision + 1, estimateStale: true, appliedOperations: opsKey(p.mesh_settings) })
+        const m = p.geometry?.mapping
+        if (m && m.job_id === j.id) set({ mappingReport: m })
+      }
+    }
     set((s) => ({ jobs: { ...s.jobs, [job.id]: job }, activeJobId: job.kind === 'estimate' ? s.activeJobId : job.id }))
     const unsub = api.watchJob(
       job.id,
-      (j) => set((s) => ({ jobs: { ...s.jobs, [j.id]: j } })),
+      (j) => {
+        set((s) => ({ jobs: { ...s.jobs, [j.id]: j } }))
+        // instanced import (server): the geometry is usable while the job goes on with the interface checks
+        if (j.kind === 'geometry' && j.status === 'running' && (j.result as { geometry_ready?: boolean } | null)?.geometry_ready && !earlyGeometry[j.id]) {
+          earlyGeometry[j.id] = takeGeometry(j, true).then(() => {
+            get().toast({ kind: 'success', title: 'Geometry ready', detail: `${(j.result as { stats?: { faces?: number } })?.stats?.faces ?? ''} faces analysed. Interface checks are still running.` })
+          }).catch(() => undefined)
+        }
+      },
       async (j) => {
         set((s) => {
           const w = { ...s.watchers }
@@ -664,20 +694,28 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
           return { watchers: w }
         })
         if (j.kind === 'geometry') {
-          await get().refreshProject()
-          const p = get().project
-          if (j.status === 'succeeded' && p && !get().settingsDirty) {
-            // the controls were re-attached to the new entity tags by the service: take its settings
-            set({ settings: p.mesh_settings, settingsRevision: get().settingsRevision + 1, estimateStale: true, appliedOperations: opsKey(p.mesh_settings) })
-            const m = p.geometry?.mapping
-            if (m && m.job_id === j.id) set({ mappingReport: m })
+          const early = earlyGeometry[j.id]
+          delete earlyGeometry[j.id]
+          if (early) {
+            // the geometry was taken when it became ready: only the report changes now (interfaces, gaps, warnings)
+            await early
+            await get().refreshProject()
+            if (get().project?.geometry?.status === 'ready') await get().refreshTopology()
+            else set({ topology: null, tessellation: null, selected: [] }) // the follow-on stage proved the geometry wrong: the service withdrew it
+          } else {
+            await takeGeometry(j)
           }
           if (regenerateAfterGeometry) {
             // a retry from the failure diagnostics changed the healing: mesh again once the geometry is rebuilt
             regenerateAfterGeometry = false
             if (j.status === 'succeeded') void get().generateMesh()
           }
-          if (j.status === 'succeeded') get().toast({ kind: 'success', title: 'Geometry ready', detail: `${(j.result as { stats?: { faces?: number } })?.stats?.faces ?? ''} faces analysed` })
+          const t = get().topology
+          if (j.status === 'succeeded' && early) {
+            if (t?.interface_status === 'failed') get().toast({ kind: 'warning', title: 'Interfaces not checked', detail: 'The interface check did not finish. See the geometry warnings.' })
+            else get().toast({ kind: 'success', title: 'Interface checks finished', detail: t ? `${t.interfaces.length} interfaces, ${t.gaps.length} gaps` : undefined })
+          }
+          else if (j.status === 'succeeded') get().toast({ kind: 'success', title: 'Geometry ready', detail: `${(j.result as { stats?: { faces?: number } })?.stats?.faces ?? ''} faces analysed` })
           else if (j.status === 'failed') get().toast({ kind: 'error', title: 'Geometry processing failed', detail: j.error ?? undefined })
         } else if (j.kind === 'estimate') {
           if (j.status === 'succeeded') {
@@ -785,6 +823,8 @@ function mutateSettings(
 }
 
 let regenerateAfterGeometry = false
+/** Geometry jobs whose output was taken while they still ran (instanced import): job id -> that load. */
+const earlyGeometry: Record<string, Promise<void> | undefined> = {}
 /** Generate a mesh as soon as the geometry job that is about to start (or running) succeeds. */
 export function regenerateAfterNextGeometry() { regenerateAfterGeometry = true }
 

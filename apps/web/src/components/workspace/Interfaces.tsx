@@ -14,8 +14,32 @@ export function InterfacesSection({ topology }: { topology: GeometryTopology }) 
   const gaps = gapsOf(topology)
   const units = topology.units
   if (topology.bodies.length < 2) return null
+  // instanced import (server): the geometry is shown first and the interface checks follow as a stage of their own
+  const status = topology.interface_status ?? 'done'
+  if (status === 'checking') {
+    return (
+      <div className="mt-4" data-testid="interfaces-section" data-status="checking">
+        <div className="section-title mb-1.5">Interfaces</div>
+        <div className="rounded-md border border-line-1 bg-bg-1 px-2 py-2 text-[12px] text-fg-3 flex items-center gap-2">
+          <Loader2 size={12} className="animate-spin shrink-0" />
+          <span>Checking interfaces… Contacts, overlaps and gaps between the {topology.bodies.length.toLocaleString('en-US')} bodies appear here when the check ends. You can already view the model and set up the mesh.</span>
+        </div>
+      </div>
+    )
+  }
+  if (status === 'failed') {
+    return (
+      <div className="mt-4" data-testid="interfaces-section" data-status="failed">
+        <div className="section-title mb-1.5">Interfaces not checked</div>
+        <div className="rounded-md border border-warning/30 bg-warning-soft px-2 py-2 text-[12px] flex items-start gap-2">
+          <AlertTriangle size={12} className="text-warning shrink-0 mt-0.5" />
+          <span>The interface check did not finish, so contacts, overlaps and gaps between bodies are unknown (not "none"). The warnings above say why. Process the geometry again to retry.</span>
+        </div>
+      </div>
+    )
+  }
   return (
-    <div className="mt-4">
+    <div className="mt-4" data-testid="interfaces-section" data-status="done" data-interfaces={interfaces.length} data-gaps={gaps.length}>
       <div className="section-title mb-1.5">
         {interfaces.length} {interfaces.length === 1 ? 'interface' : 'interfaces'} found{gaps.length ? ` · ${gaps.length} ${gaps.length === 1 ? 'gap' : 'gaps'}` : ''}
       </div>
