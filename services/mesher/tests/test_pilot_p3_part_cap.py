@@ -17,6 +17,7 @@ from test_m2_pr11_inflation import A06, B02, body_layers
 from test_pipeline import result_of, run_worker
 
 ROOT = Path(__file__).resolve().parents[1]
+A01 = A06.parents[1] / "A" / "A01_cube_100.step"  # 100 mm cube: 127 k hexes at default sizing
 
 
 @pytest.fixture
@@ -57,6 +58,9 @@ def test_cap_defaults_to_500k_and_never_passes_1m(monkeypatch):
     assert part_cap.node_cap(500_000, 2) == 725_000
     assert part_cap.node_cap(500_000, 1) == 135_000
     assert part_cap.element_cap(500_000, "hexahedral") == 2_000_000
+    # a hex job's node cap follows its own element cap (4 hexes per tet), not the tets'
+    assert part_cap.node_cap(500_000, 1, "hexahedral") == 2_400_000
+    assert part_cap.node_cap(500_000, 2, "hexahedral") == 9_200_000
 
 
 def test_service_setting_is_clamped(monkeypatch):
@@ -65,6 +69,7 @@ def test_service_setting_is_clamped(monkeypatch):
     monkeypatch.setattr(config.settings, "max_tets_per_part", 3_000_000)
     assert config.max_tets_per_part() == 1_000_000
     assert config.max_nodes_per_part(2) == 1_450_000
+    assert config.max_nodes_per_part(1, "hexahedral") == 4_800_000
     monkeypatch.setattr(config.settings, "max_tets_per_part", 500_000)
     assert config.max_tets_per_part() == 500_000
 
@@ -84,6 +89,43 @@ def test_message_names_body_cap_and_sizes_and_feeds_the_diagnostics_card():
     assert d["fit_sizes"]["max_size"] == pytest.approx(r["max_size"], rel=0.01)
     # nodes alone can trip the cap (real linear node counts)
     assert part_cap.over_cap({1: 100_000}, 500_000, 1, "tetrahedral", 1, 0.1, nodes={1: 200_000})[0]["nodes"] == 200_000
+
+
+def test_hex_node_cap_is_derived_from_the_hex_cap():
+    # audit row element_types/A01/hex1: 127,548 linear hexes with 145,559 nodes were refused by the tets' node cap
+    # (135,000) although the element cap of the same message was 2,000,000 hexahedra
+    assert part_cap.over_cap({1: 127_548}, 500_000, 1, "hexahedral", 5.0, 0.5, nodes={1: 145_559}) == []
+    # both caps still hold for a hex job, and the message states them in hexes
+    over = part_cap.over_cap({1: 2_400_000}, 500_000, 1, "hexahedral", 5.0, 0.5, nodes={1: 2_700_000})
+    msg = part_cap.message(over, "mesh")
+    assert "meshed with 2,400,000 hexahedra (2,700,000 nodes)" in msg
+    assert "per-part element cap of 2,000,000 hexahedra (2,400,000 nodes)" in msg
+    nodes_only = part_cap.over_cap({1: 1_900_000}, 500_000, 1, "hexahedral", 5.0, 0.5, nodes={1: 2_500_000})
+    assert [r["nodes"] for r in nodes_only] == [2_500_000] and nodes_only[0]["factor"] > 1
+    # quadratic hexes: the node count is derived from the hex count (C3D20), so the two caps trip together
+    assert part_cap.over_cap({1: 2_000_000}, 500_000, 2, "hexahedral", 5.0, 0.5) == []
+    row = part_cap.over_cap({1: 2_000_004}, 500_000, 2, "hexahedral", 5.0, 0.5)[0]
+    assert row["nodes"] == int(2_000_004 * part_cap.NODES_PER_HEX[2]) and row["node_cap"] == 9_200_000
+    # tet jobs are unchanged
+    assert part_cap.over_cap({1: 127_548}, 500_000, 1, "tetrahedral", 5.0, 0.5, nodes={1: 145_559})[0]["node_cap"] == 135_000
+
+
+@pytest.mark.parametrize("order,ccx", [(1, "C3D8"), (2, "C3D20R")])
+def test_default_hex_mesh_of_the_corpus_cube_fits_the_default_cap(tmp_path, monkeypatch, order, ccx):
+    monkeypatch.delenv(part_cap.ENV, raising=False)
+    s = {"global_settings": {"element_type": "hexahedral", "element_order": order}}
+    r = result_of(run_worker("mesh0_mesher.worker.mesh_worker", tmp_path, payload(tmp_path, A01, s)))["summary"]
+    assert set(r["element_counts"]) == {ccx} and r["num_elements"] > 100_000
+    # the measured ratio the node cap is calibrated on (NODES_PER_HEX) keeps a margin on this bulky part
+    assert r["num_nodes"] / r["num_elements"] < part_cap.NODES_PER_HEX[order]
+
+
+def test_hex_job_over_the_cap_is_still_refused(tmp_path):
+    s = {"global_settings": {"element_type": "hexahedral", "element_order": 1}}
+    rc, events, _ = worker_events(tmp_path, payload(tmp_path, A01, s, max_tets_per_part=20_000))
+    assert rc == 2
+    err = next(e for e in events if e["event"] == "error")["error"]
+    assert "per-part element cap of 80,000 hexahedra (96,000 nodes)" in err and "hexahedra (" in err.split("exceeds")[0]
 
 
 def test_check_linear_counts_the_real_elements_per_body(occ):

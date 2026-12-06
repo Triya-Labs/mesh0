@@ -121,6 +121,71 @@ def test_straighten_resets_an_invalid_curved_tet(pulled, inverted):
         gmsh.finalize()
 
 
+# gmsh's quadratic types by family: the 8- and 9-node quads are named "Quadrilateral", a word getElementType() does not
+# know (it answered type 0 and every curved quadratic quad surface mesh failed with "Unknown element MSH type 0")
+QUADRATIC_TYPES = {8: (2, 1), 9: (3, 3), 16: (4, 4), 10: (4, 4), 11: (4, 6), 17: (8, 12), 12: (8, 12), 18: (6, 9), 19: (5, 8)}
+
+
+@pytest.mark.parametrize("etype", sorted(QUADRATIC_TYPES))
+def test_straight_weights_exist_for_every_quadratic_element_type(etype):
+    import gmsh
+
+    corners, mids = QUADRATIC_TYPES[etype]
+    gmsh.initialize()
+    try:
+        W, nc, edge = high_order._straight_weights(etype)
+        nn = gmsh.model.mesh.getElementProperties(etype)[3]
+        assert W.shape == (nn, corners) and nc == corners
+        assert np.allclose(W.sum(axis=1), 1.0) and np.allclose(W[:corners], np.eye(corners))
+        assert sum(e is not None for e in edge) == mids
+    finally:
+        gmsh.finalize()
+
+
+QUAD = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]]
+EDGES8 = [(0, 1), (1, 2), (2, 3), (3, 0)]  # gmsh quad8 mid-side nodes
+
+
+def _one_quad8(gmsh, mids: list[list[float]]) -> None:
+    gmsh.model.add("hand")
+    s = gmsh.model.addDiscreteEntity(2)
+    nodes = QUAD + mids
+    gmsh.model.mesh.addNodes(2, s, list(range(1, 9)), [c for p in nodes for c in p])
+    gmsh.model.mesh.addElementsByType(s, 16, [1], list(range(1, 9)))
+
+
+def test_straighten_resets_an_invalid_curved_quad():
+    import gmsh
+
+    straight = [list((np.array(QUAD[a]) + np.array(QUAD[b])) / 2) for a, b in EDGES8]
+    gmsh.initialize()
+    try:
+        _one_quad8(gmsh, [[0.5, 0.9, 0.0]] + straight[1:])  # mid-side node of edge 0-1 pulled across the element
+        assert gmsh.model.mesh.getElementQualities([1], "minSJ")[0] < high_order.MIN_SCALED_JACOBIAN
+        res = high_order.straighten_invalid(2)
+        assert res == {**res, "straightened": 1, "invalid_left": 0, "elements": 1}
+        assert np.allclose(gmsh.model.mesh.getNode(5)[0], [0.5, 0, 0])
+        # a valid curved quad is left alone
+        gmsh.model.remove()
+        _one_quad8(gmsh, [[0.5, -0.05, 0.0]] + straight[1:])
+        assert high_order.straighten_invalid(2)["straightened"] == 0
+        assert np.allclose(gmsh.model.mesh.getNode(5)[0], [0.5, -0.05, 0.0])
+    finally:
+        gmsh.finalize()
+
+
+@pytest.mark.parametrize("element_type,expected", [("surface_quad", "S8"), ("surface_tri", "S6")])
+def test_quadratic_surface_mesh_of_a_curved_part(tmp_path, filleted_disc, element_type, expected):
+    # audit rows element_types/A01/quad2 and B02/quad2: the quadratic step of a quad surface mesh stopped the job
+    r = result_of(run_worker("mesh0_mesher.worker.mesh_worker", tmp_path,
+                             _payload(tmp_path, filleted_disc, element_type=element_type, element_order=2, deterministic=True)))
+    counts = r["summary"]["element_counts"]
+    assert counts.get(expected, 0) >= 0.9 * sum(counts.values()), counts
+    assert set(counts) <= {"S8", "S6"}
+    ho = r["summary"]["high_order"]
+    assert ho["mode"].startswith("curved") and ho["optimiser"] is None
+
+
 def test_zero_volume_guard_names_the_flat_tet():
     import gmsh
 
