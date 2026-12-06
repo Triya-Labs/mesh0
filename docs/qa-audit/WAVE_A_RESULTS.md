@@ -203,7 +203,7 @@ Target of the program: 7 / 8 / 8 / 8.
 | A6-6 | The crossing-surface check uses 13.6 GB on 1,607 bodies without instancing (`worker/intersect.py`) | bound its memory |
 | A6-7 | Docker image size with OCP never measured | CI job or a local build |
 | A6-8 | `bench_wave_a.py imp-defeature`: the mesh job of the part as imported crashed once in the raw worker (no crash guard there); row not gated | benchmark should use the job manager |
-| A6-9 | 15 audit rows fail since the pilot-hardening PRs: 12 by the part cap against large corpus meshes, 2 by a wrong node cap for linear hexes, 2 by a crash in quadratic quad surface meshes (section 4) | a small fix PR before Wave B: cap for linear hexes, the quad crash, and a decision on the cap inside the audit |
+| A6-9 | 15 audit rows fail since the pilot-hardening PRs: 12 by the part cap against large corpus meshes, 2 by a wrong node cap for linear hexes, 2 by a crash in quadratic quad surface meshes (section 4) | the two defects are fixed in PR #79 (hex node cap derived from hexes; quad straightening no longer looks up the element family by name), 4 rows pass again. Open: Shubham's decision on the rows over the cap. Measured with the audit's cap at the 1,000,000 ceiling: 7 of the 13 rows (11 fail, 2 skip) pass, 6 stay (F03 at fineness 0.8 is 2.29 M tetrahedra, B01 with proximity 1.19 M) |
 
 ## 8. How to reproduce
 
