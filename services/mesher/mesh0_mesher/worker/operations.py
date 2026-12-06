@@ -130,10 +130,17 @@ def split_body(op: dict[str, Any], scale: float = 1.0) -> dict[str, Any]:
     return res
 
 
-def apply_operations(ops: list[dict[str, Any]], log=lambda *_: None, scale: float = 1.0) -> list[dict[str, Any]]:
-    """Replay the operations on the current (OpenCASCADE) model, imported at `scale`; one status per operation."""
+def apply_operations(ops: list[dict[str, Any]], log=lambda *_: None, scale: float = 1.0,
+                     done: dict[str, dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    """Replay the operations on the current (OpenCASCADE) model, imported at `scale`; one status per operation.
+
+    done: statuses of the operations that ran earlier in the import (the virtual-topology kinds, right after healing:
+    worker/virtual_topology.py), by operation id; they are reported in list order with the others."""
     results = []
     for op in ops:
+        if done and op.get("id", "") in done:
+            results.append(done[op.get("id", "")])
+            continue
         if not op.get("enabled", True):
             results.append({"id": op.get("id", ""), "status": "disabled", "body_tag": None, "candidates": [], "pieces": [], "message": ""})
             continue

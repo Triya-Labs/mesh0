@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Literal
+from typing import Annotated, Any, Literal, Union
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Discriminator, Field, Tag, field_validator, model_validator
 
 
 def new_id(prefix: str) -> str:
@@ -211,6 +211,9 @@ class GeometryTopology(BaseModel):
     # which engine read the file: {"requested", "path": "gmsh" | "ocp", "api", "gmsh", "gmsh_occt"} and, on the OCP
     # path, {"ocp", "occt", "handoff": counts + verified kinds + largest error, "check": geometry_kernel.check report}
     kernel: dict[str, Any] | None = None
+    # virtual topology 2.0: the kernel's report of what the merge_faces / collapse_edges operations collapsed and
+    # skipped (worker/virtual_topology.py); None when no such operation ran
+    virtual_topology: dict[str, Any] | None = None
 
 
 # --------------------------------------------------------------------------------------
@@ -367,6 +370,43 @@ class SplitOperation(BaseModel):
     outdated: bool = False  # the body was not found when the operations were last replayed
 
 
+class MergeFacesOperation(BaseModel):
+    """Virtual topology 2.0 (worker/virtual_topology.py, Prep Recipe step "merge_faces"): after healing, every strip
+    face narrower than max_width is taken out of the topology by the OCP kernel; the faces beside it then meet at one
+    edge. No surface changes; the mesh leaves the CAD by at most the width, at that edge only."""
+    id: str = Field(default_factory=lambda: new_id("op"))
+    name: str = "Suppress strip faces"
+    kind: Literal["merge_faces"] = "merge_faces"
+    enabled: bool = True
+    max_width: float = Field(gt=0)  # model units of the geometry the operation was defined on (see scale)
+    scale: float = 1.0
+    outdated: bool = False
+
+
+class CollapseEdgesOperation(BaseModel):
+    """Virtual topology 2.0 (Prep Recipe step "collapse_edges"): after healing, every edge shorter than max_length
+    is taken out of the topology by the OCP kernel; its two end points become one vertex."""
+    id: str = Field(default_factory=lambda: new_id("op"))
+    name: str = "Suppress short edges"
+    kind: Literal["collapse_edges"] = "collapse_edges"
+    enabled: bool = True
+    max_length: float = Field(gt=0)
+    scale: float = 1.0
+    outdated: bool = False
+
+
+def _operation_kind(v: Any) -> str:
+    kind = v.get("kind", "split") if isinstance(v, dict) else getattr(v, "kind", "split")
+    return kind if kind in ("split", "merge_faces", "collapse_edges") else "split"
+
+
+# an operation without a kind is a split (every operation stored before Wave A)
+GeometryOperation = Annotated[
+    Union[Annotated[SplitOperation, Tag("split")], Annotated[MergeFacesOperation, Tag("merge_faces")],
+          Annotated[CollapseEdgesOperation, Tag("collapse_edges")]],
+    Discriminator(_operation_kind)]
+
+
 class MeshSettings(BaseModel):
     global_settings: GlobalMeshSettings = GlobalMeshSettings()
     healing: HealingSettings = HealingSettings()
@@ -378,8 +418,9 @@ class MeshSettings(BaseModel):
     # subset of body tags to mesh (empty = all)
     bodies: list[int] = []
     body_names: list[BodyName] = []
-    # geometry operations (split by plane), replayed after every import
-    operations: list[SplitOperation] = []
+    # geometry operations, replayed after every import: split by plane in list order; the virtual-topology kinds
+    # (merge_faces, collapse_edges) run once, right after healing and before any split
+    operations: list[GeometryOperation] = []
 
 
 # --------------------------------------------------------------------------------------
@@ -470,6 +511,9 @@ class MeshSummary(BaseModel):
     # how quadratic elements were made (PR-P2): {"mode": "curved" | "curved_straightened" | "optimized" |
     # "optimized_straightened" | "straight", "straightened": n, "optimiser": name | None, ...}; None for linear meshes
     high_order: dict[str, Any] | None = None
+    # what the merge_faces / collapse_edges operations did to the geometry this mesh was made from (PR-A5): the kernel
+    # report with engine, counts, largest deviation and volume before / after; None when no such operation ran
+    virtual_topology: dict[str, Any] | None = None
 
 
 # --------------------------------------------------------------------------------------

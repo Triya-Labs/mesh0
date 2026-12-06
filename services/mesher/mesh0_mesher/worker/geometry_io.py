@@ -343,6 +343,14 @@ def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_inter
                 notes["warnings"].append(f"Surfaces were sewn into solid bodies during healing (sewing tolerance "
                                          f"{base:g} {healing.target_unit}).")
                 notes["sew_tolerance"] = base
+        vt_done: dict[str, dict[str, Any]] = {}
+        if any(o.get("kind") in ("merge_faces", "collapse_edges") and o.get("enabled", True) for o in operations):
+            # virtual topology 2.0: after healing (ShapeFix would put the collapsed edges back) and before anything
+            # that reads or cuts the bodies, so every later stage and every job sees the same entities
+            from .virtual_topology import collapse_small_features
+
+            with st("virtual_topology", "Suppressing strip faces and short edges (OCP kernel)"):
+                vt_done = collapse_small_features(operations, scale, notes, log)
         if detect_interfaces and len(gmsh.model.getEntities(3)) > 1:
             # before removeAllDuplicates / fragment: both merge interfering bodies, which hides the overlap
             budget = INTERFACE_BUDGET_S if large and not healing.large_assembly_full_interfaces else None
@@ -372,7 +380,7 @@ def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_inter
             from .operations import apply_operations
 
             with st("operations", "Replaying geometry operations"):
-                notes["operations"] = apply_operations(operations, log, scale)
+                notes["operations"] = apply_operations(operations, log, scale, done=vt_done)
         vols = gmsh.model.getEntities(3)
         if len(vols) == 0:
             faces = gmsh.model.getEntities(2)

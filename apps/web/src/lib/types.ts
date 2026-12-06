@@ -153,15 +153,83 @@ export interface GeometryTopology {
   cad_named_selections?: { name: string; dim: number; tags: number[] }[]
   healing_applied: HealingSettings
   stats: Record<string, number | string | boolean>
-  suggested: { max_size: number; min_size: number; curvature_normal_angle: number; growth_rate: number; estimated_elements_default: number }
+  suggested: {
+    max_size: number; min_size: number; curvature_normal_angle: number; growth_rate: number; estimated_elements_default: number
+    /** strip faces and short edges under the automatic limit (server, CAD files); absent when there are none */
+    virtual_topology?: VirtualTopologySuggestion | null
+  }
   warnings: string[]
   /** status of each replayed geometry operation */
   operations?: OperationStatus[]
+  /** what the "suppress strip faces / short edges" operations did on this import (server); null when none ran */
+  virtual_topology?: VirtualTopologyReport | null
   /** which engine read the file, and its versions (server) */
   kernel?: KernelInfo | null
 }
 
-export interface OperationStatus { id: string; status: string; body_tag: number | null; candidates: number[]; pieces: number[]; message: string }
+export interface OperationStatus {
+  id: string; status: string; body_tag: number | null; candidates: number[]; pieces: number[]; message: string
+  /** virtual-topology operations (server): the kind, the engine that ran it and its numbers (collapsed, skipped, limit, max_deviation, volume_delta_percent) */
+  kind?: string
+  engine?: string
+  numbers?: Record<string, number>
+}
+
+/** Candidates the topology report lists for the two virtual-topology operations (worker/virtual_topology.py suggest). */
+export interface VirtualTopologySuggestion {
+  /** the automatic limit: 1e-4 of the bounding-box diagonal, in model units */
+  limit: number
+  strip_faces: { tag: number; width: number; length: number; into: number[] }[]
+  short_edges: { tag: number; length: number }[]
+}
+
+/** The kernel's report of a strip-face / short-edge suppression (geometry_kernel/virtual_topology.py collapse). */
+export interface VirtualTopologyReport {
+  engine: string
+  applied: boolean
+  strip_faces: number
+  short_edges: number
+  max_width: number
+  max_length: number
+  /** largest distance between a removed edge and the edge that replaced it (model units) */
+  max_deviation: number
+  counts_before: Record<string, number>
+  counts_after: Record<string, number>
+  volume_before: number
+  volume_after: number
+  volume_delta_percent: number
+  collapsed: { kind: string; shape?: string; width?: number; length?: number; centroid: number[] }[]
+  skipped: { kind: string; width?: number; length?: number; centroid: number[]; reason: string }[]
+  seconds?: number
+  error?: string
+}
+
+/** Suppress every strip face narrower than max_width (server, OCP kernel). The faces beside it then meet at one edge. */
+export interface MergeFacesOperation {
+  id: string
+  name: string
+  kind: 'merge_faces'
+  enabled: boolean
+  /** model units of the geometry the operation was defined on (see scale) */
+  max_width: number
+  scale?: number
+  outdated?: boolean
+}
+
+/** Suppress every edge shorter than max_length (server, OCP kernel). Its end points become one vertex. */
+export interface CollapseEdgesOperation {
+  id: string
+  name: string
+  kind: 'collapse_edges'
+  enabled: boolean
+  max_length: number
+  scale?: number
+  outdated?: boolean
+}
+
+export type VirtualTopologyOperation = MergeFacesOperation | CollapseEdgesOperation
+/** Everything a server project's operations list can hold (lib/virtualTopology.ts geometryOperations). */
+export type GeometryOperation = SplitOperation | VirtualTopologyOperation
 
 /** Split a body with a plane (engine/operations.ts). Replayed after every import, in list order. */
 export interface SplitOperation {
@@ -279,7 +347,8 @@ export interface MeshSettings {
   virtual_topology: VirtualTopology[]
   bodies: number[]
   body_names?: BodyName[]
-  /** geometry operations (split by plane), replayed after every import */
+  /** geometry operations (split by plane), replayed after every import. On the server the list can also hold the
+   * two virtual-topology kinds: read it through geometryOperations (lib/virtualTopology.ts). */
   operations?: SplitOperation[]
 }
 
@@ -384,6 +453,8 @@ export interface MeshSummary {
   retries?: string[]
   /** how quadratic elements were made (server, PR-P2): curved mid-side nodes, the invalid elements straightened */
   high_order?: { mode: 'curved' | 'curved_straightened' | 'optimized' | 'optimized_straightened' | 'straight'; straightened: number; optimiser: string | null } | null
+  /** strip faces / short edges suppressed in the geometry this mesh was made from (server); absent when no such operation ran */
+  virtual_topology?: VirtualTopologyReport | null
 }
 
 export interface GeometryState {
