@@ -398,7 +398,10 @@ def test_5_named_selections_of_a06_match_the_tet_mesh_face_for_face(jobs, tmp_pa
     selections += [{"name": "E1", "entities": [{"dim": 1, "tag": topo["edges"][0]["tag"]}]}, {"name": "WHOLE", "entities": [{"dim": 3, "tag": 1}]}]
     hexd = inp_parse.parse(jobs(corpus("A06"), hexa(2), named_selections=selections)["out"] / "mesh.inp")
     tetd = inp_parse.parse(jobs(corpus("A06"), {"element_type": "tetrahedral", "element_order": 2}, named_selections=selections)["out"] / "mesh.inp")
-    assert set(hexd.nsets) == set(tetd.nsets) and set(hexd.surfaces) == set(tetd.surfaces) and set(hexd.elsets) - {"ALL_C3D20R"} == set(tetd.elsets) - {"ALL_C3D10"}
+    # the sets of the selections, bodies and types; QUALITY_WARN is not one of them (the tet mesh, which is not repeatable
+    # with several threads, now and then has an element under a warning threshold and then carries that set)
+    other = {"ALL_C3D20R", "ALL_C3D10", "QUALITY_WARN"}
+    assert set(hexd.nsets) == set(tetd.nsets) and set(hexd.surfaces) == set(tetd.surfaces) and set(hexd.elsets) - other == set(tetd.elsets) - other
     assert {f"F{f['tag']}" for f in faces} <= set(hexd.surfaces) and "E1" in hexd.nsets
     index = {int(n): i for i, n in enumerate(hexd.node_ids)}
     tindex = {int(n): i for i, n in enumerate(tetd.node_ids)}
