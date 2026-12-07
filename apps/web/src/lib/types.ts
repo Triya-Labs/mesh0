@@ -412,6 +412,9 @@ export type ElementType = 'tetrahedral' | 'hexahedral' | 'surface_tri' | 'surfac
 export type Algorithm2D = 'auto' | 'meshadapt' | 'delaunay' | 'frontal_delaunay' | 'frontal_quads' | 'packing_parallelograms' | 'quasi_structured_quad'
 export type Algorithm3D = 'delaunay' | 'frontal' | 'hxt'
 export type HexFormulation = 'default' | 'reduced' | 'full' | 'incompatible'
+/** how a hex job makes its hexahedra (server, PR-B2): auto = swept where a body can be swept, tetrahedra elsewhere;
+ * subdivision = the legacy mesher (every tetrahedron cut into four hexahedra) */
+export type HexMethod = 'auto' | 'subdivision'
 export type HighOrderOptimize = 'none' | 'optimization' | 'elastic' | 'elastic_optimization' | 'fast_curving'
 
 export interface GlobalMeshSettings {
@@ -420,6 +423,8 @@ export interface GlobalMeshSettings {
   serendipity: boolean
   /** hex formulation in the deck: default = C3D20R (quadratic) / C3D8 (linear) */
   hex_formulation?: HexFormulation
+  /** server only (PR-B2); absent = auto */
+  hex_method?: HexMethod
   size_mode: 'auto' | 'manual'
   fineness: number
   max_size: number | null
@@ -610,8 +615,7 @@ export interface MeshSummary {
   num_nodes: number
   num_elements: number
   element_counts: Record<string, number>
-  /** mesh_of: the body whose mesh this body carries a copy of (instanced meshing) */
-  per_body: { tag: number; name: string; elements: number; mesh_of?: number }[]
+  per_body: MeshBodyRow[]
   quality: QualityMetric[]
   gates?: MeshGates | null
   /** structural degrees of freedom, 3 per node */
@@ -642,6 +646,42 @@ export interface MeshSummary {
   virtual_topology?: VirtualTopologyReport | null
   /** instanced meshing: how many bodies were meshed and how many carry a copy (server, instanced imports) */
   instancing?: MeshInstancing | null
+  /** hexahedral jobs (server, PR-B2): what was swept; absent on other meshes and on older summaries */
+  hex?: MeshHex | null
+}
+
+/** One body of a mesh summary. mesh_of: the body whose mesh this body carries a copy of (instanced meshing). The
+ * other optional fields are those of a hex job that sweeps (server, PR-B2): method, and for a swept body its source
+ * method, layers and scaled Jacobian, for the others the reason they got tetrahedra. */
+export interface MeshBodyRow {
+  tag: number
+  name: string
+  elements: number
+  mesh_of?: number
+  method?: 'sweep' | 'tet'
+  hex_fraction?: number
+  source_rung?: string
+  source_quads?: number
+  layers?: number
+  scaled_jacobian?: { min: number; median: number }
+  source_scaled_jacobian?: { min: number; median: number }
+  straightened?: number
+  size_limits?: string[]
+  controls_not_applied?: string[]
+  reason?: { code: string; text: string }
+}
+
+/** The `hex` block of a mesh summary or an estimate (worker/hex_sweep.py Plan.summary). */
+export interface MeshHex {
+  method: 'auto' | 'subdivision'
+  bodies?: number
+  swept_bodies?: number
+  tet_bodies?: number
+  swept_elements?: number
+  swept_nodes?: number
+  hex_fraction?: number
+  source_rungs?: string[]
+  per_body?: Partial<MeshBodyRow>[]
 }
 
 export interface GeometryState {
@@ -756,6 +796,8 @@ export interface Estimate {
   too_large: boolean
   hmax?: number
   hmin?: number
+  /** hex jobs that sweep (server, PR-B2): the counts of the swept bodies are exact */
+  hex?: MeshHex | null
 }
 
 export interface Sample { id: string; name: string; file: string; description: string; difficulty: string; size_bytes: number }

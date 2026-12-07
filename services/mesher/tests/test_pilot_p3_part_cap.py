@@ -113,7 +113,7 @@ def test_hex_node_cap_is_derived_from_the_hex_cap():
 @pytest.mark.parametrize("order,ccx", [(1, "C3D8"), (2, "C3D20R")])
 def test_default_hex_mesh_of_the_corpus_cube_fits_the_default_cap(tmp_path, monkeypatch, order, ccx):
     monkeypatch.delenv(part_cap.ENV, raising=False)
-    s = {"global_settings": {"element_type": "hexahedral", "element_order": order}}
+    s = {"global_settings": {"element_type": "hexahedral", "hex_method": "subdivision", "element_order": order}}
     r = result_of(run_worker("mesh0_mesher.worker.mesh_worker", tmp_path, payload(tmp_path, A01, s)))["summary"]
     assert set(r["element_counts"]) == {ccx} and r["num_elements"] > 100_000
     # the measured ratio the node cap is calibrated on (NODES_PER_HEX) keeps a margin on this bulky part
@@ -121,7 +121,7 @@ def test_default_hex_mesh_of_the_corpus_cube_fits_the_default_cap(tmp_path, monk
 
 
 def test_hex_job_over_the_cap_is_still_refused(tmp_path):
-    s = {"global_settings": {"element_type": "hexahedral", "element_order": 1}}
+    s = {"global_settings": {"element_type": "hexahedral", "hex_method": "subdivision", "element_order": 1}}
     rc, events, _ = worker_events(tmp_path, payload(tmp_path, A01, s, max_tets_per_part=20_000))
     assert rc == 2
     err = next(e for e in events if e["event"] == "error")["error"]

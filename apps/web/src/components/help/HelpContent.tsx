@@ -158,8 +158,17 @@ function SelectionAndControls() {
       <P>Open <B>Global settings</B> in the outline:</P>
       <UL>
         <li><B>Physics preference</B>: <B>Mechanical</B> (quadratic tets, growth 1.5, automatic curvature angle), <B>Nonlinear</B> (quadratic tets, fixed 60° curvature angle) or <B>CFD-grade</B> (linear tets, growth 1.2). Every value stays editable.</li>
-        <li><B>Element shape</B>: <B>Tet</B> (C3D4 / C3D10), <B>Hex</B> by subdivision (C3D8 / C3D20R), and surface <B>Tri</B> (S3 / S6) or <B>Quad</B> (S4 / S8) for shells.</li>
+        <li><B>Element shape</B>: <B>Tet</B> (C3D4 / C3D10), <B>Hex</B> (swept hexahedra, C3D20R / C3D8I), and surface <B>Tri</B> (S3 / S6) or <B>Quad</B> (S4 / S8) for shells.</li>
         <li><B>Element order</B>: quadratic elements capture bending and stress gradients far better than linear tets, which are too stiff.</li>
+      </UL>
+      <H>Hexahedral meshes</H>
+      <P><B>Hex</B> means swept: the mesher puts quadrilaterals on one end face of a body and carries them along it in layers, so the hexahedra follow the part. A body can be swept this way when it is a prism: two flat, parallel end faces of the same shape and straight walls between them (a bar, a tube, a plate with through holes, an extruded profile). The outline tag and the inspector show each body's sweep class after import.</P>
+      <UL>
+        <li><B>Body by body</B>: a body is either all hexahedra or all tetrahedra. A body that cannot be swept gets tetrahedra, and the warning and the <B>Statistics</B> tab say which body and why. Stepped parts, solids of revolution, parts with side holes, bodies that share a face with another body, instanced parts, and IGES or STL imports get tetrahedra for now.</li>
+        <li><B>Quality bar</B>: the quadrilaterals on the end face must reach a scaled Jacobian of 0.35 at their worst corner and 0.85 at the median, or the body gets tetrahedra. Each swept body reports how its end face was meshed, its layers and its scaled Jacobian.</li>
+        <li><B>Sizes</B>: the global size sets the end-face mesh and the layer height. A number of divisions on an edge that runs along the sweep sets the layer count, and face and edge sizing on the end face is followed. Region sizing and inflation are not applied to a swept body, and the warning says so.</li>
+        <li><B>Elements</B>: quadratic swept hexahedra are <C>C3D20R</C>; linear ones are <C>C3D8I</C> (incompatible modes), which bend correctly on a coarse mesh. <C>C3D8R</C> and <C>C3D8</C> can be chosen under <B>Hex formulation</B>, with a warning.</li>
+        <li><B>Subdivision (legacy)</B>: under <B>Advanced</B>, <B>Hex method</B> can be set to cut every tetrahedron into four hexahedra instead. It works on any part but gives many more, poorer elements. The in-browser engine only has this method.</li>
       </UL>
       <H>Global sizing</H>
       <UL>
@@ -228,7 +237,7 @@ function Export() {
       <H>Element types</H>
       <UL>
         <li>Tetrahedra: <C>C3D4</C> (linear) or <C>C3D10</C> (quadratic, the default and the recommended choice).</li>
-        <li>Hexahedra: <C>C3D20R</C> (quadratic, reduced integration, recommended) or <C>C3D20</C>; linear <C>C3D8</C>, <C>C3D8I</C> or <C>C3D8R</C>, chosen under <B>Hex formulation</B>. Linear subdivision hexes are poor in bending.</li>
+        <li>Hexahedra: <C>C3D20R</C> (quadratic, reduced integration, recommended) or <C>C3D20</C>; linear <C>C3D8I</C> (the default for swept hexahedra), <C>C3D8</C> or <C>C3D8R</C>, chosen under <B>Hex formulation</B>. Linear subdivision hexes are poor in bending.</li>
         <li>Shells: <C>S3</C> / <C>S6</C> triangles and <C>S4</C> / <C>S8</C> quads. Inflation layers add wedges (<C>C3D6</C> / <C>C3D15</C>).</li>
       </UL>
       <H>QUALITY_WARN and QUALITY_FAIL</H>

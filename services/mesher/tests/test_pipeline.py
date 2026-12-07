@@ -88,7 +88,7 @@ def test_mesh_tet_quadratic_with_controls(tmp_path):
 
 
 def test_mesh_hex_and_surface(tmp_path):
-    r, out = _mesh(tmp_path / "h", "bracket", {"global_settings": {"element_type": "hexahedral", "element_order": 1, "fineness": 0.2}})
+    r, out = _mesh(tmp_path / "h", "bracket", {"global_settings": {"element_type": "hexahedral", "hex_method": "subdivision", "element_order": 1, "fineness": 0.2}})
     assert set(r["summary"]["element_counts"]) == {"C3D8"}  # full integration by default for subdivision hexes (F-3)
     deck = (out / "mesh.inp").read_text()
     assert "*ELEMENT, TYPE=C3D8" in deck and "TYPE=C3D8I" not in deck
@@ -168,7 +168,7 @@ def test_local_sizing_below_global_min_is_honoured(tmp_path):
 
 
 def test_hex20_lines_fit_calculix(tmp_path):
-    r, out = _mesh(tmp_path, "bracket", {"global_settings": {"element_type": "hexahedral", "element_order": 2, "fineness": 0.15}})
+    r, out = _mesh(tmp_path, "bracket", {"global_settings": {"element_type": "hexahedral", "hex_method": "subdivision", "element_order": 2, "fineness": 0.15}})
     assert set(r["summary"]["element_counts"]) == {"C3D20R"}  # reduced integration by default for quadratic hexes
     assert "*ELEMENT, TYPE=C3D20R" in (out / "mesh.inp").read_text()
     for line in (out / "mesh.inp").read_text().splitlines():

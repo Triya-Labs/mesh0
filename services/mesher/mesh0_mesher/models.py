@@ -259,6 +259,9 @@ ElementType = Literal["tetrahedral", "hexahedral", "surface_tri", "surface_quad"
 Algorithm2D = Literal["auto", "meshadapt", "delaunay", "frontal_delaunay", "frontal_quads", "packing_parallelograms", "quasi_structured_quad"]
 Algorithm3D = Literal["delaunay", "frontal", "hxt"]
 HexFormulation = Literal["default", "reduced", "full", "incompatible"]
+# how "hexahedral" is meshed (Wave B PR-B2): "auto" sweeps every body that can be swept and meshes the others with
+# tetrahedra, with the reason per body; "subdivision" is the legacy method (every tet cut into 4 hexes)
+HexMethod = Literal["auto", "subdivision"]
 HighOrderOptimize = Literal["none", "optimization", "elastic", "elastic_optimization", "fast_curving"]
 
 
@@ -268,6 +271,7 @@ class GlobalMeshSettings(BaseModel):
     serendipity: bool = True  # 20-node hex / 15-node prism instead of 27 / 18 (SecondOrderIncomplete)
     # hex formulation in the deck: default = C3D20R (quadratic) / C3D8I (linear); see worker/elements.HEX_FORMULATIONS
     hex_formulation: HexFormulation = "default"
+    hex_method: HexMethod = "auto"
     size_mode: Literal["auto", "manual"] = "auto"
     # auto: 0 = coarse ... 1 = very fine. Maps to max size = diag * lerp(0.08, 0.012) and min = max/10
     fineness: float = Field(default=0.5, ge=0, le=1)
@@ -615,6 +619,11 @@ class MeshSummary(BaseModel):
     # "detached": [{"body", "reason"}], "copied_nodes", "copied_elements", "seconds"}, or {"enabled": False, "reason"}
     # on an instanced import that was meshed body by body; None when the import was not instanced
     instancing: dict[str, Any] | None = None
+    # hexahedral jobs (Wave B PR-B2): {"method": "auto", "bodies", "swept_bodies", "tet_bodies", "swept_elements",
+    # "swept_nodes", "seconds"} or {"method": "subdivision"}; the rows of per_body then carry "method" ("sweep" | "tet"),
+    # "hex_fraction", and for a swept body "source_rung", "layers", "scaled_jacobian" {"min", "median"}, "rungs",
+    # "controls_not_applied", for the others "reason" {"code", "text"}. None for jobs that did not ask for hexahedra
+    hex: dict[str, Any] | None = None
 
 
 # --------------------------------------------------------------------------------------

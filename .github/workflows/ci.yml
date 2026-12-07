@@ -23,8 +23,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12", cache: pip, cache-dependency-path: services/mesher/requirements.lock }
-      - name: System libraries for gmsh
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends $GMSH_LIBS
+      # calculix-ccx: the solver oracles of the swept hex tests (test_wb2_sweep_one_to_one.py) skip without it
+      - name: System libraries for gmsh, and CalculiX
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends $GMSH_LIBS calculix-ccx
       - run: pip install --require-hashes -r services/mesher/requirements.lock
       # the lock must match requirements.txt: recompile on top of a copy of it (uv keeps the locked versions that still
       # satisfy requirements.txt) and compare everything but comments. Fix: `make lock`

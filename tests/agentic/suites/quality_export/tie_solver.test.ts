@@ -168,15 +168,28 @@ async function e02(mode: Mode, test: string): Promise<Rows> {
 
 // `graded`: 'ccx' = tip deflection within tolerance, 'locks' = solver accepted + reaction balance only (explicit full
 // integration, recorded for comparison). `tol` overrides the manifest's per-type tolerance. C3D8I is asked for explicitly and stays an honest F-3 tracker until PR-23.
-const CANTILEVER: { key: string; type: string; global: Partial<MeshSettings['global_settings']>; graded: 'ccx' | 'locks'; tol?: number }[] = [
-  { key: 'C3D10', type: 'C3D10', global: { element_type: 'tetrahedral', element_order: 2 }, graded: 'ccx' },
-  { key: 'C3D20R', type: 'C3D20R', global: { element_type: 'hexahedral', element_order: 2, hex_formulation: 'default' }, graded: 'ccx' },
+// Hex rows (Wave B, plan section 6): on the server they grade the swept mesher (hex_method auto): the bar must come out
+// all hexahedra, `swept.type` is what the swept mesher writes for these settings (C3D8I is its linear default, decision
+// D3) and `swept.tol` the stricter B-ORACLE number where the plan sets one (C3D20R: 1.5 %). The `_legacy` copies keep
+// the old rows with hex_method subdivision (server only: the frozen in-browser engine only knows subdivision, so its
+// rows keep their old meaning); F-3 stays visible on `C3D8I_legacy`.
+type Cantilever = { key: string; type: string; global: Partial<MeshSettings['global_settings']>; graded: 'ccx' | 'locks'; tol?: number; swept?: { type?: string; tol?: number }; legacy?: boolean }
+const HEX_CANTILEVER: Cantilever[] = [
+  { key: 'C3D20R', type: 'C3D20R', global: { element_type: 'hexahedral', element_order: 2, hex_formulation: 'default' }, graded: 'ccx', swept: { tol: 0.015 } },
   { key: 'C3D8I', type: 'C3D8I', global: { element_type: 'hexahedral', element_order: 1, hex_formulation: 'incompatible' }, graded: 'ccx' },
   { key: 'C3D8', type: 'C3D8', global: { element_type: 'hexahedral', element_order: 1, hex_formulation: 'full' }, graded: 'locks' },
-  { key: 'hex_o1_default', type: 'C3D8', global: { element_type: 'hexahedral', element_order: 1, hex_formulation: 'default' }, graded: 'ccx', tol: 0.05 },
+  { key: 'hex_o1_default', type: 'C3D8', global: { element_type: 'hexahedral', element_order: 1, hex_formulation: 'default' }, graded: 'ccx', tol: 0.05, swept: { type: 'C3D8I' } },
+]
+const CANTILEVER: Cantilever[] = [
+  { key: 'C3D10', type: 'C3D10', global: { element_type: 'tetrahedral', element_order: 2 }, graded: 'ccx' },
+  ...HEX_CANTILEVER,
+  ...HEX_CANTILEVER.map((c) => ({ ...c, key: `${c.key}_legacy`, swept: undefined, legacy: true, global: { ...c.global, hex_method: 'subdivision' as const } })),
 ]
 
-async function a06(mode: Mode, test: string, c: (typeof CANTILEVER)[number]): Promise<Rows> {
+async function a06(mode: Mode, test: string, c: Cantilever): Promise<Rows> {
+  if (c.legacy && mode !== 'server') return {}
+  const swept = mode === 'server' && c.global.element_type === 'hexahedral' && !c.legacy
+  const type = (swept ? c.swept?.type : undefined) ?? c.type
   const d = await driver(mode)
   const e = entry('A06')
   const L = e.locators!
@@ -187,21 +200,22 @@ async function a06(mode: Mode, test: string, c: (typeof CANTILEVER)[number]): Pr
   if (!mesh) return { [`${c.key}/solver.ccx`]: { feature: 'solver.ccx', o: { status: 'fail', expected: `${c.key} mesh`, actual: { status: job.status, error: job.error }, notes: 'blocked_by: mesh' } } }
   const v = await validateMesh(d, im.pid, mesh, `${test}`, { volume: e.truth.volume })
   const types = Object.keys(mesh.element_counts)
-  const tol = c.tol ?? sol.tolerance_rel[c.type] ?? 0.05 // the default linear hex is graded at 5 %, not C3D8's 'locks' allowance
+  const tol = (swept ? c.swept?.tol : undefined) ?? c.tol ?? sol.tolerance_rel[type] ?? 0.05 // the default linear hex is graded at 5 %, not C3D8's 'locks' allowance
   const cc = await runOracle('ccx_check', {
     inp: v.files.inp, workdir: scratch(`${test}-ccx`),
     fixed: { locator: L.fixed_end }, load: { on: { locator: L.tip }, force: sol.load },
     analytic: { kind: 'cantilever', length: 200, width: 20, height: 20 }, expect: { tip_rel: tol },
   }, { timeoutMs: 600_000 })
   const cant = cc.cantilever as { fe?: number; total?: number; ratio?: number } | undefined
-  const typeOk = types.length === 1 && types[0] === c.type
+  // a swept row is all hexahedra of the swept mesher: one type, and the report says every body was swept
+  const typeOk = types.length === 1 && types[0] === type && (!swept || (mesh.hex?.method === 'auto' && mesh.hex.hex_fraction === 1))
   const locks = c.graded === 'locks'
   return { [`${c.key}/solver.ccx`]: { feature: 'solver.ccx', o: {
     status: !typeOk ? 'fail' : locks ? (check(cc, 'solver_accepted')?.status === 'pass' && check(cc, 'reaction_balance')?.status === 'pass' ? 'pass' : 'fail') : (oracleStatus(cc) as 'pass'),
-    expected: { element_type: c.type, tip_deflection: sol.tip_deflection.timoshenko, tip_rel: tol, ...(locks ? { graded: 'solver accepted + reaction balance only (C3D8 locks in bending)' } : {}) },
-    actual: { element_counts: mesh.element_counts, tip: cant?.fe ?? null, ratio: cant?.ratio ?? null, failed: failedChecks(cc) },
+    expected: { element_type: type, ...(swept ? { hex_method: 'auto', hex_fraction: 1 } : {}), tip_deflection: sol.tip_deflection.timoshenko, tip_rel: tol, ...(locks ? { graded: 'solver accepted + reaction balance only (C3D8 locks in bending)' } : {}) },
+    actual: { element_counts: mesh.element_counts, ...(mesh.hex ? { hex: mesh.hex } : {}), tip: cant?.fe ?? null, ratio: cant?.ratio ?? null, failed: failedChecks(cc) },
     metrics: { elements: mesh.num_elements, tip_ratio: cant?.ratio ?? null, solver_seconds: cc.seconds ?? null },
-    notes: [locks ? `C3D8 ratio ${cant?.ratio?.toFixed(3)} recorded (shear locking expected)` : '', c.type === 'C3D8I' && cc.status === 'fail' ? 'compare F-3 (C3D8I cantilever too flexible)' : '', cc.error ?? ''].filter(Boolean).join('\n'),
+    notes: [locks ? `C3D8 ratio ${cant?.ratio?.toFixed(3)} recorded (shear locking expected)` : '', type === 'C3D8I' && !swept && cc.status === 'fail' ? 'compare F-3 (C3D8I cantilever too flexible on subdivision hexes)' : '', cc.error ?? ''].filter(Boolean).join('\n'),
   } } }
 }
 

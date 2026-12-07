@@ -121,9 +121,10 @@ def _fmt(x: float) -> str:
 
 
 def message(rows: list[dict[str, Any]], stage: str) -> str:
-    """The job error for the bodies over the cap. stage: "estimate" (from the surface mesh) or "mesh" (real count)."""
+    """The job error for the bodies over the cap. stage: "estimate" (from the surface mesh), "sweep" (a swept body:
+    source quads times layers, exact, before the mesh is built) or "mesh" (real count)."""
     r = rows[0]
-    what = "estimated at" if stage == "estimate" else "meshed with"
+    what = {"estimate": "estimated at", "sweep": "swept into"}.get(stage, "meshed with")
     unit = "hexahedra" if r.get("hex") else "tetrahedra"
     name = r.get("name")
     who = f"Body '{name}' (volume {r['body']})" if name and name != str(r["body"]) else f"Body {r['body']} (volume {r['body']})"

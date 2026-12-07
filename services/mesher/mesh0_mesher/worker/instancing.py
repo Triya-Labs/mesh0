@@ -389,6 +389,37 @@ def _msh_block(header: tuple[int, int, int], count: int, *arrays: np.ndarray) ->
     return np.array(header, dtype=np.int32).tobytes() + np.array([count], dtype=np.uint64).tobytes() + b"".join(a.tobytes() for a in arrays)
 
 
+def merge_msh(path: str, node_blocks: list[bytes], elem_blocks: list[bytes], nodes: int, elements: int, first_node: int,
+              first_elem: int, who: str) -> None:
+    """Write node and element blocks (_msh_block, by entity) as one binary MSH 4.1 file at path and merge it into the
+    gmsh model: gmsh attaches every block to the entity it names and leaves the mesh that is there alone. The tags run
+    from first_node / first_elem on, without gaps. Raises RuntimeError when the model does not hold exactly the new
+    nodes and elements afterwards. who: the name the error speaks under."""
+    import gmsh
+
+    with open(path, "wb") as f:
+        f.write(b"$MeshFormat\n4.1 1 8\n" + np.array([1], dtype=np.int32).tobytes() + b"\n$EndMeshFormat\n$Nodes\n")
+        f.write(np.array([len(node_blocks), nodes, first_node, first_node + nodes - 1], dtype=np.uint64).tobytes())
+        f.writelines(node_blocks)
+        f.write(b"\n$EndNodes\n$Elements\n")
+        f.write(np.array([len(elem_blocks), elements, first_elem, first_elem + elements - 1], dtype=np.uint64).tobytes())
+        f.writelines(elem_blocks)
+        f.write(b"\n$EndElements\n")
+    before = (len(gmsh.model.mesh.getNodes()[0]), sum(len(t) for t in gmsh.model.mesh.getElements()[1]))
+    gmsh.merge(path)
+    # the reader does not refresh gmsh's tag lookups: without this the new elements are "unknown" to it
+    gmsh.model.mesh.rebuildNodeCache(False)
+    gmsh.model.mesh.rebuildElementCache(False)
+    # number nodes and elements as gmsh does after it meshes (continuous, volume elements first): the .msh
+    # master then carries the node and element numbers of the deck, as it does when no mesh is copied
+    gmsh.model.mesh.renumberNodes()
+    gmsh.model.mesh.renumberElements()
+    after = (len(gmsh.model.mesh.getNodes()[0]), sum(len(t) for t in gmsh.model.mesh.getElements()[1]))
+    if after != (before[0] + nodes, before[1] + elements):
+        raise RuntimeError(f"{who}: the model holds {after[0] - before[0]:,} new nodes and {after[1] - before[1]:,} new "
+                           f"elements after the merge, not the {nodes:,} and {elements:,} written.")
+
+
 def copy_meshes(p: Plan, log: Callable[[str], None] | None = None, scratch: str | None = None) -> dict[str, int]:
     """Write the mesh of every meshed body onto its copies in the gmsh model, then make every body visible again.
 
@@ -452,34 +483,15 @@ def copy_meshes(p: Plan, log: Callable[[str], None] | None = None, scratch: str 
             done["elements"] += mesh["element_count"]
     if done["nodes"]:
         fd, path = tempfile.mkstemp(suffix=".msh", prefix="mesh0_copies_", dir=scratch)
+        os.close(fd)
         try:
-            with os.fdopen(fd, "wb") as f:
-                f.write(b"$MeshFormat\n4.1 1 8\n" + np.array([1], dtype=np.int32).tobytes() + b"\n$EndMeshFormat\n$Nodes\n")
-                f.write(np.array([len(node_blocks), done["nodes"], first_node, next_node - 1], dtype=np.uint64).tobytes())
-                f.writelines(node_blocks)
-                f.write(b"\n$EndNodes\n$Elements\n")
-                f.write(np.array([len(elem_blocks), done["elements"], first_elem, next_elem - 1], dtype=np.uint64).tobytes())
-                f.writelines(elem_blocks)
-                f.write(b"\n$EndElements\n")
+            merge_msh(path, node_blocks, elem_blocks, done["nodes"], done["elements"], first_node, first_elem, "Instanced meshing")
             del node_blocks, elem_blocks
-            before = (len(gmsh.model.mesh.getNodes()[0]), sum(len(t) for t in gmsh.model.mesh.getElements()[1]))
-            gmsh.merge(path)
-            # the reader does not refresh gmsh's tag lookups: without this the new elements are "unknown" to it
-            gmsh.model.mesh.rebuildNodeCache(False)
-            gmsh.model.mesh.rebuildElementCache(False)
-            # number nodes and elements as gmsh does after it meshes (continuous, volume elements first): the .msh
-            # master then carries the node and element numbers of the deck, as it does when no mesh is copied
-            gmsh.model.mesh.renumberNodes()
-            gmsh.model.mesh.renumberElements()
         finally:
             try:
                 os.unlink(path)
             except OSError:
                 pass
-        after = (len(gmsh.model.mesh.getNodes()[0]), sum(len(t) for t in gmsh.model.mesh.getElements()[1]))
-        if after != (before[0] + done["nodes"], before[1] + done["elements"]):
-            raise RuntimeError(f"Instanced meshing: the model holds {after[0] - before[0]:,} new nodes and {after[1] - before[1]:,} new "
-                               f"elements after the copies were merged, not the {done['nodes']:,} and {done['elements']:,} written.")
     show_all()
     p.hidden = set()
     p.copied = done
