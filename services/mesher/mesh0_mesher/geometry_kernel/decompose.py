@@ -11,7 +11,10 @@ data, KERNEL_API 3 (the sweep entry of a body can be of class "blocks"). Imports
                       from (arrangement.stacked) and the place of each of its faces, edges and vertices on the body
                       it was cut from.
 
-Scope ("lite"): plane cuts at straight concave edges only. A round boss on a wall, a nozzle on a vessel or a fillet
+Scope ("lite"): plane cuts at straight concave edges only, and blocks that are prisms or stacks of prisms: a body
+with a face that is neither a plane, a cylinder nor an extrusion (a cone, a sphere, a torus, a free-form face) is not
+searched, because a plane cut leaves that face on some block. That answer costs nothing, which matters on imports
+with hundreds of such bodies or one large free-form body. A round boss on a wall, a nozzle on a vessel or a fillet
 in the corner has no such edge, or pieces that still have no sweep direction: the body then keeps its class "none"
 and the answer says which piece is in the way and why.
 
@@ -41,8 +44,11 @@ BUDGET_S = 5.0           # the search of one body
 VOLUME_RTOL = 1e-9       # the blocks add up to the body
 PARALLEL_TOL = 1e-9
 
+BLOCK_FACES = ("GeomAbs_Plane", "GeomAbs_Cylinder", "GeomAbs_SurfaceOfExtrusion")   # what a face of a prism can be
+
 REASONS = {
     "no_cut": "it has no straight concave edge between flat faces to cut at",
+    "face_type": "it has a face that no block could be swept along or end on",
     "piece_not_sweepable": "after the cuts found, a piece still has no sweep direction",
     "depth": "it needs more cuts in a row than the limit",
     "too_many_blocks": "the cuts found give more blocks than the limit",
@@ -81,43 +87,49 @@ def _plane(face: Any) -> tuple[np.ndarray, np.ndarray] | None:
 
 def concave_edges(solid: Any, diag: float) -> list[dict[str, Any]]:
     """The straight edges of the solid at which two flat faces meet with the material on the reflex side:
-    [{"edge": local number, "mid", "length", "planes": [(point, normal) of each of its two faces]}]."""
-    eps = 1e-3 * diag
-    edges = shapes.subshapes(solid, "edge")
+    [{"edge": local number, "mid", "length", "planes": [(point, normal) of each of its two faces]}].
+
+    Read from the topology alone (no point is classified against the solid, which is slow on a body with free-form
+    faces): seen from outside, a face lies to the left of its boundary, so n x t points from an edge into its face
+    (n: the outward normal, t: the edge's direction in that face). The edge is concave when that direction of one
+    face points out of the other face."""
     index = K.shape_map()
-    for e in edges:
+    for e in shapes.subshapes(solid, "edge"):
         index.Add(e)
-    amap = K.ancestor_map()
-    K.TopExp.MapShapesAndAncestors_s(solid, K.TopAbs_EDGE, K.TopAbs_FACE, amap)
-    classifier = K.BRepClass3d_SolidClassifier(solid)
-
-    def inside(p: np.ndarray) -> bool:
-        classifier.Perform(K.gp_Pnt(float(p[0]), float(p[1]), float(p[2])), 1e-7 * diag)
-        return classifier.State() == K.TopAbs_IN
-
+    sides: dict[int, list[tuple[np.ndarray, np.ndarray, np.ndarray]]] = {}     # edge: (point, outward normal, into the face)
+    curved: set[int] = set()
+    fx = K.TopExp_Explorer(solid, K.TopAbs_FACE)
+    while fx.More():
+        face = K.as_face(fx.Current())
+        fx.Next()
+        plane = _plane(face)
+        ex = K.TopExp_Explorer(face, K.TopAbs_EDGE)
+        while ex.More():
+            e = K.as_edge(ex.Current())
+            ex.Next()
+            i = index.FindIndex(e)
+            if plane is None or K.BRep_Tool.Degenerated_s(e):
+                curved.add(i)
+                continue
+            c = K.BRepAdaptor_Curve(e)
+            if K.enum_name(c.GetType()) != "GeomAbs_Line":
+                curved.add(i)
+                continue
+            d = c.Line().Direction()
+            t = np.array([d.X(), d.Y(), d.Z()]) * (-1.0 if e.Orientation() == K.TopAbs_REVERSED else 1.0)
+            sides.setdefault(i, []).append((plane[0], plane[1], np.cross(plane[1], t)))
     found = []
-    for i in range(1, amap.Extent() + 1):
-        e = K.as_edge(amap.FindKey(i))
-        faces = list(amap.FindFromIndex(i))
-        if len(faces) != 2 or K.BRep_Tool.Degenerated_s(e):
+    for i in sorted(sides):
+        if i in curved or len(sides[i]) != 2:
             continue
-        c = K.BRepAdaptor_Curve(e)
-        if K.enum_name(c.GetType()) != "GeomAbs_Line":
-            continue
-        planes = [_plane(K.as_face(f)) for f in faces]
-        if planes[0] is None or planes[1] is None:
-            continue
-        (_, n1), (_, n2) = planes
+        (_, n1, into1), (_, n2, into2) = sides[i]
         if abs(abs(float(n1 @ n2)) - 1.0) < PARALLEL_TOL:
             continue
-        a, b = c.FirstParameter(), c.LastParameter()
-        p = _xyz(c.Value(0.5 * (a + b)))
-        t = np.cross(n1, n2)
-        t /= np.linalg.norm(t)
-        side = np.cross(n1, t)
-        # concave: just under the first face there is material on both sides of the edge
-        if inside(p + eps * side - 0.1 * eps * n1) and inside(p - eps * side - 0.1 * eps * n1):
-            found.append({"edge": index.FindIndex(e), "mid": p, "length": abs(b - a), "planes": [(p, n1), (p, n2)]})
+        if float(into1 @ n2) > PARALLEL_TOL and float(into2 @ n1) > PARALLEL_TOL:
+            c = K.BRepAdaptor_Curve(K.as_edge(index.FindKey(i)))
+            a, b = c.FirstParameter(), c.LastParameter()
+            p = _xyz(c.Value(0.5 * (a + b)))
+            found.append({"edge": i, "mid": p, "length": abs(b - a), "planes": [(p, n1), (p, n2)]})
     return found
 
 
@@ -287,7 +299,7 @@ def decompose(solid: Any, sections: bool = True, budget_s: float = BUDGET_S, cut
     box = shapes.bbox(solid)
     diag = math.dist(box[:3], box[3:])
     tol = LENGTH_TOL * diag
-    locator = arrangement._Locator(solid, tol)
+    locator: Any = None
     out: dict[str, Any] = {"status": "none", "reason": None, "cuts": [], "blocks": [], "interfaces": [],
                            "volume_before": _volume(solid), "volume_after": None}
 
@@ -298,6 +310,12 @@ def decompose(solid: Any, sections: bool = True, budget_s: float = BUDGET_S, cut
         return num if dim == 1 else 0
 
     try:
+        if not cuts:
+            for k, f in enumerate(shapes.subshapes(solid, "face"), 1):
+                kind = K.enum_name(K.BRepAdaptor_Surface(K.as_face(f)).GetType())
+                if kind not in BLOCK_FACES:
+                    raise DecomposeError("face_type", f"face {k}, {kind.removeprefix('GeomAbs_')}")
+        locator = arrangement._Locator(solid, tol)
         if cuts:
             pieces = [solid]
             for cut in cuts:

@@ -403,6 +403,25 @@ def test_5_a_boss_on_a_wall_is_not_cut_and_keeps_tetrahedra(runs):
     assert s["gates"]["verdict"] in ("pass", "warn")
 
 
+def test_5_the_search_is_skipped_where_no_prism_block_can_be(runs):
+    """A body with a face that is neither a plane, a cylinder nor an extrusion is answered at once (a large free-form
+    body, or hundreds of such bodies in an assembly, must not pay for cuts that cannot help); concave edges are read
+    from the topology, with no point classified against the solid."""
+    import math
+
+    from mesh0_mesher.geometry_kernel import decompose, shapes
+
+    sphere = shapes.subshapes(shapes.read_cad(str(corpus("A03"))), "body")[0]
+    d = decompose.decompose(sphere, sections=False)
+    assert d["status"] == "none" and d["reason"]["code"] == "face_type" and "Sphere" in d["reason"]["text"] and d["cuts"] == []
+    for gid, mids in (("H03", [[8.0, 30.0, 8.0]]), ("H04", [[46.0, 30.0, 8.0], [54.0, 30.0, 8.0]]), ("H07", []), ("A06", [])):
+        solid = shapes.subshapes(shapes.read_cad(str(corpus(gid))), "body")[0]
+        box = shapes.bbox(solid)
+        found = decompose.concave_edges(solid, math.dist(box[:3], box[3:]))
+        assert sorted([round(float(x), 9) for x in e["mid"]] for e in found) == mids, gid
+        assert all(e["length"] == pytest.approx(60.0) for e in found)
+
+
 # ---- 6. groups of bodies -------------------------------------------------------------------------------------------------------
 def test_6_touching_boxes_are_one_conformal_hex_mesh(runs):
     res = runs["C04"]
