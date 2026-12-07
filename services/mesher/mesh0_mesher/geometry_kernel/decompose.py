@@ -1,5 +1,5 @@
 """MultiZone-lite (Wave B PR-B4): cut a body that has no sweep direction into blocks that each have one. New plain
-data; KERNEL_API stays 2 (the topology report does not change). Imports OCP: worker processes only.
+data, KERNEL_API 3 (the sweep entry of a body can be of class "blocks"). Imports OCP: worker processes only.
 
   cut_planes(solid)   the cut candidates: at every straight concave edge between two flat faces, the two planes that
                       continue those faces into the body.
@@ -36,7 +36,8 @@ from .sweep import LENGTH_TOL
 
 MAX_DEPTH = 3            # cuts in a row on one piece
 MAX_BLOCKS = 16          # more blocks than this is not a "lite" partition
-BUDGET_S = 10.0          # the search of one body
+MAX_CANDIDATES = 16      # cut planes tried on one piece, the ones through the longest concave edges first
+BUDGET_S = 5.0           # the search of one body
 VOLUME_RTOL = 1e-9       # the blocks add up to the body
 PARALLEL_TOL = 1e-9
 
@@ -212,9 +213,9 @@ def _search(solid: Any, diag: float, depth: int, deadline: float, cuts: list[dic
         raise DecomposeError("depth", f"more than {MAX_DEPTH} cuts in a row")
     candidates = cut_planes(solid, diag)
     if not candidates:
-        raise DecomposeError("no_cut" if depth == 0 else "piece_not_sweepable", _why(solid))
+        raise DecomposeError("no_cut" if depth == 0 else "piece_not_sweepable", "" if depth == 0 else _why(solid))
     best = None
-    for cand in candidates:
+    for cand in candidates[:MAX_CANDIDATES]:
         if time.monotonic() > deadline:
             raise DecomposeError("budget")
         pieces = split(solid, cand["point"], cand["normal"], diag)
@@ -226,7 +227,7 @@ def _search(solid: Any, diag: float, depth: int, deadline: float, cuts: list[dic
         if best is None or key < best[0]:
             best = (key, cand, pieces, classes, area)
     if best is None:
-        raise DecomposeError("no_cut" if depth == 0 else "piece_not_sweepable", _why(solid))
+        raise DecomposeError("no_cut" if depth == 0 else "piece_not_sweepable", "" if depth == 0 else _why(solid))
     _, cand, pieces, classes, area = best
     cuts.append({"point": [float(x) for x in cand["point"]], "normal": [float(x) for x in cand["normal"]],
                  "edges": sorted({locate_edge(solid, e) for e in cand["edges"]} - {0}), "pieces": len(pieces), "area": area,
@@ -276,7 +277,9 @@ def decompose(solid: Any, sections: bool = True, budget_s: float = BUDGET_S, cut
                  face and edge numbers), "section": its plane section (arrangement.stacked; classes in the block's own
                  numbers), "on": {"faces", "edges", "vertices": [[dim, number] per block entity]: the body's vertex
                  (0), edge (1) or face (2) it lies on, or (3, 0): inside the body, on a cut}}],
-     "interfaces": [{"blocks": [i, j], "area", "sides": number of edges, "loop": [[x, y, z]] its outer boundary}],
+     "interfaces": [{"blocks": [i, j], "area", "centroid", "sides": number of edges, "loop": [[x, y, z]] its outer
+                     boundary, "faces": its number in each of the two blocks}],
+     "body_vertices": {the body's vertex number: [x, y, z]} for the vertices named in "on",
      "volume_before", "volume_after", "seconds"}
     Numbers of the body's entities count from 1 in kernel order; block indices from 0."""
     t0 = time.monotonic()
@@ -300,6 +303,13 @@ def decompose(solid: Any, sections: bool = True, budget_s: float = BUDGET_S, cut
                 nxt = []
                 n = sweep.canonical(np.asarray(cut["normal"], dtype=float))
                 p = np.asarray(cut["point"], dtype=float)
+                # a recorded cut is placed again from the concave edge it was found at, when that edge is still there
+                all_edges = shapes.subshapes(solid, "edge")
+                for e in cut.get("edges") or []:
+                    if 1 <= int(e) <= len(all_edges):
+                        c = K.BRepAdaptor_Curve(K.as_edge(all_edges[int(e) - 1]))
+                        p = _xyz(c.Value(0.5 * (c.FirstParameter() + c.LastParameter())))
+                        break
                 before = len(pieces)
                 for piece in pieces:
                     nxt += split(piece, p, n, diag)
@@ -335,6 +345,8 @@ def decompose(solid: Any, sections: bool = True, budget_s: float = BUDGET_S, cut
                     raise DecomposeError("section", f"block {k + 1}: {e}") from None
             out["blocks"].append(row)
         out["interfaces"] = _interfaces(blocks, out["blocks"])
+        used = sorted({n for row in out["blocks"] for d, n in row["on"]["vertices"] if d == 0})
+        out["body_vertices"] = {int(k): [float(x) for x in locator.vertices[k - 1]] for k in used}
         out["status"] = "blocks"
     except DecomposeError as e:
         text = REASONS[e.code][0].upper() + REASONS[e.code][1:] + (f" ({e.detail})" if e.detail else "") + "."
@@ -403,4 +415,35 @@ def _interfaces(blocks: list[Any], rows: list[dict[str, Any]]) -> list[dict[str,
             else:
                 seen.Add(f)
                 owner[seen.FindIndex(f)] = (k, j + 1)
+    return out
+
+
+def block_report(solid: Any) -> dict[str, Any] | None:
+    """The sweep report of a body that is meshed as a block beside its neighbours (bodies of one share-topology group):
+    along the first of its sweep axes for which every vertex lies at a cap level, so that what the neighbours imprint
+    on it lies on its ends. None: no such axis."""
+    box = shapes.bbox(solid)
+    return _axis_report(solid, math.dist(box[:3], box[3:]))
+
+
+def moved(partition: dict[str, Any], matrix: list[float]) -> dict[str, Any]:
+    """The light data of a partition (cuts, blocks without sections, interfaces) of the same body placed by a rigid
+    3x4 matrix (row-major, x -> R x + t)."""
+    a = np.array(matrix, dtype=float).reshape(3, 4)
+    r, t = a[:, :3], a[:, 3]
+
+    def point(p: Any) -> list[float]:
+        return [float(x) for x in r @ np.asarray(p, dtype=float) + t]
+
+    def vector(v: Any) -> list[float]:
+        return [0.0 if abs(x) < 1e-12 else float(x) for x in r @ np.asarray(v, dtype=float)]
+
+    out = dict(partition)
+    out["cuts"] = [{**c, "point": point(c["point"]), "normal": vector(c["normal"])} for c in partition.get("cuts", [])]
+    out["blocks"] = []
+    for b in partition.get("blocks", []):
+        corners = np.array([[b["bbox"][i], b["bbox"][j + 1], b["bbox"][k + 2]] for i in (0, 3) for j in (0, 3) for k in (0, 3)], dtype=float) @ r.T + t
+        out["blocks"].append({**b, "axis": vector(b["axis"]), "centroid": point(b["centroid"]),
+                              "bbox": [float(x) for x in corners.min(axis=0)] + [float(x) for x in corners.max(axis=0)]})
+    out["interfaces"] = [{**i, "centroid": point(i["centroid"]), "loop": [point(p) for p in i["loop"]]} for i in partition.get("interfaces", [])]
     return out

@@ -37,10 +37,13 @@ MERGE_RTOL = 1e-8        # nodes of two blocks are one node: distance per coordi
 LATTICE_RTOL = 1e-8
 
 REASON_TEXT = {
-    "no_blocks": "It has no sweep direction, and no partition into sweepable blocks was found",
     "blocks": "It was cut into sweepable blocks, but the blocks could not be meshed as one conformal mesh",
 }
 hex_sweep.REASON_TEXT.update(REASON_TEXT)
+# a group of touching bodies that is not meshed as one conformal mesh: each body is then swept on its own, with ties
+GROUP_NOTE = ("{names} touch each other and are each swept on their own, joined by ties: one conformal mesh of all of them "
+              "was not possible. {why}")
+CONFORMAL_NOTE = "{n} touching bodies are swept as blocks of one conformal mesh: they share the nodes on their common faces ({names})."
 
 
 class Block(hex_stacked.Candidate):
@@ -52,7 +55,7 @@ class Block(hex_stacked.Candidate):
         edge or face with that kernel number, or None."""
         self.body = int(body)
         self.index = int(index)
-        self.entry = row["report"]
+        self.entry = row
         self._read(row["section"], diag)
         on = row["on"]
         keys = ("vertices", "edges", "faces")
@@ -87,7 +90,12 @@ class Block(hex_stacked.Candidate):
 
 
 class BlockSet:
-    """Blocks that are meshed as one conformal mesh: the blocks of one partitioned body, or touching bodies."""
+    """Blocks that are meshed as one conformal mesh: the blocks of one partitioned body (kind "partition"), or
+    touching bodies that are each sweepable (kind "group"; `fallback`: what each body is meshed as on its own when the
+    set fails: its candidate, or the hex_sweep.Refused that says why it is not swept alone)."""
+
+    kind = "partition"
+    fallback: dict[int, Any] = {}
 
     def __init__(self, blocks: list[hex_stacked.Candidate], diag: float, order: int):
         self.blocks = list(blocks)
@@ -178,6 +186,35 @@ class BlockSet:
             for a, b in zip(lines[:-1], lines[1:]):
                 out.append((float(a), float(b), max(lat.count(blk.axis, float(a), float(b)), 1, int(round((b - a) / h)))))
         return out
+
+    def body_hexes(self, body: int) -> np.ndarray:
+        """Which hexahedra belong to a body (a group: the blocks are bodies)."""
+        return np.isin(self.block_of_hex, [k for k, b in enumerate(self.blocks) if b.body == body])
+
+    def coverage(self) -> str | None:
+        """None when every face, edge and vertex of the bodies carries elements and every face's quads add up to its
+        area; else what is not covered."""
+        import gmsh
+
+        area = self.surface_area()
+        lines = {tag for dim, tag, _, _ in self.elements_by_entity if dim == 1}
+        points = {tag for dim, tag, _, _ in self.elements_by_entity if dim == 0}
+        faces = sorted({f for b in self.blocks for f in b.body_faces})
+        edges = sorted({e for b in self.blocks for e in b.body_edges})
+        vertices = sorted({v for b in self.blocks for v in b.body_vertices})
+        for f in faces:
+            want = float(gmsh.model.occ.getMass(2, f))
+            if f not in area:
+                return f"face {f} carries no element"
+            if abs(area[f] - want) > hex_stacked.COVER_RTOL * want:
+                return f"the elements on face {f} cover {area[f]:.6g} of its {want:.6g}"
+        for e in edges:
+            if e not in lines and float(gmsh.model.occ.getMass(1, e)) > hex_sweep.MATCH_RTOL * self.diag:
+                return f"edge {e} carries no element"
+        for v in vertices:
+            if v not in points:
+                return f"vertex {v} carries no node"
+        return None
 
     def quality(self) -> tuple[float, float]:
         """(min, median) corner scaled Jacobian over the source quads of all blocks."""
@@ -288,3 +325,190 @@ def _cluster_ids(values: np.ndarray, tol: float) -> np.ndarray:
     ids = np.empty(len(values), dtype=np.int64)
     ids[order] = np.cumsum(step)
     return ids
+
+
+class Part:
+    """One body of a group that is meshed as one conformal set: what hex_sweep.Plan keeps per swept body (counts, the
+    report row), with the mesh itself in `unit` (the BlockSet), which hex_sweep.write writes once."""
+
+    def __init__(self, unit: BlockSet, body: int, elements: int, nodes: int, report: dict[str, Any]):
+        self.unit, self.body, self.order = unit, int(body), unit.order
+        self.elements, self.nodes, self.report = int(elements), int(nodes), report
+
+
+def body_blocks(body: int, entry: dict[str, Any], diag: float, order: int) -> BlockSet:
+    """The blocks of a body the analyser cut (class "blocks"), from its sweep entry. Raises hex_sweep.Refused."""
+    import gmsh
+
+    part = entry.get("partition") or {}
+    rows = part.get("blocks") or []
+    if not rows or any("section" not in r for r in rows):
+        raise hex_sweep.Refused("not_analysed", "the sections of its blocks were not built")
+    faces = hex_sweep._faces_of(body)
+    edges = sorted({e for f in faces for e in hex_sweep._edges_of(f)})
+    vertices = sorted({v for e in edges for v in hex_sweep._vertices_of(e)})
+    vxyz = {v: np.asarray(gmsh.model.getValue(0, v, []), dtype=float) for v in vertices}
+    tol = hex_sweep.MATCH_RTOL * diag
+    vmap: dict[int, int] = {}
+    for local, p in (part.get("body_vertices") or {}).items():
+        hit = [v for v in vertices if np.linalg.norm(vxyz[v] - np.asarray(p, dtype=float)) <= tol]
+        if len(hit) != 1:
+            raise hex_sweep.Refused("not_analysed", "a vertex of the body was not found again in the model")
+        vmap[int(local)] = hit[0]
+    allowed = {1: set(edges), 2: set(faces)}
+
+    def on_tag(dim: int, num: int) -> int | None:
+        if dim == 0:
+            return vmap.get(int(num))
+        return int(num) if int(num) in allowed[dim] else None
+
+    blocks = []
+    for k, row in enumerate(rows):
+        blk = Block(body, k, row, diag, on_tag)
+        blk.body_faces, blk.body_edges, blk.body_vertices = faces, edges, vertices
+        blocks.append(blk)
+    bs = BlockSet(blocks, diag, order)
+    bs.kind = "partition"
+    bs.partition = part
+    bs.entry = entry
+    return bs
+
+
+def group_blocks(members: list[hex_stacked.Candidate], diag: float, order: int, fallback: dict[int, Any],
+                 base: dict[int, dict[str, Any]]) -> BlockSet:
+    """Touching bodies, each sweepable, as the blocks of one conformal mesh. fallback: what each body is on its own
+    (its candidate, or the Refused); base: the keys of its report row when it is refused."""
+    bs = BlockSet(members, diag, order)
+    bs.kind = "group"
+    bs.fallback = dict(fallback)
+    bs.base = dict(base)
+    return bs
+
+
+def partition_row(part: dict[str, Any]) -> dict[str, Any]:
+    """The partition of a body as its report row shows it: the cuts, how many blocks and interfaces, and the volume
+    before and after (no partition is silent about what it did to the volume)."""
+    return {"cuts": [{"point": c["point"], "normal": c["normal"], "edges": c["edges"]} for c in part["cuts"]],
+            "blocks": len(part["blocks"]), "interfaces": len(part["interfaces"]), "recorded": bool(part.get("recorded")),
+            "volume_before": part["volume_before"], "volume_after": part["volume_after"],
+            "volume_change": (part["volume_after"] - part["volume_before"]) / part["volume_before"]}
+
+
+def mesh_set(plan: Any, bs: BlockSet, settings: Any, diag: float, hmax: float, hmin: float, log: Any, build: bool,
+             cap_tets: int | None, labels: dict[int, str] | None = None) -> hex_sweep.Refused | None:
+    """hex_sweep.mesh_sources for one set of blocks: plan.swept and plan.rows get its bodies when the set passes its
+    checks (None is returned); else nothing is registered and the reason is returned (a partitioned body then keeps
+    tetrahedra, the bodies of a group are swept one by one)."""
+    import gmsh
+
+    sizes, layer_h, notes, limits = [], [], [], []
+    for blk in bs.blocks:
+        sz, rules, nts = hex_stacked.sizes_for(settings, blk, hmax, hmin)
+        notes += [n for n in nts if n not in notes]
+        h_axis = min(float(r["h"]) for r in rules)
+        if any(r["divisions"] for r in rules):
+            notes.append(f"An edge-division control along the sweep of a block of body {blk.body} is not applied: blocks of one "
+                         "conformal mesh take their layers from the lattice they share.")
+        # thin blocks: the source is not coarser than MAX_ASPECT layer heights, as far as MAX_LAYER_GROWTH allows
+        thinnest = min(float(span) / max(1, int(round(float(span) / h_axis))) for span in blk.spans)
+        if sz.h > hex_sweep.MAX_ASPECT * thinnest:
+            sz.h = max(hex_sweep.MAX_ASPECT * thinnest, sz.h / hex_sweep.MAX_LAYER_GROWTH)
+            limit = f"source size limited to keep the element aspect ratio under {hex_sweep.MAX_ASPECT:g}"
+            limits += [limit] if limit not in limits else []
+        sizes.append(sz)
+        layer_h.append(h_axis)
+    try:
+        bs.mesh(sizes, layer_h)
+    except hex_sweep.Refused as r:
+        return r
+    # the source bar: a partitioned body as a whole, the bodies of a group each
+    quality = [s.quality() for s in bs.sources]
+    for sj in ([np.concatenate(quality)] if bs.kind == "partition" else quality):
+        if float(sj.min()) < quad_source.SOURCE_MIN_SJ or float(np.median(sj)) < quad_source.SOURCE_MEDIAN_SJ:
+            return hex_sweep.Refused("no_source", f"the sources of the blocks have a corner scaled Jacobian of min {float(sj.min()):.3f}, median "
+                                                  f"{float(np.median(sj)):.3f} (needs {quad_source.SOURCE_MIN_SJ:g} and {quad_source.SOURCE_MEDIAN_SJ:g})")
+    block_rows = []
+    for k, (blk, src, sw) in enumerate(zip(bs.blocks, bs.sources, bs.sweeps)):
+        block_rows.append({"block": k + 1, "body": blk.body, "class": "stacked" if len(blk.levels) > 2 else "one_to_one",
+                           "axis": [float(x) for x in blk.axis], "length": blk.length, "source_rule": bs.rules[k],
+                           "source_quads": int(len(src.quads)), "layers": sw.layers, "layers_per_interval": list(sw.per_interval),
+                           "elements": sw.elements, "source_scaled_jacobian": {"min": round(src.sj_min, 4), "median": round(src.sj_median, 4)}})
+    notes += [f"Body {blk.body}: {n}." for blk, src in zip(bs.blocks, bs.sources) for n in src.notes]
+    if bs.elements > hex_stacked.MAX_PLANNED_HEXES:
+        build = False
+    # over the per-part cap (a group: any of its bodies): not built, the job stops on it
+    over = hex_sweep.over_cap(bs, cap_tets) if bs.kind == "partition" else any(hex_sweep.over_cap(sw, cap_tets) for sw in bs.sweeps)
+    conformal = None
+    if build and not over:
+        try:
+            bs.build()
+        except hex_sweep.Refused as r:
+            return r
+        conf = bs.conformity()
+        if conf["free_off_cad"] or conf["overused"]:
+            return hex_sweep.Refused("blocks", f"{conf['free_off_cad']} element faces inside the body are not shared by two hexahedra")
+        dev = bs.cad_deviation()
+        if dev > hex_sweep.NODE_RTOL * diag:
+            return hex_sweep.Refused("off_cad", f"up to {dev:.3g} away")
+        missing = bs.coverage()
+        if missing:
+            return hex_sweep.Refused("not_covered", missing)
+        if (bs.corner_jacobian() <= 0).any():
+            return hex_sweep.Refused("invalid")
+        conformal = {"interior_faces": conf["interior"], "faces_between_blocks": conf["between_blocks"], "free_faces_inside": 0,
+                     "joined_nodes": bs.joined_nodes, "lattice_rounds": bs.rounds}
+    all_sj = np.concatenate(quality)
+    common = {"method": "sweep", "hex_fraction": 1.0, "source_rung": "grid", "size_limits": limits, "controls_not_applied": notes,
+              "rungs": [{"rung": r, "status": "used"} for r in sorted(set(bs.rules))]}
+    if bs.kind == "partition":
+        body = bs.body
+        part = bs.partition
+        row = {**common, "tag": body, "class": "blocks", "axis": None, "source_faces": [], "target_faces": [], "layers": None,
+               "blocks": block_rows, "source_quads": int(sum(len(s.quads) for s in bs.sources)),
+               "source_scaled_jacobian": {"min": round(float(all_sj.min()), 4), "median": round(float(np.median(all_sj)), 4)},
+               "partition": partition_row(part),
+               "elements": bs.elements, "nodes": bs.nodes}
+        if conformal is not None:
+            vol = bs.volume()
+            cad = float(gmsh.model.occ.getMass(3, body))
+            row.update(conformal=conformal, cad_deviation=dev, cad_deviation_relative=dev / diag, volume=vol,
+                       volume_error=(vol - cad) / cad if cad > 0 else None, nodes=bs.nodes)
+        bs.report = row
+        plan.swept[body] = bs
+        plan.rows[body] = row
+        plan.warnings += notes
+        log(f"Sweep: body {body} in {len(bs.blocks)} blocks ({len(part['cuts'])} cut{'' if len(part['cuts']) == 1 else 's'}): "
+            + ", ".join(f"{r['source_quads']:,} quads x {r['layers']} layers along {hex_sweep._axis_words(np.asarray(r['axis']))}" for r in block_rows)
+            + f" = {bs.elements:,} hexahedra, one conformal mesh")
+        return None
+    # a group: one row and one Part per body
+    owner = None
+    if conformal is not None:
+        # every node is counted with the first body that uses it
+        owner = np.full(bs.nodes, -1, dtype=np.int64)
+        for k in range(len(bs.blocks) - 1, -1, -1):
+            owner[np.unique(bs.hexes[bs.block_of_hex == k])] = k
+    others = {b.body: sorted(x.body for x in bs.blocks if x.body != b.body) for b in bs.blocks}
+    for k, (blk, src, sw) in enumerate(zip(bs.blocks, bs.sources, bs.sweeps)):
+        r = block_rows[k]
+        row = {**common, "tag": blk.body, "class": r["class"], "axis": r["axis"], "length": blk.length,
+               "source_faces": [], "target_faces": [], "layers": sw.layers, "layers_per_interval": list(sw.per_interval),
+               "source_rung": bs.rules[k], "source_quads": r["source_quads"], "source_scaled_jacobian": r["source_scaled_jacobian"],
+               "elements": sw.elements, "nodes": sw.nodes, "conformal_with": others[blk.body]}
+        nodes = sw.nodes
+        if conformal is not None:
+            nodes = int((owner == k).sum())
+            sel = bs.block_of_hex == k
+            vol = float(hex_sweep.hex_volumes(bs.xyz, bs.hexes[sel]).sum())
+            cad = float(gmsh.model.occ.getMass(3, blk.body))
+            row.update(conformal=conformal, cad_deviation=dev, cad_deviation_relative=dev / diag, volume=vol,
+                       volume_error=(vol - cad) / cad if cad > 0 else None, nodes=nodes)
+        part_ = Part(bs, blk.body, sw.elements, nodes, row)
+        plan.swept[blk.body] = part_
+        plan.rows[blk.body] = row
+    plan.warnings += notes
+    name = lambda b: (labels or {}).get(b, f"Body {b}")   # noqa: E731
+    shown = ", ".join(name(b) for b in bs.bodies[:6]) + (f" and {len(bs.bodies) - 6} more" if len(bs.bodies) > 6 else "")
+    plan.warnings.append(CONFORMAL_NOTE.format(n=len(bs.bodies), names=shown))
+    log(f"Sweep: bodies {', '.join(map(str, bs.bodies))} as blocks of one conformal mesh, {bs.elements:,} hexahedra")
+    return None

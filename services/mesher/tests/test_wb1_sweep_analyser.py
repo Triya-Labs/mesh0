@@ -92,7 +92,7 @@ def test_1_manifest_declares_every_part():
         assert g["mesh_expect"]["hex_sweepable"] == (bool(primary) and "none" not in primary), g["id"]
     # tier H: the parts Wave B is graded on
     assert {g: GEOMS[g]["mesh_expect"]["sweep_class"]["step"] for g in ("H01", "H02", "H03", "H04", "H05", "H06", "H07")} == {
-        "H01": ["stacked"], "H02": ["stacked"], "H03": ["none"], "H04": ["none"], "H05": ["stacked"], "H06": ["revolve"], "H07": ["none"]}
+        "H01": ["stacked"], "H02": ["stacked"], "H03": ["blocks"], "H04": ["blocks"], "H05": ["stacked"], "H06": ["revolve"], "H07": ["none"]}
 
 
 @pytest.mark.parametrize("gid,key,path,declared", DECLARED, ids=[f"{g}-{k}" for g, k, _, _ in DECLARED])
@@ -100,7 +100,9 @@ def test_1_every_corpus_body_gets_the_manifest_class(gid, key, path, declared):
     from mesh0_mesher.geometry_kernel import sweep
 
     reports = kernel_reports(path)
-    assert [r["class"] for r in reports] == declared
+    # "blocks" (PR-B4) is not a sweep: the analyser calls such a body none, and the cut search finds its blocks
+    # (tests/test_wb4_multizone.py holds the cut search to the manifest)
+    assert [r["class"] for r in reports] == ["none" if c == "blocks" else c for c in declared]
     for r in reports:
         assert r["analysed"] is True and r["class"] in sweep.SWEEP_CLASSES
         if r["class"] == "none":
@@ -118,8 +120,8 @@ def test_1_the_report_of_a_job_carries_the_classes(tmp_path):
     topo = geometry_job(tmp_path, corpus("C04"))
     assert [b["sweep"]["class"] for b in topo["bodies"]] == GEOMS["C04"]["mesh_expect"]["sweep_class"]["step"]
     s = topo["sweep"]
-    assert s["status"] == "done" and s["classes"] == {"one_to_one": 3, "stacked": 0, "revolve": 0, "none": 0}
-    assert s["analysed"] == s["sweepable"] == 3 and s["not_analysed"] == 0 and s["entities_not_listed"] == 0 and s["api"] == KERNEL_API == 2
+    assert s["status"] == "done" and s["classes"] == {"one_to_one": 3, "stacked": 0, "revolve": 0, "blocks": 0, "none": 0}
+    assert s["analysed"] == s["sweepable"] == 3 and s["not_analysed"] == 0 and s["entities_not_listed"] == 0 and s["api"] == KERNEL_API == 3
     # times live in the stage table, so two imports of one file give the same report
     assert not {"seconds", "read_seconds", "export_seconds"} & set(s) and topo["stats"]["stage_seconds"]["sweep_analysis"] < 1.0
     again = geometry_job(tmp_path, corpus("C04"), "again")

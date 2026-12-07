@@ -377,6 +377,20 @@ def remap_settings(settings: dict[str, Any], old_topo: dict[str, Any] | None, ne
         h["bodies"], h["unresolved"] = remap_refs("hex_method", owner, h.get("bodies", []), h.get("unresolved", []))
         h["outdated"] = len(h["unresolved"]) > 0
 
+    # recorded cuts into sweepable blocks: the body, and the concave edges each cut is placed from again. A cut whose
+    # body is gone is outdated (not applied); one that lost its edges is placed from its recorded point
+    for c in s.get("partitions") or []:
+        owner = {"id": c.get("id", ""), "name": c.get("name") or "Cut into blocks"}
+        was_body = [c["body"]] if not c.get("outdated") else []
+        lost_body = [r for r in c.get("unresolved", []) if int(r.get("dim", 3)) == 3] or ([c["body"]] if c.get("outdated") else [])
+        lost_edges = [r for r in c.get("unresolved", []) if int(r.get("dim", 3)) == 1]
+        bodies, gone = remap_refs("partition", owner, was_body, lost_body)
+        c["edges"], gone_edges = remap_refs("partition", owner, c.get("edges", []), lost_edges)
+        if bodies:
+            c["body"] = bodies[0]
+        c["unresolved"] = (gone if not bodies else []) + gone_edges
+        c["outdated"] = not bodies
+
     # geometry operations find their body themselves when they are replayed (worker/operations.py); the new
     # topology says how that went
     status_of = {o.get("id"): o for o in new_topo.get("operations", [])}
@@ -455,6 +469,11 @@ def with_fingerprints(settings: dict[str, Any], topo: dict[str, Any]) -> dict[st
     for h in settings.get("hex_methods") or []:
         for r in h.get("bodies", []):
             fill(r)
+    for c in settings.get("partitions") or []:
+        if not c.get("outdated"):
+            fill(c["body"])
+            for r in c.get("edges", []):
+                fill(r)
     return settings
 
 

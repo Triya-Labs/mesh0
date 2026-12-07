@@ -13,7 +13,7 @@
   "volume": "sum of processed body volumes (= union volume; the overlap of C02 counts once)",
   "processed": "default HealingSettings: duplicates removed, touching bodies fragmented (conformal), no body groups",
   "locators": "tests/agentic/README.md: points in mm after import scaling; faces closest to point (normal optional), edges, vertices, bodies containing the point",
-  "sweep_class": "mesh_expect.sweep_class: per STEP / BREP file, the sweep class of each body as written, in file order (one_to_one, stacked, revolve, none), declared from how the part is built; mesh_expect.hex_sweepable: the primary file has bodies and none is 'none'",
+  "sweep_class": "mesh_expect.sweep_class: per STEP / BREP file, the sweep class of each body as written, in file order (one_to_one, stacked, revolve, blocks, none), declared from how the part is built; mesh_expect.hex_sweepable: the primary file has bodies and none is 'none'",
   "truth_source": "analytic = closed form (massprops.py / formulas in generate_corpus.py), cross-checked against OpenCASCADE at generation; occ = observed on the written file because no closed form is practical"
  },
  "geometries": [
@@ -11309,11 +11309,11 @@
    },
    "mesh_expect": {
     "should_mesh": true,
-    "hex_sweepable": false,
+    "hex_sweepable": true,
     "proximity_rays": [],
     "sweep_class": {
      "step": [
-      "none"
+      "blocks"
      ]
     }
    },
@@ -11580,11 +11580,11 @@
    },
    "mesh_expect": {
     "should_mesh": true,
-    "hex_sweepable": false,
+    "hex_sweepable": true,
     "proximity_rays": [],
     "sweep_class": {
      "step": [
-      "none"
+      "blocks"
      ]
     }
    },

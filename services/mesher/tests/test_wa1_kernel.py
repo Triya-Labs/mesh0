@@ -83,7 +83,7 @@ def test_1_ocp_and_gmsh_in_one_process(gm, tmp_path):
     assert v["ocp"] == ".".join(OCP_VERSION.split(".")[:4]) == "8.0.1.1" and v["occt"] == "8.0.1"
     assert v["gmsh"] == gmsh.__version__ and re.fullmatch(r"\d+\.\d+\.\d+", v["gmsh_occt"])
     assert v["occt"] != v["gmsh_occt"], "two OpenCASCADE builds in one process is the case this test is about"
-    assert KERNEL_API == 2 and OCP_DISTRIBUTION == "cadquery-ocp-novtk"
+    assert KERNEL_API == 3 and OCP_DISTRIBUTION == "cadquery-ocp-novtk"
 
     # gmsh builds a plate with a hole, the kernel reads and checks it, gmsh receives it back and meshes it
     def plate(occ):

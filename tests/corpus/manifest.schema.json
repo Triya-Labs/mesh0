@@ -105,7 +105,7 @@
             "sweep_class": {
               "type": "object",
               "description": "Per STEP / BREP file key: the sweep class of each body, in file order.",
-              "additionalProperties": {"type": "array", "items": {"enum": ["one_to_one", "stacked", "revolve", "none"]}}
+              "additionalProperties": {"type": "array", "items": {"enum": ["one_to_one", "stacked", "revolve", "blocks", "none"]}}
             },
             "proximity_rays": {
               "type": "array",

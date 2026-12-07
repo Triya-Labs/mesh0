@@ -165,7 +165,7 @@ def sizes_for(settings: Any, cand: Candidate, hmax: float, hmin: float) -> tuple
     axis_h = [[float(hmax)] for _ in range(cand.intervals)]
     layer_div: list[list[int]] = [[] for _ in range(cand.intervals)]
     notes: list[str] = []
-    (vd, vt), (ed, et), (fd, ft) = cand.tables
+    (vd, vt), (ed, et), (fd, ft) = cand.on     # the CAD entities of the body (a block: of the body it was cut from)
     for c in settings.sizing_controls:
         if not c.enabled or not c.entities:
             continue
