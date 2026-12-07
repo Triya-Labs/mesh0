@@ -4,7 +4,7 @@
 Rules of this package (docs/DECISIONS.md, "Geometry kernel"):
 
 * `_ocp.py` is the only module that imports OCP. It, and every module here that imports it (shapes, signature, check,
-  handoff, assembly, instancing, topology, tessellate), may only be imported inside a worker process, at the point of
+  handoff, assembly, instancing, topology, tessellate, sweep), may only be imported inside a worker process, at the point of
   use. Importing OCP costs 0.6 to 1 s and about 230 MB of resident memory, so the FastAPI process must never do it.
   This file, `recipe.py` and `parallel.py` are free of OCP and safe to import anywhere.
 * Only plain data (dict, list, str, float, int, bool) crosses the kernel boundary: callers never receive or pass an
@@ -17,7 +17,8 @@ import importlib.util
 import re
 from typing import Any
 
-KERNEL_API = 1
+# 2 (Wave B PR-B1): sweep reports (sweep.py); the recipe gains the partition and hex_method step kinds
+KERNEL_API = 2
 # the exact distribution the kernel is written against (services/mesher/requirements.txt)
 OCP_DISTRIBUTION = "cadquery-ocp-novtk"
 OCP_VERSION = "8.0.1.1.0"

@@ -70,7 +70,8 @@ own terminal log lines (`Info : Meshing 3D...`) are relayed and parsed by the se
 
 The server is built around three engines with one direction of flow: the **geometry kernel** prepares the geometry,
 **gmsh** meshes it, **MMG** repairs the mesh (Wave C). The kernel is OpenCASCADE 8.0.1 through `cadquery-ocp-novtk`
-(pinned exactly). `KERNEL_API = 1`; only plain data crosses the package boundary.
+(pinned exactly). `KERNEL_API = 2` (Wave B PR-B1: sweep reports, recipe steps `partition` and `hex_method`); only plain
+data crosses the package boundary.
 
 | module | what it does | imports OCP |
 | --- | --- | --- |
@@ -80,7 +81,7 @@ The server is built around three engines with one direction of flow: the **geome
 | `signature.py` | body, face and edge signatures (type, size, centroid, mean normal, adjacency hash; body `shape_key` with chirality) | yes |
 | `check.py` | per body: `BRepCheck_Analyzer` plus a self-interference check under a time budget | yes |
 | `handoff.py` | BREP to gmsh with a kernel-index to gmsh-tag map, verified entity by entity on every hand-off | yes |
-| `recipe.py` | Prep Recipe v1 schema and validation (`split`, `defeature`, `merge_faces`, `collapse_edges`, `instancing`) | no |
+| `recipe.py` | Prep Recipe v1 schema and validation (`split`, `defeature`, `merge_faces`, `collapse_edges`, `instancing`; Wave B: `partition`, `hex_method`, schema only until the hex mesher executes them) | no |
 | `features.py` | recognises removable features on a body: small holes (through and blind), fillets, chamfers, engraved or embossed text; each with its faces, a size and a limit (PR-A4) | yes |
 | `defeature.py` | removes feature groups one by one (`BRepAlgoAPI_Defeaturing`, gmsh as the second engine), checks each result, rolls a failed group back, and reports volume / mass / area / centroid change, the engine and the face history (PR-A4) | yes |
 | `assembly.py` | STEP assembly through XDE (`STEPCAFControl`): every body with its product name, tree path, colour, face names and face colours; the matching writer for test parts | yes |
@@ -88,6 +89,7 @@ The server is built around three engines with one direction of flow: the **geome
 | `topology.py` | entity rows of one body (faces, edges, vertices, boxes, inertia) and how they move under a rigid transform | yes |
 | `tessellate.py` | display triangles of a body from `BRepMesh`, per face | yes |
 | `parallel.py` | forked children for kernel work (`fork_map`, `Background`): OCP holds the GIL, so threads do not help | no |
+| `sweep.py` | sweep class of a body (Wave B PR-B1): `one_to_one`, `stacked`, `revolve` or `none` with the reason and the faces in the way; axis, source / target / side faces, linking edges, cap levels | yes |
 
 * **Lazy import.** OCP costs 0.6 to 1 s and about 230 MB of resident memory per process. Modules that import it are
   imported at the point of use inside a worker; the FastAPI process and a gmsh-path import never load it
@@ -172,6 +174,24 @@ The server is built around three engines with one direction of flow: the **geome
 * **Bounded self-interference check.** `BRepAlgoAPI_Check` cannot be interrupted and ran for more than ten minutes on
   the defeatured impeller, so `check.py` runs it in a forked child that streams one line per body and is killed at the
   budget; bodies not reached are counted as not checked, as before.
+* **Sweep classes (Wave B PR-B1, `geometry_kernel/sweep.py`, `worker/sweep_report.py`).** Every body of the topology
+  report carries `sweep`, and the report a summary. For a direction, every face must be a cap (a plane across it) or
+  a wall (its normal is perpendicular to it everywhere: exact for planes, cylinders and extrusions, sampled on
+  free-form faces). Two cap levels make a prism (`one_to_one`), more a stack of prisms (`stacked`); a body whose faces
+  are all surfaces of revolution about one axis, or planes through it, is a `revolve` unless its section touches the
+  axis. Otherwise the class is `none` with a reason code, the best direction tried and the faces in the way. The
+  tolerances are angles (1e-6 rad exact, 1e-5 rad sampled) and lengths relative to the body, so the class does not
+  depend on units or placement. The verdict is geometric: it is necessary for a swept hex mesh, not sufficient (the
+  mesh job adds its own verdict on the source mesh, PR-B2).
+  * **What is classified.** The model that will be meshed: on the default import the final gmsh model (after healing,
+    operations and fragmenting) is written as BREP and read by the kernel; bodies, faces and edges are found again by
+    size and centre (1e-6), and the report names them by its own tags. On the instanced import the prototypes are
+    analysed once and `sweep.moved` places the result on every copy. Mesh files (STL) and a server without the kernel
+    answer "not analysed" with the reason.
+  * **Where it runs.** A helper process, forked by the geometry worker before gmsh starts, loads the kernel while the
+    file is being imported and analyses the BREP at the end; the worker itself stays free of OCP on the default
+    import. A failure or a time-out (30 s) never fails the import: the bodies then say why they were not analysed.
+    Cost: none on imports that take longer than the kernel's load; small parts wait for it (about 0.5 s).
 * **Why BREP and not a pointer.** gmsh links its own OpenCASCADE 7.8.1; passing an 8.0.1 shape through
   `importShapesNativePointer` would hand one library's objects to the other.
 * **Signatures.** A face's "normal" is its area-weighted mean outward normal, computed from the boundary loops
