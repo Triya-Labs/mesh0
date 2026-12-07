@@ -1,0 +1,48 @@
+{
+ "schema": "mesh0.prep-recipe",
+ "version": 1,
+ "units": "mm",
+ "steps": [
+  {
+   "id": "df_hole",
+   "name": "Bolt hole",
+   "enabled": true,
+   "scale": 1.0,
+   "outcome": null,
+   "kind": "defeature",
+   "feature": "faces",
+   "max_size": null,
+   "bodies": [],
+   "faces": [
+    {
+     "kind": "face",
+     "type": "Cylinder",
+     "size": 345.5751918949,
+     "centroid": [
+      105.00000000000036,
+      55.00000000000001,
+      5.0
+     ],
+     "normal": [
+      -0.0,
+      -0.0,
+      -0.0
+     ],
+     "bbox": [
+      99.4999999,
+      49.4999999,
+      -1e-07,
+      110.5000001,
+      60.5000001,
+      10.0000001
+     ],
+     "adjacency": "c7a2cbcf8ff0989c",
+     "shape_key": "",
+     "tag": 10
+    }
+   ],
+   "engine": "auto",
+   "max_volume_change_percent": 2.0
+  }
+ ]
+}

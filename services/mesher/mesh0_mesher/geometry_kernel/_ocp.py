@@ -14,15 +14,17 @@ from OCP.BRepAlgoAPI import BRepAlgoAPI_Check, BRepAlgoAPI_Defeaturing
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex, BRepBuilderAPI_Transform
 from OCP.BRepCheck import BRepCheck_Analyzer, BRepCheck_Shell
+from OCP.BRepClass import BRepClass_FaceClassifier
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepGProp import BRepGProp
+from OCP.BRepLProp import BRepLProp_SLProps
 from OCP.BRepMesh import BRepMesh_IncrementalMesh
 from OCP.BRepTools import BRepTools, BRepTools_ReShape, BRepTools_WireExplorer
 from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as _AncestorMap
 from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as _ShapeMap
 from OCP.collections import Sequence_TDF_Label
 from OCP.GCPnts import GCPnts_TangentialDeflection
-from OCP.gp import gp_Pnt, gp_Trsf, gp_Vec
+from OCP.gp import gp_Pnt, gp_Pnt2d, gp_Trsf, gp_Vec
 from OCP.GProp import GProp_GProps
 from OCP.IFSelect import IFSelect_RetDone
 from OCP.IGESControl import IGESControl_Reader
@@ -39,8 +41,8 @@ from OCP.TCollection import TCollection_ExtendedString
 from OCP.TDataStd import TDataStd_Name
 from OCP.TDF import TDF_Label
 from OCP.TDocStd import TDocStd_Document
-from OCP.TopAbs import (TopAbs_EDGE, TopAbs_FACE, TopAbs_FORWARD, TopAbs_REVERSED, TopAbs_SHELL, TopAbs_SOLID,
-                        TopAbs_VERTEX, TopAbs_WIRE)
+from OCP.TopAbs import (TopAbs_EDGE, TopAbs_FACE, TopAbs_FORWARD, TopAbs_IN, TopAbs_ON, TopAbs_REVERSED, TopAbs_SHELL,
+                        TopAbs_SOLID, TopAbs_VERTEX, TopAbs_WIRE)
 from OCP.TopExp import TopExp, TopExp_Explorer
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Iterator, TopoDS_Shape, TopoDS_Wire
@@ -50,18 +52,18 @@ from OCP.XCAFDoc import XCAFDoc_ColorTool, XCAFDoc_ColorType, XCAFDoc_DocumentTo
 __all__ = [
     "BRepAdaptor_Curve", "BRepAdaptor_Curve2d", "BRepAdaptor_Surface", "BRepAlgoAPI_Check",
     "BRepAlgoAPI_Defeaturing", "BRepBndLib", "BRepBuilderAPI_MakeVertex",
-    "BRepBuilderAPI_Transform", "BRepCheck_Analyzer", "BRepCheck_Shell", "BRepExtrema_DistShapeShape", "BRepGProp",
-    "BRepMesh_IncrementalMesh", "BRepTools", "BRepTools_ReShape", "BRepTools_WireExplorer", "BRep_Builder",
+    "BRepBuilderAPI_Transform", "BRepCheck_Analyzer", "BRepCheck_Shell", "BRepClass_FaceClassifier",
+    "BRepExtrema_DistShapeShape", "BRepGProp", "BRepLProp_SLProps", "BRepMesh_IncrementalMesh", "BRepTools", "BRepTools_ReShape", "BRepTools_WireExplorer", "BRep_Builder",
     "BRep_Tool", "Bnd_Box", "GCPnts_TangentialDeflection", "GProp_GProps", "IFSelect_RetDone", "IGESControl_Reader",
     "IMeshTools_MeshAlgoType", "IMeshTools_Parameters", "Interface_Static", "OSD_ThreadPool", "Quantity_Color",
     "Quantity_TypeOfColor", "STEPCAFControl_Reader", "STEPCAFControl_Writer", "STEPControl_Reader",
     "STEPControl_StepModelType", "Sequence_TDF_Label", "ShapeAnalysis_Edge", "ShapeFix_Edge",
     "TCollection_ExtendedString", "TDF_Label", "TDataStd_Name", "TDocStd_Document", "TopAbs_EDGE", "TopAbs_FACE",
-    "TopAbs_FORWARD", "TopAbs_REVERSED", "TopAbs_SHELL", "TopAbs_SOLID", "TopAbs_VERTEX", "TopAbs_WIRE", "TopExp",
+    "TopAbs_FORWARD", "TopAbs_IN", "TopAbs_ON", "TopAbs_REVERSED", "TopAbs_SHELL", "TopAbs_SOLID", "TopAbs_VERTEX", "TopAbs_WIRE", "TopExp",
     "TopExp_Explorer", "TopLoc_Location", "TopTools_FormatVersion", "TopoDS", "TopoDS_Compound", "TopoDS_Iterator",
     "TopoDS_Shape", "TopoDS_Wire", "XCAFDoc_ColorTool", "XCAFDoc_ColorType", "XCAFDoc_DocumentTool",
     "XCAFDoc_ShapeTool", "ancestor_map", "as_edge", "as_face", "as_shell", "as_solid", "as_vertex", "as_wire",
-    "bbox_corners", "enum_name", "gp_Pnt", "gp_Trsf", "gp_Vec", "occt_version", "ocp_version", "shape_map",
+    "bbox_corners", "enum_name", "gp_Pnt", "gp_Pnt2d", "gp_Trsf", "gp_Vec", "occt_version", "ocp_version", "shape_map",
 ]
 
 # OpenCASCADE prints its messages ("ERR StepFile ...", "Total number of loaded entities") to stdout, which in a worker

@@ -14,6 +14,10 @@ Step kinds of version 1:
   merge_faces     treat groups of faces as one for meshing: virtual topology (PR-A5)
   collapse_edges  suppress short edges (PR-A5)
   instancing      mesh repeated bodies once and copy the mesh; list the copies made unique (PR-A2, PR-A3)
+Added in Wave B (still version 1: a recipe without them reads exactly as before, and a server from before Wave B
+rejects a recipe that has them by naming the unknown kind, never by half-understanding it):
+  partition       cut a body into sweepable blocks with a plane through concave edges (MultiZone-lite, PR-B4)
+  hex_method      how bodies are hex-meshed: the method, the source faces, the sweep axis, the layers (PR-B2, PR-B5)
 """
 from __future__ import annotations
 
@@ -23,7 +27,8 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError,
 
 RECIPE_SCHEMA = "mesh0.prep-recipe"
 RECIPE_VERSION = 1
-STEP_KINDS = ("split", "defeature", "merge_faces", "collapse_edges", "instancing")
+STEP_KINDS = ("split", "defeature", "merge_faces", "collapse_edges", "instancing", "partition", "hex_method")
+HEX_METHODS = ("auto", "sweep", "stacked", "revolve", "blocks", "subdivision", "tet")
 
 
 class RecipeError(ValueError):
@@ -128,7 +133,69 @@ class InstancingStep(_Step):
     unique: list[Signature] = []          # copies detached from their prototype ("make unique")
 
 
-Step = Annotated[Union[SplitStep, DefeatureStep, MergeFacesStep, CollapseEdgesStep, InstancingStep],
+def _direction(v: list[float]) -> list[float]:
+    v = _vec(3)(v)
+    if not any(abs(x) > 0 for x in v):
+        raise ValueError("a direction cannot be the zero vector")
+    return v
+
+
+class PartitionStep(_Step):
+    """Cut one body into blocks that can each be swept, all blocks staying one conformal part (schema only in PR-B1;
+    PR-B4 executes it). The cut is a plane; `edges` are the concave edges it runs through, so that on revised CAD the
+    plane is placed again from the edges it was found at and not from stale coordinates."""
+    kind: Literal["partition"] = "partition"
+    body: Signature
+    point: list[float] = [0.0, 0.0, 0.0]
+    normal: list[float] = [0.0, 0.0, 1.0]
+    edges: list[Signature] = []           # the concave edges the cut passes through (empty: the plane as given)
+    # the blocks must add up to the body: a larger change of the volume fails the step
+    max_volume_change_percent: float = Field(default=0.01, ge=0)
+
+    _p = field_validator("point")(_vec(3))
+    _n = field_validator("normal")(_direction)
+
+    @field_validator("edges")
+    @classmethod
+    def _edges(cls, v: list[Signature]) -> list[Signature]:
+        if any(e.kind != "edge" for e in v):
+            raise ValueError("every entry must be the signature of an edge")
+        return v
+
+
+class HexMethodStep(_Step):
+    """How bodies are hex-meshed (schema only in PR-B1; PR-B2 and PR-B5 execute it). "auto": swept where the sweep
+    analyser finds a way, tetrahedra otherwise; "sweep" / "stacked" / "revolve" / "blocks": that method or the step
+    fails with the reason; "subdivision": the legacy split of tetrahedra; "tet": keep tetrahedra on these bodies."""
+    kind: Literal["hex_method"] = "hex_method"
+    bodies: list[Signature] = []          # the bodies it applies to (empty: every body)
+    method: Literal["auto", "sweep", "stacked", "revolve", "blocks", "subdivision", "tet"] = "auto"
+    source_faces: list[Signature] = []    # the faces to mesh with quads and sweep from (empty: the analyser's choice)
+    axis: list[float] | None = None       # sweep direction or revolve axis (None: the analyser's choice)
+    layers: int | None = Field(default=None, ge=1)   # element layers along the sweep (None: from the element size)
+
+    @field_validator("axis")
+    @classmethod
+    def _axis(cls, v: list[float] | None) -> list[float] | None:
+        return None if v is None else _direction(v)
+
+    @field_validator("bodies")
+    @classmethod
+    def _bodies(cls, v: list[Signature]) -> list[Signature]:
+        if any(b.kind != "body" for b in v):
+            raise ValueError("every entry must be the signature of a body")
+        return v
+
+    @field_validator("source_faces")
+    @classmethod
+    def _faces(cls, v: list[Signature]) -> list[Signature]:
+        if any(f.kind != "face" for f in v):
+            raise ValueError("every entry must be the signature of a face")
+        return v
+
+
+Step = Annotated[Union[SplitStep, DefeatureStep, MergeFacesStep, CollapseEdgesStep, InstancingStep, PartitionStep,
+                       HexMethodStep],
                  Field(discriminator="kind")]
 
 

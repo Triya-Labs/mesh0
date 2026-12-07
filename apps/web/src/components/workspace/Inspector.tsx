@@ -8,6 +8,7 @@ import { fingerprintOf } from '../../engine/remap'
 import { renamed, safeName } from '../../engine/inpWriter'
 import { groupLabel, instanceOf, instancingOf, type InstanceGroup, isUnique, meshInstancingLine, meshSharing, withUnique } from '../../lib/instances'
 import { meshStaleness } from '../../lib/meshStatus'
+import { sweepLine, sweepOf, sweepSummaryLine, sweepWhy } from '../../lib/sweep'
 import { displayBodyName, isBusy, operationsPending, useWorkspace } from '../../store/workspace'
 import { sectionPlane, unit } from '../../lib/plane'
 import { solverType } from '../../engine/elements'
@@ -150,6 +151,7 @@ function GeometryPanel() {
       <Row label="Units" value={<button className="hover:text-accent underline decoration-dotted underline-offset-2" title="Change file unit, model unit or scale" onClick={() => inspect({ kind: 'healing' })}>{unitsSummary(topology)}</button>} />
       <Row label="Conformal assembly" value={topology.stats.fragmented ? 'yes (shared faces)' : topology.stats.bodies as number > 1 ? 'no' : '–'} />
       <InstancingRow topology={topology} />
+      {!isLocal && sweepSummaryLine(topology) && <Row label="Hex sweep" testId="geometry-sweep" dataValue={topology.sweep?.sweepable ?? 0} value={<span title={topology.sweep?.reason ?? 'Bodies the sweep analyser finds a swept hex mesh for (a geometric verdict). The class of each body is in its panel and in the outline.'}>{sweepSummaryLine(topology)}</span>} />}
       {topology.small_features.length > 0 ? (
         <button className="mt-3 w-full flex items-center gap-2 p-2.5 rounded-md bg-warning-soft border border-warning/30 text-left hover:bg-warning/20" onClick={() => setDock(true, 'issues')}>
           <AlertTriangle size={14} className="text-warning shrink-0" />
@@ -342,6 +344,7 @@ function BodyPanel({ tag }: { tag: number }) {
       <Row label="Centroid" value={b.centroid.map((v) => fmtNum(v)).join(', ')} />
       <MassProperties volume={b.volume} inertia={b.inertia} units={topology.units} />
       <InstanceRows tag={tag} />
+      {!isLocal && <SweepRows tag={tag} />}
       <BodyDisplay tag={tag} />
       <div className="mt-3 flex flex-col gap-1">
         <Toggle checked={!hidden} onChange={() => toggleBodyHidden(tag)} label="Visible in viewport" />
@@ -349,6 +352,41 @@ function BodyPanel({ tag }: { tag: number }) {
       </div>
       <QuickActions dims={[3]} />
       <button className="btn-secondary btn-sm w-full mt-1.5" title="Split this body with a plane (the section plane when it is on)" onClick={() => useWorkspace.getState().addSplit(tag)}><Scissors size={12} /> Split body by plane</button>
+    </div>
+  )
+}
+
+/** Sweep class of a body (server, Wave B PR-B1): whether the sweep analyser finds a way to mesh it with swept
+ * hexahedra, the faces involved, or the reason and the faces in the way. Nothing for reports made before PR-B1. */
+function SweepRows({ tag }: { tag: number }) {
+  const topology = useWorkspace((s) => s.topology)!
+  const sweep = sweepOf(topology.bodies.find((x) => x.tag === tag))
+  if (!sweep) return null
+  const pick = (dim: 1 | 2, tags: number[]) => { const st = useWorkspace.getState(); st.setSelectionMode(dim === 2 ? 'face' : 'edge'); st.setSelected(tags.map((t) => ({ dim, tag: t }))) }
+  const faces = (tags: number[], what: string, testId: string) => tags.length === 0 ? null
+    : <button className="hover:text-accent underline decoration-dotted underline-offset-2" data-testid={testId} data-count={tags.length} title={`Select ${what}`} onClick={() => pick(2, tags)}>{fmtInt(tags.length)}</button>
+  const sweepable = sweep.analysed && sweep.class !== 'none'
+  const blocking = sweep.reason?.faces ?? []
+  return (
+    <div data-testid="body-sweep" data-class={sweep.class} data-analysed={sweep.analysed ? 'true' : 'false'} data-axis={sweep.axis_label ?? ''} data-reason={sweep.reason?.code ?? ''} className="mt-1">
+      <Row label="Hex sweep" testId="body-sweep-line" value={<span title="What the sweep analyser finds in the geometry of this body. It is a geometric verdict: a swept mesh also needs a source face that meshes well with quadrilaterals.">{sweepLine(sweep)}</span>} />
+      {sweepable && sweep.class !== 'revolve' && (
+        <>
+          <Row label="Source / target / side faces" value={<span className="flex items-center gap-1 justify-end">{faces(sweep.source_faces, 'the source faces', 'body-sweep-source') ?? '–'} / {faces(sweep.target_faces, 'the target faces', 'body-sweep-target') ?? '–'} / {faces(sweep.side_faces, 'the side faces', 'body-sweep-sides') ?? '–'}</span>} />
+          {sweep.length != null && <Row label="Sweep length" value={`${fmtNum(sweep.length)} ${topology.units}`} />}
+          {sweep.class === 'stacked' && <Row label="Cap levels" testId="body-sweep-levels" dataValue={sweep.cap_levels.length} value={sweep.cap_levels.length} />}
+        </>
+      )}
+      {sweepable && sweep.class === 'revolve' && (
+        <>
+          <Row label="Turn" value={`${fmtNum(sweep.angle ?? 360)}°`} />
+          <Row label="Turned faces" value={faces(sweep.side_faces, 'the turned faces', 'body-sweep-sides') ?? '–'} />
+        </>
+      )}
+      {sweepable && sweep.linking_edges.length > 0 && <Row label={sweep.class === 'revolve' ? 'Circles about the axis' : 'Linking edges'} value={<button className="hover:text-accent underline decoration-dotted underline-offset-2" data-testid="body-sweep-linking" data-count={sweep.linking_edges.length} title="Select these edges" onClick={() => pick(1, sweep.linking_edges)}>{fmtInt(sweep.linking_edges.length)}</button>} />}
+      <div className="text-[11.5px] text-fg-3 leading-snug mt-0.5" data-testid="body-sweep-why">{sweepWhy(sweep)}</div>
+      {!sweepable && blocking.length > 0 && <button className="btn-secondary btn-sm mt-1.5" data-testid="body-sweep-blocking" data-count={sweep.reason?.count ?? blocking.length} title="Select the faces that stand in the way of a sweep" onClick={() => pick(2, blocking)}>Show {blocking.length === 1 ? 'the face' : `${fmtInt(blocking.length)} faces`} in the way</button>}
+      {sweep.entities_listed === false && <div className="text-[11.5px] text-fg-4 leading-snug mt-0.5">The faces of this body could not be matched to the report, so they are not listed.</div>}
     </div>
   )
 }

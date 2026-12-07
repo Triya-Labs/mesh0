@@ -7,6 +7,7 @@ import type { BodyInfo, EntityRef } from '../../lib/types'
 import { lastFailedMeshJob, meshStaleness } from '../../lib/meshStatus'
 import { displayBodyName, entityKey, sameEntity, useWorkspace, type InspectorTarget } from '../../store/workspace'
 import { isLocal } from '../../lib/api'
+import { sweepOf, sweepTag, sweepTitle, sweepTone } from '../../lib/sweep'
 import { Badge, Spinner } from '../ui'
 import { geometryOperations } from '../../lib/virtualTopology'
 
@@ -64,6 +65,9 @@ export function OutlineTree() {
     const hidden = hiddenBodies.includes(b.tag)
     const ref: EntityRef = { dim: 3, tag: b.tag }
     const name = displayBodyName({ settings }, b.tag, b.name)
+    // sweep class of the body (server): a short tag, the sentence in its tooltip
+    const sweep = isLocal ? null : sweepOf(b)
+    const tag = sweep ? sweepTag(sweep) : null
     const label = renamingBody === b.tag
       ? <RenameInput initial={name} onDone={(v) => { if (v !== null) useWorkspace.getState().renameBody(b.tag, v); useWorkspace.getState().setRenamingBody(null) }} />
       : <span title={name !== b.name ? `Renamed from ${b.name} (F2)` : 'F2 to rename'} onDoubleClick={(e) => { e.stopPropagation(); useWorkspace.getState().setRenamingBody(b.tag) }}>{name}</span>
@@ -75,6 +79,8 @@ export function OutlineTree() {
           onClick={() => { setSelectionMode('body'); select(ref); inspect({ kind: 'body', tag: b.tag }) }} onHover={(h) => hover(h ? ref : null)}
           right={
             <span className="flex items-center gap-1">
+              {sweep && tag && <span className={clsx('text-[10.5px] whitespace-nowrap', sweepTone(sweep) === 'ok' ? 'text-fg-3' : 'text-fg-4')} title={sweepTitle(sweep)}
+                data-testid="outline-body-sweep" data-class={sweep.class} data-axis={sweep.axis_label ?? ''}>{tag}</span>}
               {bodyStyles[b.tag] && <span className="size-2.5 rounded-full border border-line-2" title="Display colour" style={{ background: bodyStyles[b.tag].color ?? '#9fb0c3', opacity: Math.max(0.3, bodyStyles[b.tag].opacity) }} />}
               <button className="icon-btn size-5 opacity-0 group-hover:opacity-100" title="Zoom to body" onClick={(e) => { e.stopPropagation(); focus(b.bbox) }}><Crosshair size={11} /></button>
               <button className="icon-btn size-5 opacity-0 group-hover:opacity-100" title="Isolate (I)" data-testid="outline-body-isolate" onClick={(e) => { e.stopPropagation(); useWorkspace.getState().isolateBodies([b.tag]) }}><Focus size={11} /></button>

@@ -100,6 +100,7 @@ selected):
   supports can be applied by name in the solver. CalculiX takes only letters, digits, `_` and `-` (up to 70
   characters, not starting with a digit): the inspector shows the deck name under a selection or body name, in
   amber when other characters had to change, and the mesh warnings list every such name.
+* **Hex sweep** (server): the Body inspector says whether the body can be meshed with swept hexahedra: "Sweepable: one-to-one along Z" (a prism), "stacked along X, 4 cap levels" (a stack of prisms), "revolve about Z", or "Not sweepable" with the reason and a button that selects the faces in the way. The numbers next to it select the source, target and side faces and the linking edges. The outline shows a short tag per body (`1:1 Z`, `stack X`, `rev Z`, `no sweep`) and the geometry panel the count of sweepable bodies. This is what the geometry allows; the swept mesher itself arrives with the next Wave B steps.
 * **Body** inspector: *Include in mesh* suppresses bodies.
 
 Each control shows its scope as chips; *Pick* switches the selection filter, *Add* adds the current viewport

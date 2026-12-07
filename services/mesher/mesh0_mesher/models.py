@@ -119,6 +119,15 @@ class BodyInfo(BaseModel):
     instance: Literal["prototype", "file", "geometric"] | None = None
     transform: list[float] | None = None
     color: list[float] | None = None   # colour the CAD file gives the body (sRGB 0..1), kernel path only
+    # Sweep class of the body (Wave B PR-B1, geometry_kernel/sweep.py through worker/sweep_report.py), in the tags of
+    # this report: {"class": "one_to_one" | "stacked" | "revolve" | "none", "analysed": bool, "summary": one line
+    # ("one-to-one along Z"), "axis" (unit vector), "axis_label" ("X" | "Y" | "Z" | None), "axis_point" (revolve),
+    # "length", "angle" (degrees, revolve), "source_faces", "target_faces", "side_faces", "linking_edges",
+    # "cap_levels": [{"position", "faces_down", "faces_up"}], "sampled_faces", "max_deviation" (radians),
+    # "touches_axis", "also": other ways the body could be swept, "entities_listed": False when the faces could not be
+    # matched to this report, "reason": None or {"code", "text", "axis", "face", "faces", "count", "face_type"}}.
+    # The analyser's verdict only: a mesh job may still refuse the source face. None: imported before PR-B1.
+    sweep: dict[str, Any] | None = None
 
 
 class FaceInfo(BaseModel):
@@ -237,6 +246,10 @@ class GeometryTopology(BaseModel):
     # virtual topology 2.0: the kernel's report of what the merge_faces / collapse_edges operations collapsed and
     # skipped (worker/virtual_topology.py); None when no such operation ran
     virtual_topology: dict[str, Any] | None = None
+    # Sweep analysis of the bodies (Wave B PR-B1): {"status": "done" | "not_analysed", "classes": {"one_to_one",
+    # "stacked", "revolve", "none": body counts}, "analysed", "not_analysed", "sweepable", "entities_not_listed",
+    # "seconds", "engine", "api", "reason" when nothing was analysed}; the classes are in BodyInfo.sweep.
+    sweep: dict[str, Any] | None = None
 
 
 # --------------------------------------------------------------------------------------

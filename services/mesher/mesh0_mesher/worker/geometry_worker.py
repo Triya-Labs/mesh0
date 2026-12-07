@@ -364,6 +364,7 @@ def topology_report(filename: str, fmt: str, healing: HealingSettings, notes: di
         "kernel": notes.get("kernel"),
         "defeature": notes.get("defeature"),
         "virtual_topology": notes.get("virtual_topology"),
+        "sweep": None,   # filled by the geometry job (worker/sweep_report.py) once the bodies have their sweep classes
     }
 
 
@@ -712,6 +713,12 @@ def main(job_dir: str) -> None:
     healing = HealingSettings.model_validate(inp.get("healing", {}))
     out_dir = Path(inp["out_dir"])
     out_dir.mkdir(parents=True, exist_ok=True)
+    # Sweep classes of the bodies (Wave B PR-B1) come from the OCP kernel. A helper child starts loading it now,
+    # before gmsh has a thread, so the import neither waits for the kernel nor carries its memory.
+    from . import sweep_report
+    from .geometry_io import CAD_FORMATS, detect_format
+
+    sweep_helper = sweep_report.Helper() if detect_format(inp["source_path"]) in CAD_FORMATS else None
     init_gmsh(threads=inp.get("threads", 2))
     try:
         gmsh.model.add("geometry")
@@ -741,6 +748,8 @@ def main(job_dir: str) -> None:
             ipc.log(w, "warning")
         stages.on_start = lambda name, label: None
         if notes.get("instanced") is not None:
+            if sweep_helper is not None:
+                sweep_helper.cancel()   # the instanced path has the kernel loaded and analyses its prototypes itself
             instanced_job(inp, healing, notes, stages, out_dir, t0, threads)
             return
         ipc.progress(35, "topology", "Analysing topology")
@@ -748,6 +757,14 @@ def main(job_dir: str) -> None:
             topo = analyze_topology(inp["filename"], notes["format"], healing, notes, inp["source_path"])
         ipc.log(f"Topology: {topo['stats']['bodies']} bodies, {topo['stats']['faces']} faces, {topo['stats']['edges']} edges, "
                 f"{topo['stats']['small_features']} small features flagged")
+        # the model is written as BREP here and analysed by the helper while this process tessellates; nothing in
+        # the model changes
+        with stages("sweep_export", "Writing the bodies for the sweep analysis (BREP)"):
+            try:
+                sweep_job = sweep_report.GmshModelJob(topo, topo["diagonal"], notes, ipc.log, sweep_helper)
+            except Exception as e:
+                sweep_job = None
+                topo["sweep"] = sweep_failed(topo["bodies"], e)
         ipc.progress(55, "tessellate", "Tessellating for display")
         fb = inp.get("stage_fallback") or {}
         single = fb.get("stage") == "display_tessellation"
@@ -767,6 +784,14 @@ def main(job_dir: str) -> None:
             # tight box from the display triangles (their nodes lie on the faces) instead of tight_model_bbox
             topo["bbox"] = tessellation_bbox(buffers["positions"], topo["bbox"])
         meta["bbox"] = topo["bbox"]
+        if sweep_job is not None:
+            with stages("sweep", "Finding sweepable bodies (OCP kernel)"):
+                try:
+                    topo["sweep"] = sweep_job.finish()
+                except Exception as e:
+                    topo["sweep"] = sweep_failed(topo["bodies"], e)
+            log_sweep(topo["sweep"])
+            sweep_timings(topo["sweep"], stages)
         (out_dir / "tess.m0b").write_bytes(pack(buffers, meta))
         (out_dir / "topology.json").write_text(json.dumps(topo))
         ipc.progress(100, "done", "Geometry ready")
@@ -776,10 +801,40 @@ def main(job_dir: str) -> None:
         ipc.error(f"{type(e).__name__}: {e}", traceback=traceback.format_exc())
         sys.exit(2)
     finally:
+        if sweep_helper is not None:
+            sweep_helper.cancel()
         try:
             gmsh.finalize()
         except Exception:
             pass
+
+
+def log_sweep(summary: dict, where: str = "") -> None:
+    if summary.get("analysed"):
+        c = summary["classes"]
+        ipc.log(f"Sweep classes: {c['one_to_one']} one-to-one, {c['stacked']} stacked, {c['revolve']} revolve, "
+                f"{c['none']} not sweepable" + (f", {summary['not_analysed']} not analysed" if summary["not_analysed"] else "")
+                + f" ({summary['seconds']:.2f} s{where})")
+
+
+def sweep_timings(summary: dict, stages: Stages) -> None:
+    """Times leave the sweep summary for the stage table (`sweep_analysis`: reading and classifying in the kernel,
+    `sweep_read` its reading part): two imports of one file give the same report apart from stats.stage_seconds."""
+    for key, stage in (("seconds", "sweep_analysis"), ("read_seconds", "sweep_read"), ("export_seconds", None)):
+        value = summary.pop(key, None)
+        if value is not None and stage is not None:
+            stages.seconds[stage] = value
+
+
+def sweep_failed(bodies: list[dict], e: Exception) -> dict:
+    """The sweep classes are a report: a failure there is a warning, never a failed import."""
+    from . import sweep_report
+
+    why = f"{type(e).__name__}: {e}"
+    for b in bodies:
+        b["sweep"] = sweep_report.not_analysed("error", why)
+    ipc.log(f"Sweep analysis failed: {why}", "warning")
+    return sweep_report.summarize(bodies, 0.0, "not_analysed", reason=f"{sweep_report.NOT_ANALYSED['error']} ({why}).")
 
 
 def _write_json(path: Path, data: dict) -> None:
@@ -856,9 +911,18 @@ def instanced_job(inp: dict, healing: HealingSettings, notes: dict, stages: Stag
                                interfaces=([], []))
         topo["instancing"] = notes["instancing"]
         topo["interface_status"] = "checking" if many else "done"
+    with stages("sweep", "Finding sweepable bodies (prototypes, OCP kernel)"):
+        from . import sweep_report
+
+        try:
+            topo["sweep"] = sweep_report.analyse_prototypes(prep, rows)
+        except Exception as e:
+            topo["sweep"] = sweep_failed(rows["bodies"], e)
     s = topo["stats"]
     ipc.log(f"Topology: {s['bodies']} bodies ({notes['instancing']['prototypes']} prototypes), {s['faces']} faces, {s['edges']} edges, "
             f"{s['small_features']} small features flagged")
+    log_sweep(topo["sweep"], " on the prototypes")
+    sweep_timings(topo["sweep"], stages)
     with stages("prepared", "Writing the prepared bodies (BREP)"):
         prepared = instanced.write_prepared(prep, str(out_dir), names)
         notes["kernel"]["prepared"] = "written"
