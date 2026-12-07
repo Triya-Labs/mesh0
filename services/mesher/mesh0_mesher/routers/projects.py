@@ -457,6 +457,21 @@ def prep_recipe(pid: str) -> dict[str, Any]:
         if bodies:
             steps.append(R.HexMethodStep(id=h.id, name=h.name or ("Tetrahedra" if h.method == "tet" else "Swept hexahedra"), enabled=h.enabled,
                                          scale=float(topo.get("scale_applied") or 1.0), bodies=bodies, method=h.method))
+    # recorded cuts into sweepable blocks (PR-B4): the body and the concave edges of each cut by signature
+    def signature(e: Any, kind: str) -> Any:
+        fp = e.fingerprint.model_dump() if e.fingerprint is not None else (fingerprint_of(topo, e.dim, e.tag) if topo else None)
+        if not fp:
+            return None
+        return R.Signature(kind=kind, type=fp.get("type") or ("Solid" if kind == "body" else "Line"), size=fp["size"],
+                           centroid=list(fp["centroid"]), bbox=list(fp.get("bbox") or []) or None, tag=e.tag or None)
+
+    for c in p.mesh_settings.partitions:
+        body = signature(c.body, "body") if c.body.dim == 3 else None
+        if body is None:
+            continue
+        steps.append(R.PartitionStep(id=c.id, name=c.name or "Cut into blocks", enabled=c.enabled, scale=float(topo.get("scale_applied") or 1.0),
+                                     body=body, point=list(c.point), normal=list(c.normal),
+                                     edges=[s for s in (signature(e, "edge") for e in c.edges if e.dim == 1) if s is not None]))
     return R.dump_recipe(R.PrepRecipe(units=p.mesh_settings.healing.target_unit, steps=steps))
 
 

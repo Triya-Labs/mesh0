@@ -1914,7 +1914,9 @@ def H07(w: Writer) -> dict:
 
 # Sweep class of every body of every STEP / BREP file as written, in file order (Wave B PR-B1): one_to_one (a prism:
 # caps at two levels), stacked (a stack of prisms: caps at three or more levels), revolve (a solid of revolution whose
-# section stays off the axis) or none. Declared here from how each part is built, never read back from the analyser;
+# section stays off the axis), blocks (no single sweep, but plane cuts at its concave edges divide it into blocks that
+# are each a prism or a stack of prisms: Wave B PR-B4; the kernel's sweep analyser alone calls such a body none) or
+# none. Declared here from how each part is built, never read back from the analyser;
 # services/mesher/tests/test_wb1_sweep_analyser.py holds the analyser to it. mesh_expect.hex_sweepable is derived: the
 # primary file has bodies and none of them is "none".
 _BOX, _STK = "one_to_one", "stacked"
@@ -1949,7 +1951,7 @@ SWEEP_CLASS: dict[str, dict[str, list[str]]] = {
     "G01": {"step": [_BOX] + [_STK] * 12 + [_BOX] * 4 + [_STK] * 2},
     "G02": {"step": [_STK]},                          # blind hole and engraved glyphs add cap levels
     "H01": {"step": [_STK]}, "H02": {"step": [_STK]},
-    "H03": {"step": ["none"]}, "H04": {"step": ["none"]},   # sweepable only after a partition into blocks (PR-B4)
+    "H03": {"step": ["blocks"]}, "H04": {"step": ["blocks"]},   # sweepable after a partition into two blocks (PR-B4)
     "H05": {"step": [_STK]}, "H06": {"step": ["revolve"]}, "H07": {"step": ["none"]},
 }
 PRIMARY_KEYS = ("step", "brep", "step_v1")
@@ -2352,7 +2354,7 @@ def generate(out: Path, only: list[str] | None = None, verify: bool = True) -> d
             "volume": "sum of processed body volumes (= union volume; the overlap of C02 counts once)",
             "processed": "default HealingSettings: duplicates removed, touching bodies fragmented (conformal), no body groups",
             "locators": "tests/agentic/README.md: points in mm after import scaling; faces closest to point (normal optional), edges, vertices, bodies containing the point",
-            "sweep_class": "mesh_expect.sweep_class: per STEP / BREP file, the sweep class of each body as written, in file order (one_to_one, stacked, revolve, none), declared from how the part is built; mesh_expect.hex_sweepable: the primary file has bodies and none is 'none'",
+            "sweep_class": "mesh_expect.sweep_class: per STEP / BREP file, the sweep class of each body as written, in file order (one_to_one, stacked, revolve, blocks, none), declared from how the part is built; mesh_expect.hex_sweepable: the primary file has bodies and none is 'none'",
             "truth_source": "analytic = closed form (massprops.py / formulas in generate_corpus.py), cross-checked against OpenCASCADE at generation; occ = observed on the written file because no closed form is practical",
         },
         "geometries": entries,

@@ -2,6 +2,7 @@
 import type { EntityRef, Job, MeshSettings, MeshSummary } from './types.ts'
 import { geometryOperations, operationMeshKey } from './virtualTopology.ts'
 import { bodyMethods } from './hexMesh.ts'
+import { recordedCutsKey } from './sweep.ts'
 
 export interface MeshStaleness {
   outOfDate: boolean
@@ -44,6 +45,8 @@ function meshingKey(s: MeshSettings, withGeometry: boolean) {
     instancing: [s.instancing?.mode ?? 'auto', (s.instancing?.unique ?? []).map((e) => e.tag).sort((a, b) => a - b)],
     // settings saved before PR-B5 have no entry: every body follows the element shape
     hex_methods: bodyMethods(s),
+    // settings saved before PR-B4 have no entry: hex jobs search the cuts themselves
+    partitions: sorted(recordedCutsKey(s)),
     body_names: sorted((s.body_names ?? []).filter((b) => !b.outdated).map((b) => [b.entity.tag, b.name])),
     geometry: withGeometry ? { healing: s.healing, operations: sorted(geometryOperations(s).filter((o) => o.enabled).map(operationMeshKey)) } : null,
   }
@@ -59,6 +62,7 @@ const AREAS: [keyof ReturnType<typeof meshingKey>, string][] = [
   ['bodies', 'Meshed bodies changed'],
   ['instancing', 'Instanced meshing changed (bodies made unique, or switched on / off)'],
   ['hex_methods', 'The mesh method of single bodies changed'],
+  ['partitions', 'The recorded cuts into blocks changed'],
   ['body_names', 'Body names changed'],
   ['geometry', 'Healing or geometry operations changed'],
 ]

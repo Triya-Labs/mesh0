@@ -380,7 +380,7 @@ def test_a_section_with_an_elliptic_edge_keeps_tetrahedra_with_the_reason(runs):
     assert row["reason"]["code"] == "section_curve" and "Ellipse" in row["reason"]["text"]
     assert any(w.startswith("Body 1 is meshed with tetrahedra, not swept hexahedra.") for w in s["warnings"])
     assert {"section", "section_curve", "section_class", "not_covered"} <= set(hex_sweep.REASON_TEXT)
-    assert hex_sweep.SWEPT_CLASSES == ("one_to_one", "stacked", "revolve") and hex_stacked.MAX_TURN_PER_LAYER == pytest.approx(math.radians(30.0))
+    assert hex_sweep.SWEPT_CLASSES == ("one_to_one", "stacked", "revolve", "blocks") and hex_stacked.MAX_TURN_PER_LAYER == pytest.approx(math.radians(30.0))
 
 
 def test_controls_on_a_stacked_body(runs):

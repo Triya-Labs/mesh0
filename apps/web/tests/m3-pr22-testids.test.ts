@@ -26,6 +26,8 @@ function declared(): { ids: Set<string>; prefixes: string[] } {
   }
   // ids handed to components that render them (testId="…" on Select / Slider / Row, 'data-testid': '…' in Node data)
   for (const m of src.matchAll(/testId="([^"]+)"|'data-testid': '([^']+)'/g)) ids.add(m[1] ?? m[2])
+  // the face-count buttons of the sweep rows get their id as the last argument of a local helper: faces(tags, what, 'id')
+  for (const m of src.matchAll(/\bfaces\([^()]*, '([a-z-]+)'\)/g)) ids.add(m[1])
   return { ids, prefixes }
 }
 

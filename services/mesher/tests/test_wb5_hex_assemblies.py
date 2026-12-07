@@ -38,7 +38,7 @@ ROOT = Path(__file__).resolve().parents[1]
 REPO = ROOT.parents[1]
 HEX = {"element_type": "hexahedral", "element_order": 2, "deterministic": True}
 HEX_TYPES = {"C3D20R"}
-TIE_WARNING = "a swept body does not share nodes with its neighbours yet, so each contact is joined by a tie (*TIE)"
+TIE_WARNING = "they are not meshed as blocks of one mesh, so they share no nodes and each contact is joined by a tie (*TIE)"
 
 pytestmark = pytest.mark.skipif(not GEOMS or not G01.exists(), reason="QA corpus not present")
 
@@ -67,17 +67,20 @@ def runs(tmp_path_factory) -> dict:
         assert rc == 0, [e for e in events if e["event"] == "error"]
         return {"summary": next(e for e in events if e["event"] == "result")["summary"], "events": events, "out": out}
 
+    # PR-B4 meshes touching sweepable bodies as blocks of one conformal mesh (tests/test_wb4_multizone.py). The ties of
+    # this file are what such bodies get when they have no common lattice: the jobs that test them switch the blocks off
+    tied = {hex_sweep.GROUPS_ENV: "0"}
     with ThreadPoolExecutor(4) as pool:
         geo = {"g01": pool.submit(geometry, base, G01, ON, "g01_geometry"), "bars": pool.submit(geometry, base, bars, ON, "bars_geometry")}
         jobs = {
-            "c01": pool.submit(raw, "c01", "C01", {"size_mode": "manual", "max_size": 10.0}),
+            "c01": pool.submit(raw, "c01", "C01", {"size_mode": "manual", "max_size": 10.0}, env=tied),
             "d06": pool.submit(raw, "d06", "D06", {}),
-            "c04": pool.submit(raw, "c04", "C04", {"size_mode": "manual", "max_size": 5.0}),
+            "c04": pool.submit(raw, "c04", "C04", {"size_mode": "manual", "max_size": 5.0}, env=tied),
             # a tet job in which one body (the pin of C05) is chosen to be swept
             "c05": pool.submit(raw, "c05", "C05", {"element_type": "tetrahedral"},
                                hex_methods=[{"id": "hxm_auto", "method": "auto", "bodies": [{"dim": 3, "tag": 2}]}]),
         }
-        jobs["stepped"] = pool.submit(raw, "stepped", stepped, {"size_mode": "manual", "max_size": 2.5})
+        jobs["stepped"] = pool.submit(raw, "stepped", stepped, {"size_mode": "manual", "max_size": 2.5}, env=tied)
         # no time at all for the gmsh rungs: the half disc has no source by rule
         jobs["late"] = pool.submit(raw, "late", half, {"element_order": 1, "deterministic": False}, env={quad_source.JOB_BUDGET_ENV: "0"})
         jobs["service"] = pool.submit(service_flow)

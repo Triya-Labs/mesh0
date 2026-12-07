@@ -37,7 +37,7 @@ export const SWEPT_FORMULATION_OPTIONS: Record<1 | 2, { value: HexFormulation; l
 }
 
 const RUNG_LABEL: Record<string, string> = {
-  mapped: 'mapped', grid: 'grid', polar: 'polar rings', disc: 'disc with a block core', rings: 'concentric rings', quasi_structured: 'quasi-structured quads', full_quad: 'full-quad recombination',
+  mapped: 'mapped', grid: 'grid', polar: 'polar rings', disc: 'disc with a block core', rings: 'concentric rings', quasi_structured: 'quasi-structured quads', full_quad: 'full-quad recombination', triangle: 'three-block triangle',
 }
 
 /** The name of a source method ("rung" of the source ladder) as the reports say it. */
@@ -116,15 +116,22 @@ function sj(v: number): string {
 
 /** How a swept body was swept (PR-B3): a prism is "swept", a stack of prisms a "stacked sweep", a solid of revolution
  * "revolved". */
-export function sweepWord(row: Pick<MeshBodyRow, 'class'>): string {
+export function sweepWord(row: Pick<MeshBodyRow, 'class' | 'blocks'>): string {
+  if (row.class === 'blocks') return `swept in ${row.blocks?.length ?? 'several'} blocks`
   return row.class === 'stacked' ? 'stacked sweep' : row.class === 'revolve' ? 'revolved' : 'swept'
+}
+
+/** "one mesh with bodies 2, 3" for a body that shares nodes with its neighbours (PR-B4); '' otherwise. */
+export function conformalWord(row: Pick<MeshBodyRow, 'conformal_with'>): string {
+  const w = row.conformal_with ?? []
+  return w.length ? `one mesh with ${w.length === 1 ? 'body' : 'bodies'} ${w.join(', ')}` : ''
 }
 
 /** The line under a body in the statistics: "swept · mapped · 32 layers · scaled Jacobian min 1.00, median 1.00" or
  * "tetrahedra"; null when the row carries no method (not a hex job that sweeps). */
 export function bodyHexLine(row: MeshBodyRow): string | null {
   if (row.method === 'sweep') {
-    const parts = [sweepWord(row) + (row.mesh_of != null ? ' (copy)' : ''), rungLabel(row.source_rung), row.layers != null ? `${row.layers} ${row.layers === 1 ? 'layer' : 'layers'}` : '']
+    const parts = [sweepWord(row) + (row.mesh_of != null ? ' (copy)' : ''), rungLabel(row.source_rung), row.layers != null ? `${row.layers} ${row.layers === 1 ? 'layer' : 'layers'}` : '', conformalWord(row)]
     if (row.scaled_jacobian) parts.push(`scaled Jacobian min ${sj(row.scaled_jacobian.min)}, median ${sj(row.scaled_jacobian.median)}`)
     return parts.filter(Boolean).join(' · ')
   }
@@ -136,6 +143,10 @@ export function bodyHexLine(row: MeshBodyRow): string | null {
 export function bodyHexWhy(row: MeshBodyRow): string {
   if (row.method === 'tet') return row.reason?.text ?? ''
   const notes = [...(row.size_limits ?? []), ...(row.controls_not_applied ?? [])]
+  if (row.partition) {
+    const p = row.partition
+    notes.unshift(`${p.cuts.length} ${p.cuts.length === 1 ? 'cut' : 'cuts'}${p.recorded ? ' (recorded)' : ''}, ${p.blocks} blocks, no free element face on a cut; the blocks add up to the body's volume within ${Math.abs(p.volume_change).toExponential(1)}.`)
+  }
   if (row.straightened) notes.push(`${row.straightened} quadratic ${row.straightened === 1 ? 'hexahedron uses' : 'hexahedra use'} straight edges`)
   return notes.join(' ')
 }

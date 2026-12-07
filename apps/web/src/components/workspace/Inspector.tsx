@@ -8,7 +8,7 @@ import { fingerprintOf } from '../../engine/remap'
 import { renamed, safeName } from '../../engine/inpWriter'
 import { groupLabel, instanceOf, instancingOf, type InstanceGroup, isUnique, meshInstancingLine, meshSharing, withUnique } from '../../lib/instances'
 import { meshStaleness } from '../../lib/meshStatus'
-import { sweepLine, sweepOf, sweepSummaryLine, sweepWhy } from '../../lib/sweep'
+import { blockColor, blocksLine, blockWord, cutsState, partitionOf, partitionVolumeChange, sweepLine, sweepOf, sweepSummaryLine, sweepWhy, withRecordedCuts } from '../../lib/sweep'
 import { type BodyMethod, bodyMethodHint, bodyMethodOf, hexMethodOf, isSwept, meshHexLine, SWEPT_FORMULATION_OPTIONS, sweptSolverType, withBodyMethod } from '../../lib/hexMesh'
 import { displayBodyName, isBusy, operationsPending, useWorkspace } from '../../store/workspace'
 import { sectionPlane, unit } from '../../lib/plane'
@@ -367,7 +367,7 @@ function SweepRows({ tag }: { tag: number }) {
   const pick = (dim: 1 | 2, tags: number[]) => { const st = useWorkspace.getState(); st.setSelectionMode(dim === 2 ? 'face' : 'edge'); st.setSelected(tags.map((t) => ({ dim, tag: t }))) }
   const faces = (tags: number[], what: string, testId: string) => tags.length === 0 ? null
     : <button className="hover:text-accent underline decoration-dotted underline-offset-2" data-testid={testId} data-count={tags.length} title={`Select ${what}`} onClick={() => pick(2, tags)}>{fmtInt(tags.length)}</button>
-  const sweepable = sweep.analysed && sweep.class !== 'none'
+  const sweepable = sweep.analysed && sweep.class !== 'none' && sweep.class !== 'blocks'
   const blocking = sweep.reason?.faces ?? []
   return (
     <div data-testid="body-sweep" data-class={sweep.class} data-analysed={sweep.analysed ? 'true' : 'false'} data-axis={sweep.axis_label ?? ''} data-reason={sweep.reason?.code ?? ''} className="mt-1">
@@ -385,6 +385,7 @@ function SweepRows({ tag }: { tag: number }) {
           <Row label="Turned faces" value={faces(sweep.side_faces, 'the turned faces', 'body-sweep-sides') ?? '–'} />
         </>
       )}
+      {sweep.class === 'blocks' && <BlockRows tag={tag} />}
       {sweepable && sweep.linking_edges.length > 0 && <Row label={sweep.class === 'revolve' ? 'Circles about the axis' : 'Linking edges'} value={<button className="hover:text-accent underline decoration-dotted underline-offset-2" data-testid="body-sweep-linking" data-count={sweep.linking_edges.length} title="Select these edges" onClick={() => pick(1, sweep.linking_edges)}>{fmtInt(sweep.linking_edges.length)}</button>} />}
       <div className="text-[11.5px] text-fg-3 leading-snug mt-0.5" data-testid="body-sweep-why">{sweepWhy(sweep)}</div>
       {!sweepable && blocking.length > 0 && <button className="btn-secondary btn-sm mt-1.5" data-testid="body-sweep-blocking" data-count={sweep.reason?.count ?? blocking.length} title="Select the faces that stand in the way of a sweep" onClick={() => pick(2, blocking)}>Show {blocking.length === 1 ? 'the face' : `${fmtInt(blocking.length)} faces`} in the way</button>}
@@ -424,6 +425,50 @@ function InstanceRows({ tag }: { tag: number }) {
         ? <span title="The other bodies with this shape are placed copies of this one">this body (first of its shape)</span>
         : <button className="hover:text-accent underline decoration-dotted underline-offset-2" title={`Body ${group.prototype}: open it`} onClick={openPrototype}>{displayBodyName({ settings }, group.prototype, info.prototypeName)}</button>} />
       {!isLocal && <InstanceMesh tag={tag} group={group} />}
+    </div>
+  )
+}
+
+/** A body the analyser cut into sweepable blocks (server, Wave B PR-B4): the blocks and the cuts, a preview of them
+ * in the viewport before any mesh, and "keep these cuts": the cuts go into settings.partitions (the Prep Recipe step
+ * "partition"), so that hex jobs apply them instead of searching, also on changed geometry. */
+function BlockRows({ tag }: { tag: number }) {
+  const topology = useWorkspace((s) => s.topology)!
+  const settings = useWorkspace((s) => s.settings)
+  const shown = useWorkspace((s) => s.display.blockPreview === tag)
+  const part = partitionOf(topology.bodies.find((x) => x.tag === tag))
+  // the preview belongs to the open panel: it goes when the panel does
+  useEffect(() => () => { if (useWorkspace.getState().display.blockPreview === tag) useWorkspace.getState().setDisplay({ blockPreview: null }) }, [tag])
+  if (!part) return null
+  const state = cutsState(settings, tag)
+  const change = partitionVolumeChange(part)
+  const pick = (tags: number[]) => { const st = useWorkspace.getState(); st.setSelectionMode('edge'); st.setSelected(tags.map((t) => ({ dim: 1, tag: t }))) }
+  const edges = part.cuts.flatMap((c) => c.edges)
+  const record = (on: boolean) => {
+    useWorkspace.setState((s) => ({
+      settings: { ...s.settings, partitions: withRecordedCuts(s.settings, tag, on ? part : null, (dim, t) => ({ dim, tag: t, fingerprint: fingerprintOf(topology, dim, t) })) },
+      settingsDirty: true, estimateStale: true,
+    }))
+    void useWorkspace.getState().saveSettings()
+  }
+  return (
+    <div data-testid="body-blocks" data-blocks={part.blocks.length} data-cuts={part.cuts.length} data-state={state} data-shown={shown ? 'true' : 'false'}>
+      <div data-testid="body-blocks-line" data-value={blocksLine(part)} title="Each block is a prism or a stack of prisms. A hex job sweeps each and joins them on the cuts into one mesh.">
+        {part.blocks.map((b, i) => (
+          <Row key={i} label={<span className="flex items-center gap-1.5"><span className="inline-block size-2 rounded-sm" style={{ background: blockColor(i) }} />Block {i + 1}</span>} value={blockWord(b)} />
+        ))}
+      </div>
+      <Row label="Cuts" value={<span className="flex items-center gap-1 justify-end">{fmtInt(part.cuts.length)}{edges.length > 0 && <> at <button className="hover:text-accent underline decoration-dotted underline-offset-2" data-testid="body-blocks-edges" data-count={edges.length} title="Select the inside-corner edges the cuts start from" onClick={() => pick(edges)}>{fmtInt(edges.length)} {edges.length === 1 ? 'edge' : 'edges'}</button></>}</span>} />
+      <Row label="Volume kept" testId="body-blocks-volume" dataValue={Math.abs(change)} value={<span title={`The blocks add up to ${fmtNum(part.volume_after)} of the body's ${fmtNum(part.volume_before)} ${topology.units}³.`}>{Math.abs(change) < 1e-9 ? 'exact' : fmtPercent(change * 100)}</span>} />
+      <div className="flex gap-1.5 mt-1.5">
+        <button className="btn-secondary btn-sm flex-1" data-testid="body-blocks-preview" aria-pressed={shown} title="Draw the cut faces and the box of every block in the viewport" onClick={() => useWorkspace.getState().setDisplay({ blockPreview: shown ? null : tag })}><Eye size={12} /> {shown ? 'Hide blocks' : 'Show blocks'}</button>
+        {state === 'recorded'
+          ? <button className="btn-secondary btn-sm flex-1" data-testid="body-blocks-release" title="Remove the recorded cuts: hex jobs search for the cuts of this body again" onClick={() => record(false)}><Eraser size={12} /> Release cuts</button>
+          : <button className="btn-secondary btn-sm flex-1" data-testid="body-blocks-apply" title="Record these cuts in the Prep Recipe: hex jobs apply them instead of searching, also on changed geometry" onClick={() => record(true)}><Scissors size={12} /> Keep these cuts</button>}
+      </div>
+      <div className="text-[11.5px] text-fg-4 leading-snug mt-1" data-testid="body-blocks-state">
+        {state === 'recorded' ? 'These cuts are recorded in the Prep Recipe: hex jobs apply them.' : state === 'outdated' ? 'The recorded cuts no longer find their body: hex jobs search for cuts themselves. Keep these cuts to record them again.' : 'Hex jobs find these cuts by themselves. Keep them to record them in the Prep Recipe.'}
+      </div>
     </div>
   )
 }

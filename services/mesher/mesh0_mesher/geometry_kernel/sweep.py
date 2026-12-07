@@ -604,6 +604,19 @@ def analyse_body(solid: Any, diag: float | None = None) -> dict[str, Any]:
     return report
 
 
+def sweeps(solid: Any, diag: float | None = None) -> list[dict[str, Any]]:
+    """Every axis along which the body is a prism or a stack of prisms, as reports like analyse_body's (class
+    one_to_one or stacked), best first. MultiZone-lite (decompose.py) picks among them the axis that suits a block's
+    neighbours; analyse_body gives the first."""
+    good, _ = _Body(solid, diag).sweep_candidates()
+    out = []
+    for c in good:
+        report = {k: v for k, v in c.items() if not k.startswith("_")}
+        report.update(also=[], reason=None, analysed=True)
+        out.append(report)
+    return out
+
+
 def analyse_shape(shape: Any) -> list[dict[str, Any]]:
     """analyse_body of every body of the shape, in kernel order."""
     return [analyse_body(s) for s in shapes.subshapes(shape, "body")]

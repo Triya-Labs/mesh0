@@ -6,7 +6,7 @@ import { useWorkspace } from '../../store/workspace'
 import { distanceForZoom, orthoZoomFor, viewDirection } from '../../lib/views'
 import { CadModel } from './CadModel'
 import { MeshSkin } from './MeshSkin'
-import { ClipPlaneGizmo, RegionGizmos, WorstElements } from './Overlays'
+import { BlockPreview, ClipPlaneGizmo, RegionGizmos, WorstElements } from './Overlays'
 import { SelectionMenu } from './SelectionMenu'
 import { BoxOverlay, useBoxSelect, ViewBridge } from './BoxSelect'
 
@@ -138,6 +138,7 @@ function Scene() {
       <RegionGizmos />
       <WorstElements />
       <ClipPlaneGizmo />
+      <BlockPreview />
       <GizmoHelper alignment="bottom-right" margin={[64, 64]}>
         <GizmoViewport axisColors={['#f87171', '#4ade80', '#60a5fa']} labelColor="#e5e7eb" hideNegativeAxes />
       </GizmoHelper>

@@ -32,6 +32,14 @@ Assemblies (PR-B5):
   per body    settings.hex_methods name bodies that get tetrahedra in a hex job, or a swept mesh in a tet job
               (wanted()); a row says when the method was chosen.
 
+Blocks (PR-B4, worker/hex_blocks.py):
+  partition   a body with no sweep direction that the kernel cut into sweepable blocks (class "blocks") is meshed as
+              one conformal all-hex mesh: its blocks swept on one lattice and joined at the cuts. The gmsh model is
+              not cut: the elements lie on the body's own faces.
+  groups      bodies that touch each other and are each sweepable are meshed the same way, as blocks of one conformal
+              mesh with common nodes on their common faces and no tie. Where that is not possible (no common
+              lattice) each is swept on its own and tied, as before. A neighbour that keeps tetrahedra is tied.
+
 Sizes: the global maximum size, body sizing, face and edge sizing on the source and target ends, and on walls and
 linking edges for the layers (an edge-division control on a linking edge sets the layer count exactly). What a sweep
 cannot honour (refinement regions, inflation, vertex sizing, proximity) is reported per control, never dropped
@@ -58,7 +66,7 @@ MAX_ASPECT = 8.0         # layer height over source element size, and the revers
 HEX20_MIN_DETJ = 0.0     # a quadratic hex is valid when det J > 0 at all 27 lattice points
 NODES_PER_HEX = {1: 1.0, 2: 4.0}   # swept meshes: one corner node, and three mid-side nodes, per hex (large meshes)
 
-SWEPT_CLASSES = ("one_to_one", "stacked", "revolve")   # the sweep classes that are meshed with hexahedra
+SWEPT_CLASSES = ("one_to_one", "stacked", "revolve", "blocks")   # the sweep classes that are meshed with hexahedra
 
 REASON_TEXT = {
     "not_analysed": "Its sweep class was not analysed",
@@ -90,6 +98,10 @@ IMPRINT_HINT = ("the contact with {other} divides a face of this body; put the t
 CHOSEN = ("chosen", "not_asked")
 
 SERENDIPITY_WARNING = ("Swept hexahedra are 20-node (serendipity) elements: the 27-node setting does not act on swept bodies.")
+
+# "0": touching sweepable bodies are not meshed as blocks of one conformal mesh; each is swept on its own and tied (as
+# when they have no common lattice). For tests of the ties and for diagnosis; not a setting.
+GROUPS_ENV = "MESH0_SWEEP_GROUPS"
 
 # what the worker remembers between the attempts of one job (the model is read again for a retry and is the same)
 CACHE: dict[str, Any] = {}
@@ -125,9 +137,10 @@ def start_helper(source_path: str) -> Any:
 
 
 def analyse(notes: dict[str, Any], diag: float, helper: Any = None, log: Callable[..., None] | None = None,
-            only: set[int] | None = None) -> dict[int, dict[str, Any]]:
+            only: set[int] | None = None, cuts: dict[int, list[dict[str, Any]]] | None = None) -> dict[int, dict[str, Any]]:
     """{body tag: sweep entry} for the bodies now in the gmsh model (the entries of the topology report).
-    only: analyse these bodies alone (instanced meshing: the bodies that are meshed; a copy takes its source's class)."""
+    only: analyse these bodies alone (instanced meshing: the bodies that are meshed; a copy takes its source's class).
+    cuts: recorded partition cuts per body (settings.partitions), applied instead of the cut search."""
     import gmsh
 
     from . import sweep_report
@@ -150,8 +163,14 @@ def analyse(notes: dict[str, Any], diag: float, helper: Any = None, log: Callabl
     rows = {"bodies": bodies,
             "faces": [{"tag": f, "area": _mass(2, f), "centroid": _center(2, f)} for f in sorted(face_tags)],
             "edges": [{"tag": e, "length": _mass(1, e), "centroid": _center(1, e)} for e in sorted(edge_tags)]}
+    # bodies that have a face in common with another body may be meshed with it as blocks of one mesh (PR-B4)
+    users: dict[int, int] = {}
+    for b in bodies:
+        for f in b["face_tags"]:
+            users[f] = users.get(f, 0) + 1
+    touching = [b["tag"] for b in bodies if any(users[f] > 1 for f in b["face_tags"])] if not notes.get("instances") else []
     try:
-        summary = sweep_report.GmshModelJob(rows, diag, notes, None, helper, sections=True).finish()
+        summary = sweep_report.GmshModelJob(rows, diag, notes, None, helper, sections=True, cuts=cuts, block_for=touching).finish()
     except Exception as e:   # never fails the job: the bodies then keep tetrahedra, with the reason
         for b in bodies:
             b["sweep"] = sweep_report.not_analysed("error", f"{type(e).__name__}: {e}")
@@ -742,7 +761,16 @@ class Plan:
             new = {**row, "tag": int(body), "mesh_of": int(src)}
             if row["method"] == "sweep":
                 m = inst.motion[body]
-                new["axis"] = [0.0 if abs(x) < 1e-12 else float(x) for x in m[:, :3] @ np.asarray(row["axis"], dtype=float)]
+                turn = lambda v: [0.0 if abs(x) < 1e-12 else float(x) for x in m[:, :3] @ np.asarray(v, dtype=float)]   # noqa: E731
+                place = lambda p: [float(x) for x in m[:, :3] @ np.asarray(p, dtype=float) + m[:, 3]]   # noqa: E731
+                if row.get("blocks"):   # cut into blocks: the blocks and the cuts at the copy's place
+                    new["blocks"] = [{**b, "axis": turn(b["axis"])} for b in row["blocks"]]
+                    new["partition"] = {**row["partition"], "cuts": [{**c, "point": place(c["point"]), "normal": turn(c["normal"]), "edges": []}
+                                                                     for c in row["partition"]["cuts"]]}
+                    self.placed[src] = self.placed.get(src, 1) + 1
+                    self.rows[int(body)] = new
+                    continue
+                new["axis"] = turn(row["axis"])
                 if row.get("axis_point") is not None:   # a revolved body: the point on its axis
                     new["axis_point"] = [float(x) for x in m[:, :3] @ np.asarray(row["axis_point"], dtype=float) + m[:, 3]]
                 for key in ("source_faces", "target_faces"):
@@ -753,7 +781,8 @@ class Plan:
 
     def find_ties(self, labels: dict[int, str] | None = None) -> list[str]:
         """The ties of the swept bodies: one per pair of bodies with a common face, at least one of them swept (the
-        common faces carry the mesh of both sides, each with its own nodes). Returns the job warning that says what is
+        common faces carry the mesh of both sides, each with its own nodes). Not between bodies that are blocks of one
+        conformal mesh (worker/hex_blocks.py): those share their nodes. Returns the job warning that says what is
         tied. (A swept body has no common edge or point outside those faces: `decide` refuses such a body.)"""
         import gmsh
 
@@ -762,6 +791,9 @@ class Plan:
         for body in sorted(self.swept):
             for d, t in o.shared(body):
                 for other in o.others(body, d, t) if d == 2 else ():
+                    unit = getattr(self.swept[body], "unit", None)
+                    if unit is not None and unit is getattr(self.swept.get(other), "unit", None):
+                        continue   # blocks of one conformal mesh share their nodes
                     pairs.setdefault((min(body, other), max(body, other)), set()).add(t)
         self.ties = []
         for (a, b), faces in sorted(pairs.items()):
@@ -780,7 +812,7 @@ class Plan:
             who = f"{n} swept bod{'y' if n == 1 else 'ies'} touch{'es' if n == 1 else ''} {m} other bod{'y' if m == 1 else 'ies'}"
         else:
             who = f"{n} swept bodies touch each other"
-        return [f"{who}: a swept body does not share nodes with its neighbours yet, so each contact is joined by a tie (*TIE) "
+        return [f"{who}: they are not meshed as blocks of one mesh, so they share no nodes and each contact is joined by a tie (*TIE) "
                 f"in the solver deck ({len(self.ties)} tie{'' if len(self.ties) == 1 else 's'}: {pairs_text})."]
 
     def fallback_warnings(self, labels: dict[int, str]) -> list[str]:
@@ -872,7 +904,9 @@ def decide(entries: dict[int, dict[str, Any]], notes: dict[str, Any], settings: 
     # bodies of an instanced import share nothing (each is placed on its own); any other import may be conformal
     if not notes.get("instances") and len(bodies) > 1:
         plan.owners = Owners(bodies)
-    cands: list[Topology] = []
+    cands: list[Any] = []
+    single: dict[int, Any] = {}        # body -> its candidate, or the Refused that says why it is not swept on its own
+    bases: dict[int, dict[str, Any]] = {}
     for body in bodies:
         if body in plan.copy_of:
             continue
@@ -889,6 +923,10 @@ def decide(entries: dict[int, dict[str, Any]], notes: dict[str, Any], settings: 
                 raise Refused("not_analysed", str(((entry or {}).get("reason") or {}).get("text") or "").rstrip("."))
             if entry["class"] not in SWEPT_CLASSES:
                 why = str((entry.get("reason") or {}).get("text") or "").rstrip(".")
+                cut = str((entry.get("no_partition") or {}).get("text") or "").rstrip(".")
+                if entry["class"] == "none" and cut:   # and why it was not cut into sweepable blocks
+                    why = (why + "; " if why else "") + cut[0].lower() + cut[1:]
+                    base["no_partition"] = entry["no_partition"]
                 raise Refused("class_" + entry["class"], why if entry["class"] == "none" else "")
             faces = _faces_of(body)
             if vt_faces & set(faces) or vt_edges & {e for f in faces for e in _edges_of(f)}:
@@ -896,23 +934,85 @@ def decide(entries: dict[int, dict[str, Any]], notes: dict[str, Any], settings: 
             other = plan.owners.loose_contact(body)
             if other is not None:
                 raise Refused("edge_contact", f"it meets body {other} there")
-            try:
-                if entry["class"] == "one_to_one":
-                    cands.append(topology(body, entry, diag))
-                else:   # stacked and revolve bodies are swept from their kernel section (worker/hex_stacked.py)
-                    from . import hex_stacked
-
-                    cands.append(hex_stacked.Candidate(body, entry, diag))
-            except Refused as r:
-                # the conformal import cuts the faces of touching bodies at their contact: say so, and what helps
-                other = plan.owners.dividing_contact(body) if r.code in ("ends_differ", "wall_split", "wall_imprint") else None
-                if other is not None:
-                    r.detail = (r.detail + "; " if r.detail else "") + IMPRINT_HINT.format(other=f"body {other}")
-                    base["divided_by"] = int(other)
-                raise r
         except Refused as r:
             plan.refuse(body, r.code, r.text(), **base)
+            continue
+        bases[body] = base
+        try:
+            if entry["class"] == "one_to_one":
+                single[body] = topology(body, entry, diag)
+            elif entry["class"] == "blocks":   # cut into sweepable blocks by the kernel (worker/hex_blocks.py)
+                from . import hex_blocks
+
+                single[body] = hex_blocks.body_blocks(body, entry, diag, order)
+            else:   # stacked and revolve bodies are swept from their kernel section (worker/hex_stacked.py)
+                from . import hex_stacked
+
+                single[body] = hex_stacked.Candidate(body, entry, diag)
+        except Refused as r:
+            # the conformal import cuts the faces of touching bodies at their contact: say so, and what helps
+            other = plan.owners.dividing_contact(body) if r.code in ("ends_differ", "wall_split", "wall_imprint") else None
+            if other is not None:
+                r.detail = (r.detail + "; " if r.detail else "") + IMPRINT_HINT.format(other=f"body {other}")
+                base["divided_by"] = int(other)
+            single[body] = r
+    # touching bodies that are each sweepable: the blocks of one conformal mesh (PR-B4)
+    group_of: dict[int, Any] = {}
+    for comp, members in _touching_groups(plan.owners, entries, single, diag):
+        from . import hex_blocks
+
+        unit = hex_blocks.group_blocks(members, diag, order, {b: single[b] for b in comp}, {b: bases[b] for b in comp})
+        for b in comp:
+            group_of[b] = unit
+    done: list[Any] = []
+    for body, cand in single.items():
+        unit = group_of.get(body)
+        if unit is not None:
+            if all(unit is not u for u in done):
+                done.append(unit)
+                cands.append(unit)
+        elif isinstance(cand, Refused):
+            plan.refuse(body, cand.code, cand.text(), **bases[body])
+        else:
+            cands.append(cand)
     return plan, cands
+
+
+def _touching_groups(owners: Owners, entries: dict[int, dict[str, Any]], single: dict[int, Any], diag: float) -> list[tuple[list[int], list[Any]]]:
+    """[(bodies, their sections as blocks)] for every set of two or more bodies that are joined through common faces
+    and each have a section as a block beside their neighbours (the analyser's entry "block": a sweep direction along
+    which every vertex of the body lies on a cap level)."""
+    from . import hex_stacked
+
+    if os.environ.get(GROUPS_ENV, "1") == "0":
+        return []
+    members: dict[int, Any] = {}
+    for body in single:
+        blk = (entries.get(body) or {}).get("block")
+        if not blk or body not in owners.ents:
+            continue
+        try:
+            members[body] = hex_stacked.Candidate(body, {"class": blk["class"], "axis": blk["axis"], "section": blk["section"]}, diag)
+        except Refused:
+            continue
+    out, seen = [], set()
+    for body in sorted(members):
+        if body in seen:
+            continue
+        comp, stack = [], [body]
+        seen.add(body)
+        while stack:
+            b = stack.pop()
+            comp.append(b)
+            for f in owners.ents[b][2]:
+                for o in owners.others(b, 2, f):
+                    if o in members and o not in seen:
+                        seen.add(o)
+                        stack.append(o)
+        if len(comp) > 1:
+            comp.sort()
+            out.append((comp, [members[b] for b in comp]))
+    return out
 
 
 def no_source(tried: list[dict[str, Any]]) -> Refused:
@@ -931,16 +1031,16 @@ def over_cap(sw: "Swept", cap_tets: int | None) -> bool:
     return bool(cap_tets) and (sw.elements > cap_tets or sw.nodes > part_cap.node_cap(int(cap_tets), sw.order, "tetrahedral"))
 
 
-def mesh_sources(plan: Plan, cands: list[Topology], settings: Any, inp: dict[str, Any], diag: float, hmax: float, hmin: float,
+def mesh_sources(plan: Plan, cands: list[Any], settings: Any, inp: dict[str, Any], diag: float, hmax: float, hmin: float,
                  deterministic: bool, log: Callable[..., None], scratch: str | None = None, build: bool = True,
-                 cap_tets: int | None = None) -> None:
+                 cap_tets: int | None = None, labels: dict[int, str] | None = None) -> None:
     """Run the source ladder for every candidate: plan.swept gets the bodies with a source, plan.rows a row for all.
     build: also build each body's mesh and check it against the CAD (a mesh job; an estimate only counts). A body over
     the per-part cap (cap_tets) is not built: the job stops on it."""
     t0 = time.time()
     children = quad_source.Children(quad_source.child_request(inp, quad_source.sweep_settings(settings), diag), scratch)
     try:
-        spent = _mesh_sources(plan, cands, settings, diag, hmax, hmin, deterministic, log, build, cap_tets, children)
+        spent = _mesh_sources(plan, cands, settings, diag, hmax, hmin, deterministic, log, build, cap_tets, children, labels)
     finally:
         children.close()
     if children.load_seconds:
@@ -956,8 +1056,9 @@ def mesh_sources(plan: Plan, cands: list[Topology], settings: Any, inp: dict[str
     plan.seconds["sources"] = time.time() - t0
 
 
-def _mesh_sources(plan: Plan, cands: list[Topology], settings: Any, diag: float, hmax: float, hmin: float, deterministic: bool,
-                  log: Callable[..., None], build: bool, cap_tets: int | None, children: quad_source.Children) -> float:
+def _mesh_sources(plan: Plan, cands: list[Any], settings: Any, diag: float, hmax: float, hmin: float, deterministic: bool,
+                  log: Callable[..., None], build: bool, cap_tets: int | None, children: quad_source.Children,
+                  labels: dict[int, str] | None = None) -> float:
     """Returns the meshing time of the gmsh rungs (what the job's budget for them counts)."""
     import gmsh
 
@@ -973,7 +1074,32 @@ def _mesh_sources(plan: Plan, cands: list[Topology], settings: Any, diag: float,
         spent[0] += (time.time() - t1) - (children.load_seconds - read)
         return ans
 
-    for topo in cands:
+    queue = list(cands)
+    while queue:
+        topo = queue.pop(0)
+        if getattr(topo, "blocks", None) is not None:   # blocks of one conformal mesh (worker/hex_blocks.py)
+            from . import hex_blocks
+
+            r = hex_blocks.mesh_set(plan, topo, settings, diag, hmax, hmin, log, build, cap_tets, labels)
+            if r is None:
+                continue
+            if topo.kind == "partition":
+                plan.refuse(topo.body, r.code, r.text(), **{"class": "blocks", "sweep_summary": topo.entry.get("summary"),
+                                                            "partition": hex_blocks.partition_row(topo.partition)})
+                continue
+            # a group that cannot be one conformal mesh: each body on its own, as before, joined by ties
+            name = lambda b: (labels or {}).get(b, f"Body {b}")   # noqa: E731
+            shown = ", ".join(name(b) for b in topo.bodies[:6]) + (f" and {len(topo.bodies) - 6} more" if len(topo.bodies) > 6 else "")
+            plan.warnings.append(hex_blocks.GROUP_NOTE.format(names=shown, why=r.text()))
+            alone = []
+            for b in topo.bodies:
+                fb = topo.fallback[b]
+                if isinstance(fb, Refused):
+                    plan.refuse(b, fb.code, fb.text(), **topo.base[b])
+                else:
+                    alone.append(fb)
+            queue = alone + queue
+            continue
         if not isinstance(topo, Topology):
             from . import hex_stacked
 
@@ -1043,6 +1169,8 @@ def _mesh_sources(plan: Plan, cands: list[Topology], settings: Any, diag: float,
         log(f"Sweep: body {topo.body} along {_axis_words(topo.axis)}, {quad_source.RUNG_WORDS[src.rung]} source of {len(src.quads):,} quads "
             f"(corner scaled Jacobian min {src.sj_min:.3f}, median {src.sj_median:.3f}) x {layers} layers = {sw.elements:,} hexahedra")
     return spent[0]
+
+
 def _axis_words(axis: np.ndarray) -> str:
     from .sweep_report import direction_words
 
@@ -1094,8 +1222,12 @@ def write(plan: Plan, diag: float, log: Callable[..., None], warnings: list[str]
     node_blocks: list[bytes] = []
     elem_blocks: list[bytes] = []
     n_nodes = n_elems = 0
+    units: list[Any] = []     # a group of bodies meshed as one conformal set is written once
     for body in sorted(plan.swept):
-        sw = plan.swept[body]
+        unit = getattr(plan.swept[body], "unit", plan.swept[body])
+        if all(unit is not u for u in units):
+            units.append(unit)
+    for sw in units:
         key = sw.node_dim * (int(sw.node_tag.max()) + 1) + sw.node_tag
         order = np.argsort(key, kind="stable")
         bounds = np.nonzero(np.diff(key[order]))[0] + 1

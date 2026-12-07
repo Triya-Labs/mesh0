@@ -49,6 +49,8 @@ export interface DisplayState {
   /** Show only the elements whose value of `metric` lies in [lo, hi] (a histogram bin, or the gate-flagged set). */
   isolate: { metric: string; lo: number; hi: number; label: string } | null
   showWorst: boolean
+  /** the body whose cuts into sweepable blocks are drawn (server, PR-B4); display only */
+  blockPreview?: number | null
   clip: { enabled: boolean; axis: ClipAxis; offset: number; flip: boolean; point?: number[] | null; normal?: number[] | null }
   hiddenBodies: number[]
   /** per-body display colour (null = default) and opacity (1 = opaque); display only, never sent to the mesher. Saved

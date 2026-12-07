@@ -514,6 +514,24 @@ class HexMethodChoice(BaseModel):
     unresolved: list[EntityRef] = []
 
 
+class PartitionChoice(BaseModel):
+    """One recorded cut of a body into sweepable blocks (Wave B PR-B4; the Prep Recipe step "partition"). A hex job
+    finds the cuts of a body with no sweep direction by itself; a recorded cut is applied instead of that search, so
+    the blocks stay the ones that were looked at, also on revised geometry: the plane is placed again from the
+    concave edges it was found at (`edges`), and from `point` only when no edge is named. The cuts of one body are
+    made in list order. The body is not divided in the model: its blocks are meshed as one conformal all-hex mesh on
+    the body's own faces. Not part of the geometry hash: the imported geometry is the same either way."""
+    id: str = Field(default_factory=lambda: new_id("cut"))
+    name: str = ""
+    enabled: bool = True
+    body: EntityRef
+    point: list[float] = [0.0, 0.0, 0.0]
+    normal: list[float] = [0.0, 0.0, 1.0]
+    edges: list[EntityRef] = []
+    outdated: bool = False
+    unresolved: list[EntityRef] = []
+
+
 class MeshSettings(BaseModel):
     global_settings: GlobalMeshSettings = GlobalMeshSettings()
     healing: HealingSettings = HealingSettings()
@@ -535,6 +553,17 @@ class MeshSettings(BaseModel):
     instancing: InstancingSettings = InstancingSettings()
     # the mesh method of single bodies: tetrahedra in a hex job, swept hexahedra in a tet job (see HexMethodChoice)
     hex_methods: list[HexMethodChoice] = []
+    # recorded cuts of bodies into sweepable blocks, applied by hex jobs instead of the cut search (see PartitionChoice)
+    partitions: list[PartitionChoice] = []
+
+    def recorded_cuts(self) -> dict[int, list[dict[str, Any]]]:
+        """{body tag: its recorded cuts [{"point", "normal", "edges": edge tags}]}, in list order (worker/hex_sweep.analyse)."""
+        out: dict[int, list[dict[str, Any]]] = {}
+        for c in self.partitions:
+            if c.enabled and not c.outdated and c.body.dim == 3:
+                out.setdefault(int(c.body.tag), []).append({"point": list(c.point), "normal": list(c.normal),
+                                                             "edges": [int(e.tag) for e in c.edges if e.dim == 1]})
+        return out
 
     def recipe_operations(self) -> list[dict[str, Any]]:
         """Every geometry operation as the workers take them (load_geometry): defeature steps, then the others."""
@@ -660,7 +689,7 @@ class GeometryState(BaseModel):
 
 
 class MappingItem(BaseModel):
-    owner_kind: Literal["sizing", "inflation", "selection", "virtual", "bodies", "body_name", "operation", "body_group", "defeature", "instancing", "hex_method"]
+    owner_kind: Literal["sizing", "inflation", "selection", "virtual", "bodies", "body_name", "operation", "body_group", "defeature", "instancing", "hex_method", "partition"]
     owner_id: str
     owner_name: str
     dim: int

@@ -62,15 +62,7 @@ class Candidate:
         data = entry.get("section")
         if data is None:
             raise hex_sweep.Refused("section", str(entry.get("section_error") or "the geometry kernel gave no section"))
-        self.data = data
-        self.kind = str(data["kind"])
-        self.diag = float(diag)
-        self.geo = quad_source.PlaneGeometry(data, diag)
-        curves = self.geo.curves()
-        if curves:
-            raise hex_sweep.Refused("section_curve", f"{len(curves)} of {len(self.geo.edges)} edges, the first of type "
-                                                     f"{data['edges'][curves[0] - 1].get('curve_type', 'curve')}")
-        self.stations = int(data["stations"])
+        self._read(data, diag)
         faces = hex_sweep._faces_of(self.body)
         edges = sorted({e for f in faces for e in hex_sweep._edges_of(f)})
         vertices = sorted({v for e in edges for v in hex_sweep._vertices_of(e)})
@@ -100,6 +92,25 @@ class Candidate:
                         num = self.body
                     dims[i, s], tags[i, s] = dim, num
             self.tables.append((dims, tags))
+        # where the elements go: the same entities (a block of a partition puts them on the body it was cut from)
+        self.on = self.tables
+        self._finish()
+
+    def _read(self, data: dict[str, Any], diag: float) -> None:
+        """The section as plane geometry."""
+        self.data = data
+        self.kind = str(data["kind"])
+        self.diag = float(diag)
+        self.geo = quad_source.PlaneGeometry(data, diag)
+        curves = self.geo.curves()
+        if curves:
+            raise hex_sweep.Refused("section_curve", f"{len(curves)} of {len(self.geo.edges)} edges, the first of type "
+                                                     f"{data['edges'][curves[0] - 1].get('curve_type', 'curve')}")
+        self.stations = int(data["stations"])
+
+    def _finish(self) -> None:
+        """The sweep's stations and the checks on the tables (self.tables: the body or block the section is of)."""
+        data = self.data
         if self.kind == "stacked":
             self.axis = np.asarray(data["en"], dtype=float)
             self.levels = np.asarray(data["levels"], dtype=float)
@@ -154,7 +165,7 @@ def sizes_for(settings: Any, cand: Candidate, hmax: float, hmin: float) -> tuple
     axis_h = [[float(hmax)] for _ in range(cand.intervals)]
     layer_div: list[list[int]] = [[] for _ in range(cand.intervals)]
     notes: list[str] = []
-    (vd, vt), (ed, et), (fd, ft) = cand.tables
+    (vd, vt), (ed, et), (fd, ft) = cand.on     # the CAD entities of the body (a block: of the body it was cut from)
     for c in settings.sizing_controls:
         if not c.enabled or not c.entities:
             continue
@@ -227,7 +238,10 @@ def layer_counts(cand: Candidate, rules: list[dict[str, Any]], per_turn: int, so
 class Sweep:
     """One stacked or revolved body ready to build. `elements` and `nodes` are exact before build()."""
 
-    def __init__(self, cand: Candidate, source: quad_source.Source, layers: list[int], order: int):
+    def __init__(self, cand: Candidate, source: quad_source.Source, layers: list[int], order: int,
+                 positions: list[np.ndarray] | None = None):
+        """positions (blocks of a partition): for every interval the place of each of its node levels, from its first
+        to its last (layers + 1 values, measured from the first station); None: the layers of an interval are equal."""
         self.cand, self.source, self.order = cand, source, int(order)
         self.per_interval = [int(n) for n in layers]
         self.layers = int(sum(self.per_interval))
@@ -242,7 +256,7 @@ class Sweep:
             for i in range(n):
                 level_station.append(2 * k if i == 0 else 2 * k + 1)
                 layer_station.append(2 * k + 1)
-                where.append(start + span * i / n)
+                where.append(start + span * i / n if positions is None else float(positions[k][i]))
             start += span
         if not self.wrap:
             level_station.append(2 * cand.intervals)
@@ -303,15 +317,17 @@ class Sweep:
         radial = np.cos(ang)[:, None, None] * ex + np.sin(ang)[:, None, None] * ey
         return c.geo.origin + uv[None, :, 0:1] * c.axis + uv[None, :, 1:2] * radial
 
-    def _lookup(self, dim: np.ndarray, tag: np.ndarray, station: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        """The CAD class of source entities (dim, tag from 1) at stations: arrays of the common broadcast shape."""
+    def _lookup(self, dim: np.ndarray, tag: np.ndarray, station: np.ndarray, on: bool = False) -> tuple[np.ndarray, np.ndarray]:
+        """The CAD class of source entities (dim, tag from 1) at stations: arrays of the common broadcast shape.
+        on: the entity the elements are put on (cand.on) instead of the entity of the swept shape itself (cand.tables);
+        the two differ for a block of a partition only."""
         dim, tag, station = np.broadcast_arrays(dim, tag, station)
         out_d = np.full(dim.shape, -1, dtype=np.int64)
         out_t = np.zeros(dim.shape, dtype=np.int64)
         for d in (0, 1, 2):
             sel = dim == d
             if sel.any():
-                dims, tags = self.cand.tables[d]
+                dims, tags = (self.cand.on if on else self.cand.tables)[d]
                 out_d[sel] = dims[tag[sel] - 1, station[sel]]
                 out_t[sel] = tags[tag[sel] - 1, station[sel]]
         return out_d, out_t
@@ -326,19 +342,25 @@ class Sweep:
         half = np.concatenate([self.where[1:], [self.where_end]])
         half = 0.5 * (self.where[:L] + half[:L])
         parts_xyz = [self._place(s.xyz, self.where).reshape(-1, 3)]
-        dims = [self._lookup(s.node_dim[None, :], s.node_tag[None, :], self.level_station[:, None])]
+        dims = [self._lookup(s.node_dim[None, :], s.node_tag[None, :], self.level_station[:, None], True)]
+        shape = [self._lookup(s.node_dim[None, :], s.node_tag[None, :], self.level_station[:, None])[0]]
         if quad:
             parts_xyz += [self._place(s.mid_xyz, self.where).reshape(-1, 3), self._place(s.xyz, half).reshape(-1, 3)]
-            dims += [self._lookup(s.mid_dim[None, :], s.mid_tag[None, :], self.level_station[:, None]),
-                     self._lookup(s.node_dim[None, :], s.node_tag[None, :], self.layer_station[:, None])]
+            dims += [self._lookup(s.mid_dim[None, :], s.mid_tag[None, :], self.level_station[:, None], True),
+                     self._lookup(s.node_dim[None, :], s.node_tag[None, :], self.layer_station[:, None], True)]
+            shape += [self._lookup(s.mid_dim[None, :], s.mid_tag[None, :], self.level_station[:, None])[0],
+                      self._lookup(s.node_dim[None, :], s.node_tag[None, :], self.layer_station[:, None])[0]]
         else:
             # the lattice numbers of mid-side nodes exist but no linear hexahedron uses them
             parts_xyz.append(np.zeros((N * nm + L * nc, 3)))
             dims.append((np.full(N * nm + L * nc, 3, dtype=np.int64), np.zeros(N * nm + L * nc, dtype=np.int64)))
+            shape.append(np.full(N * nm + L * nc, 3, dtype=np.int64))
         xyz = np.concatenate(parts_xyz)
         node_dim = np.concatenate([d.reshape(-1) for d, _ in dims])
         node_tag = np.concatenate([t.reshape(-1) for _, t in dims])
         self.xyz, self.node_dim, self.node_tag = xyz[self.used], node_dim[self.used], node_tag[self.used]
+        # on the boundary of the swept shape itself (a block: also on its cuts, where the next block shares the node)
+        self.on_shape = np.concatenate([d.reshape(-1) for d in shape])[self.used] < 3
         if (self.node_dim < 0).any():
             raise hex_sweep.Refused("section_class", f"{int((self.node_dim < 0).sum())} nodes of solid columns lie outside the body")
         self.node_tag[self.node_dim == 3] = body
@@ -362,15 +384,16 @@ class Sweep:
         J, Q = np.nonzero(above != below)
         if len(J):
             up = below[J, Q]                                     # the body is below: the cap faces along the sweep
-            d, t = self._lookup(np.full(len(J), 2), s.quad_face[Q], self.level_station[J])
+            d, _ = self._lookup(np.full(len(J), 2), s.quad_face[Q], self.level_station[J])
             if (d != 2).any():
                 raise hex_sweep.Refused("section_class", "an end of a column does not lie on a face of the body")
+            d, t = self._lookup(np.full(len(J), 2), s.quad_face[Q], self.level_station[J], True)
             order = np.where(up[:, None], np.array([0, 1, 2, 3]), np.array([0, 3, 2, 1]))
             cols = [self._a(J, np.take_along_axis(q[Q], order, axis=1)[:, k]) for k in range(4)]
             if quad:
                 morder = np.where(up[:, None], np.array([0, 1, 2, 3]), np.array([3, 2, 1, 0]))
                 cols += [self._b(J, np.take_along_axis(qm[Q], morder, axis=1)[:, k]) for k in range(4)]
-            add(2, t, 16 if quad else 3, np.stack(cols, axis=1))
+            add(2, t[d == 2], 16 if quad else 3, np.stack(cols, axis=1)[d == 2])   # not on a cut: no face of the body there
 
         # ---- walls: an element edge of the source on a section edge, with a hexahedron on one side only ----
         left, right = self._line_quads()
@@ -379,15 +402,16 @@ class Sweep:
         has_r = np.where(right[None, :] >= 0, self.mask[:, np.maximum(right, 0)], False)
         J, K = np.nonzero(has_l != has_r)
         if len(J):
-            d, t = self._lookup(np.full(len(J), 1), e[K], self.layer_station[J])
+            d, _ = self._lookup(np.full(len(J), 1), e[K], self.layer_station[J])
             if (d != 2).any():
                 raise hex_sweep.Refused("section_class", "a side of a column does not lie on a face of the body")
+            d, t = self._lookup(np.full(len(J), 1), e[K], self.layer_station[J], True)
             first = np.where(has_l[J, K], a[K], b[K])            # the quad runs with the element edge when the body is on its left
             second = np.where(has_l[J, K], b[K], a[K])
             cols = [self._a(J, first), self._a(J, second), self._a(J + 1, second), self._a(J + 1, first)]
             if quad:
                 cols += [self._b(J, m[K]), self._c(J, second), self._b(J + 1, m[K]), self._c(J, first)]
-            add(2, t, 16 if quad else 3, np.stack(cols, axis=1))
+            add(2, t[d == 2], 16 if quad else 3, np.stack(cols, axis=1)[d == 2])
 
         # ---- edges of the body across the sweep: element edges of the source on a section edge, at a level ----
         present = np.zeros((N, len(a)), dtype=bool)
@@ -396,7 +420,7 @@ class Sweep:
             present |= np.roll(has_l | has_r, 1, axis=0)
         else:
             present[1:] |= has_l | has_r
-        d, t = self._lookup(np.ones((1, len(a)), dtype=np.int64), e[None, :], self.level_station[:, None])
+        d, t = self._lookup(np.ones((1, len(a)), dtype=np.int64), e[None, :], self.level_station[:, None], True)
         J, K = np.nonzero(present & (d == 1))
         if len(J):
             cols = [self._a(J, a[K]), self._a(J, b[K])] + ([self._b(J, m[K])] if quad else [])
@@ -408,14 +432,14 @@ class Sweep:
         lattice_used[self.used] = True
         if len(on_vertex):
             v = s.node_tag[on_vertex]
-            d, t = self._lookup(np.zeros((1, len(v)), dtype=np.int64), v[None, :], self.layer_station[:, None])
+            d, t = self._lookup(np.zeros((1, len(v)), dtype=np.int64), v[None, :], self.layer_station[:, None], True)
             J, K = np.nonzero(d == 1)
             keep = lattice_used[self._a(J, on_vertex[K])] & lattice_used[self._a(J + 1, on_vertex[K])]
             J, K = J[keep], K[keep]
             if len(J):
                 cols = [self._a(J, on_vertex[K]), self._a(J + 1, on_vertex[K])] + ([self._c(J, on_vertex[K])] if quad else [])
                 add(1, t[J, K], 8 if quad else 1, np.stack(cols, axis=1))
-            d, t = self._lookup(np.zeros((1, len(v)), dtype=np.int64), v[None, :], self.level_station[:, None])
+            d, t = self._lookup(np.zeros((1, len(v)), dtype=np.int64), v[None, :], self.level_station[:, None], True)
             J, K = np.nonzero(d == 0)
             keep = lattice_used[self._a(J, on_vertex[K])]
             J, K = J[keep], K[keep]

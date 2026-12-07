@@ -27,7 +27,9 @@ from typing import Any
 
 MATCH_RTOL = 1e-6        # a kernel entity is the report's entity: size, and centre as a fraction of the model diagonal
 BUDGET_S = 30.0          # analysing the bodies of one import (gmsh path); bodies after that say "not analysed"
-CLASS_WORDS = {"one_to_one": "one-to-one", "stacked": "stacked", "revolve": "revolve", "none": "not sweepable"}
+PARTITION_BUDGET_S = 10.0   # the cut searches of one import together (bodies without a sweep direction); after that
+                            # such bodies stay "not sweepable" and say that the search was not run
+CLASS_WORDS = {"one_to_one": "one-to-one", "stacked": "stacked", "revolve": "revolve", "blocks": "blocks", "none": "not sweepable"}
 # reasons a body was not analysed (class "none", analysed False)
 NOT_ANALYSED = {
     "mesh_source": "This body comes from a mesh file, which has no CAD faces: sweep classes need STEP, IGES or BREP geometry.",
@@ -62,6 +64,10 @@ def summary_words(report: dict[str, Any]) -> str:
     if cls == "revolve":
         turn = "" if report.get("angle") is None or report["angle"] >= 360.0 - 1e-9 else f", {report['angle']:.4g} degree turn"
         return f"revolve about {direction_words(report['axis'])}{turn}"
+    if cls == "blocks":
+        part = report.get("partition") or {}
+        n, cuts = len(part.get("blocks") or []), len(part.get("cuts") or [])
+        return f"{n} blocks, {cuts} cut{'' if cuts == 1 else 's'}"
     return "not sweepable"
 
 
@@ -136,6 +142,51 @@ def in_report_tags(report: dict[str, Any], face_tag: Any, edge_tag: Any, texts: 
     out["entities_listed"] = listed
     out["summary"] = summary_words(out)
     return out
+
+
+def partition_entry(entry: dict[str, Any], d: dict[str, Any], face_tag: Any, edge_tag: Any, sections: bool) -> None:
+    """Put the result of the cut search (geometry_kernel/decompose.py) into the sweep entry of a body that has no
+    sweep direction. Blocks found: the entry becomes class "blocks" and gets "partition": {"cuts": [{"point",
+    "normal", "edges": the body's concave edges the cut starts from (report tags), "area"}], "blocks": [{"class",
+    "axis", "axis_label", "length", "volume", "centroid", "bbox"}], "interfaces": [{"blocks", "area", "centroid",
+    "loop"}], "volume_before", "volume_after"}; "single_sweep": the reason it is not one sweep. sections (hex mesh
+    jobs): every block also carries "section" and "on" (where its entities lie on the body, in report tags; vertices
+    by the number given in "body_vertices"). No blocks: the entry keeps class "none" and says why under "no_partition"."""
+    if d["status"] != "blocks":
+        entry["no_partition"] = d["reason"]
+        return
+    cuts = []
+    for c in d["cuts"]:
+        tags = [edge_tag(j) for j in c["edges"]]
+        cuts.append({"point": c["point"], "normal": c["normal"], "edges": sorted(t for t in tags if t is not None), "area": c["area"]})
+    blocks = []
+    for b in d["blocks"]:
+        row = {"class": b["class"], "axis": b["axis"], "axis_label": direction_words(b["axis"]) if len(direction_words(b["axis"])) == 1 else None,
+               "length": b["length"], "volume": b["volume"], "centroid": b["centroid"], "bbox": b["bbox"]}
+        if sections:
+            on = {"vertices": b["on"]["vertices"]}
+            for key, find in (("faces", face_tag), ("edges", edge_tag)):
+                rows = []
+                for dim, num in b["on"][key]:
+                    if dim in (1, 2):
+                        tag = (edge_tag if dim == 1 else face_tag)(num)
+                        if tag is None:
+                            entry["no_partition"] = {"code": "handoff", "text": "An entity of the body was not found again in the model."}
+                            return
+                        num = tag
+                    rows.append([dim, num])
+                on[key] = rows
+            row.update(section=b["section"], on=on)
+        blocks.append(row)
+    entry["partition"] = {"cuts": cuts, "blocks": blocks,
+                          "interfaces": [{"blocks": i["blocks"], "area": i["area"], "centroid": i["centroid"], "loop": i["loop"]} for i in d["interfaces"]],
+                          "volume_before": d["volume_before"], "volume_after": d["volume_after"]}
+    if sections:
+        entry["partition"]["body_vertices"] = d["body_vertices"]
+    entry["single_sweep"] = entry.get("reason")
+    entry["reason"] = None
+    entry["class"] = "blocks"
+    entry["summary"] = summary_words(entry)
 
 
 def summarize(bodies: list[dict[str, Any]], seconds: float, status: str = "done", **extra: Any) -> dict[str, Any]:
@@ -282,7 +333,11 @@ class GmshModelJob:
     (no fork on this system), or when the child fails, the analysis runs in this process at finish()."""
 
     def __init__(self, rows: dict[str, list[dict[str, Any]]], diag: float, notes: dict[str, Any], log: Any = None,
-                 helper: Helper | None = None, budget_s: float = BUDGET_S, sections: bool = False):
+                 helper: Helper | None = None, budget_s: float = BUDGET_S, sections: bool = False,
+                 cuts: dict[int, list[dict[str, Any]]] | None = None, block_for: list[int] | None = None):
+        """cuts (hex mesh jobs): {body tag: recorded cuts [{"point", "normal", "edges": edge tags}]} to apply instead of
+        searching. block_for (hex mesh jobs): the bodies that touch another body: each also gets its section as a
+        block beside its neighbours (entry "block")."""
         self.bodies = rows["bodies"]
         self.log = log
         self.helper = helper
@@ -327,6 +382,10 @@ class GmshModelJob:
         self.request = {"path": path, "rows": slim, "diag": diag, "budget_s": budget_s, "export_s": time.monotonic() - t0}
         if sections:   # a hex mesh job: the plane sections the stacked and revolve sweeps start from
             self.request["sections"] = True
+            if cuts:
+                self.request["cuts"] = cuts
+            if block_for:
+                self.request["block_for"] = sorted(int(b) for b in block_for)
         self.in_child = bool(helper is not None and helper.send(**self.request))
 
     def _failed(self, detail: str) -> dict[str, Any]:
@@ -363,11 +422,16 @@ def _unlink(path: str | None) -> None:
 
 
 def analyse_brep(path: str, rows: dict[str, list[dict[str, Any]]], diag: float, budget_s: float = BUDGET_S,
-                 export_s: float = 0.0, sections: bool = False) -> tuple[dict[int, dict[str, Any]], dict[str, Any]]:
+                 export_s: float = 0.0, sections: bool = False, cuts: dict[int, list[dict[str, Any]]] | None = None,
+                 block_for: list[int] | None = None) -> tuple[dict[int, dict[str, Any]], dict[str, Any]]:
     """Read the BREP export of the model with the kernel, analyse its bodies and put the result in the report's tags:
     ({body tag: sweep entry}, {"seconds", "engine", "read_seconds", "budget_s" when it ran out}). Loads OCP; no gmsh.
     sections (hex mesh jobs): every stacked or revolve body's entry also carries its plane section
-    (geometry_kernel/arrangement.py) under "section", in the report's tags, or "section_error" with the reason."""
+    (geometry_kernel/arrangement.py) under "section", in the report's tags, or "section_error" with the reason.
+    A body without a sweep direction is searched for a partition into sweepable blocks (geometry_kernel/decompose.py,
+    PR-B4; see partition_entry), inside PARTITION_BUDGET_S for all bodies together; cuts: recorded cuts per body tag
+    to apply instead. block_for: bodies that also get their section as a block beside their neighbours ("block":
+    {"class", "axis", "section"} or "block_error")."""
     t0 = time.monotonic()
     from ..geometry_kernel import _ocp as K
     from ..geometry_kernel import shapes, sweep
@@ -385,6 +449,8 @@ def analyse_brep(path: str, rows: dict[str, list[dict[str, Any]]], diag: float, 
     taken: set[int] = set()
     entries: dict[int, dict[str, Any]] = {}
     out_of_time = False
+    cut_seconds = 0.0
+    as_block = set(block_for or [])
     for k, solid in enumerate(solids):
         mp = shapes.mass_properties(solid, 3)
         tag = body_finder.find(all_tags, all_tags[k] if k < len(all_tags) else None, mp["mass"], mp["centroid"], taken)
@@ -433,10 +499,41 @@ def analyse_brep(path: str, rows: dict[str, list[dict[str, Any]]], diag: float, 
                     entries[tag]["section"] = arrangement.in_report_tags(data, face_tag, edge_tag)
                 except Exception as e:   # the body then keeps tetrahedra, with this reason
                     entries[tag]["section_error"] = str(e) if isinstance(e, arrangement.SectionError) else f"{type(e).__name__}: {e}"
+            if report["class"] == "none":
+                from ..geometry_kernel import decompose
+
+                recorded = None
+                if cuts and tag in cuts:
+                    local = {edge_tag(j): j for j in range(1, len(k_edges) + 1)}
+                    recorded = [{"point": c["point"], "normal": c["normal"], "edges": [local[t] for t in c.get("edges") or [] if t in local]}
+                                for c in cuts[tag]]
+                left = PARTITION_BUDGET_S - cut_seconds
+                if left <= 0 and not recorded:
+                    entries[tag]["no_partition"] = {"code": "budget", "text": "The time budget of the cut searches of this import ran out before this body."}
+                else:
+                    t1 = time.monotonic()
+                    d = decompose.decompose(solid, sections=sections, budget_s=min(decompose.BUDGET_S, max(left, 0.5)), cuts=recorded)
+                    cut_seconds += time.monotonic() - t1
+                    partition_entry(entries[tag], d, face_tag, edge_tag, sections)
+                    if recorded and "partition" in entries[tag]:
+                        entries[tag]["partition"]["recorded"] = True
+            elif sections and tag in as_block and report["class"] in ("one_to_one", "stacked"):
+                from ..geometry_kernel import arrangement, decompose
+
+                try:
+                    rep = decompose.block_report(solid)
+                    if rep is None:
+                        raise arrangement.SectionError("no sweep direction along which its neighbours touch it on its ends only")
+                    entries[tag]["block"] = {"class": rep["class"], "axis": rep["axis"],
+                                             "section": arrangement.in_report_tags(arrangement.stacked(solid, rep), face_tag, edge_tag)}
+                except Exception as e:   # the body is then swept on its own, with ties
+                    entries[tag]["block_error"] = str(e) if isinstance(e, arrangement.SectionError) else f"{type(e).__name__}: {e}"
         except Exception as e:   # one body must not cost the others their class
             entries[tag] = not_analysed("error", f"{type(e).__name__}: {e}")
     summary: dict[str, Any] = {"seconds": round(export_s + time.monotonic() - t0, 3), "engine": f"ocp {K.ocp_version()}",
                                "read_seconds": round(t_read, 3), "export_seconds": round(export_s, 3)}
+    if cut_seconds:
+        summary["partition_seconds"] = round(cut_seconds, 3)
     if out_of_time:
         summary["budget_s"] = budget_s
     return entries, summary
@@ -450,10 +547,18 @@ def analyse_prototypes(prep: Any, rows: dict[str, list[dict[str, Any]]]) -> dict
     from ..geometry_kernel import sweep
 
     t0 = time.monotonic()
+    from ..geometry_kernel import decompose
+
     reports: dict[int, Any] = {}
+    partitions: dict[int, dict[str, Any]] = {}
+    cut_seconds = 0.0
     for p, solid in prep.proto_shapes.items():
         try:
             reports[p] = sweep.analyse_body(solid)
+            if reports[p]["class"] == "none" and cut_seconds < PARTITION_BUDGET_S:
+                t1 = time.monotonic()
+                partitions[p] = decompose.decompose(solid, sections=False, budget_s=min(decompose.BUDGET_S, PARTITION_BUDGET_S - cut_seconds))
+                cut_seconds += time.monotonic() - t1
         except Exception as e:
             reports[p] = e
     fo, eo = prep.offsets["face"], prep.offsets["edge"]
@@ -467,4 +572,9 @@ def analyse_prototypes(prep: Any, rows: dict[str, list[dict[str, Any]]]) -> dict
             report = sweep.moved(report, prep.matrix[i])
         f0, e0 = int(fo[i]), int(eo[i])
         body["sweep"] = in_report_tags(report, lambda j, f0=f0: f0 + j, lambda j, e0=e0: e0 + j, sweep.REASONS)
+        if p in partitions:
+            d = partitions[p]
+            if i != p and d["status"] == "blocks":
+                d = {**d, **decompose.moved({k: d[k] for k in ("cuts", "blocks", "interfaces")}, prep.matrix[i])}
+            partition_entry(body["sweep"], d, lambda j, f0=f0: f0 + j, lambda j, e0=e0: e0 + j, False)
     return summarize(rows["bodies"], time.monotonic() - t0, engine=f"ocp {K.ocp_version()}", prototypes=len(reports))

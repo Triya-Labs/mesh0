@@ -45,6 +45,8 @@ by applying the remap rule of `services/mesher/mesh0_mesher/remap.py` to OpenCAS
 override scenarios (source unit, scale factor, target unit).
 
 **Sweep classes.** `mesh_expect.sweep_class` gives, per STEP / BREP file, the sweep class of every body in file order
-(`one_to_one`, `stacked`, `revolve`, `none`), declared in `SWEEP_CLASS` of the generator from how each part is built.
-`services/mesher/tests/test_wb1_sweep_analyser.py` holds the kernel's sweep analyser to it. `mesh_expect.hex_sweepable`
+(`one_to_one`, `stacked`, `revolve`, `blocks`, `none`), declared in `SWEEP_CLASS` of the generator from how each part
+is built. `blocks` (Wave B PR-B4): no single sweep, but plane cuts at concave edges divide the body into blocks that
+each have one; the kernel's sweep analyser alone calls it `none` and its cut search (`geometry_kernel/decompose.py`)
+finds the blocks. `services/mesher/tests/test_wb1_sweep_analyser.py` holds the kernel to it. `mesh_expect.hex_sweepable`
 is derived: the primary file has bodies and none of them is `none`.

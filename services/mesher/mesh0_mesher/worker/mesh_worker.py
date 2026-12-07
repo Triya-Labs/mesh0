@@ -1228,7 +1228,7 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         warnings.append("The mesh method chosen for single bodies acts with swept hexahedra only: it is ignored by the subdivision method.")
     if want_volume and ((hex_job and gs.hex_method == "auto") or (gs.element_type == "tetrahedral" and want)):
         entries = hex_sweep.analyse(notes, diag, HELPER.pop("sweep", None), ipc.log,
-                                    only=set(inst.meshed()) if inst is not None else None)
+                                    only=set(inst.meshed()) if inst is not None else None, cuts=settings.recorded_cuts())
         sweep, sweep_cands = hex_sweep.decide(entries, notes, settings, diag, inst, gs.element_order, want if chosen or not hex_job else None,
                                               hex_job)
         settings = settings.model_copy(update={"global_settings": gs.model_copy(update={"element_type": "tetrahedral"})})
@@ -1310,7 +1310,7 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     if sweep is not None:
         ipc.progress(6, "sweep", "Meshing the source faces of the swept bodies")
         hex_sweep.mesh_sources(sweep, sweep_cands, settings, inp, diag, sizes["hmax"], sizes["hmin"], gs.deterministic, ipc.log,
-                               scratch=str(out_dir), build=mode != "estimate", cap_tets=cap_tets)
+                               scratch=str(out_dir), build=mode != "estimate", cap_tets=cap_tets, labels=_body_labels(body_names))
         if inst is not None:
             sweep.place_copies(inst)   # the copies of a swept body carry its hexahedra: their rows say so
         warnings += [w for w in sweep.warnings + sweep.fallback_warnings(_body_labels(body_names)) if w not in warnings]

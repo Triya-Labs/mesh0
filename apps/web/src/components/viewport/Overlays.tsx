@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import * as THREE from 'three'
 import { sectionPlane } from '../../lib/plane'
+import { blockColor, partitionOf } from '../../lib/sweep'
 import { useWorkspace } from '../../store/workspace'
 
 /** Refinement regions drawn as translucent volumes; the active one glows. */
@@ -71,5 +72,51 @@ export function ClipPlaneGizmo() {
         <lineBasicMaterial color="#22d3ee" transparent opacity={0.6} />
       </lineSegments>
     </mesh>
+  )
+}
+
+/** The cuts of a body into sweepable blocks (server, PR-B4), before any mesh: every cut face filled and outlined, and
+ * the box of every block in its own colour. Drawn for the body whose panel asks for it (display.blockPreview). */
+export function BlockPreview() {
+  const tag = useWorkspace((s) => s.display.blockPreview ?? null)
+  const body = useWorkspace((s) => (tag == null ? null : s.topology?.bodies.find((b) => b.tag === tag) ?? null))
+  const part = partitionOf(body)
+  const faces = useMemo(() => (part?.interfaces ?? []).map((f) => {
+    const pts = f.loop.map((p) => new THREE.Vector3(p[0], p[1], p[2]))
+    if (pts.length < 3) return null
+    // the outline is a plane polygon: triangulate it in its own plane
+    const n = new THREE.Vector3()
+    for (let i = 0; i < pts.length; i++) n.add(new THREE.Vector3().crossVectors(pts[i], pts[(i + 1) % pts.length]))
+    n.normalize()
+    const u = new THREE.Vector3().subVectors(pts[1], pts[0]).normalize()
+    const v = new THREE.Vector3().crossVectors(n, u)
+    const flat = pts.map((p) => new THREE.Vector2(p.clone().sub(pts[0]).dot(u), p.clone().sub(pts[0]).dot(v)))
+    const fill = new THREE.BufferGeometry().setFromPoints(pts)
+    fill.setIndex(THREE.ShapeUtils.triangulateShape(flat, []).flat())
+    const line = new THREE.BufferGeometry().setFromPoints([...pts, pts[0]])
+    return { fill, line }
+  }).filter((x): x is { fill: THREE.BufferGeometry; line: THREE.BufferGeometry } => x !== null), [part])
+  if (!part) return null
+  return (
+    <group renderOrder={8}>
+      {faces.map((f, i) => (
+        <group key={`cut${i}`}>
+          <mesh geometry={f.fill} renderOrder={8}>
+            <meshBasicMaterial color="#fb923c" transparent opacity={0.85} side={THREE.DoubleSide} depthWrite={false} depthTest={false} />
+          </mesh>
+          <primitive object={new THREE.Line(f.line, new THREE.LineBasicMaterial({ color: '#ffffff', depthTest: false, transparent: true, opacity: 0.95 }))} renderOrder={9} />
+        </group>
+      ))}
+      {part.blocks.map((b, i) => {
+        const [x0, y0, z0, x1, y1, z1] = b.bbox
+        const box = new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0)
+        return (
+          <lineSegments key={`blk${i}`} position={[(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2]} renderOrder={9}>
+            <edgesGeometry args={[box]} />
+            <lineBasicMaterial color={blockColor(i)} transparent opacity={0.95} depthTest={false} />
+          </lineSegments>
+        )
+      })}
+    </group>
   )
 }

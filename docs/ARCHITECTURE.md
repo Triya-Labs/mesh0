@@ -70,7 +70,7 @@ own terminal log lines (`Info : Meshing 3D...`) are relayed and parsed by the se
 
 The server is built around three engines with one direction of flow: the **geometry kernel** prepares the geometry,
 **gmsh** meshes it, **MMG** repairs the mesh (Wave C). The kernel is OpenCASCADE 8.0.1 through `cadquery-ocp-novtk`
-(pinned exactly). `KERNEL_API = 2` (Wave B PR-B1: sweep reports, recipe steps `partition` and `hex_method`); only plain
+(pinned exactly). `KERNEL_API = 3` (Wave B PR-B1: sweep reports, recipe steps `partition` and `hex_method`; PR-B4: sweep class `blocks`); only plain
 data crosses the package boundary.
 
 | module | what it does | imports OCP |
@@ -81,7 +81,7 @@ data crosses the package boundary.
 | `signature.py` | body, face and edge signatures (type, size, centroid, mean normal, adjacency hash; body `shape_key` with chirality) | yes |
 | `check.py` | per body: `BRepCheck_Analyzer` plus a self-interference check under a time budget | yes |
 | `handoff.py` | BREP to gmsh with a kernel-index to gmsh-tag map, verified entity by entity on every hand-off | yes |
-| `recipe.py` | Prep Recipe v1 schema and validation (`split`, `defeature`, `merge_faces`, `collapse_edges`, `instancing`; Wave B: `partition`, schema only until PR-B4, and `hex_method`, which the project export writes for bodies with a chosen mesh method, PR-B5) | no |
+| `recipe.py` | Prep Recipe v1 schema and validation (`split`, `defeature`, `merge_faces`, `collapse_edges`, `instancing`; Wave B: `partition`, which the project export writes for recorded cuts into blocks, PR-B4, and `hex_method`, which the project export writes for bodies with a chosen mesh method, PR-B5) | no |
 | `features.py` | recognises removable features on a body: small holes (through and blind), fillets, chamfers, engraved or embossed text; each with its faces, a size and a limit (PR-A4) | yes |
 | `defeature.py` | removes feature groups one by one (`BRepAlgoAPI_Defeaturing`, gmsh as the second engine), checks each result, rolls a failed group back, and reports volume / mass / area / centroid change, the engine and the face history (PR-A4) | yes |
 | `assembly.py` | STEP assembly through XDE (`STEPCAFControl`): every body with its product name, tree path, colour, face names and face colours; the matching writer for test parts | yes |
@@ -91,6 +91,7 @@ data crosses the package boundary.
 | `parallel.py` | forked children for kernel work (`fork_map`, `Background`): OCP holds the GIL, so threads do not help | no |
 | `sweep.py` | sweep class of a body (Wave B PR-B1): `one_to_one`, `stacked`, `revolve` or `none` with the reason and the faces in the way; axis, source / target / side faces, linking edges, cap levels | yes |
 | `arrangement.py` | plane section of a stacked or revolved body for the swept mesher (Wave B PR-B3): the fuse of its caps on one plane or its meridian section, as vertices, line / circle edges and faces in plane coordinates, with the body entity (or inside / outside) each lies on at every station of the sweep | yes |
+| `decompose.py` | MultiZone-lite (Wave B PR-B4): plane cuts at the straight concave edges of a body with no sweep direction, the search for the cuts that leave only sweepable pieces, the partition with shared faces (general fuse), and per block its sweep report, plane section and the place of its faces, edges and vertices on the body | yes |
 
 * **Lazy import.** OCP costs 0.6 to 1 s and about 230 MB of resident memory per process. Modules that import it are
   imported at the point of use inside a worker; the FastAPI process and a gmsh-path import never load it
@@ -188,6 +189,13 @@ data crosses the package boundary.
     same way, decides body by body, and sweeps one-to-one bodies itself; stacked and revolved bodies go to
     `worker/hex_stacked.py`, which sweeps the plane section `arrangement.py` returns (asked for only in mesh jobs)
     through the cap levels or about the axis. `worker/quad_source.py` meshes the source face or the section.
+  * **Blocks (PR-B4).** A body of class `none` is handed to `geometry_kernel/decompose.py`, which looks for plane
+    cuts at its straight concave edges that leave only sweepable pieces. Found: the body's class is `blocks` and its
+    entry carries `partition` (cuts, blocks, interfaces, volume before and after). The model itself is not cut. In a
+    mesh job every block also carries its plane section and the place of each of its entities on the body;
+    `worker/hex_blocks.py` sweeps the blocks from one shared lattice (`worker/intervals.py`), joins their nodes on
+    the cuts and puts the elements on the body's own entities. Touching sweepable bodies of one file are meshed the
+    same way, as blocks with the cuts already made.
   * **What is classified.** The model that will be meshed: on the default import the final gmsh model (after healing,
     operations and fragmenting) is written as BREP and read by the kernel; bodies, faces and edges are found again by
     size and centre (1e-6), and the report names them by its own tags. On the instanced import the prototypes are
