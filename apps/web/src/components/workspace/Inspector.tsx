@@ -659,7 +659,7 @@ function GlobalPanel() {
           </Field>
         )}
         {gs.element_type === 'hexahedral' && !swept && <div className="text-[11.5px] text-fg-4 bg-bg-1 border border-line-1 rounded-md p-2" data-testid="hex-note" data-method="subdivision">Hexahedra are created by subdividing a tetrahedral mesh (4 hexes per tet). Robust on any CAD, but element quality is lower than a swept/mapped hex mesh.{!isLocal && ' This is the legacy method: switch back to swept hexahedra under Advanced.'}</div>}
-        {swept && <div className="text-[11.5px] text-fg-4 bg-bg-1 border border-line-1 rounded-md p-2" data-testid="hex-note" data-method="auto">Swept hexahedra: a body that is a prism (one end face carried straight to the other) gets a quad mesh on that face, swept along the body. A body that cannot be swept gets tetrahedra, and the mesh report says why, body by body. Refinement regions and inflation do not act on a swept body.</div>}
+        {swept && <div className="text-[11.5px] text-fg-4 bg-bg-1 border border-line-1 rounded-md p-2" data-testid="hex-note" data-method="auto">Swept hexahedra: a body that is a prism (one end face carried straight to the other), a stack of prisms (a stepped shaft, a plate with pockets and bosses) or a solid of revolution gets a quad mesh on one section, swept along or around the body. A body that cannot be swept gets tetrahedra, and the mesh report says why, body by body. Refinement regions and inflation do not act on a swept body.</div>}
       </Collapsible>
       <Collapsible title="Sizing">
         <Field label="Size mode">
@@ -710,7 +710,7 @@ function GlobalPanel() {
       </Collapsible>
       {!isLocal && gs.element_type === 'hexahedral' && (
         <Collapsible title={<span data-testid="advanced-section">Advanced</span>} defaultOpen={false}>
-          <Field label="Hex method" hint="Swept: every body that can be swept gets hexahedra built layer by layer from a quad mesh of one end face; the others get tetrahedra. Subdivision (legacy): every tetrahedron of a tet mesh is cut into four hexahedra, on any body, at lower element quality.">
+          <Field label="Hex method" hint="Swept: every body that can be swept gets hexahedra built layer by layer from a quad mesh of one end face or section; the others get tetrahedra. Subdivision (legacy): every tetrahedron of a tet mesh is cut into four hexahedra, on any body, at lower element quality.">
             <div data-testid="hex-method" data-value={hexMethodOf(gs)}>
               <Select value={hexMethodOf(gs)} onChange={(v) => updateGlobal({ hex_method: v })} options={[{ value: 'auto', label: 'Swept (recommended)' }, { value: 'subdivision', label: 'Subdivision of a tet mesh (legacy)' }]} />
             </div>

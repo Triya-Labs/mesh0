@@ -282,7 +282,7 @@ class GmshModelJob:
     (no fork on this system), or when the child fails, the analysis runs in this process at finish()."""
 
     def __init__(self, rows: dict[str, list[dict[str, Any]]], diag: float, notes: dict[str, Any], log: Any = None,
-                 helper: Helper | None = None, budget_s: float = BUDGET_S):
+                 helper: Helper | None = None, budget_s: float = BUDGET_S, sections: bool = False):
         self.bodies = rows["bodies"]
         self.log = log
         self.helper = helper
@@ -325,6 +325,8 @@ class GmshModelJob:
                 "faces": [{k: f.get(k) for k in ("tag", "area", "centroid")} for f in rows["faces"]],
                 "edges": [{k: e.get(k) for k in ("tag", "length", "centroid")} for e in rows["edges"]]}
         self.request = {"path": path, "rows": slim, "diag": diag, "budget_s": budget_s, "export_s": time.monotonic() - t0}
+        if sections:   # a hex mesh job: the plane sections the stacked and revolve sweeps start from
+            self.request["sections"] = True
         self.in_child = bool(helper is not None and helper.send(**self.request))
 
     def _failed(self, detail: str) -> dict[str, Any]:
@@ -361,9 +363,11 @@ def _unlink(path: str | None) -> None:
 
 
 def analyse_brep(path: str, rows: dict[str, list[dict[str, Any]]], diag: float, budget_s: float = BUDGET_S,
-                 export_s: float = 0.0) -> tuple[dict[int, dict[str, Any]], dict[str, Any]]:
+                 export_s: float = 0.0, sections: bool = False) -> tuple[dict[int, dict[str, Any]], dict[str, Any]]:
     """Read the BREP export of the model with the kernel, analyse its bodies and put the result in the report's tags:
-    ({body tag: sweep entry}, {"seconds", "engine", "read_seconds", "budget_s" when it ran out}). Loads OCP; no gmsh."""
+    ({body tag: sweep entry}, {"seconds", "engine", "read_seconds", "budget_s" when it ran out}). Loads OCP; no gmsh.
+    sections (hex mesh jobs): every stacked or revolve body's entry also carries its plane section
+    (geometry_kernel/arrangement.py) under "section", in the report's tags, or "section_error" with the reason."""
     t0 = time.monotonic()
     from ..geometry_kernel import _ocp as K
     from ..geometry_kernel import shapes, sweep
@@ -421,6 +425,14 @@ def analyse_brep(path: str, rows: dict[str, list[dict[str, Any]]], diag: float, 
                 return e_map[j]
 
             entries[tag] = in_report_tags(report, face_tag, edge_tag, sweep.REASONS)
+            if sections and report["class"] in ("stacked", "revolve"):
+                from ..geometry_kernel import arrangement
+
+                try:
+                    data = (arrangement.stacked if report["class"] == "stacked" else arrangement.meridian)(solid, report)
+                    entries[tag]["section"] = arrangement.in_report_tags(data, face_tag, edge_tag)
+                except Exception as e:   # the body then keeps tetrahedra, with this reason
+                    entries[tag]["section_error"] = str(e) if isinstance(e, arrangement.SectionError) else f"{type(e).__name__}: {e}"
         except Exception as e:   # one body must not cost the others their class
             entries[tag] = not_analysed("error", f"{type(e).__name__}: {e}")
     summary: dict[str, Any] = {"seconds": round(export_s + time.monotonic() - t0, 3), "engine": f"ocp {K.ocp_version()}",

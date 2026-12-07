@@ -18,8 +18,8 @@ type Variant = { name: string; type: 'tetrahedral' | 'hexahedral' | 'surface_tri
 const TET: Variant[] = [{ name: 'tet1', type: 'tetrahedral', order: 1 }, { name: 'tet2', type: 'tetrahedral', order: 2 }]
 const HEX: Variant[] = [{ name: 'hex1', type: 'hexahedral', order: 1 }, { name: 'hex2', type: 'hexahedral', order: 2 },
   { name: 'hex1_legacy', type: 'hexahedral', order: 1, legacy: true }, { name: 'hex2_legacy', type: 'hexahedral', order: 2, legacy: true }]
-// sweep classes the swept mesher meshes with hexahedra today: PR-B2 one-to-one (PR-B3 adds stacked and revolve)
-const SWEPT_CLASSES = new Set(['one_to_one'])
+// sweep classes the swept mesher meshes with hexahedra: one-to-one (PR-B2), stacked and revolve (PR-B3)
+const SWEPT_CLASSES = new Set(['one_to_one', 'stacked', 'revolve'])
 const B_HEX_GATE = { min: 0.35, median: 0.85 }
 const SWEPT_TYPES: Record<1 | 2, string> = { 1: 'C3D8I', 2: 'C3D20R' }
 const TET_TYPES: Record<1 | 2, string> = { 1: 'C3D4', 2: 'C3D10' }

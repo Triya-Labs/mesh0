@@ -1,4 +1,5 @@
-"""One-to-one swept hexahedra (Wave B PR-B2): "Hex" means swept.
+"""One-to-one swept hexahedra (Wave B PR-B2): "Hex" means swept. Stacked and revolved bodies (PR-B3) go through the same
+analyse, decide, source, count, hide, build, write and guard steps, with their own sweeper: worker/hex_stacked.py.
 
 A body the sweep analyser calls one_to_one (a prism: planar ends at two levels, every other face a wall along the
 axis) is meshed by moving a quad mesh of its source end along the axis, layer by layer, by exact translation:
@@ -44,11 +45,11 @@ MAX_ASPECT = 8.0         # layer height over source element size, and the revers
 HEX20_MIN_DETJ = 0.0     # a quadratic hex is valid when det J > 0 at all 27 lattice points
 NODES_PER_HEX = {1: 1.0, 2: 4.0}   # swept meshes: one corner node, and three mid-side nodes, per hex (large meshes)
 
+SWEPT_CLASSES = ("one_to_one", "stacked", "revolve")   # the sweep classes that are meshed with hexahedra
+
 REASON_TEXT = {
     "not_analysed": "Its sweep class was not analysed",
     "class_none": "The sweep analysis found no sweep direction",
-    "class_stacked": "It is a stacked sweep (end faces at more than two levels), which is not meshed with hexahedra yet",
-    "class_revolve": "It is a body of revolution, which is not meshed with hexahedra yet",
     "format_iges": "IGES geometry is meshed with tetrahedra: swept hexahedra need STEP or BREP geometry",
     "format_mesh": "A body from a mesh file has no CAD faces to sweep between",
     "instanced": "Swept hexahedra are not available yet for assemblies meshed by instances",
@@ -124,7 +125,7 @@ def analyse(notes: dict[str, Any], diag: float, helper: Any = None, log: Callabl
             "faces": [{"tag": f, "area": _mass(2, f), "centroid": _center(2, f)} for f in sorted(face_tags)],
             "edges": [{"tag": e, "length": _mass(1, e), "centroid": _center(1, e)} for e in sorted(edge_tags)]}
     try:
-        summary = sweep_report.GmshModelJob(rows, diag, notes, None, helper).finish()
+        summary = sweep_report.GmshModelJob(rows, diag, notes, None, helper, sections=True).finish()
     except Exception as e:   # never fails the job: the bodies then keep tetrahedra, with the reason
         for b in bodies:
             b["sweep"] = sweep_report.not_analysed("error", f"{type(e).__name__}: {e}")
@@ -319,9 +320,7 @@ def topology(body: int, entry: dict[str, Any], diag: float) -> Topology:
 def body_sizes(settings: Any, topo: Topology, hmax: float, hmin: float) -> tuple[quad_source.Sizes, dict[str, Any], list[str]]:
     """(the source sizes, the layer rule {"h": size along the axis, "divisions": exact count or None}, one sentence
     per control that a sweep cannot honour on this body)."""
-    import gmsh
-
-    from .sizing import curvature_angle, region_boxes
+    from .sizing import curvature_angle
 
     gs = settings.global_settings
     h = float(hmax)
@@ -372,19 +371,31 @@ def body_sizes(settings: Any, topo: Topology, hmax: float, hmin: float) -> tuple
     if len(set(layer_div)) > 1:
         notes.append(f"Edge-division controls on the linking edges of swept body {topo.body} ask for different layer counts "
                      f"({', '.join(map(str, sorted(set(layer_div))))}): {max(layer_div)} layers are used.")
-    bb = gmsh.model.getBoundingBox(3, topo.body)
-    for r in region_boxes(settings, hmax, hmin):
-        if all(bb[k] <= r["box"][k + 3] and bb[k + 3] >= r["box"][k] for k in range(3)):
-            notes.append(f"Refinement region '{r['name']}' is not applied to swept body {topo.body}: a swept mesh takes its sizes from "
-                         "its source face and its layers.")
-    for c in settings.inflation_controls:
-        if c.enabled and any((e.dim == 3 and e.tag == topo.body) or (e.dim == 2 and e.tag in body_faces) for e in c.entities):
-            notes.append(f"Inflation '{c.name}' is not applied to swept body {topo.body}: swept hexahedra carry no inflation layers.")
-    if gs.capture_proximity:
-        notes.append(f"Proximity refinement is not applied to swept body {topo.body}.")
+    notes += unsupported_notes(settings, topo.body, body_faces, hmax, hmin)
     per_turn = max(4, int(round(360.0 / curvature_angle(gs)))) if gs.capture_curvature else 0
     sizes = quad_source.Sizes(h, face, edge, divisions, per_turn)
     return sizes, {"h": min(axis_h), "divisions": max(layer_div) if layer_div else None}, notes
+
+
+def unsupported_notes(settings: Any, body: int, body_faces: set[int], hmax: float, hmin: float) -> list[str]:
+    """One sentence per refinement region, inflation control and proximity setting that reaches a swept body: a sweep
+    cannot honour them, and says so."""
+    import gmsh
+
+    from .sizing import region_boxes
+
+    notes: list[str] = []
+    bb = gmsh.model.getBoundingBox(3, body)
+    for r in region_boxes(settings, hmax, hmin):
+        if all(bb[k] <= r["box"][k + 3] and bb[k + 3] >= r["box"][k] for k in range(3)):
+            notes.append(f"Refinement region '{r['name']}' is not applied to swept body {body}: a swept mesh takes its sizes from "
+                         "its source face and its layers.")
+    for c in settings.inflation_controls:
+        if c.enabled and any((e.dim == 3 and e.tag == body) or (e.dim == 2 and e.tag in body_faces) for e in c.entities):
+            notes.append(f"Inflation '{c.name}' is not applied to swept body {body}: swept hexahedra carry no inflation layers.")
+    if settings.global_settings.capture_proximity:
+        notes.append(f"Proximity refinement is not applied to swept body {body}.")
+    return notes
 
 
 def layer_count(length: float, rule: dict[str, Any], source_size: float, source_min: float = 0.0) -> tuple[int, str | None]:
@@ -691,7 +702,7 @@ def decide(entries: dict[int, dict[str, Any]], notes: dict[str, Any], settings: 
                 raise Refused("instanced")
             if entry is None or not entry.get("analysed"):
                 raise Refused("not_analysed", str(((entry or {}).get("reason") or {}).get("text") or "").rstrip("."))
-            if entry["class"] != "one_to_one":
+            if entry["class"] not in SWEPT_CLASSES:
                 why = str((entry.get("reason") or {}).get("text") or "").rstrip(".")
                 raise Refused("class_" + entry["class"], why if entry["class"] == "none" else "")
             faces = _faces_of(int(body))
@@ -699,7 +710,12 @@ def decide(entries: dict[int, dict[str, Any]], notes: dict[str, Any], settings: 
                 raise Refused("virtual_topology")
             if joined(int(body)):
                 raise Refused("shared")
-            cands.append(topology(int(body), entry, diag))
+            if entry["class"] == "one_to_one":
+                cands.append(topology(int(body), entry, diag))
+            else:   # stacked and revolve bodies are swept from their kernel section (worker/hex_stacked.py)
+                from . import hex_stacked
+
+                cands.append(hex_stacked.Candidate(int(body), entry, diag))
         except Refused as r:
             plan.refuse(int(body), r.code, r.text(), **base)
     return plan, cands
@@ -722,6 +738,11 @@ def mesh_sources(plan: Plan, cands: list[Topology], settings: Any, inp: dict[str
     t0 = time.time()
     child_settings = quad_source.sweep_settings(settings)
     for topo in cands:
+        if not isinstance(topo, Topology):
+            from . import hex_stacked
+
+            hex_stacked.mesh_source(plan, topo, settings, diag, hmax, hmin, deterministic, log, scratch, build, cap_tets)
+            continue
         sizes, rule, notes = body_sizes(settings, topo, hmax, hmin)
         # thin bodies: the source is not coarser than MAX_ASPECT layer heights
         n0, _ = layer_count(topo.length, rule, 0.0)
