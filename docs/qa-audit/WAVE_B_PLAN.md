@@ -1,7 +1,8 @@
 # Wave B implementation plan: true hex engine (sweep, stacked sweep, revolve, MultiZone-lite)
 
-Status: **awaiting Shubham's approval** (plan-first gate of the commercial-parity program, 3/4/6/5 to 7/8/8/8; the
-scorecard stands at 4 / 4.5 / 6.5 / 5.5 after Wave A). No code is written before the approval.
+Status: **approved by Shubham 2026-12-07** with decisions D1 to D3 as recommended, including the hex audit row
+changes listed in section 6 (plan-first gate of the commercial-parity program, 3/4/6/5 to 7/8/8/8; the scorecard
+stands at 4 / 4.5 / 6.5 / 5.5 after Wave A).
 Baseline `main` = `b3ddc3d` (Wave A closed at 10 of 11 gate rows, PRs 71 to 79). This PR changes documents only.
 
 Scope stays server-first: `services/mesher/`, `tests/`, and `apps/web/` outside the frozen folders.
@@ -366,7 +367,7 @@ through the job manager with default settings (fineness 0.5, automatic sizes, 4 
 
 ### B-HEX (deliverables 2 to 4)
 
-* Parts (decision D1): every single-body corpus part the analyser classifies as sweepable. As imported: A01, A02,
+* Parts (decision D1, taken): every single-body corpus part the analyser classifies as sweepable. As imported: A01, A02,
   A04, A05, A06, B01, B02, B03, B05, D01, D02, D03, F03, F04, H01, H02, H03, H04, H05, H06. After their Wave A recipe
   (they exist to carry small features that Wave A removes): B04, G02, G03.
 * Protocol: `element_type: hexahedral`, `hex_method: auto`, quadratic and linear; 5 normal runs and 1 deterministic
@@ -430,9 +431,9 @@ rung used per part, H07 (expected not sweepable), multi-body corpus files body b
 | R12 | CI minutes and test time | low | 120 s budget for new tests; benchmarks run in the cloud session and nightly. |
 | R13 | Corpus byte stability; shared types with the frozen PWA | low | H parts last; new fields optional; hex method hidden when the backend is local. |
 
-## 8. Decisions needed
+## 8. Decisions (all three taken as recommended, 2026-12-07)
 
-| # | question | recommendation | alternative |
+| # | question | decision | alternative not taken |
 |---|---|---|---|
 | D1 | Which parts form the "corpus sweepable parts" gate? The corpus has no stepped shaft, flange or two-axis bracket today. | Add H01 to H07 and gate **every** single-body corpus part the analyser calls sweepable (23 parts, section 6); B04, G02, G03 are gated after their Wave A recipe, because they exist to carry features that Wave A removes. | Gate only the clean parts (A01, A02, A04, A05, A06, D01 to D03, H01 to H06) and report the rest. |
 | D2 | What does "Hex" do with a body that is not sweepable? | **Tets for that body, reported per body** (method, reason, hex fraction in the summary and the UI), as Ansys "Automatic" does. Subdivision is never used as a fallback. | Fail the job and name the body, as Ansys "Sweep" does. |
