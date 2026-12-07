@@ -25,6 +25,7 @@ TRACKS = {
 BIG_MESH = 1_000_000  # elements: a tet mesh this large on a thin part is a shell candidate
 SLOW_S = 300          # seconds for one default mesh
 HIGH_RSS_MB = 4096
+HEX_BODY_ROWS = 40    # a hex job with more bodies gets its totals only
 
 
 def _g(d: Any, *keys: str, default: Any = None) -> Any:
@@ -67,6 +68,66 @@ def part_capped(stage: dict) -> bool:
     """Whether a failed mesh (default or stress mode) stopped at the per-part element cap."""
     d = stage.get("diagnostics") or {}
     return d.get("category") == "part_cap" or "per-part element cap" in str(stage.get("error") or "")
+
+
+HEX_SJ_MIN, HEX_SJ_MEDIAN = 0.35, 0.85   # the Wave B bar for swept hexahedra (plan section 6, B-HEX), per body
+HEX_BY_CHOICE = ("chosen", "not_asked")  # tetrahedra the settings asked for: not a fallback
+
+
+def grade_hex(stage: dict) -> dict | None:
+    """A --try-hex stress row graded per body (PR-B5). None when the row has no per-body data (a failed job, a row of
+    an older runner, the legacy subdivision mesher).
+
+    Each body gets one grade: "swept" (swept hexahedra inside the bar), "swept_low" (swept, scaled Jacobian under the
+    bar), "tet_chosen" (tetrahedra by choice) or "tet" (tetrahedra because the sweep refused the body, with its reason
+    code). The row's grade is "hex" (every body swept inside the bar), "mixed" (some swept, all of them inside the
+    bar), "low" (a swept body under the bar) or "tet" (nothing swept)."""
+    bodies = stage.get("hex_bodies")
+    if not bodies or (stage.get("hex") or {}).get("method") == "subdivision":
+        return None
+    rows, reasons = [], defaultdict(int)
+    for b in bodies:
+        sj = b.get("scaled_jacobian") or {}
+        code = _g(b, "reason", "code")
+        if b.get("method") == "sweep":
+            inside = sj.get("min") is not None and sj["min"] >= HEX_SJ_MIN and (sj.get("median") or 0) >= HEX_SJ_MEDIAN
+            grade = "swept" if inside else "swept_low"
+        elif code in HEX_BY_CHOICE:
+            grade = "tet_chosen"
+        else:
+            grade = "tet"
+            reasons[code or "no reason given"] += 1
+        rows.append({"tag": b.get("tag"), "name": b.get("name") or f"body {b.get('tag')}", "grade": grade, "elements": b.get("elements") or 0,
+                     "source_rung": b.get("source_rung"), "layers": b.get("layers"), "sj_min": sj.get("min"), "sj_median": sj.get("median"),
+                     "mesh_of": b.get("mesh_of"), "straightened": b.get("straightened") or 0, "reason": code if grade.startswith("tet") else None,
+                     "reason_text": _g(b, "reason", "text") if grade.startswith("tet") else None})
+    n = {g: sum(1 for r in rows if r["grade"] == g) for g in ("swept", "swept_low", "tet_chosen", "tet")}
+    total = sum(r["elements"] for r in rows)
+    swept_elements = sum(r["elements"] for r in rows if r["grade"] in ("swept", "swept_low"))
+    swept = [r for r in rows if r["grade"] in ("swept", "swept_low")]
+    grade = "low" if n["swept_low"] else "tet" if not swept else "hex" if len(swept) == len(rows) else "mixed"
+    return {
+        "grade": grade, "bodies": len(rows), **n, "copies": sum(1 for r in swept if r["mesh_of"] is not None),
+        "hex_fraction": swept_elements / total if total else 0.0,
+        "worst_sj_min": min((r["sj_min"] for r in swept if r["sj_min"] is not None), default=None),
+        "worst_sj_median": min((r["sj_median"] for r in swept if r["sj_median"] is not None), default=None),
+        "reasons": dict(sorted(reasons.items(), key=lambda kv: (-kv[1], kv[0]))), "ties": _g(stage, "hex", "ties", default=0), "rows": rows,
+    }
+
+
+def hex_line(g: dict) -> str:
+    """One line for a graded hex row: '3 of 5 bodies swept (hex fraction 0.62), 2 keep tetrahedra: 2 class_stacked'."""
+    swept = g["swept"] + g["swept_low"]
+    parts = [f"{swept} of {g['bodies']} bodies swept" + (f" ({g['copies']} as copies)" if g["copies"] else "") + f", hex fraction {g['hex_fraction']:.2f}"]
+    if g["swept_low"]:
+        parts.append(f"{g['swept_low']} under the scaled Jacobian bar (worst min {fmt(g['worst_sj_min'])}, median {fmt(g['worst_sj_median'])})")
+    if g["tet"]:
+        parts.append(f"{g['tet']} keep tetrahedra: " + ", ".join(f"{c} {k}" for k, c in g["reasons"].items()))
+    if g["tet_chosen"]:
+        parts.append(f"{g['tet_chosen']} with tetrahedra by choice")
+    if g["ties"]:
+        parts.append("1 tie to a neighbour" if g["ties"] == 1 else f"{g['ties']} ties to neighbours")
+    return "; ".join(parts)
 
 
 def overall(row: dict) -> str:
@@ -157,6 +218,11 @@ def friction(rows: list[dict]) -> list[dict]:
                 add(r, "Meshing/Timeouts", f"--try-{s.get('mode')} {s.get('status')}: {(s.get('error') or d.get('message') or '')[:200]}", track)
             elif s.get("verdict") == "fail":
                 add(r, "Quality Verdict", f"--try-{s.get('mode')} meshes but grades FAIL (worst SICN {fmt(_g(s, 'worst', 'sicn'))})", track)
+            g = grade_hex(s) if s.get("mode") == "hex" and s.get("status") == "succeeded" else None
+            if g and g["swept_low"]:
+                add(r, "Quality Verdict", f"--try-hex: {hex_line(g)}", hexT)
+            elif g and g["tet"]:
+                add(r, "Meshing/Timeouts", f"--try-hex: {hex_line(g)}", hexT)
         iv = r.get("inp_validate") or {}
         if iv.get("status") in ("fail", "error"):
             names = ", ".join(c["name"] for c in iv.get("failed") or []) or iv.get("error", "")
@@ -311,6 +377,32 @@ def render(out: Path, data: dict) -> str:
             L.append(f"| {mid} | {s.get('mode')} | {'part cap' if s.get('status') != 'succeeded' and part_capped(s) else s.get('status')} | {fmt(s.get('elements'))} | {s.get('verdict') or '–'} | {fmt(_g(s, 'worst', 'sicn'))} | "
                      f"{secs(s.get('wall_seconds'))} | {fmt(s.get('peak_rss_mb'))} MB | {note} |")
         L.append("")
+
+    # hex per body (PR-B5): a hex job is graded body by body, not by the job's verdict alone
+    graded = [(mid, g) for mid, s in stress if s.get("mode") == "hex" and s.get("status") == "succeeded" for g in [grade_hex(s)] if g]
+    if graded:
+        L += ["## Hex per body", "",
+              f"Each body of a `--try-hex` job: swept hexahedra inside the bar (scaled Jacobian min ≥ {HEX_SJ_MIN}, median ≥ {HEX_SJ_MEDIAN}), "
+              "swept under the bar, or tetrahedra with the reason the sweep gave.", "",
+              "| model | grade | bodies | swept | under the bar | tetrahedra | by choice | hex fraction | worst SJ min / median | ties | reasons |", "|---|---|---|---|---|---|---|---|---|---|---|"]
+        for mid, g in graded:
+            L.append(f"| {mid} | {g['grade']} | {g['bodies']} | {g['swept'] + g['swept_low']}" + (f" ({g['copies']} copies)" if g["copies"] else "")
+                     + f" | {g['swept_low']} | {g['tet']} | {g['tet_chosen']} | {g['hex_fraction']:.2f} | {fmt(g['worst_sj_min'])} / {fmt(g['worst_sj_median'])} | {g['ties']} | "
+                     + (", ".join(f"{c} {k}" for k, c in g["reasons"].items()) or "–") + " |")
+        L.append("")
+        for mid, g in graded:
+            if g["bodies"] > HEX_BODY_ROWS:
+                L += [f"**{mid}**: {hex_line(g)} ({g['bodies']} bodies, not listed one by one).", ""]
+                continue
+            L += [f"**{mid}**", "", "| body | result | elements | source | layers | SJ min / median | why not swept |", "|---|---|---|---|---|---|---|"]
+            for b in g["rows"]:
+                what = {"swept": "swept", "swept_low": "swept, under the bar", "tet_chosen": "tetrahedra (chosen)", "tet": "tetrahedra"}[b["grade"]]
+                if b["mesh_of"] is not None and b["grade"].startswith("swept"):
+                    what += f" (copy of body {b['mesh_of']})"
+                why = (b["reason_text"] or b["reason"] or "–").replace("|", "/")[:160]
+                L.append(f"| {str(b['name']).replace('|', '/')} | {what} | {fmt(b['elements'])} | {b['source_rung'] or '–'} | {fmt(b['layers'])} | "
+                         f"{fmt(b['sj_min'])} / {fmt(b['sj_median'])} | {why if b['grade'].startswith('tet') else '–'} |")
+            L.append("")
 
     # friction log
     L += ["## Friction log", ""]

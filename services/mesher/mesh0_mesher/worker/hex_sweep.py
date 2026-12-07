@@ -18,6 +18,19 @@ C3D8 or C3D20 by construction, nothing extruded by gmsh and no new CAD (plan sec
               (quality, sets, surfaces, deck, .msh, viewer buffers) reads the model as before
   guard       quadratic hexes that would be invalid with curved edges are straightened and counted
 
+Assemblies (PR-B5):
+  instances   on an instanced import the bodies that are meshed (worker/instancing.py) are swept like any other, and
+              their copies get the swept mesh with the rest of the copying; the rows of the copies name the body they
+              carry the mesh of. A control on any body of a family acts on the swept body, the part cap is per meshed
+              body, "make unique" takes a body out of its family as before.
+  neighbours  a swept body does not share nodes with a body it touches, also inside a share-topology group: it carries
+              its own nodes on the faces, edges and vertices it shares, its neighbour keeps its mesh there, and the two
+              are joined by a *TIE per pair of bodies (Plan.ties). The job says so in its warnings. A body that meets
+              another along an edge or at a point outside their common faces keeps tetrahedra (`edge_contact`): no tie
+              can join nodes there, and tetrahedra share them.
+  per body    settings.hex_methods name bodies that get tetrahedra in a hex job, or a swept mesh in a tet job
+              (wanted()); a row says when the method was chosen.
+
 Sizes: the global maximum size, body sizing, face and edge sizing on the source and target ends, and on walls and
 linking edges for the layers (an edge-division control on a linking edge sets the layer count exactly). What a sweep
 cannot honour (refinement regions, inflation, vertex sizing, proximity) is reported per control, never dropped
@@ -51,13 +64,15 @@ REASON_TEXT = {
     "class_revolve": "It is a body of revolution, which is not meshed with hexahedra yet",
     "format_iges": "IGES geometry is meshed with tetrahedra: swept hexahedra need STEP or BREP geometry",
     "format_mesh": "A body from a mesh file has no CAD faces to sweep between",
-    "instanced": "Swept hexahedra are not available yet for assemblies meshed by instances",
-    "shared": "It shares a face, edge or vertex with another body: swept hexahedra are not available yet for bodies that are joined to others",
+    "chosen": "Tetrahedra were chosen for this body",
+    "not_asked": "The job asks for tetrahedra; swept hexahedra were chosen for other bodies only",
     "virtual_topology": "A virtual face or edge is set on it",
     "source_not_plane": "Its source face is not a plane across the sweep direction",
     "ends_differ": "Its two end faces are divided differently, so the source mesh cannot be carried onto the target face",
     "wall_split": "A wall is divided across the sweep direction",
     "wall_imprint": "A wall carries an edge that neither bounds an end face nor runs along the sweep",
+    "edge_contact": "It touches another body along an edge or at a point outside their common faces, where a tie cannot join them",
+    "source_gone": "The body its mesh is copied from was not swept",
     "no_source": "No quad mesh of its source face clears the quality bar",
     "off_cad": "The swept nodes do not lie on its CAD faces",
     "invalid": "The swept mesh has inverted elements",
@@ -65,6 +80,12 @@ REASON_TEXT = {
 
 STRAIGHTENED_WARNING = ("{n:,} swept quadratic {what} would be invalid with curved mid-side nodes and use straight edges "
                         "instead ({pct:.2g}% of {total:,} swept); all other elements follow the curved geometry.")
+
+# a face of the body is divided by the contact with a neighbour (the conformal fragment of the import): what to do
+IMPRINT_HINT = ("the contact with {other} divides a face of this body; put the two bodies in different share-topology groups "
+                "and both keep their own faces")
+# reasons that are a choice, not a fallback: no "meshed with tetrahedra, not swept" warning for them
+CHOSEN = ("chosen", "not_asked")
 
 SERENDIPITY_WARNING = ("Swept hexahedra are 20-node (serendipity) elements: the 27-node setting does not act on swept bodies.")
 
@@ -101,8 +122,10 @@ def start_helper(source_path: str) -> Any:
         return None
 
 
-def analyse(notes: dict[str, Any], diag: float, helper: Any = None, log: Callable[..., None] | None = None) -> dict[int, dict[str, Any]]:
-    """{body tag: sweep entry} for the bodies now in the gmsh model (the entries of the topology report)."""
+def analyse(notes: dict[str, Any], diag: float, helper: Any = None, log: Callable[..., None] | None = None,
+            only: set[int] | None = None) -> dict[int, dict[str, Any]]:
+    """{body tag: sweep entry} for the bodies now in the gmsh model (the entries of the topology report).
+    only: analyse these bodies alone (instanced meshing: the bodies that are meshed; a copy takes its source's class)."""
     import gmsh
 
     from . import sweep_report
@@ -115,6 +138,8 @@ def analyse(notes: dict[str, Any], diag: float, helper: Any = None, log: Callabl
     t0 = time.time()
     bodies, face_tags, edge_tags = [], set(), set()
     for _, t in gmsh.model.getEntities(3):
+        if only is not None and int(t) not in only:
+            continue
         fs = sorted({abs(int(x[1])) for x in gmsh.model.getBoundary([(3, t)], combined=False, oriented=False, recursive=False)})
         es = sorted({abs(int(x[1])) for x in gmsh.model.getBoundary([(2, f) for f in fs], combined=False, oriented=False, recursive=False)})
         bodies.append({"tag": int(t), "volume": _mass(3, t), "centroid": _center(3, t), "face_tags": fs, "edge_tags": es})
@@ -183,24 +208,73 @@ def _edge_mid(edge: int) -> np.ndarray:
     return np.asarray(gmsh.model.getValue(1, edge, [0.5 * (float(lo[0]) + float(hi[0]))]), dtype=float)
 
 
-def joined(body: int) -> bool:
-    """Whether the body shares a face, an edge or a vertex with another body."""
-    import gmsh
+class Owners:
+    """Which bodies use every face, edge and vertex of the model: a conformal import (the default fragment, a
+    share-topology group) leaves touching bodies with common entities."""
 
-    faces = _faces_of(body)
-    mine = set(faces)
-    for f in faces:
-        if len(gmsh.model.getAdjacencies(2, f)[0]) > 1:
-            return True
-    edges = sorted({e for f in faces for e in _edges_of(f)})
-    for e in edges:
-        if not {int(f) for f in gmsh.model.getAdjacencies(1, e)[0]} <= mine:
-            return True
-    mine_e = set(edges)
-    for v in sorted({v for e in edges for v in _vertices_of(e)}):
-        if not {int(e) for e in gmsh.model.getAdjacencies(0, v)[0]} <= mine_e:
-            return True
-    return False
+    def __init__(self, bodies: list[int] | None = None):
+        self.ents: dict[int, dict[int, list[int]]] = {}      # body -> {2: faces, 1: edges, 0: vertices}
+        self.of: dict[int, dict[int, list[int]]] = {2: {}, 1: {}, 0: {}}   # dim -> tag -> bodies, ascending
+        face_edges: dict[int, list[int]] = {}
+        edge_vertices: dict[int, list[int]] = {}
+        for body in sorted(bodies or []):
+            faces = _faces_of(body)
+            for f in faces:
+                if f not in face_edges:
+                    face_edges[f] = _edges_of(f)
+            edges = sorted({e for f in faces for e in face_edges[f]})
+            for e in edges:
+                if e not in edge_vertices:
+                    edge_vertices[e] = _vertices_of(e)
+            self.ents[body] = {2: faces, 1: edges, 0: sorted({v for e in edges for v in edge_vertices[e]})}
+            for d in (2, 1, 0):
+                for t in self.ents[body][d]:
+                    self.of[d].setdefault(t, []).append(body)
+        self._face_edges, self._edge_vertices = face_edges, edge_vertices
+
+    def shared(self, body: int) -> list[tuple[int, int]]:
+        """The (dim, tag) of the faces, edges and vertices this body has in common with another body."""
+        ents = self.ents.get(int(body)) or {}
+        return [(d, t) for d in (2, 1, 0) for t in ents.get(d, []) if len(self.of[d][t]) > 1]
+
+    def others(self, body: int, dim: int, tag: int) -> list[int]:
+        return [b for b in self.of[dim].get(int(tag), []) if b != int(body)]
+
+    def loose_contact(self, body: int) -> int | None:
+        """A body this one meets along an edge or at a point that lies on none of the faces it has in common with a
+        neighbour, or None. A swept body has its own nodes on every entity; on a common face a tie joins them to the
+        neighbour, on a bare common edge or point nothing can."""
+        ents = self.ents.get(int(body)) or {}
+        tied_edges = {e for f in ents.get(2, []) if len(self.of[2][f]) > 1 for e in self._face_edges[f]}
+        tied_vertices = {v for e in tied_edges for v in self._edge_vertices[e]}
+        for d, covered in ((1, tied_edges), (0, tied_vertices)):
+            for t in ents.get(d, []):
+                if t not in covered and len(self.of[d][t]) > 1:
+                    return self.others(body, d, t)[0]
+        return None
+
+    def dividing_contact(self, body: int) -> int | None:
+        """The neighbour whose contact divides a planar face of this body (the body has a face in common with it that
+        continues, in the same plane and across a common edge, in another of its own faces), or None."""
+        import gmsh
+
+        from .groups import _plane_normal
+
+        ents = self.ents.get(int(body)) or {}
+        mine = set(ents.get(2, []))
+        for f in ents.get(2, []):
+            other = self.others(body, 2, f)
+            if not other:
+                continue
+            n = _plane_normal(f)
+            if n is None:
+                continue
+            for e in _edges_of(f):
+                for g in {int(x) for x in gmsh.model.getAdjacencies(1, e)[0]} & mine - {f}:
+                    m = _plane_normal(g)
+                    if m is not None and abs(sum(x * y for x, y in zip(n, m))) >= 1.0 - 1e-9:
+                        return other[0]
+        return None
 
 
 def topology(body: int, entry: dict[str, Any], diag: float) -> Topology:
@@ -224,6 +298,9 @@ def topology(body: int, entry: dict[str, Any], diag: float) -> Topology:
     for f in t.source_faces:
         if gmsh.model.getType(2, f) != "Plane":
             raise Refused("source_not_plane", f"face {f}")
+    # a body that touches others shares entities with them: only its own faces and edges count here
+    own_faces = set(faces)
+    own_edges = {e for f in faces for e in _edges_of(f)}
     src_edges = sorted({e for f in t.source_faces for e in _edges_of(f)})
     tgt_edges = sorted({e for f in t.target_faces for e in _edges_of(f)})
     src_vertices = sorted({v for e in src_edges for v in _vertices_of(e)})
@@ -271,7 +348,7 @@ def topology(body: int, entry: dict[str, Any], diag: float) -> Topology:
     src_set, tgt_set, side_set = set(t.source_faces), set(t.target_faces), set(t.side_faces)
     t.side_of_edge = {}
     for e in src_edges:
-        up = {int(f) for f in gmsh.model.getAdjacencies(1, e)[0]}
+        up = {int(f) for f in gmsh.model.getAdjacencies(1, e)[0]} & own_faces
         walls = sorted(up - src_set)
         if not walls:
             if len(up & src_set) != 2:
@@ -288,7 +365,7 @@ def topology(body: int, entry: dict[str, Any], diag: float) -> Topology:
     t.link_of_vertex = {}
     t.linking_edges = []
     for v in src_vertices:
-        others = sorted({int(e) for e in gmsh.model.getAdjacencies(0, v)[0]} - src_edge_set)
+        others = sorted({int(e) for e in gmsh.model.getAdjacencies(0, v)[0]} & own_edges - src_edge_set)
         if not others:
             walls = sorted({t.side_of_edge[e] for e in src_edges if v in _vertices_of(e)} - {0})
             if len(walls) > 1:
@@ -616,30 +693,88 @@ class Plan:
     def __init__(self, order: int):
         self.order = int(order)
         self.rows: dict[int, dict[str, Any]] = {}     # every body -> its report row
-        self.swept: dict[int, Swept] = {}
+        self.swept: dict[int, Swept] = {}             # the bodies that are swept here (a copy is not: see copy_of)
         self.hidden: set[int] = set()                 # volumes gmsh must not mesh (the swept bodies)
+        self.shown: list[tuple[int, int]] = []        # entities of hidden bodies that gmsh meshes for a neighbour
         self.warnings: list[str] = []
         self.seconds: dict[str, float] = {}
         self.written = False
-
-    # the per-part cap and instancing ask these of an "instances" object
-    def counts(self) -> dict[int, int]:
-        return {}
+        self.copy_of: dict[int, int] = {}             # instanced meshing: copy -> the body whose mesh it carries
+        self.placed: dict[int, int] = {}              # swept body -> the bodies that carry its mesh (itself included)
+        self.owners = Owners()                        # which bodies use each entity (empty: no body touches another)
+        self.ties: list[dict[str, Any]] = []          # swept bodies and their neighbours: one tie per pair of bodies
 
     def elements(self) -> int:
-        return sum(s.elements for s in self.swept.values())
+        return sum(s.elements * self.placed.get(b, 1) for b, s in self.swept.items())
 
     def nodes(self) -> int:
-        return sum(s.nodes for s in self.swept.values())
+        return sum(s.nodes * self.placed.get(b, 1) for b, s in self.swept.items())
+
+    def swept_bodies(self) -> set[int]:
+        """Every body that ends up with swept hexahedra: the swept ones and the copies of them."""
+        return set(self.swept) | {c for c, src in self.copy_of.items() if src in self.swept}
 
     def refuse(self, body: int, code: str, text: str, **extra: Any) -> None:
         self.rows[int(body)] = {"tag": int(body), "method": "tet", "hex_fraction": 0.0, "reason": {"code": code, "text": text}, **extra}
 
+    def place_copies(self, inst: Any) -> None:
+        """Instanced meshing: every copy gets the row of the body it carries the mesh of, with the axis and the end
+        faces at its own place."""
+        self.placed = {}
+        for body, src in sorted(self.copy_of.items()):
+            row = self.rows.get(src)
+            if row is None or src not in inst.copies or body not in inst.copies[src]:
+                r = Refused("source_gone")
+                self.refuse(body, r.code, r.text(), mesh_of=src)
+                continue
+            new = {**row, "tag": int(body), "mesh_of": int(src)}
+            if row["method"] == "sweep":
+                m = inst.motion[body]
+                new["axis"] = [0.0 if abs(x) < 1e-12 else float(x) for x in m[:, :3] @ np.asarray(row["axis"], dtype=float)]
+                for key in ("source_faces", "target_faces"):
+                    local = np.searchsorted(inst.entities[src][2], np.asarray(row[key], dtype=np.int64))
+                    new[key] = sorted(int(t) for t in inst.entities[body][2][local])
+                self.placed[src] = self.placed.get(src, 1) + 1
+            self.rows[int(body)] = new
+
+    def find_ties(self, labels: dict[int, str] | None = None) -> list[str]:
+        """The ties of the swept bodies: one per pair of bodies with a common face, at least one of them swept (the
+        common faces carry the mesh of both sides, each with its own nodes). Returns the job warning that says what is
+        tied. (A swept body has no common edge or point outside those faces: `decide` refuses such a body.)"""
+        import gmsh
+
+        o = self.owners
+        pairs: dict[tuple[int, int], set[int]] = {}
+        for body in sorted(self.swept):
+            for d, t in o.shared(body):
+                for other in o.others(body, d, t) if d == 2 else ():
+                    pairs.setdefault((min(body, other), max(body, other)), set()).add(t)
+        self.ties = []
+        for (a, b), faces in sorted(pairs.items()):
+            fs = sorted(faces)
+            self.ties.append({"a": a, "b": b, "faces_a": fs, "faces_b": fs, "area": float(sum(gmsh.model.occ.getMass(2, f) for f in fs)),
+                              "shared": True})
+        if not self.ties:
+            return []
+        name = lambda b: (labels or {}).get(b, f"Body {b}")   # noqa: E731
+        swept = {x for t in self.ties for x in (t["a"], t["b"]) if x in self.swept}
+        rest = {x for t in self.ties for x in (t["a"], t["b"])} - swept
+        shown = [f"{name(t['a'])} to {name(t['b'])}" for t in self.ties[:6]]
+        pairs_text = ", ".join(shown) + (f" and {len(self.ties) - 6} more" if len(self.ties) > 6 else "")
+        n, m = len(swept), len(rest)
+        if m:
+            who = f"{n} swept bod{'y' if n == 1 else 'ies'} touch{'es' if n == 1 else ''} {m} other bod{'y' if m == 1 else 'ies'}"
+        else:
+            who = f"{n} swept bodies touch each other"
+        return [f"{who}: a swept body does not share nodes with its neighbours yet, so each contact is joined by a tie (*TIE) "
+                f"in the solver deck ({len(self.ties)} tie{'' if len(self.ties) == 1 else 's'}: {pairs_text})."]
+
     def fallback_warnings(self, labels: dict[int, str]) -> list[str]:
-        """No silent fallback (decision D2): one line per reason for the bodies of a hex job that get tetrahedra."""
+        """No silent fallback (decision D2): one line per reason for the bodies that were asked to be swept and get
+        tetrahedra. A body whose method was chosen is not a fallback."""
         groups: dict[str, list[int]] = {}
         for b in sorted(self.rows):
-            if self.rows[b]["method"] != "sweep":
+            if self.rows[b]["method"] != "sweep" and self.rows[b]["reason"]["code"] not in CHOSEN:
                 groups.setdefault(self.rows[b]["reason"]["code"], []).append(b)
         out = []
         for code, bodies in groups.items():
@@ -653,55 +788,111 @@ class Plan:
         return out
 
     def hide(self) -> None:
+        """Take the swept bodies out of gmsh's sight. A face, edge or vertex that a body gmsh meshes also uses stays
+        visible: gmsh meshes it for that body, and the swept body brings its own nodes there."""
         import gmsh
 
         self.hidden = set(self.swept)
+        self.shown = []
         if self.hidden:
             gmsh.model.setVisibility([(3, b) for b in sorted(self.hidden)], 0, recursive=True)
+            gone = self.swept_bodies()
+            self.shown = sorted({(d, t) for b in self.hidden for d, t in self.owners.shared(b)
+                                 if any(x not in gone for x in self.owners.of[d][t])})
+            if self.shown:
+                gmsh.model.setVisibility(self.shown, 1)
             gmsh.option.setNumber("Mesh.MeshOnlyVisible", 1)
 
     def summary(self) -> dict[str, Any]:
         """The `hex` block of the mesh summary."""
         swept = [r for r in self.rows.values() if r["method"] == "sweep"]
         el = sum(r.get("elements", 0) for r in swept)
-        return {"method": "auto", "bodies": len(self.rows), "swept_bodies": len(swept), "tet_bodies": len(self.rows) - len(swept),
-                "swept_elements": int(el), "swept_nodes": int(sum(r.get("nodes", 0) for r in swept)),
-                "seconds": {k: round(v, 3) for k, v in self.seconds.items()}}
+        out = {"method": "auto", "bodies": len(self.rows), "swept_bodies": len(swept), "tet_bodies": len(self.rows) - len(swept),
+               "swept_elements": int(el), "swept_nodes": int(sum(r.get("nodes", 0) for r in swept)),
+               "seconds": {k: round(v, 3) for k, v in self.seconds.items()}}
+        chosen = sum(1 for r in self.rows.values() if r["method"] != "sweep" and r["reason"]["code"] in CHOSEN)
+        if chosen:
+            out["chosen_tet_bodies"] = chosen            # tetrahedra by choice (a per-body method), not a fallback
+        if self.copy_of:
+            out["meshed_swept_bodies"] = len(self.swept)  # instanced meshing: the swept bodies that were built
+        if self.ties:
+            out["ties"] = len(self.ties)                  # contacts of swept bodies joined by *TIE
+        return out
 
 
-def decide(entries: dict[int, dict[str, Any]], notes: dict[str, Any], settings: Any, diag: float, instanced: bool,
-           order: int) -> tuple[Plan, list[Topology]]:
-    """The plan with a row for every body that is not swept, and the topologies of the bodies that may be."""
+def wanted(settings: Any, hex_job: bool, bodies: list[int], route: Callable[[int], list[int]] | None = None) -> tuple[set[int], dict[int, str]]:
+    """(the bodies to sweep where they can be, {body: "auto" | "tet"} as chosen per body). settings.hex_methods name
+    bodies that get tetrahedra ("tet") or a swept mesh where one is found ("auto") whatever the job's element shape;
+    the last entry that names a body wins. route: where a choice on a body acts (instanced meshing: on the body that
+    is meshed for its family)."""
+    chosen: dict[int, str] = {}
+    present = set(bodies)
+    for step in getattr(settings, "hex_methods", None) or []:
+        if not getattr(step, "enabled", True):
+            continue
+        for ref in step.bodies:
+            if ref.dim != 3:
+                continue
+            for b in (route(int(ref.tag)) if route else [int(ref.tag)]):
+                if b in present:
+                    chosen[b] = step.method
+    if hex_job:
+        return {b for b in present if chosen.get(b) != "tet"}, chosen
+    return {b for b in present if chosen.get(b) == "auto"}, chosen
+
+
+def decide(entries: dict[int, dict[str, Any]], notes: dict[str, Any], settings: Any, diag: float, inst: Any,
+           order: int, want: set[int] | None = None, hex_job: bool = True) -> tuple[Plan, list[Topology]]:
+    """The plan with a row for every body that is not swept, and the topologies of the bodies that may be.
+    inst: the instancing plan (the bodies it copies are not looked at here: Plan.place_copies gives them their rows).
+    want: the bodies to sweep (None: all); the others get tetrahedra as chosen."""
     import gmsh
 
     plan = Plan(order)
     fmt = str(notes.get("format") or "")
     vt_faces = {int(t) for vt in settings.virtual_topology if vt.dim == 2 for t in vt.tags}
     vt_edges = {int(t) for vt in settings.virtual_topology if vt.dim == 1 for t in vt.tags}
+    bodies = [int(b) for _, b in gmsh.model.getEntities(3)]
+    if inst is not None:
+        plan.copy_of = {b: int(inst.source[b]) for b in bodies if int(inst.source.get(b, b)) != b}
+    # bodies of an instanced import share nothing (each is placed on its own); any other import may be conformal
+    if not notes.get("instances") and len(bodies) > 1:
+        plan.owners = Owners(bodies)
     cands: list[Topology] = []
-    for _, body in gmsh.model.getEntities(3):
-        entry = entries.get(int(body))
+    for body in bodies:
+        if body in plan.copy_of:
+            continue
+        entry = entries.get(body)
         base = {"class": (entry or {}).get("class"), "sweep_summary": (entry or {}).get("summary")}
         try:
+            if want is not None and body not in want:
+                raise Refused("chosen" if hex_job else "not_asked")
             if notes.get("source_kind") != "cad":
                 raise Refused("format_mesh")
             if fmt in (".iges", ".igs"):
                 raise Refused("format_iges")
-            if instanced:
-                raise Refused("instanced")
             if entry is None or not entry.get("analysed"):
                 raise Refused("not_analysed", str(((entry or {}).get("reason") or {}).get("text") or "").rstrip("."))
             if entry["class"] != "one_to_one":
                 why = str((entry.get("reason") or {}).get("text") or "").rstrip(".")
                 raise Refused("class_" + entry["class"], why if entry["class"] == "none" else "")
-            faces = _faces_of(int(body))
+            faces = _faces_of(body)
             if vt_faces & set(faces) or vt_edges & {e for f in faces for e in _edges_of(f)}:
                 raise Refused("virtual_topology")
-            if joined(int(body)):
-                raise Refused("shared")
-            cands.append(topology(int(body), entry, diag))
+            other = plan.owners.loose_contact(body)
+            if other is not None:
+                raise Refused("edge_contact", f"it meets body {other} there")
+            try:
+                cands.append(topology(body, entry, diag))
+            except Refused as r:
+                # the conformal import cuts the faces of touching bodies at their contact: say so, and what helps
+                other = plan.owners.dividing_contact(body) if r.code in ("ends_differ", "wall_split", "wall_imprint") else None
+                if other is not None:
+                    r.detail = (r.detail + "; " if r.detail else "") + IMPRINT_HINT.format(other=f"body {other}")
+                    base["divided_by"] = int(other)
+                raise r
         except Refused as r:
-            plan.refuse(int(body), r.code, r.text(), **base)
+            plan.refuse(body, r.code, r.text(), **base)
     return plan, cands
 
 
@@ -786,7 +977,7 @@ def mesh_sources(plan: Plan, cands: list[Topology], settings: Any, inp: dict[str
         log(f"Sweep: body {topo.body} along {_axis_words(topo.axis)}, {quad_source.RUNG_WORDS[src.rung]} source of {len(src.quads):,} quads "
             f"(corner scaled Jacobian min {src.sj_min:.3f}, median {src.sj_median:.3f}) x {layers} layers = {sw.elements:,} hexahedra")
     for body, row in plan.rows.items():
-        if row["method"] != "sweep":
+        if row["method"] != "sweep" and row["reason"]["code"] not in CHOSEN:
             log(f"Sweep: body {body} keeps tetrahedra. {row['reason']['text']}")
     plan.seconds["sources"] = time.time() - t0
 
@@ -811,6 +1002,8 @@ def cap_rows(plan: Plan, cap_tets: int, hmax: float, hmin: float, names: dict[in
         f = max(part_cap.fit_factor(sw.elements, cap), part_cap.fit_factor(sw.nodes, ncap))
         rows.append({"body": int(body), "name": (names or {}).get(int(body)), "elements": int(sw.elements), "nodes": int(sw.nodes),
                      "cap": cap, "node_cap": ncap, "hex": True, "swept": True, "factor": f, "max_size": hmax * f, "min_size": hmin * f})
+        if plan.placed.get(body, 1) > 1:
+            rows[-1]["instances"] = int(plan.placed[body])
     rows.sort(key=lambda r: -r["elements"])
     return rows
 
@@ -831,8 +1024,10 @@ def write(plan: Plan, diag: float, log: Callable[..., None], warnings: list[str]
         edges = sorted({e for f in faces for e in _edges_of(f)})
         stale += [(3, body)] + [(2, f) for f in faces] + [(1, e) for e in edges] + [(0, v) for v in sorted({v for e in edges for v in _vertices_of(e)})]
     t1 = time.time()
-    # gmsh gives every model vertex a node even when hidden: empty the swept bodies before their mesh is written
-    gmsh.model.mesh.clear(sorted(set(stale), reverse=True))
+    # gmsh gives every model vertex a node even when hidden: empty the swept bodies before their mesh is written.
+    # Not the entities gmsh meshed for a neighbour (plan.shown): its mesh stays there and the swept body's nodes and
+    # elements are added beside it (the two sides share no node; Plan.ties joins them)
+    gmsh.model.mesh.clear(sorted(set(stale) - set(plan.shown), reverse=True))
     first_node = next_node = int(gmsh.model.mesh.getMaxNodeTag()) + 1
     first_elem = next_elem = int(gmsh.model.mesh.getMaxElementTag()) + 1
     node_blocks: list[bytes] = []
@@ -879,10 +1074,11 @@ def write(plan: Plan, diag: float, log: Callable[..., None], warnings: list[str]
             res = high_order.straighten_invalid(3, None, volumes=[body])
             plan.swept[body].report["straightened"] = int(res["straightened"])
             plan.swept[body].report["invalid_left"] = int(res["invalid_left"])
-            total += int(res["straightened"])
+            total += int(res["straightened"]) * plan.placed.get(body, 1)   # the copies of the body carry them too
         if total:
             warnings.append(STRAIGHTENED_WARNING.format(n=total, what="hexahedron" if total == 1 else "hexahedra",
                                                         pct=100.0 * total / max(plan.elements(), 1), total=plan.elements()))
         plan.seconds["guard"] = time.time() - t2
-    log(f"Swept meshing: {len(plan.swept):,} bod{'y' if len(plan.swept) == 1 else 'ies'}, {plan.elements():,} hexahedra, {plan.nodes():,} nodes "
+    built = sum(sw.elements for sw in plan.swept.values())
+    log(f"Swept meshing: {len(plan.swept):,} bod{'y' if len(plan.swept) == 1 else 'ies'}, {built:,} hexahedra, {n_nodes:,} nodes "
         f"written into the model ({time.time() - t0:.2f} s)")

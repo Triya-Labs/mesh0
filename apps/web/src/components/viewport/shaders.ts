@@ -177,7 +177,9 @@ export const SKIN_FRAG = /* glsl */ `
     vec3 col = shade(n, v, albedo, 0.15);
     if (showEdges > 0.5) {
       vec3 d = fwidth(vBary);
-      vec3 a3 = smoothstep(vec3(0.0), d * 1.1, vBary);
+      // a hidden edge (the diagonal of a quad face) has a constant coordinate: its derivative is 0, and smoothstep
+      // with equal edges is undefined (noise on some renderers), so the upper edge never reaches 0
+      vec3 a3 = smoothstep(vec3(0.0), max(d * 1.1, vec3(1e-6)), vBary);
       float e = min(min(a3.x, a3.y), a3.z);
       // wireframe: element edges only, light on the dark background
       if (wireOnly > 0.5) { if (e > 0.6) discard; col = albedo; }

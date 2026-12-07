@@ -3,7 +3,7 @@
  * (one quad-meshed end face carried along the body) and gives the others tetrahedra with the reason, body by body;
  * `hex_method: "subdivision"` is the legacy mesher (every tetrahedron cut into four hexahedra). The in-browser engine
  * only knows subdivision, so nothing here is shown with the local backend. */
-import type { Estimate, GlobalMeshSettings, HexFormulation, HexMethod, MeshBodyRow, MeshSummary } from './types.ts'
+import type { EntityRef, Estimate, GlobalMeshSettings, HexFormulation, HexMethod, HexMethodChoice, MeshBodyRow, MeshSettings, MeshSummary } from './types.ts'
 
 export function hexMethodOf(gs: Pick<GlobalMeshSettings, 'hex_method'>): HexMethod {
   return gs.hex_method === 'subdivision' ? 'subdivision' : 'auto'
@@ -53,10 +53,59 @@ export function meshHexLine(m: Pick<MeshSummary, 'hex'>, fmt: (n: number) => str
   const tets = h.tet_bodies ?? 0
   const pct = Math.floor((h.hex_fraction ?? 0) * 1000) / 10
   const share = swept === bodies ? '100% hexahedra' : `${pct}% hexahedra`
-  return {
-    value: `${fmt(swept)} of ${fmt(bodies)} ${bodies === 1 ? 'body' : 'bodies'} swept`,
-    sub: tets ? `${share} · ${fmt(tets)} with tetrahedra` : share,
+  const parts = [share]
+  if (tets) parts.push(h.chosen_tet_bodies === tets ? `${fmt(tets)} with tetrahedra as chosen` : `${fmt(tets)} with tetrahedra`)
+  if (h.ties) parts.push(`${fmt(h.ties)} ${h.ties === 1 ? 'tie' : 'ties'} to neighbours`)
+  return { value: `${fmt(swept)} of ${fmt(bodies)} ${bodies === 1 ? 'body' : 'bodies'} swept`, sub: parts.join(' · ') }
+}
+
+/** Tetrahedra that are not a fallback: chosen for the body, or simply the element shape of a tet job (PR-B5). */
+export function tetByChoice(row: Pick<MeshBodyRow, 'method' | 'reason'>): boolean {
+  return row.method === 'tet' && (row.reason?.code === 'chosen' || row.reason?.code === 'not_asked')
+}
+
+// ---- the mesh method of single bodies (PR-B5) ----
+export type BodyMethod = 'default' | 'auto' | 'tet'
+
+/** What was chosen for this body: the later entry that names it counts, as on the server (worker/hex_sweep.py wanted). */
+export function bodyMethodOf(settings: Pick<MeshSettings, 'hex_methods'>, tag: number): BodyMethod {
+  let out: BodyMethod = 'default'
+  for (const h of settings.hex_methods ?? []) {
+    if (h.enabled === false) continue
+    if (h.bodies.some((e) => e.dim === 3 && e.tag === tag)) out = h.method
   }
+  return out
+}
+
+/** The hex_methods list with this body set to a method (ref given) or back to the job's element shape ('default'):
+ * one entry per method, bodies in tag order, empty entries dropped. */
+export function withBodyMethod(settings: Pick<MeshSettings, 'hex_methods'>, tag: number, method: BodyMethod, ref: EntityRef | null): HexMethodChoice[] {
+  const rest = (settings.hex_methods ?? []).map((h) => ({ ...h, bodies: h.bodies.filter((e) => !(e.dim === 3 && e.tag === tag)) }))
+  if (method !== 'default' && ref) {
+    const at = rest.findIndex((h) => h.method === method && h.enabled !== false)
+    if (at >= 0) rest[at] = { ...rest[at], bodies: [...rest[at].bodies, ref].sort((a, b) => a.tag - b.tag) }
+    else rest.push({ id: `hxm_${method}`, name: method === 'tet' ? 'Tetrahedra' : 'Swept hexahedra', enabled: true, method, bodies: [ref] })
+  }
+  return rest.filter((h) => h.bodies.length > 0 || (h.unresolved ?? []).length > 0)
+}
+
+/** The bodies with a chosen method, as the mesh-status comparison reads them: [tag, method] in tag order. */
+export function bodyMethods(settings: Pick<MeshSettings, 'hex_methods'>): [number, 'auto' | 'tet'][] {
+  const map = new Map<number, 'auto' | 'tet'>()
+  for (const h of settings.hex_methods ?? []) {
+    if (h.enabled === false) continue
+    for (const e of h.bodies) if (e.dim === 3) map.set(e.tag, h.method)
+  }
+  return [...map.entries()].sort((a, b) => a[0] - b[0])
+}
+
+/** What the body panel says under the method choice: what the choice does with this element shape. */
+export function bodyMethodHint(method: BodyMethod, gs: Pick<GlobalMeshSettings, 'element_type' | 'hex_method'>): string {
+  const hexJob = gs.element_type === 'hexahedral'
+  if (hexJob && hexMethodOf(gs) === 'subdivision') return 'The subdivision method cuts every tetrahedron of the model into hexahedra: a method chosen for one body acts with swept hexahedra only.'
+  if (method === 'tet') return hexJob ? 'This body keeps tetrahedra while the other bodies are swept where they can be.' : 'Tetrahedra, as the mesh settings say for every body.'
+  if (method === 'auto') return hexJob ? 'Swept hexahedra where the body can be swept, as the mesh settings say for every body.' : 'This body is swept with hexahedra where it can be (tetrahedra otherwise, with the reason); the other bodies get tetrahedra. Where it touches another body the two are joined by a tie.'
+  return hexJob ? 'Follows the mesh settings: swept hexahedra where the body can be swept.' : 'Follows the mesh settings: tetrahedra.'
 }
 
 function sj(v: number): string {
@@ -67,11 +116,11 @@ function sj(v: number): string {
  * "tetrahedra"; null when the row carries no method (not a hex job that sweeps). */
 export function bodyHexLine(row: MeshBodyRow): string | null {
   if (row.method === 'sweep') {
-    const parts = ['swept', rungLabel(row.source_rung), row.layers != null ? `${row.layers} ${row.layers === 1 ? 'layer' : 'layers'}` : '']
+    const parts = [row.mesh_of != null ? 'swept (copy)' : 'swept', rungLabel(row.source_rung), row.layers != null ? `${row.layers} ${row.layers === 1 ? 'layer' : 'layers'}` : '']
     if (row.scaled_jacobian) parts.push(`scaled Jacobian min ${sj(row.scaled_jacobian.min)}, median ${sj(row.scaled_jacobian.median)}`)
     return parts.filter(Boolean).join(' · ')
   }
-  if (row.method === 'tet') return 'tetrahedra'
+  if (row.method === 'tet') return row.reason?.code === 'chosen' ? 'tetrahedra (chosen for this body)' : 'tetrahedra'
   return null
 }
 

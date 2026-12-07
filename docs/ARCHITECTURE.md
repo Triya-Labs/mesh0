@@ -81,7 +81,7 @@ data crosses the package boundary.
 | `signature.py` | body, face and edge signatures (type, size, centroid, mean normal, adjacency hash; body `shape_key` with chirality) | yes |
 | `check.py` | per body: `BRepCheck_Analyzer` plus a self-interference check under a time budget | yes |
 | `handoff.py` | BREP to gmsh with a kernel-index to gmsh-tag map, verified entity by entity on every hand-off | yes |
-| `recipe.py` | Prep Recipe v1 schema and validation (`split`, `defeature`, `merge_faces`, `collapse_edges`, `instancing`; Wave B: `partition`, `hex_method`, schema only until the hex mesher executes them) | no |
+| `recipe.py` | Prep Recipe v1 schema and validation (`split`, `defeature`, `merge_faces`, `collapse_edges`, `instancing`; Wave B: `partition`, schema only until PR-B4, and `hex_method`, which the project export writes for bodies with a chosen mesh method, PR-B5) | no |
 | `features.py` | recognises removable features on a body: small holes (through and blind), fillets, chamfers, engraved or embossed text; each with its faces, a size and a limit (PR-A4) | yes |
 | `defeature.py` | removes feature groups one by one (`BRepAlgoAPI_Defeaturing`, gmsh as the second engine), checks each result, rolls a failed group back, and reports volume / mass / area / centroid change, the engine and the face history (PR-A4) | yes |
 | `assembly.py` | STEP assembly through XDE (`STEPCAFControl`): every body with its product name, tree path, colour, face names and face colours; the matching writer for test parts | yes |

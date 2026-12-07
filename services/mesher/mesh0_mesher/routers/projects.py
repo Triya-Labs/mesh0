@@ -446,6 +446,17 @@ def prep_recipe(pid: str) -> dict[str, Any]:
             continue   # a split whose body was never fingerprinted cannot be named by signature
         steps.append(R.SplitStep(id=o.id, name=o.name, enabled=o.enabled, scale=o.scale or 1.0, point=list(o.point), normal=list(o.normal), keep=o.keep,
                                  body=R.Signature(kind="body", type="Solid", size=fp.size, centroid=list(fp.centroid), bbox=list(fp.bbox) or None, tag=o.body.tag or None)))
+    # the mesh method chosen for single bodies (PR-B5), each body by its signature
+    for h in p.mesh_settings.hex_methods:
+        bodies = []
+        for e in h.bodies:
+            fp = e.fingerprint.model_dump() if e.fingerprint is not None else (fingerprint_of(topo, 3, e.tag) if topo else None)
+            if e.dim == 3 and fp:
+                bodies.append(R.Signature(kind="body", type="Solid", size=fp["size"], centroid=list(fp["centroid"]),
+                                          bbox=list(fp.get("bbox") or []) or None, tag=e.tag or None))
+        if bodies:
+            steps.append(R.HexMethodStep(id=h.id, name=h.name or ("Tetrahedra" if h.method == "tet" else "Swept hexahedra"), enabled=h.enabled,
+                                         scale=float(topo.get("scale_applied") or 1.0), bodies=bodies, method=h.method))
     return R.dump_recipe(R.PrepRecipe(units=p.mesh_settings.healing.target_unit, steps=steps))
 
 

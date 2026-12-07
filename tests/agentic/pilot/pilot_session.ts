@@ -155,6 +155,25 @@ function worst(m: MeshSummary) {
   return { element_quality: lo('element_quality'), sicn: lo('sicn'), gamma: lo('gamma'), jacobian: lo('jacobian'), aspect: hi('aspect'), min_angle: lo('min_angle'), max_angle: hi('max_angle'), skewness: hi('skewness') }
 }
 
+/** what the hex job says about itself (PR-B5): totals, then one slim row per body for report.py to grade */
+function hexSummary(m: MeshSummary) {
+  const h = m.hex
+  if (!h) return null
+  return {
+    method: h.method, bodies: h.bodies ?? null, swept_bodies: h.swept_bodies ?? null, tet_bodies: h.tet_bodies ?? null,
+    hex_fraction: h.hex_fraction ?? null, source_rungs: h.source_rungs ?? [], ties: h.ties ?? 0,
+    meshed_swept_bodies: h.meshed_swept_bodies ?? null,
+  }
+}
+
+function hexBodies(m: MeshSummary) {
+  return (m.per_body ?? []).map((b) => ({
+    tag: b.tag, name: b.name, elements: b.elements, method: b.method ?? null, mesh_of: b.mesh_of ?? null,
+    source_rung: b.source_rung ?? null, layers: b.layers ?? null, scaled_jacobian: b.scaled_jacobian ?? null,
+    straightened: b.straightened ?? 0, reason: b.reason ? { code: b.reason.code, text: b.reason.text } : null,
+  }))
+}
+
 function meshMetrics(m: MeshSummary) {
   return {
     mesh_id: m.id, elements: m.num_elements, nodes: m.num_nodes, dof: m.dof ?? 3 * m.num_nodes, element_counts: m.element_counts,
@@ -383,6 +402,8 @@ async function main() {
           row.error = r.job.error ?? null
           row.diagnostics = (r.job.result as { diagnostics?: { message?: string; category?: string } } | null)?.diagnostics ?? null
           if (r.mesh) Object.assign(row, { elements: r.mesh.num_elements, element_counts: r.mesh.element_counts, verdict: r.mesh.gates?.verdict ?? null, worst: worst(r.mesh), warnings: r.mesh.warnings ?? [] })
+          // hex is graded per body (PR-B5): which bodies were swept, from which source, how good, and why not
+          if (r.mesh && mode === 'hex') Object.assign(row, { hex: hexSummary(r.mesh), hex_bodies: hexBodies(r.mesh) })
         } catch (e) { row.status = 'error'; row.error = err(e) }
         row.peak_rss_mb = pr.stop()
         row.wall_seconds = +(t() - ts).toFixed(2)

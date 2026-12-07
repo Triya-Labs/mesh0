@@ -531,9 +531,8 @@ def test_9_iges_and_mesh_files_keep_tetrahedra(jobs, key, code):
     assert any("tetrahedra, not swept hexahedra" in w for w in res["summary"]["warnings"])
 
 
-def test_9_bodies_joined_to_others_keep_tetrahedra_and_separate_bodies_are_swept(jobs):
-    stack = jobs(corpus("C01"), hexa(2))
-    assert {b["reason"]["code"] for b in stack["summary"]["per_body"]} == {"shared"} and set(stack["summary"]["element_counts"]) == {"C3D10"}
+def test_9_separate_bodies_of_one_file_are_swept(jobs):
+    """Bodies that touch (C01) kept tetrahedra in PR-B2; since PR-B5 they are swept and tied: tests/test_wb5_hex_assemblies.py."""
     apart = jobs(corpus("C05"), hexa(2))["summary"]
     assert [b["method"] for b in apart["per_body"]] == ["sweep"] * 3 and set(apart["element_counts"]) == {"C3D20R"}
     assert apart["hex"]["swept_bodies"] == 3 and apart["gates"]["failed_elements"] == 0
@@ -688,6 +687,6 @@ def test_13_the_summary_the_page_reads():
     # settings saved before PR-B2 have no hex_method: they load as the swept mesher
     assert GlobalMeshSettings.model_validate({"element_type": "hexahedral"}).hex_method == "auto"
     # every reason a body can be refused for has its sentence, and every rung its words
-    assert set(hex_sweep.REASON_TEXT) >= {"class_none", "class_stacked", "class_revolve", "format_iges", "format_mesh", "instanced", "shared",
+    assert set(hex_sweep.REASON_TEXT) >= {"class_none", "class_stacked", "class_revolve", "format_iges", "format_mesh",
                                            "virtual_topology", "ends_differ", "wall_split", "wall_imprint", "no_source", "off_cad", "invalid"}
     assert set(quad_source.RUNG_WORDS) == set(quad_source.RUNGS) == {"mapped", "grid", "polar", "disc", "quasi_structured", "full_quad"}
