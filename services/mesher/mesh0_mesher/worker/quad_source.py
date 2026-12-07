@@ -52,6 +52,8 @@ RUNGS = STRUCTURED + CHILD_RUNGS
 RUNG_WORDS = {"mapped": "mapped four-sided face", "grid": "rectilinear grid", "polar": "polar rings", "disc": "disc with a block core",
               "rings": "concentric rings",
               "quasi_structured": "quasi-structured quads (gmsh Algorithm 11)", "full_quad": "full-quad recombination"}
+# the rules of blocks of a partition (worker/hex_blocks.py), which are not rungs of the ladder
+BLOCK_RULE_WORDS = {"grid": "rectilinear grid", "triangle": "three-block triangle"}
 ALG11_BUDGET_S = 30.0      # per body, meshing time only; MESH0_SWEEP_ALG11_BUDGET_S overrides
 ALG11_BUDGET_ENV = "MESH0_SWEEP_ALG11_BUDGET_S"
 FULL_QUAD_BUDGET_S = 120.0
@@ -341,6 +343,7 @@ class Sizes:
 
     def __init__(self, h: float, face: dict[int, float] | None = None, edge: dict[int, float] | None = None,
                  divisions: dict[int, int] | None = None, per_turn: int = 0):
+        self.pin: Any = None       # blocks of one partition (worker/intervals.py): the grid lines and counts they share
         self.h = float(h)
         self.face = dict(face or {})
         self.edge = dict(edge or {})
@@ -558,9 +561,21 @@ def grid(geo: Geometry, sizes: Sizes, notes: list[str]) -> tuple[np.ndarray, np.
     # twice the radius otherwise
     centres_h = [np.array([c @ ex, c @ ey]) for _, c, _, _ in holes]
     half: list[float] = []
+    pin = sizes.pin
     for k, (_, _, r, _) in enumerate(holes):
         c = centres_h[k]
-        reach = min(float(np.abs(xs - c[0]).min()), float(np.abs(ys - c[1]).min()))
+        if pin is None:
+            reach = min(float(np.abs(xs - c[0]).min()), float(np.abs(ys - c[1]).min()))
+        else:
+            # a block of a partition carries the vertices its neighbours imprint, far from the hole: the square may
+            # reach as far as the nearest edge itself (lines that then run through it make it a block of several cells)
+            reach = math.inf
+            for e in edges:
+                (a0, a1), k_along = sorted((pts[e.vertices[0]], pts[e.vertices[1]]), key=lambda q: q[0 if horizontal[e.tag] else 1]), 0 if horizontal[e.tag] else 1
+                gap = max(a0[k_along] - c[k_along], c[k_along] - a1[k_along], 0.0)
+                reach = min(reach, max(abs(a0[1 - k_along] - c[1 - k_along]), gap))
+            for fl in fillets:
+                reach = min(reach, float(np.abs(fl["corner"] - c).max()), float(np.abs(fl["centre"] - c).max()))
         for o, c2 in enumerate(centres_h):
             if o != k:
                 reach = min(reach, 0.5 * float(np.abs(c2 - c).max()))
@@ -570,6 +585,10 @@ def grid(geo: Geometry, sizes: Sizes, notes: list[str]) -> tuple[np.ndarray, np.
     if holes:
         xs = _cluster(np.concatenate([xs] + [[c[0] - a, c[0] + a] for c, a in zip(centres_h, half)]), tol)
         ys = _cluster(np.concatenate([ys] + [[c[1] - a, c[1] + a] for c, a in zip(centres_h, half)]), tol)
+    if pin is not None:
+        # the lines its neighbours need run through this block as well: one lattice for all blocks of a partition
+        xs = _cluster(np.concatenate([xs, pin.lines(geo, ex, float(xs[0]), float(xs[-1]))]), tol)
+        ys = _cluster(np.concatenate([ys, pin.lines(geo, ey, float(ys[0]), float(ys[-1]))]), tol)
     hole_cell: dict[tuple[int, int], int] = {}
     # blocks of several cells: a hole whose block other lines of the grid run through, and every rounded corner
     wide: dict[int, tuple[int, int, int, int]] = {}
@@ -621,6 +640,9 @@ def grid(geo: Geometry, sizes: Sizes, notes: list[str]) -> tuple[np.ndarray, np.
         return out
 
     nx, ny = counts(xs, 0, True), counts(ys, 1, False)
+    if pin is not None:
+        nx = [max(n, pin.count(geo, ex, float(xs[i]), float(xs[i + 1]))) for i, n in enumerate(nx)]
+        ny = [max(n, pin.count(geo, ey, float(ys[j]), float(ys[j + 1]))) for j, n in enumerate(ny)]
     fixed_x = [any(e.tag in sizes.divisions for e in edges if horizontal[e.tag] and spans(e, xs, 0)[0] <= i < spans(e, xs, 0)[1]) for i in range(len(nx))]
     fixed_y = [any(e.tag in sizes.divisions for e in edges if not horizontal[e.tag] and spans(e, ys, 1)[0] <= j < spans(e, ys, 1)[1]) for j in range(len(ny))]
     # a quarter of each circle faces one side of its square: the side takes at least the circle's divisions, and an
@@ -709,6 +731,9 @@ def grid(geo: Geometry, sizes: Sizes, notes: list[str]) -> tuple[np.ndarray, np.
             first.append(first[-1] + 2 * k)
         return np.asarray(vals), np.asarray(first)
 
+    if pin is not None:
+        pin.record(geo, ex, xs, nx)
+        pin.record(geo, ey, ys, ny)
     X, fx = lattice(xs, nx)
     Y, fy = lattice(ys, ny)
     b = _Builder()
@@ -748,6 +773,101 @@ def grid(geo: Geometry, sizes: Sizes, notes: list[str]) -> tuple[np.ndarray, np.
         side_b = [(fx[ic], j) for j in range(fy[jc], fy[jo] + (1 if jo > jc else -1), 1 if jo > jc else -1)]
         _quarter_disc(b, ("fillet", k), fl["face"], fl["centre"][0] * ex + fl["centre"][1] * ey, fl["radius"],
                       [(at(i, j), xy(i, j)) for i, j in side_a], [(at(i, j), xy(i, j)) for i, j in side_b])
+    return b.arrays()
+
+
+def triangle(geo: Geometry, sizes: Sizes, notes: list[str]) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """A right-angled triangle (the section of a gusset) as three mapped blocks that meet at one inner point: one at
+    the right angle and one at each of the other two corners. The two perpendicular sides take the lines and counts
+    of the lattice the blocks of a partition share (sizes.pin), the third side what is left: with n1 and n2 divisions
+    on the perpendicular sides and k of each given to the corner blocks, it has n1 + n2 - 2 k. Only used for blocks
+    (worker/hex_blocks.py): it is not a rung of the ladder."""
+    if len(geo.faces) != 1:
+        raise NotApplicable("several source faces")
+    f = geo.faces[0]
+    loops = geo.loops(f)
+    if len(loops) != 1 or len(loops[0]) != 3 or any(geo.edges[e].type != "Line" for e, _ in loops[0]):
+        raise NotApplicable("the source face is not a triangle")
+    loop = loops[0]
+    ends = [((geo.edges[e].p0, geo.edges[e].p1) if fwd else (geo.edges[e].p1, geo.edges[e].p0)) for e, fwd in loop]
+    right = None
+    for i in range(3):          # the corner between side i - 1 and side i
+        u, v = ends[i][1] - ends[i][0], ends[i - 1][0] - ends[i - 1][1]
+        if abs(float(u @ v)) <= 1e-9 * float(np.linalg.norm(u) * np.linalg.norm(v)):
+            right = i
+    if right is None:
+        raise NotApplicable("the triangle has no right angle")
+    R, P, Q = ends[right][0], ends[right][1], ends[right - 1][0]     # counter-clockwise or clockwise: R, P, Q in loop order
+    h = sizes.face_size(geo, f)
+    pin = sizes.pin
+
+    def side(a: np.ndarray, b_: np.ndarray, edge: int) -> np.ndarray:
+        """The fine lattice points (twice the element resolution) from a to b_ along a perpendicular side."""
+        length = float(np.linalg.norm(b_ - a))
+        e = (b_ - a) / length
+        lo = float(a @ e)
+        cuts = np.concatenate([[lo], pin.lines(geo, e, lo, lo + length) if pin is not None else [], [lo + length]])
+        hs = min(h, sizes.edge_size(geo, edge))
+        n = [max(1, int(round((cuts[i + 1] - cuts[i]) / hs)), pin.count(geo, e, float(cuts[i]), float(cuts[i + 1])) if pin is not None else 0)
+             for i in range(len(cuts) - 1)]
+        if sum(n) < 2:
+            n[int(np.argmax(np.diff(cuts)))] += 2 - sum(n)
+        if pin is not None:
+            pin.record(geo, e, cuts, n)
+        t = [0.0]
+        for i, k in enumerate(n):
+            t += list((cuts[i] - lo) + (cuts[i + 1] - cuts[i]) * np.arange(1, 2 * k + 1) / (2 * k))
+        t[-1] = length
+        return a + np.asarray(t)[:, None] * e
+
+    A = side(R, P, loop[right][0])
+    B = side(R, Q, loop[right - 1][0])
+    n1, n2 = (len(A) - 1) // 2, (len(B) - 1) // 2
+    k = max(1, min(n1, n2) // 2)
+    i, j = n1 - k, n2 - k                       # divisions of the block at the right angle along A and along B
+    n3 = i + j
+    H = P + (Q - P) * np.linspace(0.0, 1.0, 2 * n3 + 1)[:, None]      # the third side, from P to Q
+    Sx, Sz, Sh = A[2 * i], B[2 * j], H[2 * j]
+    # the inner point: where the lines from the three side points would meet best (their mean)
+    O = (Sx + Sz + Sh) / 3.0
+
+    def line(a: np.ndarray, b_: np.ndarray, n: int) -> np.ndarray:
+        return a + (b_ - a) * np.linspace(0.0, 1.0, 2 * n + 1)[:, None]
+
+    sx_o, sz_o, o_sh = line(Sx, O, j), line(Sz, O, i), line(O, Sh, k)
+    one = _coons(A[: 2 * i + 1], sx_o, sz_o, B[: 2 * j + 1])              # s along A, t along B
+    two = _coons(A[2 * i:], H[: 2 * j + 1], o_sh, sx_o)                   # s from Sx to P, t towards the third side
+    three = _coons(sz_o, o_sh, H[::-1][: 2 * i + 1], B[2 * j:])           # s from B towards the inner point, t out to Q
+    b = _Builder()
+
+    # the lines from the side points to the inner point belong to two blocks each: one key per point
+    def k_sxo(t: int) -> Any:
+        return ("a", 2 * i) if t == 0 else ("o",) if t == 2 * j else ("sxo", t)
+
+    def k_szo(s_: int) -> Any:
+        return ("b", 2 * j) if s_ == 0 else ("o",) if s_ == 2 * i else ("szo", s_)
+
+    def k_osh(u: int) -> Any:
+        return ("o",) if u == 0 else ("h", 2 * j) if u == 2 * k else ("osh", u)
+
+    def at1(s_: int, t: int) -> int:
+        return b.node(("a", s_) if t == 0 else ("b", t) if s_ == 0 else k_sxo(t) if s_ == 2 * i else k_szo(s_) if t == 2 * j else (1, s_, t), one[s_, t])
+
+    def at2(s_: int, t: int) -> int:
+        return b.node(("a", 2 * i + s_) if t == 0 else k_sxo(t) if s_ == 0 else ("h", t) if s_ == 2 * k else k_osh(s_) if t == 2 * j else (2, s_, t), two[s_, t])
+
+    def at3(s_: int, t: int) -> int:
+        return b.node(k_szo(s_) if t == 0 else ("b", 2 * j + t) if s_ == 0 else k_osh(t) if s_ == 2 * i else ("h", 2 * n3 - s_) if t == 2 * k else (3, s_, t), three[s_, t])
+
+    for t in range(j):
+        for s_ in range(i):
+            b.cell(at1, s_, t, f)
+    for t in range(j):
+        for s_ in range(k):
+            b.cell(at2, s_, t, f)
+    for t in range(k):
+        for s_ in range(i):
+            b.cell(at3, s_, t, f)
     return b.arrays()
 
 
