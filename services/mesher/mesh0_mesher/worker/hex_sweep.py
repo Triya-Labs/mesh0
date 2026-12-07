@@ -74,6 +74,7 @@ REASON_TEXT = {
     "edge_contact": "It touches another body along an edge or at a point outside their common faces, where a tie cannot join them",
     "source_gone": "The body its mesh is copied from was not swept",
     "no_source": "No quad mesh of its source face clears the quality bar",
+    "source_budget": "The job's time for quad meshes of source faces by gmsh was used up before its turn",
     "off_cad": "The swept nodes do not lie on its CAD faces",
     "invalid": "The swept mesh has inverted elements",
 }
@@ -908,10 +909,31 @@ def mesh_sources(plan: Plan, cands: list[Topology], settings: Any, inp: dict[str
     """Run the source ladder for every candidate: plan.swept gets the bodies with a source, plan.rows a row for all.
     build: also build each body's mesh and check it against the CAD (a mesh job; an estimate only counts). A body over
     the per-part cap (cap_tets) is not built: the job stops on it."""
+    t0 = time.time()
+    children = quad_source.Children(quad_source.child_request(inp, quad_source.sweep_settings(settings), diag), scratch)
+    try:
+        spent = _mesh_sources(plan, cands, settings, diag, hmax, hmin, deterministic, log, build, cap_tets, children)
+    finally:
+        children.close()
+    if children.load_seconds:
+        plan.seconds["source_process_read"] = children.load_seconds
+        plan.seconds["gmsh_sources"] = spent
+    late = sum(1 for row in plan.rows.values() if row["method"] != "sweep" and row["reason"]["code"] == "source_budget")
+    if late:
+        log(f"Sweep: the job's {quad_source.job_budget():g} s for source meshes by gmsh was used up; {late:,} "
+            f"{'body keeps' if late == 1 else 'bodies keep'} tetrahedra for that reason")
+    for body, row in plan.rows.items():
+        if row["method"] != "sweep" and row["reason"]["code"] not in CHOSEN:
+            log(f"Sweep: body {body} keeps tetrahedra. {row['reason']['text']}")
+    plan.seconds["sources"] = time.time() - t0
+
+
+def _mesh_sources(plan: Plan, cands: list[Topology], settings: Any, diag: float, hmax: float, hmin: float, deterministic: bool,
+                  log: Callable[..., None], build: bool, cap_tets: int | None, children: quad_source.Children) -> float:
+    """Returns the meshing time of the gmsh rungs (what the job's budget for them counts)."""
     import gmsh
 
-    t0 = time.time()
-    child_settings = quad_source.sweep_settings(settings)
+    total, spent = quad_source.job_budget(), [0.0]     # the gmsh rungs of all bodies together
     for topo in cands:
         sizes, rule, notes = body_sizes(settings, topo, hmax, hmin)
         # thin bodies: the source is not coarser than MAX_ASPECT layer heights
@@ -922,8 +944,13 @@ def mesh_sources(plan: Plan, cands: list[Topology], settings: Any, inp: dict[str
             limited = "source size limited to keep the element aspect ratio under " + f"{MAX_ASPECT:g}"
 
         def child(rung: str, topo: Topology = topo) -> dict[str, Any]:
+            if spent[0] >= total:
+                return {"skipped": f"the job's {total:g} s for source meshes by gmsh was used up"}
             budget = quad_source.alg11_budget() if rung == "quasi_structured" else quad_source.FULL_QUAD_BUDGET_S
-            return quad_source.run_child(quad_source.child_request(inp, child_settings, diag, topo.source_faces, rung), budget, scratch)
+            t1, read = time.time(), children.load_seconds
+            ans = children.ask(topo.source_faces, rung, budget)
+            spent[0] += (time.time() - t1) - (children.load_seconds - read)
+            return ans
 
         src, tried = quad_source.build((topo.source_faces, topo.axis, diag), sizes, child, deterministic, None)
         base = {"tag": topo.body, "class": "one_to_one", "axis": [float(x) for x in topo.axis], "length": topo.length,
@@ -936,6 +963,8 @@ def mesh_sources(plan: Plan, cands: list[Topology], settings: Any, inp: dict[str
             best = [f"{quad_source.RUNG_WORDS.get(r['rung'], r['rung'])}: {r.get('why', r['status'])}" for r in tried
                     if r["status"] in ("below_bar", "failed")]
             r = Refused("no_source", "; ".join(best)[:400])
+            if any(row.get("job_budget") for row in tried):
+                r = Refused("source_budget", f"the limit is {total:g} s for a job; {'; '.join(best)}"[:400] if best else f"the limit is {total:g} s for a job")
             plan.refuse(topo.body, r.code, r.text(), **base)
             continue
         layers, why = layer_count(topo.length, rule, src.mean_size(), src.min_edge())
@@ -976,12 +1005,7 @@ def mesh_sources(plan: Plan, cands: list[Topology], settings: Any, inp: dict[str
         plan.warnings += notes
         log(f"Sweep: body {topo.body} along {_axis_words(topo.axis)}, {quad_source.RUNG_WORDS[src.rung]} source of {len(src.quads):,} quads "
             f"(corner scaled Jacobian min {src.sj_min:.3f}, median {src.sj_median:.3f}) x {layers} layers = {sw.elements:,} hexahedra")
-    for body, row in plan.rows.items():
-        if row["method"] != "sweep" and row["reason"]["code"] not in CHOSEN:
-            log(f"Sweep: body {body} keeps tetrahedra. {row['reason']['text']}")
-    plan.seconds["sources"] = time.time() - t0
-
-
+    return spent[0]
 def _axis_words(axis: np.ndarray) -> str:
     from .sweep_report import direction_words
 

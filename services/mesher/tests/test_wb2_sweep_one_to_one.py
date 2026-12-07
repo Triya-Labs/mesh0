@@ -651,12 +651,12 @@ def test_12_algorithm_11_is_only_asked_for_in_the_child():
 
 def test_12_a_source_over_its_budget_falls_to_the_next_rung_and_says_so(tmp_path):
     settings = {"global_settings": {"element_type": "hexahedral", "element_order": 1}}
-    rc, events, _ = worker(tmp_path / "m", built(tmp_path, "half_disc"), settings, env={quad_source.ALG11_BUDGET_ENV: "0.1"})
+    rc, events, _ = worker(tmp_path / "m", built(tmp_path, "half_disc"), settings, env={quad_source.ALG11_BUDGET_ENV: "0.01"})   # meshing time only: this face takes 0.15 s and more
     assert rc == 0, [e for e in events if e["event"] == "error"]
     s = next(e for e in events if e["event"] == "result")["summary"]
     rungs = {r["rung"]: r for r in s["per_body"][0]["rungs"]}
     assert rungs["quasi_structured"]["status"] == "failed" and rungs["quasi_structured"]["timeout"] is True
-    assert "0.1 s budget" in rungs["quasi_structured"]["why"]
+    assert "0.01 s budget" in rungs["quasi_structured"]["why"]
     assert rungs["full_quad"]["status"] == "used" and s["per_body"][0]["source_rung"] == "full_quad"
     assert any("gave no source mesh within its time budget" in w and "next method" in w for w in s["warnings"]), s["warnings"]
     assert s["element_counts"] == {"C3D8I": s["num_elements"]}

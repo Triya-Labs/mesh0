@@ -29,10 +29,10 @@ import pytest
 
 from mesh0_mesher.models import MeshSettings
 from mesh0_mesher.remap import remap_settings, with_fingerprints
-from mesh0_mesher.worker import hex_sweep
+from mesh0_mesher.worker import hex_sweep, quad_source
 from test_wa2_assembly_instancing import G01, ON, geometry
 from test_wa3_instanced_mesh import BAR, BLOCKS, BOLTS, MOVE, TURN, logs, mesh, per_body, placement, solve_bars, write_bars
-from test_wb2_sweep_one_to_one import GATE_MEDIAN, GATE_MIN, GEOMS, corpus, wait, worker
+from test_wb2_sweep_one_to_one import GATE_MEDIAN, GATE_MIN, GEOMS, built, corpus, wait, worker
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = ROOT.parents[1]
@@ -480,3 +480,53 @@ def test_6_pilot_try_hex_rows_are_graded_per_body(runs):
     md = R.render(Path("/out"), {"title": "T", "options": {}, "models": [{"id": "c04", "file": "/x/c04.step", "bytes": 1, "notes": [], "complete": True,
                                                                          "import": {"status": "succeeded", "bodies": 3}, "mesh": {}, "stress": [row(runs["c04"])]}]})
     assert "## Hex per body" in md and "| c04 | mixed | 3 | 2 | 0 | 1 | 0 |" in md
+
+
+# ---- 7. the gmsh source rungs of a job share one process that reads the geometry once ---------------------------------
+def test_7_one_source_process_reads_the_geometry_once_for_all_bodies(tmp_path):
+    """krc_actuator in hex gave no result in 25 minutes when every body's gmsh rung read the whole assembly again."""
+    request = quad_source.child_request({"source_path": str(built(tmp_path, "half_disc"))}, quad_source.sweep_settings(MeshSettings()), 30.0)
+    children = quad_source.Children(request, str(tmp_path))
+    try:
+        assert children.proc is None                      # nothing starts before the first request
+        first = children.ask([1], "full_quad", 30.0)
+        reader = children.proc.pid
+        again = children.ask([1], "full_quad", 30.0)
+        other = children.ask([3], "quasi_structured", 30.0)
+        # each request is meshed in a process of its own, forked from the one that read the geometry
+        assert first["reader"] == again["reader"] == other["reader"] == reader
+        assert len({first["pid"], again["pid"], other["pid"], reader}) == 4 and first["threads"] == 1
+        assert len(first["quads"]) and len(other["quads"]) and not first["triangles"]
+        # ... from the model as it was read: the repeatable rung gives the same mesh again
+        assert np.array_equal(first["quads"], again["quads"]) and np.array_equal(first["xyz"], again["xyz"])
+        # a request over its budget is stopped and the geometry is not read again for the next one
+        late = children.ask([1], "quasi_structured", 0.001)
+        assert late == {"error": "no result within its 0.001 s budget", "timeout": True}
+        after = children.ask([1], "full_quad", 30.0)
+        assert after["reader"] == reader and np.array_equal(after["quads"], first["quads"])
+        # a rung that fails says why and leaves the process running
+        assert "periodic" in children.ask([2], "full_quad", 30.0)["error"] and children.proc.poll() is None
+    finally:
+        children.close()
+    assert children.proc is None and not list(tmp_path.glob("mesh0_source_*"))
+    # a geometry the process cannot read is every request's answer, not a crash of the job
+    lost = quad_source.Children({**request, "source_path": str(tmp_path / "gone.step")}, str(tmp_path))
+    try:
+        assert "does not exist" in lost.ask([1], "full_quad", 30.0)["error"] and lost.ask([1], "full_quad", 30.0)["timeout"] is False
+    finally:
+        lost.close()
+
+
+def test_7_the_gmsh_sources_of_a_job_have_one_time_budget_and_a_body_past_it_says_so(tmp_path):
+    settings = {"global_settings": {"element_type": "hexahedral", "element_order": 1}}
+    rc, events, _ = worker(tmp_path / "m", built(tmp_path, "half_disc"), settings, env={quad_source.JOB_BUDGET_ENV: "0"})
+    assert rc == 0, [e for e in events if e["event"] == "error"]
+    s = next(e for e in events if e["event"] == "result")["summary"]
+    row = s["per_body"][0]
+    assert row["method"] == "tet" and row["reason"]["code"] == "source_budget" and "0 s for a job" in row["reason"]["text"]
+    rungs = {r["rung"]: r for r in row["rungs"]}
+    assert all(rungs[r]["status"] == "skipped" and rungs[r]["job_budget"] is True for r in quad_source.CHILD_RUNGS)
+    assert "source_process_read" not in s["hex"]["seconds"]          # no process was started for it
+    assert any("time for quad meshes of source faces by gmsh was used up" in w for w in s["warnings"]), s["warnings"]
+    assert s["hex"]["swept_bodies"] == 0 and set(s["element_counts"]) == {"C3D4"}
+    assert quad_source.job_budget() == quad_source.JOB_BUDGET_S == 600.0
