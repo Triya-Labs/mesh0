@@ -1,8 +1,8 @@
 {
   "lane": "import_healing",
-  "commit": "3011c19579891ba3faf2df14c837ad1edd530ff3",
-  "started": "2026-12-06T12:06:24.251Z",
-  "finished": "2026-12-06T12:06:41.557Z",
+  "commit": "8e9033264458763f4d9cec29178f00fe8e10311b",
+  "started": "2026-12-07T13:26:38.405Z",
+  "finished": "2026-12-07T13:27:05.082Z",
   "env": {
     "gmsh_py": "4.15.2",
     "gmsh_wasm": "5.0.0 (WebAssembly)",
@@ -10,7 +10,8 @@
     "ccx": "2.21",
     "node": "v22.23.5",
     "python": "3.13.18",
-    "playwright_chromium": "153.0.8010.12"
+    "playwright_chromium": "153.0.8010.12",
+    "max_tets_per_part": "1000000"
   },
   "rows": [
     {
@@ -79,7 +80,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.5229845089999999,
+        "seconds": 0.7711877600000007,
         "volume": 249999.99999999997
       },
       "evidence": [],
@@ -151,7 +152,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.5229542039999997,
+        "seconds": 1.0249075340000018,
         "volume": 249999.99999999997
       },
       "evidence": [],
@@ -218,7 +219,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.5258366590000005
+        "seconds": 0.7744305359999999
       },
       "evidence": [],
       "notes": "conformal on (default): the contact face is one shared face"
@@ -346,7 +347,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.5268123109999997
+        "seconds": 1.028084554000001
       },
       "evidence": [],
       "notes": "deck *TIE and solver load transfer are lane 2C"
@@ -462,7 +463,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.5289254340000007
+        "seconds": 0.7744868959999985
       },
       "evidence": [],
       "notes": ""
@@ -606,7 +607,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.2207516460000005
+        "seconds": 1.108195127
       },
       "evidence": [],
       "notes": ""
@@ -724,7 +725,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.258439972000001
+        "seconds": 1.1103075079999998
       },
       "evidence": [],
       "notes": ""
@@ -842,7 +843,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.1994195599999993
+        "seconds": 1.1116518149999992
       },
       "evidence": [],
       "notes": ""
@@ -906,7 +907,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 1.0397695759999996
+        "seconds": 1.0331835689999997
       },
       "evidence": [],
       "notes": ""
@@ -1024,7 +1025,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.4085242979999983
+        "seconds": 1.1142485769999986
       },
       "evidence": [],
       "notes": "a 1e-3 mm healing tolerance is below every feature of the part (smallest 0.02 mm), so nothing may change"
@@ -1140,7 +1141,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.6151211500000009
+        "seconds": 0.8549170790000007
       },
       "evidence": [],
       "notes": ""
@@ -1256,7 +1257,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.8780264859999989
+        "seconds": 0.8639639150000002
       },
       "evidence": [],
       "notes": ""
@@ -1372,7 +1373,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.6275524839999999
+        "seconds": 0.8556457879999998
       },
       "evidence": [],
       "notes": ""
@@ -1436,7 +1437,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 0.5338468489999996
+        "seconds": 1.0280311330000005
       },
       "evidence": [],
       "notes": ""
@@ -1552,7 +1553,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.6217880989999994
+        "seconds": 0.8658616220000004
       },
       "evidence": [],
       "notes": "a 1e-3 mm healing tolerance is below every feature of the part (smallest 0.02 mm), so nothing may change"
@@ -1620,7 +1621,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 0.5244319380000002
+        "seconds": 0.7764549620000003
       },
       "evidence": [],
       "notes": ""
@@ -1862,7 +1863,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.6227057690000002
+        "seconds": 1.1124795649999997
       },
       "evidence": [],
       "notes": "corpus: OpenCASCADE sews it into the solid at tolerance 1e-4 mm; at 1e-6 mm or tighter (the mesher's default healing tolerance is 1e-8) no solid forms"
@@ -1918,7 +1919,7 @@
         "small_features": []
       },
       "metrics": {
-        "seconds": 0.5205772689999999
+        "seconds": 1.0258109439999998
       },
       "evidence": [],
       "notes": "healing off: the five faces as written (unshared edges and vertices)"
@@ -1978,7 +1979,7 @@
         "small_features": []
       },
       "metrics": {
-        "seconds": 0.5205204890000003
+        "seconds": 0.7792388999999998
       },
       "evidence": [],
       "notes": "tolerance 1e-5 ≥ the 0.000001 mm corner offset: fully sewn open box (4 free edges)"
@@ -2042,7 +2043,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.5419033929999999
+        "seconds": 1.0432447780000003
       },
       "evidence": [],
       "notes": "the mesher heals at 1e-8 mm, below the 1e-6 mm offset: the lifted corner may stay unsewn (an extra edge and vertex)"
@@ -2161,8 +2162,8 @@
         "oracle_failures": []
       },
       "metrics": {
-        "seconds": 0.4166402450000001,
-        "import_s": 0.25910283200000006
+        "seconds": 1.110483314,
+        "import_s": 1.02130222
       },
       "evidence": [],
       "notes": ""
@@ -2281,8 +2282,8 @@
         "oracle_failures": []
       },
       "metrics": {
-        "seconds": 0.6162361870000023,
-        "import_s": 0.5133870060000009
+        "seconds": 0.8574926200000009,
+        "import_s": 0.7655153839999984
       },
       "evidence": [],
       "notes": ""
@@ -2348,7 +2349,7 @@
         "after": "A01 after: succeeded"
       },
       "metrics": {
-        "seconds": 1.0449419409999996
+        "seconds": 1.7928275809999996
       },
       "evidence": [],
       "notes": ""
@@ -2414,7 +2415,7 @@
         "after": "A01 after: succeeded"
       },
       "metrics": {
-        "seconds": 1.0507876849999997
+        "seconds": 1.542562832
       },
       "evidence": [],
       "notes": ""
@@ -2480,7 +2481,7 @@
         "after": "A01 after: succeeded"
       },
       "metrics": {
-        "seconds": 1.05655066
+        "seconds": 1.5459864589999996
       },
       "evidence": [],
       "notes": ""
@@ -2546,7 +2547,7 @@
         "after": "A01 after: succeeded"
       },
       "metrics": {
-        "seconds": 0.8053565420000001
+        "seconds": 1.562599342
       },
       "evidence": [],
       "notes": ""
@@ -2665,8 +2666,8 @@
         "oracle_failures": []
       },
       "metrics": {
-        "seconds": 0.6029134779999986,
-        "import_s": 0.5125087710000007
+        "seconds": 0.8771782050000002,
+        "import_s": 0.7837682249999998
       },
       "evidence": [],
       "notes": "corpus note: 7 trimmed faces, no solid; OpenCASCADE sews it into the solid at tolerance 1e-4 mm; at 1e-6 mm or tighter (the mesher's default healing tolerance is 1e-8) no solid forms"
@@ -2739,7 +2740,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.0026398589999998877
+        "seconds": 0.0022513299999991432
       },
       "evidence": [],
       "notes": ""
@@ -2808,8 +2809,8 @@
         }
       },
       "metrics": {
-        "seconds": 0.5322977189999992,
-        "import_s": 0.514359587
+        "seconds": 0.7852421350000004,
+        "import_s": 0.7668969839999991
       },
       "evidence": [],
       "notes": ""
@@ -2894,8 +2895,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.538654803,
-        "import_s": 0.522891146
+        "seconds": 1.0378657720000002,
+        "import_s": 1.0243851210000003
       },
       "evidence": [],
       "notes": ""
@@ -2980,8 +2981,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5230004160000004,
-        "import_s": 0.5133016950000001
+        "seconds": 0.7782566710000001,
+        "import_s": 0.7696375579999999
       },
       "evidence": [],
       "notes": ""
@@ -3070,8 +3071,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5219611660000001,
-        "import_s": 0.5126197900000002
+        "seconds": 0.7751606209999999,
+        "import_s": 0.7678451329999998
       },
       "evidence": [],
       "notes": ""
@@ -3156,8 +3157,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5202382459999999,
-        "import_s": 0.5127550299999993
+        "seconds": 0.7787970169999998,
+        "import_s": 0.7700884859999997
       },
       "evidence": [],
       "notes": ""
@@ -3242,8 +3243,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.026127985,
-        "import_s": 1.0174253660000003
+        "seconds": 1.0302397429999992,
+        "import_s": 1.0194423340000012
       },
       "evidence": [],
       "notes": ""
@@ -3328,8 +3329,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.26713589500000035,
-        "import_s": 0.2590017820000003
+        "seconds": 0.7725895179999989,
+        "import_s": 0.765121975
       },
       "evidence": [],
       "notes": ""
@@ -3414,8 +3415,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5243088469999994,
-        "import_s": 0.5153435160000008
+        "seconds": 1.0293745689999996,
+        "import_s": 1.0211386630000014
       },
       "evidence": [],
       "notes": ""
@@ -3500,8 +3501,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5276110929999995,
-        "import_s": 0.5177955240000011
+        "seconds": 0.7735866379999988,
+        "import_s": 0.765641517
       },
       "evidence": [],
       "notes": ""
@@ -3586,8 +3587,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7763110959999995,
-        "import_s": 0.7650185220000003
+        "seconds": 1.0316493489999994,
+        "import_s": 1.0198950969999987
       },
       "evidence": [],
       "notes": ""
@@ -3672,8 +3673,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5212149289999998,
-        "import_s": 0.512300518
+        "seconds": 0.7706132300000008,
+        "import_s": 0.7630674499999986
       },
       "evidence": [],
       "notes": ""
@@ -3758,8 +3759,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.0348921539999991,
-        "import_s": 1.0205221330000005
+        "seconds": 1.0334840609999991,
+        "import_s": 1.0202966849999993
       },
       "evidence": [],
       "notes": ""
@@ -3862,8 +3863,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5234114260000006,
-        "import_s": 0.5144663120000005
+        "seconds": 0.7751900269999987,
+        "import_s": 0.7661550430000007
       },
       "evidence": [],
       "notes": ""
@@ -3968,8 +3969,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5239030899999998,
-        "import_s": 0.5138450779999985
+        "seconds": 0.778870436000001,
+        "import_s": 0.7681889120000014
       },
       "evidence": [],
       "notes": ""
@@ -4062,8 +4063,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.522763472999999,
-        "import_s": 0.5129929460000003
+        "seconds": 0.7732295310000009,
+        "import_s": 0.7659752340000013
       },
       "evidence": [],
       "notes": ""
@@ -4182,8 +4183,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5236824510000005,
-        "import_s": 0.5150449669999998
+        "seconds": 0.7733194159999984,
+        "import_s": 0.7648369019999991
       },
       "evidence": [],
       "notes": ""
@@ -4276,8 +4277,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5240805489999985,
-        "import_s": 0.5138680940000013
+        "seconds": 0.7753982630000028,
+        "import_s": 0.7674545390000022
       },
       "evidence": [],
       "notes": ""
@@ -4362,8 +4363,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5274517190000005,
-        "import_s": 0.5173883710000009
+        "seconds": 0.7762167800000025,
+        "import_s": 0.7661410460000007
       },
       "evidence": [],
       "notes": ""
@@ -4448,8 +4449,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5264297570000017,
-        "import_s": 0.5166511520000022
+        "seconds": 0.7699608689999986,
+        "import_s": 0.7634993060000015
       },
       "evidence": [],
       "notes": ""
@@ -4534,8 +4535,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5283797699999996,
-        "import_s": 0.5177118789999986
+        "seconds": 0.7736941669999978,
+        "import_s": 0.7652385839999988
       },
       "evidence": [],
       "notes": ""
@@ -4622,8 +4623,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5220066609999995,
-        "import_s": 0.5133588549999986
+        "seconds": 0.7728650859999979,
+        "import_s": 0.7656775579999994
       },
       "evidence": [],
       "notes": ""
@@ -4667,8 +4668,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.778298265999998,
-        "import_s": 0.7686217250000045
+        "seconds": 0.7734770179999978,
+        "import_s": 0.7658459880000009
       },
       "evidence": [],
       "notes": ""
@@ -4755,8 +4756,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7762476979999993,
-        "import_s": 0.7653675120000007
+        "seconds": 1.0289949669999987,
+        "import_s": 1.0194389999999984
       },
       "evidence": [],
       "notes": ""
@@ -4845,8 +4846,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5221306360000016,
-        "import_s": 0.5133052379999972
+        "seconds": 1.0287371999999997,
+        "import_s": 1.0203968229999956
       },
       "evidence": [],
       "notes": ""
@@ -4933,8 +4934,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.523674278999999,
-        "import_s": 0.513255806000001
+        "seconds": 1.0343346959999982,
+        "import_s": 1.025982296999995
       },
       "evidence": [],
       "notes": ""
@@ -5021,8 +5022,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7853184450000008,
-        "import_s": 0.772371776
+        "seconds": 1.0296921380000057,
+        "import_s": 1.0209600940000019
       },
       "evidence": [],
       "notes": ""
@@ -5107,8 +5108,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5260294429999994,
-        "import_s": 0.5153466670000016
+        "seconds": 0.7737899309999994,
+        "import_s": 0.7660762599999944
       },
       "evidence": [],
       "notes": ""
@@ -5199,8 +5200,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5263494580000005,
-        "import_s": 0.5158042559999995
+        "seconds": 0.7754561130000002,
+        "import_s": 0.7665590940000038
       },
       "evidence": [],
       "notes": ""
@@ -5285,8 +5286,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 24.553830318,
-        "import_s": 24.393395716
+        "seconds": 20.434310004000007,
+        "import_s": 20.300086101
       },
       "evidence": [],
       "notes": ""
@@ -5371,8 +5372,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5281113350000014,
-        "import_s": 0.5172354300000006
+        "seconds": 0.7799635500000004,
+        "import_s": 0.7725525940000006
       },
       "evidence": [],
       "notes": ""
@@ -5432,8 +5433,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 3.3301505069999986,
-        "import_s": 3.297314035999996
+        "seconds": 2.8322627009999994,
+        "import_s": 2.791017971000001
       },
       "evidence": [],
       "notes": ""
@@ -5475,8 +5476,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.5396509030000016,
-        "import_s": 1.5236613429999997
+        "seconds": 1.2870133750000023,
+        "import_s": 1.2713474080000013
       },
       "evidence": [],
       "notes": ""
@@ -5518,8 +5519,309 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.5250969130000013,
-        "import_s": 0.5150740910000022
+        "seconds": 0.7712329039999968,
+        "import_s": 0.7644641300000002
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/import.step/H01/server",
+      "feature": "import.step",
+      "geometry": "H01",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import H01 server\"",
+      "status": "pass",
+      "expected": {
+        "job": "succeeded"
+      },
+      "actual": {
+        "job": {
+          "status": "succeeded",
+          "error": null,
+          "message": "Geometry ready"
+        },
+        "topology": {
+          "bodies": 1,
+          "faces": 7,
+          "edges": 9,
+          "vertices": 6,
+          "volumes": [
+            146649.5451
+          ],
+          "area": 19628.67089963012,
+          "source_units": "mm",
+          "scale_applied": 1,
+          "units": "mm",
+          "warnings": [],
+          "small_features": 0,
+          "interfaces": [],
+          "gaps": [],
+          "operations": []
+        },
+        "page_errors": []
+      },
+      "metrics": {
+        "seconds": 0.7722492050000074,
+        "import_s": 0.7646491210000022
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/import.step/H02/server",
+      "feature": "import.step",
+      "geometry": "H02",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import H02 server\"",
+      "status": "pass",
+      "expected": {
+        "job": "succeeded"
+      },
+      "actual": {
+        "job": {
+          "status": "succeeded",
+          "error": null,
+          "message": "Geometry ready"
+        },
+        "topology": {
+          "bodies": 1,
+          "faces": 12,
+          "edges": 27,
+          "vertices": 18,
+          "volumes": [
+            117244.2378
+          ],
+          "area": 27093.095044559228,
+          "source_units": "mm",
+          "scale_applied": 1,
+          "units": "mm",
+          "warnings": [],
+          "small_features": 0,
+          "interfaces": [],
+          "gaps": [],
+          "operations": []
+        },
+        "page_errors": []
+      },
+      "metrics": {
+        "seconds": 0.7790601049999968,
+        "import_s": 0.7703410040000017
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/import.step/H03/server",
+      "feature": "import.step",
+      "geometry": "H03",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import H03 server\"",
+      "status": "pass",
+      "expected": {
+        "job": "succeeded"
+      },
+      "actual": {
+        "job": {
+          "status": "succeeded",
+          "error": null,
+          "message": "Geometry ready"
+        },
+        "topology": {
+          "bodies": 1,
+          "faces": 11,
+          "edges": 27,
+          "vertices": 18,
+          "volumes": [
+            65998.58425
+          ],
+          "area": 20535.893782901592,
+          "source_units": "mm",
+          "scale_applied": 1,
+          "units": "mm",
+          "warnings": [],
+          "small_features": 0,
+          "interfaces": [],
+          "gaps": [],
+          "operations": []
+        },
+        "page_errors": []
+      },
+      "metrics": {
+        "seconds": 0.7797138200000044,
+        "import_s": 0.7705253449999873
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/import.step/H04/server",
+      "feature": "import.step",
+      "geometry": "H04",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import H04 server\"",
+      "status": "pass",
+      "expected": {
+        "job": "succeeded"
+      },
+      "actual": {
+        "job": {
+          "status": "succeeded",
+          "error": null,
+          "message": "Geometry ready"
+        },
+        "topology": {
+          "bodies": 1,
+          "faces": 13,
+          "edges": 33,
+          "vertices": 22,
+          "volumes": [
+            69838.58425
+          ],
+          "area": 21623.893782901596,
+          "source_units": "mm",
+          "scale_applied": 1,
+          "units": "mm",
+          "warnings": [],
+          "small_features": 0,
+          "interfaces": [],
+          "gaps": [],
+          "operations": []
+        },
+        "page_errors": []
+      },
+      "metrics": {
+        "seconds": 1.027852040999991,
+        "import_s": 1.0191256799999975
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/import.step/H05/server",
+      "feature": "import.step",
+      "geometry": "H05",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import H05 server\"",
+      "status": "pass",
+      "expected": {
+        "job": "succeeded"
+      },
+      "actual": {
+        "job": {
+          "status": "succeeded",
+          "error": null,
+          "message": "Geometry ready"
+        },
+        "topology": {
+          "bodies": 1,
+          "faces": 21,
+          "edges": 48,
+          "vertices": 32,
+          "volumes": [
+            37200
+          ],
+          "area": 17488,
+          "source_units": "mm",
+          "scale_applied": 1,
+          "units": "mm",
+          "warnings": [],
+          "small_features": 0,
+          "interfaces": [],
+          "gaps": [],
+          "operations": []
+        },
+        "page_errors": []
+      },
+      "metrics": {
+        "seconds": 0.7794276069999906,
+        "import_s": 0.7706496419999894
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/import.step/H06/server",
+      "feature": "import.step",
+      "geometry": "H06",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import H06 server\"",
+      "status": "pass",
+      "expected": {
+        "job": "succeeded"
+      },
+      "actual": {
+        "job": {
+          "status": "succeeded",
+          "error": null,
+          "message": "Geometry ready"
+        },
+        "topology": {
+          "bodies": 1,
+          "faces": 4,
+          "edges": 6,
+          "vertices": 4,
+          "volumes": [
+            85702.64759
+          ],
+          "area": 16165.361446382161,
+          "source_units": "mm",
+          "scale_applied": 1,
+          "units": "mm",
+          "warnings": [],
+          "small_features": 0,
+          "interfaces": [],
+          "gaps": [],
+          "operations": []
+        },
+        "page_errors": []
+      },
+      "metrics": {
+        "seconds": 1.0445032800000045,
+        "import_s": 1.0368419619999913
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/import.step/H07/server",
+      "feature": "import.step",
+      "geometry": "H07",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import H07 server\"",
+      "status": "pass",
+      "expected": {
+        "job": "succeeded"
+      },
+      "actual": {
+        "job": {
+          "status": "succeeded",
+          "error": null,
+          "message": "Geometry ready"
+        },
+        "topology": {
+          "bodies": 1,
+          "faces": 11,
+          "edges": 21,
+          "vertices": 14,
+          "volumes": [
+            95246.01776
+          ],
+          "area": 17939.468793930504,
+          "source_units": "mm",
+          "scale_applied": 1,
+          "units": "mm",
+          "warnings": [],
+          "small_features": 0,
+          "interfaces": [],
+          "gaps": [],
+          "operations": []
+        },
+        "page_errors": []
+      },
+      "metrics": {
+        "seconds": 0.7755283480000071,
+        "import_s": 0.7665904670000018
       },
       "evidence": [],
       "notes": ""
@@ -5626,8 +5928,8 @@
         "oracle": []
       },
       "metrics": {
-        "seconds": 1.6531562779999986,
-        "import_s": 1.534909008999999
+        "seconds": 1.361869329000001,
+        "import_s": 1.2790123220000023
       },
       "evidence": [],
       "notes": ""
@@ -5710,8 +6012,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.5496160159999999,
-        "import_s": 1.537775512
+        "seconds": 1.037546464,
+        "import_s": 1.0251276939999998
       },
       "evidence": [],
       "notes": ""
@@ -5800,8 +6102,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.0344025139999977,
-        "import_s": 1.0253734670000012
+        "seconds": 1.288600392999997,
+        "import_s": 1.2795226570000013
       },
       "evidence": [],
       "notes": ""
@@ -5925,7 +6227,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00008300099999996746,
+        "seconds": 0.00007309599999962302,
         "faces": 6,
         "bodies": 1
       },
@@ -6051,7 +6353,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003431099999988874,
+        "seconds": 0.00003708699999970122,
         "faces": 3,
         "bodies": 1
       },
@@ -6177,7 +6479,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00005073999999967782,
+        "seconds": 0.000032154000000446106,
         "faces": 1,
         "bodies": 1
       },
@@ -6303,7 +6605,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000030382999999346792,
+        "seconds": 0.00002428200000031211,
         "faces": 4,
         "bodies": 1
       },
@@ -6429,7 +6731,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003637400000025082,
+        "seconds": 0.00003162499999962165,
         "faces": 1,
         "bodies": 1
       },
@@ -6555,7 +6857,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003101800000058574,
+        "seconds": 0.0000220950000002631,
         "faces": 6,
         "bodies": 1
       },
@@ -6681,7 +6983,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000033558000000084574,
+        "seconds": 0.00002209699999912118,
         "faces": 11,
         "bodies": 1
       },
@@ -6807,7 +7109,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000023008000000118047,
+        "seconds": 0.00002263399999901594,
         "faces": 11,
         "bodies": 1
       },
@@ -6933,7 +7235,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000059173999999984516,
+        "seconds": 0.00001814600000034261,
         "faces": 10,
         "bodies": 1
       },
@@ -7059,7 +7361,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00002567500000077416,
+        "seconds": 0.000024111999999149703,
         "faces": 13,
         "bodies": 1
       },
@@ -7185,7 +7487,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000029199999999036664,
+        "seconds": 0.000020185999999739578,
         "faces": 31,
         "bodies": 1
       },
@@ -7311,7 +7613,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003122000000075787,
+        "seconds": 0.000023677999997744337,
         "faces": 11,
         "bodies": 2
       },
@@ -7437,7 +7739,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00002315900000030524,
+        "seconds": 0.000029935000002296873,
         "faces": 16,
         "bodies": 3
       },
@@ -7563,7 +7865,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00002655800000138697,
+        "seconds": 0.000027895000002899905,
         "faces": 18,
         "bodies": 3
       },
@@ -7689,7 +7991,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000035453999998935615,
+        "seconds": 0.00002127699999982724,
         "faces": 18,
         "bodies": 3
       },
@@ -7815,7 +8117,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000038713000001735056,
+        "seconds": 0.000039983999999094524,
         "faces": 16,
         "bodies": 3
       },
@@ -7941,7 +8243,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003051499999855878,
+        "seconds": 0.00002372099999774946,
         "faces": 7,
         "bodies": 1
       },
@@ -8067,7 +8369,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003346800000144867,
+        "seconds": 0.000023586000002978836,
         "faces": 6,
         "bodies": 1
       },
@@ -8193,7 +8495,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003563800000119954,
+        "seconds": 0.00002088199999707285,
         "faces": 6,
         "bodies": 1
       },
@@ -8256,7 +8558,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003056000000651693,
+        "seconds": 0.00002095299999928102,
         "faces": 16,
         "bodies": 3
       },
@@ -8382,7 +8684,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000027752999998483574,
+        "seconds": 0.000035468999998556685,
         "faces": 16,
         "bodies": 2
       },
@@ -8508,7 +8810,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003032600000005914,
+        "seconds": 0.000024560999998357147,
         "faces": 15,
         "bodies": 3
       },
@@ -8634,7 +8936,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00004278599999815924,
+        "seconds": 0.000026910000000498257,
         "faces": 14,
         "bodies": 2
       },
@@ -8760,7 +9062,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003929599999901257,
+        "seconds": 0.000026315000002796298,
         "faces": 12,
         "bodies": 2
       },
@@ -8886,7 +9188,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003484600000228966,
+        "seconds": 0.00002767600000515813,
         "faces": 12,
         "bodies": 2
       },
@@ -9012,7 +9314,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00005347200000687735,
+        "seconds": 0.00002413900000101421,
         "faces": 106,
         "bodies": 1
       },
@@ -9138,7 +9440,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000039801000006264074,
+        "seconds": 0.00002127699999982724,
         "faces": 6,
         "bodies": 1
       },
@@ -9201,7 +9503,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000023857000000134575,
+        "seconds": 0.00002427000000170665,
         "faces": 212,
         "bodies": 19
       },
@@ -9264,7 +9566,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000031006999997771344,
+        "seconds": 0.000016094999999040736,
         "faces": 37,
         "bodies": 1
       },
@@ -9327,7 +9629,448 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00006786500000453088,
+        "seconds": 0.000024404999996477272,
+        "faces": 11,
+        "bodies": 1
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/inertia/H01/server",
+      "feature": "inertia",
+      "geometry": "H01",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import H01 server\"",
+      "status": "pass",
+      "expected": {
+        "centroid": [
+          71.4652956298,
+          0,
+          0
+        ],
+        "inertia": [
+          [
+            27213292.3795,
+            0,
+            0
+          ],
+          [
+            0,
+            220976183.373,
+            0
+          ],
+          [
+            0,
+            0,
+            220976183.373
+          ]
+        ]
+      },
+      "actual": {
+        "centroid": [
+          71.46529562981995,
+          1.1244454077239065e-15,
+          9.674845797119037e-14
+        ],
+        "inertia": [
+          [
+            27213292.379485212,
+            -1.4469378051196455e-10,
+            2.0254320754719736e-7
+          ],
+          [
+            -1.4469378051196455e-10,
+            220976183.37341464,
+            1.087751317393045e-9
+          ],
+          [
+            2.0254320754719736e-7,
+            1.087751317393045e-9,
+            220976183.37341475
+          ]
+        ]
+      },
+      "metrics": {
+        "seconds": 0.000024460000000544825,
+        "faces": 7,
+        "bodies": 1
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/inertia/H02/server",
+      "feature": "inertia",
+      "geometry": "H02",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import H02 server\"",
+      "status": "pass",
+      "expected": {
+        "centroid": [
+          3.49076955393e-17,
+          -1.39630782157e-16,
+          11.7395498392
+        ],
+        "inertia": [
+          [
+            74943536.0316,
+            2.61934474111e-10,
+            2.3490405762e-11
+          ],
+          [
+            2.61934474111e-10,
+            74943536.0316,
+            -9.39616230481e-11
+          ],
+          [
+            2.3490405762e-11,
+            -9.39616230481e-11,
+            122497232.076
+          ]
+        ]
+      },
+      "actual": {
+        "centroid": [
+          1.079376975138464e-12,
+          -4.234576403161147e-14,
+          11.739549839228243
+        ],
+        "inertia": [
+          [
+            74943536.03162654,
+            -1.0601758734680395e-8,
+            3.271997437237355e-7
+          ],
+          [
+            -1.0601758734680395e-8,
+            74943536.03163028,
+            -2.8371363164861328e-8
+          ],
+          [
+            3.271997437237355e-7,
+            -2.8371363164861328e-8,
+            122497232.07619224
+          ]
+        ]
+      },
+      "metrics": {
+        "seconds": 0.000026366000005509703,
+        "faces": 12,
+        "bodies": 1
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/inertia/H03/server",
+      "feature": "inertia",
+      "geometry": "H03",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import H03 server\"",
+      "status": "pass",
+      "expected": {
+        "centroid": [
+          24.0700471099,
+          30,
+          19.2200851775
+        ],
+        "inertia": [
+          [
+            49518764.0641,
+            0,
+            20160444.0862
+          ],
+          [
+            0,
+            70518222.969,
+            -7.45058059692e-9
+          ],
+          [
+            20160444.0862,
+            -7.45058059692e-9,
+            61297978.2477
+          ]
+        ]
+      },
+      "actual": {
+        "centroid": [
+          24.070047109942905,
+          30.000000000000014,
+          19.220085177516587
+        ],
+        "inertia": [
+          [
+            49518764.064074874,
+            0,
+            20160444.086234003
+          ],
+          [
+            0,
+            70518222.96901995,
+            2.2351741790771484e-8
+          ],
+          [
+            20160444.086234003,
+            2.2351741790771484e-8,
+            61297978.24771461
+          ]
+        ]
+      },
+      "metrics": {
+        "seconds": 0.00001865699999325443,
+        "faces": 11,
+        "bodies": 1
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/inertia/H04/server",
+      "feature": "inertia",
+      "geometry": "H04",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import H04 server\"",
+      "status": "pass",
+      "expected": {
+        "centroid": [
+          50,
+          30,
+          13.564223959
+        ],
+        "inertia": [
+          [
+            39751224.4318,
+            -1.49011611938e-8,
+            -1.49011611938e-8
+          ],
+          [
+            -1.49011611938e-8,
+            57151568.5983,
+            -7.45058059692e-9
+          ],
+          [
+            -1.49011611938e-8,
+            -7.45058059692e-9,
+            60568350.187
+          ]
+        ]
+      },
+      "actual": {
+        "centroid": [
+          49.99999999999989,
+          30,
+          13.564223959012063
+        ],
+        "inertia": [
+          [
+            39751224.431750864,
+            1.4901161193847656e-8,
+            -5.21540641784668e-8
+          ],
+          [
+            1.4901161193847656e-8,
+            57151568.598300695,
+            3.725290298461914e-9
+          ],
+          [
+            -5.21540641784668e-8,
+            3.725290298461914e-9,
+            60568350.186965555
+          ]
+        ]
+      },
+      "metrics": {
+        "seconds": 0.000041475999998510815,
+        "faces": 13,
+        "bodies": 1
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/inertia/H05/server",
+      "feature": "inertia",
+      "geometry": "H05",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import H05 server\"",
+      "status": "pass",
+      "expected": {
+        "centroid": [
+          50,
+          30,
+          4.14516129032
+        ],
+        "inertia": [
+          [
+            11068416.129,
+            0,
+            9.31322574615e-10
+          ],
+          [
+            0,
+            29341216.129,
+            0
+          ],
+          [
+            9.31322574615e-10,
+            0,
+            39272800
+          ]
+        ]
+      },
+      "actual": {
+        "centroid": [
+          50,
+          30.000000000000007,
+          4.145161290322582
+        ],
+        "inertia": [
+          [
+            11068416.129032247,
+            7.450580596923828e-9,
+            -1.862645149230957e-9
+          ],
+          [
+            7.450580596923828e-9,
+            29341216.1290323,
+            0
+          ],
+          [
+            -1.862645149230957e-9,
+            0,
+            39272800.000000045
+          ]
+        ]
+      },
+      "metrics": {
+        "seconds": 0.000031490000008489,
+        "faces": 21,
+        "bodies": 1
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/inertia/H06/server",
+      "feature": "inertia",
+      "geometry": "H06",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import H06 server\"",
+      "status": "pass",
+      "expected": {
+        "centroid": [
+          0,
+          0,
+          13.0755131965
+        ],
+        "inertia": [
+          [
+            40487729.1036,
+            0,
+            0
+          ],
+          [
+            0,
+            40487729.1036,
+            0
+          ],
+          [
+            0,
+            0,
+            68660638.4176
+          ]
+        ]
+      },
+      "actual": {
+        "centroid": [
+          1.6658626579272313e-12,
+          9.1559928634916e-16,
+          13.075513196478683
+        ],
+        "inertia": [
+          [
+            40487729.10360332,
+            3.807193634967271e-9,
+            -0.000001242677390536812
+          ],
+          [
+            3.807193634967271e-9,
+            40487729.10360506,
+            4.987770057383263e-10
+          ],
+          [
+            -0.000001242677390536812,
+            4.987770057383263e-10,
+            68660638.41752274
+          ]
+        ]
+      },
+      "metrics": {
+        "seconds": 0.000021680999998352492,
+        "faces": 4,
+        "bodies": 1
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/inertia/H07/server",
+      "feature": "inertia",
+      "geometry": "H07",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import H07 server\"",
+      "status": "pass",
+      "expected": {
+        "centroid": [
+          42.3154753286,
+          30,
+          10
+        ],
+        "inertia": [
+          [
+            31948394.1047,
+            -2.98023223877e-8,
+            -7.45058059692e-9
+          ],
+          [
+            -2.98023223877e-8,
+            63329454.4571,
+            -1.11758708954e-8
+          ],
+          [
+            -7.45058059692e-9,
+            -1.11758708954e-8,
+            88999155.9261
+          ]
+        ]
+      },
+      "actual": {
+        "centroid": [
+          42.315475328642684,
+          30.000000000000007,
+          10.000000000000014
+        ],
+        "inertia": [
+          [
+            31948394.104677007,
+            2.9802322387695312e-8,
+            -3.725290298461914e-8
+          ],
+          [
+            2.9802322387695312e-8,
+            63329454.45712045,
+            1.1175870895385742e-8
+          ],
+          [
+            -3.725290298461914e-8,
+            1.1175870895385742e-8,
+            88999155.92612803
+          ]
+        ]
+      },
+      "metrics": {
+        "seconds": 0.00003621600000769831,
         "faces": 11,
         "bodies": 1
       },
@@ -9471,7 +10214,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.00032473600000048464
+        "seconds": 0.00028033099999811385
       },
       "evidence": [],
       "notes": ""
@@ -9623,7 +10366,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.0000928539999986242
+        "seconds": 0.00007490899999902468
       },
       "evidence": [],
       "notes": ""
@@ -9659,7 +10402,7 @@
       },
       "actual": [],
       "metrics": {
-        "seconds": 0.5925134700000017
+        "seconds": 0.8519216070000002
       },
       "evidence": [],
       "notes": ""
@@ -9707,7 +10450,7 @@
         0.5
       ],
       "metrics": {
-        "seconds": 0.5954401910000015
+        "seconds": 0.8404435480000029
       },
       "evidence": [],
       "notes": ""
@@ -9833,7 +10576,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.00015870499999982713
+        "seconds": 0.00016278999999849475
       },
       "evidence": [],
       "notes": ""
@@ -9905,7 +10648,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 0.5176061249999985
+        "seconds": 0.7678071199999976
       },
       "evidence": [],
       "notes": ""
@@ -10115,7 +10858,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.00007868199999938952
+        "seconds": 0.00006308100000023842
       },
       "evidence": [],
       "notes": ""
@@ -10227,7 +10970,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.00008376399999906426
+        "seconds": 0.00005156699999861303
       },
       "evidence": [],
       "notes": ""
@@ -10279,7 +11022,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.0001517069999972591
+        "seconds": 0.0001916540000020177
       },
       "evidence": [],
       "notes": "line contacts (manifest): a/b along 50 mm; reported interfaces: 0 (FINDINGS_LOG F-10: edge-only contact gives no interface; recorded, not graded)"
@@ -10323,7 +11066,7 @@
         "mass[aluminium]": 2.7
       },
       "metrics": {
-        "seconds": 0.00007411299999967013,
+        "seconds": 0.00006680400000004739,
         "faces": 6,
         "bodies": 1
       },
@@ -10369,7 +11112,7 @@
         "mass[aluminium]": 0.5301437602932777
       },
       "metrics": {
-        "seconds": 0.00003421299999990879,
+        "seconds": 0.000040573999999651275,
         "faces": 3,
         "bodies": 1
       },
@@ -10415,7 +11158,7 @@
         "mass[aluminium]": 1.413716694115407
       },
       "metrics": {
-        "seconds": 0.00005103400000007241,
+        "seconds": 0.000031106999999792604,
         "faces": 1,
         "bodies": 1
       },
@@ -10461,7 +11204,7 @@
         "mass[aluminium]": 0.38170350741116826
       },
       "metrics": {
-        "seconds": 0.00003674799999953393,
+        "seconds": 0.000023927000000185215,
         "faces": 4,
         "bodies": 1
       },
@@ -10507,7 +11250,7 @@
         "mass[aluminium]": 0.31977518259530796
       },
       "metrics": {
-        "seconds": 0.00003074800000013056,
+        "seconds": 0.000028870000000097205,
         "faces": 1,
         "bodies": 1
       },
@@ -10553,7 +11296,7 @@
         "mass[aluminium]": 0.21599999999999997
       },
       "metrics": {
-        "seconds": 0.00002993700000024546,
+        "seconds": 0.000027847000001202105,
         "faces": 6,
         "bodies": 1
       },
@@ -10599,7 +11342,7 @@
         "mass[aluminium]": 0.019255683197364967
       },
       "metrics": {
-        "seconds": 0.000050470999999561174,
+        "seconds": 0.000029626999999891267,
         "faces": 11,
         "bodies": 1
       },
@@ -10645,7 +11388,7 @@
         "mass[aluminium]": 0.062163449999999995
       },
       "metrics": {
-        "seconds": 0.00002730100000007951,
+        "seconds": 0.00002454599999873608,
         "faces": 11,
         "bodies": 1
       },
@@ -10691,7 +11434,7 @@
         "mass[aluminium]": 0.3374306661500824
       },
       "metrics": {
-        "seconds": 0.00002804400000059104,
+        "seconds": 0.000022392999999283346,
         "faces": 10,
         "bodies": 1
       },
@@ -10737,7 +11480,7 @@
         "mass[aluminium]": 0.04316934574123147
       },
       "metrics": {
-        "seconds": 0.000053544999998848655,
+        "seconds": 0.00002260999999998603,
         "faces": 13,
         "bodies": 1
       },
@@ -10783,7 +11526,7 @@
         "mass[aluminium]": 0.502858871940713
       },
       "metrics": {
-        "seconds": 0.00002775900000051479,
+        "seconds": 0.000019861999999193358,
         "faces": 31,
         "bodies": 1
       },
@@ -10829,7 +11572,7 @@
         "mass[aluminium]": 0.675
       },
       "metrics": {
-        "seconds": 0.00003196100000059232,
+        "seconds": 0.000022261999998590908,
         "faces": 11,
         "bodies": 2
       },
@@ -10875,7 +11618,7 @@
         "mass[aluminium]": 0.6615
       },
       "metrics": {
-        "seconds": 0.000025969000000259258,
+        "seconds": 0.000029245000001537848,
         "faces": 16,
         "bodies": 3
       },
@@ -10921,7 +11664,7 @@
         "mass[aluminium]": 0.2187
       },
       "metrics": {
-        "seconds": 0.00002923700000064855,
+        "seconds": 0.000037014000001363454,
         "faces": 18,
         "bodies": 3
       },
@@ -10967,7 +11710,7 @@
         "mass[aluminium]": 0.20520000000000002
       },
       "metrics": {
-        "seconds": 0.00003354399999989255,
+        "seconds": 0.000045763000001898034,
         "faces": 18,
         "bodies": 3
       },
@@ -11013,7 +11756,7 @@
         "mass[aluminium]": 0.23269208098968405
       },
       "metrics": {
-        "seconds": 0.00004107400000066264,
+        "seconds": 0.000027689999998983693,
         "faces": 16,
         "bodies": 3
       },
@@ -11059,7 +11802,7 @@
         "mass[aluminium]": 0.21175884991765362
       },
       "metrics": {
-        "seconds": 0.000025050000000192086,
+        "seconds": 0.00002567500000077416,
         "faces": 7,
         "bodies": 1
       },
@@ -11105,7 +11848,7 @@
         "mass[aluminium]": 2.8316846592
       },
       "metrics": {
-        "seconds": 0.00004514299999937066,
+        "seconds": 0.00002976900000066962,
         "faces": 6,
         "bodies": 1
       },
@@ -11151,7 +11894,7 @@
         "mass[aluminium]": 2.7
       },
       "metrics": {
-        "seconds": 0.00003565900000103284,
+        "seconds": 0.000020975000003090828,
         "faces": 6,
         "bodies": 1
       },
@@ -11174,7 +11917,7 @@
         "mass[aluminium]": 0.07890809706422994
       },
       "metrics": {
-        "seconds": 0.00006952900000032968,
+        "seconds": 0.00001886899999954039,
         "faces": 16,
         "bodies": 3
       },
@@ -11220,7 +11963,7 @@
         "mass[aluminium]": 0.2273364168007219
       },
       "metrics": {
-        "seconds": 0.000048364999998739224,
+        "seconds": 0.000030492000001686394,
         "faces": 16,
         "bodies": 2
       },
@@ -11266,7 +12009,7 @@
         "mass[aluminium]": 0.11454690049407734
       },
       "metrics": {
-        "seconds": 0.00006174399999872549,
+        "seconds": 0.000025955000004614705,
         "faces": 15,
         "bodies": 3
       },
@@ -11312,7 +12055,7 @@
         "mass[aluminium]": 0.16855884991765366
       },
       "metrics": {
-        "seconds": 0.000046098999999230725,
+        "seconds": 0.000026075000001583247,
         "faces": 14,
         "bodies": 2
       },
@@ -11358,7 +12101,7 @@
         "mass[aluminium]": 0.3402
       },
       "metrics": {
-        "seconds": 0.0000310620000018389,
+        "seconds": 0.00003171300000394694,
         "faces": 12,
         "bodies": 2
       },
@@ -11404,7 +12147,7 @@
         "mass[aluminium]": 0.675
       },
       "metrics": {
-        "seconds": 0.000047899999997753186,
+        "seconds": 0.000030341999998199752,
         "faces": 12,
         "bodies": 2
       },
@@ -11450,7 +12193,7 @@
         "mass[aluminium]": 1.1471415986824613
       },
       "metrics": {
-        "seconds": 0.00003527000000030967,
+        "seconds": 0.00002348799999890616,
         "faces": 106,
         "bodies": 1
       },
@@ -11496,7 +12239,7 @@
         "mass[aluminium]": 0.0026999999999999993
       },
       "metrics": {
-        "seconds": 0.000051266000002215154,
+        "seconds": 0.000023586999996041415,
         "faces": 6,
         "bodies": 1
       },
@@ -11519,7 +12262,7 @@
         "mass[aluminium]": 0.19206799825404897
       },
       "metrics": {
-        "seconds": 0.00002404700000624871,
+        "seconds": 0.000024915000001783483,
         "faces": 212,
         "bodies": 19
       },
@@ -11542,7 +12285,7 @@
         "mass[aluminium]": 0.12342951805580306
       },
       "metrics": {
-        "seconds": 0.00008323400000517722,
+        "seconds": 0.000016178999998373912,
         "faces": 37,
         "bodies": 1
       },
@@ -11565,7 +12308,168 @@
         "mass[aluminium]": 0.01576687747650953
       },
       "metrics": {
-        "seconds": 0.00004234800000267569,
+        "seconds": 0.000024523000000044702,
+        "faces": 11,
+        "bodies": 1
+      },
+      "evidence": [],
+      "notes": "API volume x density (the UI mass panel is lane 2D)"
+    },
+    {
+      "id": "import_healing/mass/H01/server",
+      "feature": "mass",
+      "geometry": "H01",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import H01 server\"",
+      "status": "pass",
+      "expected": {
+        "mass[steel]": 1.1511989288,
+        "mass[aluminium]": 0.395953771688
+      },
+      "actual": {
+        "mass[steel]": 1.1511989287961406,
+        "mass[aluminium]": 0.3959537716878445
+      },
+      "metrics": {
+        "seconds": 0.000026958999995258635,
+        "faces": 7,
+        "bodies": 1
+      },
+      "evidence": [],
+      "notes": "API volume x density (the UI mass panel is lane 2D)"
+    },
+    {
+      "id": "import_healing/mass/H02/server",
+      "feature": "mass",
+      "geometry": "H02",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import H02 server\"",
+      "status": "pass",
+      "expected": {
+        "mass[steel]": 0.920367266981,
+        "mass[aluminium]": 0.316559442146
+      },
+      "actual": {
+        "mass[steel]": 0.9203672669810073,
+        "mass[aluminium]": 0.31655944214633375
+      },
+      "metrics": {
+        "seconds": 0.000023566999996546657,
+        "faces": 12,
+        "bodies": 1
+      },
+      "evidence": [],
+      "notes": "API volume x density (the UI mass panel is lane 2D)"
+    },
+    {
+      "id": "import_healing/mass/H03/server",
+      "feature": "mass",
+      "geometry": "H03",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import H03 server\"",
+      "status": "pass",
+      "expected": {
+        "mass[steel]": 0.518088886396,
+        "mass[aluminium]": 0.178196177487
+      },
+      "actual": {
+        "mass[steel]": 0.5180888863964889,
+        "mass[aluminium]": 0.17819617748669042
+      },
+      "metrics": {
+        "seconds": 0.00002077800000552088,
+        "faces": 11,
+        "bodies": 1
+      },
+      "evidence": [],
+      "notes": "API volume x density (the UI mass panel is lane 2D)"
+    },
+    {
+      "id": "import_healing/mass/H04/server",
+      "feature": "mass",
+      "geometry": "H04",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import H04 server\"",
+      "status": "pass",
+      "expected": {
+        "mass[steel]": 0.548232886396,
+        "mass[aluminium]": 0.188564177487
+      },
+      "actual": {
+        "mass[steel]": 0.5482328863964908,
+        "mass[aluminium]": 0.1885641774866911
+      },
+      "metrics": {
+        "seconds": 0.000042028999989270234,
+        "faces": 13,
+        "bodies": 1
+      },
+      "evidence": [],
+      "notes": "API volume x density (the UI mass panel is lane 2D)"
+    },
+    {
+      "id": "import_healing/mass/H05/server",
+      "feature": "mass",
+      "geometry": "H05",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import H05 server\"",
+      "status": "pass",
+      "expected": {
+        "mass[steel]": 0.29202,
+        "mass[aluminium]": 0.10044
+      },
+      "actual": {
+        "mass[steel]": 0.29201999999999995,
+        "mass[aluminium]": 0.10043999999999999
+      },
+      "metrics": {
+        "seconds": 0.000025188999992678873,
+        "faces": 21,
+        "bodies": 1
+      },
+      "evidence": [],
+      "notes": "API volume x density (the UI mass panel is lane 2D)"
+    },
+    {
+      "id": "import_healing/mass/H06/server",
+      "feature": "mass",
+      "geometry": "H06",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import H06 server\"",
+      "status": "pass",
+      "expected": {
+        "mass[steel]": 0.672765783581,
+        "mass[aluminium]": 0.231397148493
+      },
+      "actual": {
+        "mass[steel]": 0.672765783580694,
+        "mass[aluminium]": 0.23139714849272278
+      },
+      "metrics": {
+        "seconds": 0.000026371999992989004,
+        "faces": 4,
+        "bodies": 1
+      },
+      "evidence": [],
+      "notes": "API volume x density (the UI mass panel is lane 2D)"
+    },
+    {
+      "id": "import_healing/mass/H07/server",
+      "feature": "mass",
+      "geometry": "H07",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import H07 server\"",
+      "status": "pass",
+      "expected": {
+        "mass[steel]": 0.747681239441,
+        "mass[aluminium]": 0.25716424796
+      },
+      "actual": {
+        "mass[steel]": 0.7476812394406405,
+        "mass[aluminium]": 0.2571642479604751
+      },
+      "metrics": {
+        "seconds": 0.00004110500001115725,
         "faces": 11,
         "bodies": 1
       },
@@ -11649,7 +12553,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00007815300000038406
+        "seconds": 0.00008044599999993807
       },
       "evidence": [],
       "notes": ""
@@ -11703,7 +12607,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00012661900000011884
+        "seconds": 0.00011092699999971956
       },
       "evidence": [],
       "notes": ""
@@ -11757,7 +12661,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.0000713610000002518
+        "seconds": 0.00006880200000068726
       },
       "evidence": [],
       "notes": ""
@@ -11827,7 +12731,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.0000845259999996415
+        "seconds": 0.00006499199999962002
       },
       "evidence": [],
       "notes": ""
@@ -11881,7 +12785,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003508799999872281
+        "seconds": 0.000031045999998241316
       },
       "evidence": [],
       "notes": ""
@@ -11935,7 +12839,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003275700000085635
+        "seconds": 0.00002755599999909464
       },
       "evidence": [],
       "notes": ""
@@ -11989,7 +12893,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000029176000000006752
+        "seconds": 0.000022514000000228406
       },
       "evidence": [],
       "notes": ""
@@ -12055,7 +12959,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003356699999858392
+        "seconds": 0.00003780399999959627
       },
       "evidence": [],
       "notes": ""
@@ -12121,7 +13025,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00005121399999916321
+        "seconds": 0.00003448699999717064
       },
       "evidence": [],
       "notes": ""
@@ -12175,7 +13079,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00002196900000126334
+        "seconds": 0.00002702800000042771
       },
       "evidence": [],
       "notes": ""
@@ -12229,7 +13133,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000040518000001611654
+        "seconds": 0.000046290000002045414
       },
       "evidence": [],
       "notes": ""
@@ -12283,7 +13187,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003560600000128034
+        "seconds": 0.00002191099999981816
       },
       "evidence": [],
       "notes": ""
@@ -12337,7 +13241,196 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00006587399999989429
+        "seconds": 0.00003833399999712128
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/measure/H01/server",
+      "feature": "measure",
+      "geometry": "H01",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import H01 server\"",
+      "status": "pass",
+      "expected": {
+        "measurement[0].distance": 160,
+        "measurement[0].angle_deg": 0
+      },
+      "actual": {
+        "measurement[0].distance": 160,
+        "measurement[0].angle_deg": 0,
+        "measured": [
+          {
+            "distance": 160,
+            "angle_deg": 0
+          }
+        ]
+      },
+      "metrics": {
+        "seconds": 0.00003587800000968855
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/measure/H02/server",
+      "feature": "measure",
+      "geometry": "H02",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import H02 server\"",
+      "status": "pass",
+      "expected": {
+        "measurement[0].distance": 42,
+        "measurement[0].angle_deg": 0
+      },
+      "actual": {
+        "measurement[0].distance": 42,
+        "measurement[0].angle_deg": 0,
+        "measured": [
+          {
+            "distance": 42,
+            "angle_deg": 0
+          }
+        ]
+      },
+      "metrics": {
+        "seconds": 0.000055070999995223244
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/measure/H03/server",
+      "feature": "measure",
+      "geometry": "H03",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import H03 server\"",
+      "status": "pass",
+      "expected": {
+        "measurement[0].distance": 8,
+        "measurement[0].angle_deg": 0
+      },
+      "actual": {
+        "measurement[0].distance": 8,
+        "measurement[0].angle_deg": 0,
+        "measured": [
+          {
+            "distance": 8,
+            "angle_deg": 0
+          }
+        ]
+      },
+      "metrics": {
+        "seconds": 0.000025855999992927537
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/measure/H04/server",
+      "feature": "measure",
+      "geometry": "H04",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import H04 server\"",
+      "status": "pass",
+      "expected": {
+        "measurement[0].distance": 8,
+        "measurement[0].angle_deg": 0
+      },
+      "actual": {
+        "measurement[0].distance": 8,
+        "measurement[0].angle_deg": 0,
+        "measured": [
+          {
+            "distance": 8,
+            "angle_deg": 0
+          }
+        ]
+      },
+      "metrics": {
+        "seconds": 0.00003651000000536442
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/measure/H05/server",
+      "feature": "measure",
+      "geometry": "H05",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import H05 server\"",
+      "status": "pass",
+      "expected": {
+        "measurement[0].distance": 12,
+        "measurement[0].angle_deg": 0
+      },
+      "actual": {
+        "measurement[0].distance": 12,
+        "measurement[0].angle_deg": 0,
+        "measured": [
+          {
+            "distance": 12,
+            "angle_deg": 0
+          }
+        ]
+      },
+      "metrics": {
+        "seconds": 0.00002807800000300631
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/measure/H06/server",
+      "feature": "measure",
+      "geometry": "H06",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import H06 server\"",
+      "status": "pass",
+      "expected": {
+        "measurement[0].distance": 30,
+        "measurement[0].angle_deg": 0
+      },
+      "actual": {
+        "measurement[0].distance": 30,
+        "measurement[0].angle_deg": 0,
+        "measured": [
+          {
+            "distance": 30,
+            "angle_deg": 0
+          }
+        ]
+      },
+      "metrics": {
+        "seconds": 0.000025531000006594694
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/measure/H07/server",
+      "feature": "measure",
+      "geometry": "H07",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import H07 server\"",
+      "status": "pass",
+      "expected": {
+        "measurement[0].distance": 20,
+        "measurement[0].angle_deg": 0
+      },
+      "actual": {
+        "measurement[0].distance": 20,
+        "measurement[0].angle_deg": 0,
+        "measured": [
+          {
+            "distance": 20,
+            "angle_deg": 0
+          }
+        ]
+      },
+      "metrics": {
+        "seconds": 0.000036637000011978674
       },
       "evidence": [],
       "notes": ""
@@ -12559,7 +13652,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.0006135530000010476
+        "seconds": 0.0007658400000000256
       },
       "evidence": [],
       "notes": ""
@@ -12785,7 +13878,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00012925800000084564
+        "seconds": 0.0001226299999998446
       },
       "evidence": [],
       "notes": ""
@@ -12898,7 +13991,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.0004522289999949862
+        "seconds": 0.000317774000002828
       },
       "evidence": [],
       "notes": ""
@@ -12962,7 +14055,7 @@
         "shared_faces": 1
       },
       "metrics": {
-        "seconds": 1.090820705
+        "seconds": 1.8249034960000001
       },
       "evidence": [],
       "notes": ""
@@ -13020,7 +14113,7 @@
         "shared_faces": 0
       },
       "metrics": {
-        "seconds": 1.0495607859999996
+        "seconds": 1.55432564
       },
       "evidence": [],
       "notes": "analytic: 100 × 100 × 30"
@@ -13078,7 +14171,7 @@
         "shared_faces": 0
       },
       "metrics": {
-        "seconds": 1.052183744
+        "seconds": 2.0733960390000004
       },
       "evidence": [],
       "notes": ""
@@ -13142,7 +14235,7 @@
         "shared_faces": 1
       },
       "metrics": {
-        "seconds": 1.0540220169999994
+        "seconds": 1.5450075799999996
       },
       "evidence": [],
       "notes": "analytic: 20 × 20 section, 50 / 150 mm"
@@ -13200,7 +14293,7 @@
         "shared_faces": 0
       },
       "metrics": {
-        "seconds": 1.0582346200000001
+        "seconds": 1.5448523539999988
       },
       "evidence": [],
       "notes": "analytic: the 150 mm on the -x side"
@@ -13258,7 +14351,7 @@
         "shared_faces": 0
       },
       "metrics": {
-        "seconds": 1.0707702980000013
+        "seconds": 1.8002532819999997
       },
       "evidence": [],
       "notes": "analytic: an oblique plane through the centroid halves the bar (point symmetry)"
@@ -13322,7 +14415,7 @@
         "shared_faces": 1
       },
       "metrics": {
-        "seconds": 1.3242472359999993
+        "seconds": 1.5516754049999981
       },
       "evidence": [],
       "notes": "inch cube, split at mid-height (50.8 mm)"
@@ -13382,7 +14475,7 @@
         "total_volume": 84198.67288915624
       },
       "metrics": {
-        "seconds": 1.5641104589999995
+        "seconds": 1.8122377959999976
       },
       "evidence": [],
       "notes": ""
@@ -13444,7 +14537,7 @@
         "total_volume": 42424.77796076938
       },
       "metrics": {
-        "seconds": 1.0527971149999993
+        "seconds": 2.0645748160000004
       },
       "evidence": [],
       "notes": ""
@@ -13504,7 +14597,7 @@
         "total_volume": 62429.20367320505
       },
       "metrics": {
-        "seconds": 1.046834123999999
+        "seconds": 1.5496140219999979
       },
       "evidence": [],
       "notes": ""
@@ -13582,7 +14675,7 @@
         "operation_items": []
       },
       "metrics": {
-        "seconds": 0.5238511990000007
+        "seconds": 0.7781810540000006
       },
       "evidence": [],
       "notes": "re-heal with healing off: the split is replayed unchanged"
@@ -13660,7 +14753,7 @@
         "operation_items": []
       },
       "metrics": {
-        "seconds": 0.5235517339999997
+        "seconds": 1.0309852410000002
       },
       "evidence": [],
       "notes": "re-heal with another tolerance: the split is replayed unchanged"
@@ -13738,7 +14831,7 @@
         "operation_items": []
       },
       "metrics": {
-        "seconds": 0.5299021710000006
+        "seconds": 1.0281540310000001
       },
       "evidence": [],
       "notes": "scale 2: the split point follows (z = 100), halves of 8e6 mm³"
@@ -13816,7 +14909,7 @@
         "operation_items": []
       },
       "metrics": {
-        "seconds": 0.5307592510000004
+        "seconds": 1.0290055809999994
       },
       "evidence": [],
       "notes": "model unit metre: the split point follows the scale (z = 0.05 m), halves of 1e-3 m³"
@@ -13882,7 +14975,7 @@
         "scale_applied": 2
       },
       "metrics": {
-        "seconds": 0.5342256940000006
+        "seconds": 1.026170450999998
       },
       "evidence": [],
       "notes": "manifest override 1: the split point follows the unit change and still halves the cube"
@@ -13948,7 +15041,7 @@
         "scale_applied": 0.03937007874015748
       },
       "metrics": {
-        "seconds": 0.5286813149999998
+        "seconds": 1.0345044589999999
       },
       "evidence": [],
       "notes": "manifest override 0: the split point follows the unit change and still halves the cube"
@@ -14116,7 +15209,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.7796366060000001
+        "seconds": 1.0321743150000002
       },
       "evidence": [],
       "notes": ""
@@ -14322,7 +15415,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.5240168460000004
+        "seconds": 0.7709472520000018
       },
       "evidence": [],
       "notes": ""
@@ -14498,7 +15591,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.5327799000000014
+        "seconds": 0.7710088199999992
       },
       "evidence": [],
       "notes": ""
@@ -14650,7 +15743,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.08546955100000014,
+        "seconds": 0.08598027300000012,
         "faces": 6,
         "bodies": 1
       },
@@ -14800,7 +15893,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.07584383000000025,
+        "seconds": 0.07931083899999976,
         "faces": 6,
         "bodies": 1
       },
@@ -14950,7 +16043,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.08203257799999983,
+        "seconds": 0.08703467699999964,
         "faces": 3,
         "bodies": 1
       },
@@ -15092,7 +16185,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.07667375999999967,
+        "seconds": 0.07347943400000076,
         "faces": 1,
         "bodies": 1
       },
@@ -15242,7 +16335,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.09551351199999954,
+        "seconds": 0.08223722499999986,
         "faces": 4,
         "bodies": 1
       },
@@ -15380,7 +16473,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.07683686699999999,
+        "seconds": 0.08402988600000026,
         "faces": 1,
         "bodies": 1
       },
@@ -15530,7 +16623,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.09240942799999993,
+        "seconds": 0.08194120400000066,
         "faces": 6,
         "bodies": 1
       },
@@ -15668,7 +16761,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.07626362100000006,
+        "seconds": 0.08780055899999933,
         "faces": 11,
         "bodies": 1
       },
@@ -15818,7 +16911,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.07666050499999982,
+        "seconds": 0.07302845699999852,
         "faces": 11,
         "bodies": 1
       },
@@ -15968,7 +17061,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.08576243799999975,
+        "seconds": 0.07704432499999893,
         "faces": 10,
         "bodies": 1
       },
@@ -16106,7 +17199,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.09605852300000152,
+        "seconds": 0.07524391500000092,
         "faces": 13,
         "bodies": 1
       },
@@ -16244,7 +17337,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.08852919199999996,
+        "seconds": 0.08883239599999979,
         "faces": 31,
         "bodies": 1
       },
@@ -16412,7 +17505,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.09730999899999915,
+        "seconds": 0.0739735670000009,
         "faces": 11,
         "bodies": 2
       },
@@ -16582,7 +17675,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.1127552140000007,
+        "seconds": 0.10501428399999713,
         "faces": 16,
         "bodies": 3
       },
@@ -16740,7 +17833,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.08423519699999997,
+        "seconds": 0.08076221900000019,
         "faces": 18,
         "bodies": 3
       },
@@ -16912,7 +18005,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.09591504699999859,
+        "seconds": 0.07295115099999748,
         "faces": 18,
         "bodies": 3
       },
@@ -17026,7 +18119,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.07779426800000147,
+        "seconds": 0.10571216999999888,
         "faces": 16,
         "bodies": 3
       },
@@ -17180,7 +18273,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.11863542299999971,
+        "seconds": 0.08084936399999788,
         "faces": 7,
         "bodies": 1
       },
@@ -17334,7 +18427,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.1009615870000016,
+        "seconds": 0.07262291900000127,
         "faces": 7,
         "bodies": 1
       },
@@ -17484,7 +18577,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.07638226500000019,
+        "seconds": 0.08002955999999904,
         "faces": 7,
         "bodies": 1
       },
@@ -17574,7 +18667,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.10465438500000164,
+        "seconds": 0.07147321399999783,
         "faces": 24,
         "bodies": 1
       },
@@ -17724,7 +18817,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.12105971599999975,
+        "seconds": 0.07341234400000031,
         "faces": 6,
         "bodies": 1
       },
@@ -17874,7 +18967,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.11280737899999804,
+        "seconds": 0.13455970399999934,
         "faces": 6,
         "bodies": 1
       },
@@ -17954,7 +19047,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.1162843040000007,
+        "seconds": 0.12037995100000262,
         "faces": 5,
         "bodies": 0
       },
@@ -18044,7 +19137,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.0992964690000008,
+        "seconds": 0.09187473700000191,
         "faces": 8,
         "bodies": 1
       },
@@ -18121,7 +19214,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.09875782799999433,
+        "seconds": 0.07822631900000124,
         "faces": 16,
         "bodies": 3
       },
@@ -18225,7 +19318,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.08015472600000066,
+        "seconds": 0.09472898199999691,
         "faces": 16,
         "bodies": 2
       },
@@ -18331,7 +19424,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.0857220159999997,
+        "seconds": 0.08862970700000006,
         "faces": 15,
         "bodies": 3
       },
@@ -18435,7 +19528,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.13776913699999932,
+        "seconds": 0.0933322180000032,
         "faces": 14,
         "bodies": 2
       },
@@ -18539,7 +19632,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.13793685800000094,
+        "seconds": 0.08390011399999639,
         "faces": 12,
         "bodies": 2
       },
@@ -18617,7 +19710,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.10925423299999966,
+        "seconds": 0.08483484299999691,
         "faces": 9,
         "bodies": 1
       },
@@ -18761,7 +19854,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.10156333399999858,
+        "seconds": 0.08323202399999718,
         "faces": 12,
         "bodies": 2
       },
@@ -18911,7 +20004,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.08931699800000206,
+        "seconds": 0.07928781500000331,
         "faces": 106,
         "bodies": 1
       },
@@ -19061,7 +20154,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.09706678300000203,
+        "seconds": 0.08368731200000185,
         "faces": 6,
         "bodies": 1
       },
@@ -19154,7 +20247,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.09680386900000303,
+        "seconds": 0.10995992799999658,
         "faces": 212,
         "bodies": 19
       },
@@ -19229,7 +20322,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.1659133339999971,
+        "seconds": 0.09872607099999732,
         "faces": 37,
         "bodies": 1
       },
@@ -19304,7 +20397,532 @@
         }
       },
       "metrics": {
-        "seconds": 0.09733569500000158,
+        "seconds": 0.07815163700000266,
+        "faces": 11,
+        "bodies": 1
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/topology/H01/server",
+      "feature": "topology",
+      "geometry": "H01",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import H01 server\"",
+      "status": "pass",
+      "expected": {
+        "topology.bodies": 1,
+        "topology.faces": 7,
+        "topology.edges": 9,
+        "topology.vertices": 6,
+        "volume": 146649.54507,
+        "area": 19628.6708996,
+        "centroid": [
+          71.4652956298,
+          0,
+          0
+        ],
+        "bbox": [
+          0,
+          -22,
+          -22,
+          160,
+          22,
+          22
+        ]
+      },
+      "actual": {
+        "topology.bodies": 1,
+        "topology.faces": 7,
+        "topology.edges": 9,
+        "topology.vertices": 6,
+        "volume": 146649.54506957205,
+        "area": 19628.67089963012,
+        "centroid": [
+          71.46529562981995,
+          1.1244454077239065e-15,
+          9.674845797119037e-14
+        ],
+        "bbox": [
+          -1e-7,
+          -22.0000001,
+          -22.0000001,
+          160.0000001,
+          22.0000001,
+          22.0000001
+        ],
+        "report": {
+          "bodies": 1,
+          "faces": 7,
+          "edges": 9,
+          "vertices": 6,
+          "volumes": [
+            146649.5451
+          ],
+          "area": 19628.67089963012,
+          "source_units": "mm",
+          "scale_applied": 1,
+          "units": "mm",
+          "warnings": [],
+          "small_features": 0,
+          "interfaces": [],
+          "gaps": [],
+          "operations": []
+        }
+      },
+      "metrics": {
+        "seconds": 0.08592381599999499,
+        "faces": 7,
+        "bodies": 1
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/topology/H02/server",
+      "feature": "topology",
+      "geometry": "H02",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import H02 server\"",
+      "status": "pass",
+      "expected": {
+        "topology.bodies": 1,
+        "topology.faces": 12,
+        "topology.edges": 27,
+        "topology.vertices": 18,
+        "volume": 117244.237832,
+        "area": 27093.0950446,
+        "centroid": [
+          3.49076955393e-17,
+          -1.39630782157e-16,
+          11.7395498392
+        ],
+        "bbox": [
+          -50,
+          -50,
+          0,
+          50,
+          50,
+          42
+        ]
+      },
+      "actual": {
+        "topology.bodies": 1,
+        "topology.faces": 12,
+        "topology.edges": 27,
+        "topology.vertices": 18,
+        "volume": 117244.23783197545,
+        "area": 27093.095044559228,
+        "centroid": [
+          1.079376975138464e-12,
+          -4.234576403161147e-14,
+          11.739549839228243
+        ],
+        "bbox": [
+          -50.0000001,
+          -50.0000001,
+          -1e-7,
+          50.0000001,
+          50.0000001,
+          42.0000001
+        ],
+        "report": {
+          "bodies": 1,
+          "faces": 12,
+          "edges": 27,
+          "vertices": 18,
+          "volumes": [
+            117244.2378
+          ],
+          "area": 27093.095044559228,
+          "source_units": "mm",
+          "scale_applied": 1,
+          "units": "mm",
+          "warnings": [],
+          "small_features": 0,
+          "interfaces": [],
+          "gaps": [],
+          "operations": []
+        }
+      },
+      "metrics": {
+        "seconds": 0.0898093019999942,
+        "faces": 12,
+        "bodies": 1
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/topology/H03/server",
+      "feature": "topology",
+      "geometry": "H03",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import H03 server\"",
+      "status": "pass",
+      "expected": {
+        "topology.bodies": 1,
+        "topology.faces": 11,
+        "topology.edges": 27,
+        "topology.vertices": 18,
+        "volume": 65998.5842543,
+        "area": 20535.8937829,
+        "centroid": [
+          24.0700471099,
+          30,
+          19.2200851775
+        ],
+        "bbox": [
+          0,
+          0,
+          0,
+          80,
+          60,
+          70
+        ]
+      },
+      "actual": {
+        "topology.bodies": 1,
+        "topology.faces": 11,
+        "topology.edges": 27,
+        "topology.vertices": 18,
+        "volume": 65998.58425432978,
+        "area": 20535.893782901592,
+        "centroid": [
+          24.070047109942905,
+          30.000000000000014,
+          19.220085177516587
+        ],
+        "bbox": [
+          -1e-7,
+          -1e-7,
+          -1e-7,
+          80.0000001,
+          60.0000001,
+          70.0000001
+        ],
+        "report": {
+          "bodies": 1,
+          "faces": 11,
+          "edges": 27,
+          "vertices": 18,
+          "volumes": [
+            65998.58425
+          ],
+          "area": 20535.893782901592,
+          "source_units": "mm",
+          "scale_applied": 1,
+          "units": "mm",
+          "warnings": [],
+          "small_features": 0,
+          "interfaces": [],
+          "gaps": [],
+          "operations": []
+        }
+      },
+      "metrics": {
+        "seconds": 0.07651006000000052,
+        "faces": 11,
+        "bodies": 1
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/topology/H04/server",
+      "feature": "topology",
+      "geometry": "H04",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import H04 server\"",
+      "status": "pass",
+      "expected": {
+        "topology.bodies": 1,
+        "topology.faces": 13,
+        "topology.edges": 33,
+        "topology.vertices": 22,
+        "volume": 69838.5842543,
+        "area": 21623.8937829,
+        "centroid": [
+          50,
+          30,
+          13.564223959
+        ],
+        "bbox": [
+          0,
+          0,
+          0,
+          100,
+          60,
+          58
+        ]
+      },
+      "actual": {
+        "topology.bodies": 1,
+        "topology.faces": 13,
+        "topology.edges": 33,
+        "topology.vertices": 22,
+        "volume": 69838.58425433002,
+        "area": 21623.893782901596,
+        "centroid": [
+          49.99999999999989,
+          30,
+          13.564223959012063
+        ],
+        "bbox": [
+          -1e-7,
+          -1e-7,
+          -1e-7,
+          100.0000001,
+          60.0000001,
+          58.0000001
+        ],
+        "report": {
+          "bodies": 1,
+          "faces": 13,
+          "edges": 33,
+          "vertices": 22,
+          "volumes": [
+            69838.58425
+          ],
+          "area": 21623.893782901596,
+          "source_units": "mm",
+          "scale_applied": 1,
+          "units": "mm",
+          "warnings": [],
+          "small_features": 0,
+          "interfaces": [],
+          "gaps": [],
+          "operations": []
+        }
+      },
+      "metrics": {
+        "seconds": 0.08662479499999608,
+        "faces": 13,
+        "bodies": 1
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/topology/H05/server",
+      "feature": "topology",
+      "geometry": "H05",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import H05 server\"",
+      "status": "pass",
+      "expected": {
+        "topology.bodies": 1,
+        "topology.faces": 21,
+        "topology.edges": 48,
+        "topology.vertices": 32,
+        "volume": 37200,
+        "area": 17488,
+        "centroid": [
+          50,
+          30,
+          4.14516129032
+        ],
+        "bbox": [
+          0,
+          0,
+          0,
+          100,
+          60,
+          17
+        ]
+      },
+      "actual": {
+        "topology.bodies": 1,
+        "topology.faces": 21,
+        "topology.edges": 48,
+        "topology.vertices": 32,
+        "volume": 37199.99999999999,
+        "area": 17488,
+        "centroid": [
+          50,
+          30.000000000000007,
+          4.145161290322582
+        ],
+        "bbox": [
+          -1e-7,
+          -1e-7,
+          -1e-7,
+          100.0000001,
+          60.0000001,
+          17.0000001
+        ],
+        "report": {
+          "bodies": 1,
+          "faces": 21,
+          "edges": 48,
+          "vertices": 32,
+          "volumes": [
+            37200
+          ],
+          "area": 17488,
+          "source_units": "mm",
+          "scale_applied": 1,
+          "units": "mm",
+          "warnings": [],
+          "small_features": 0,
+          "interfaces": [],
+          "gaps": [],
+          "operations": []
+        }
+      },
+      "metrics": {
+        "seconds": 0.08419381399999838,
+        "faces": 21,
+        "bodies": 1
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/topology/H06/server",
+      "feature": "topology",
+      "geometry": "H06",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import H06 server\"",
+      "status": "pass",
+      "expected": {
+        "topology.bodies": 1,
+        "topology.faces": 4,
+        "topology.edges": 6,
+        "topology.vertices": 4,
+        "volume": 85702.6475899,
+        "area": 16165.3614464,
+        "centroid": [
+          0,
+          0,
+          13.0755131965
+        ],
+        "bbox": [
+          -40,
+          -40,
+          0,
+          40,
+          40,
+          30
+        ]
+      },
+      "actual": {
+        "topology.bodies": 1,
+        "topology.faces": 4,
+        "topology.edges": 6,
+        "topology.vertices": 4,
+        "volume": 85702.64758989733,
+        "area": 16165.361446382161,
+        "centroid": [
+          1.6658626579272313e-12,
+          9.1559928634916e-16,
+          13.075513196478683
+        ],
+        "bbox": [
+          -40.0000001,
+          -40.0000001,
+          -1e-7,
+          40.0000001,
+          40.0000001,
+          30.000000100000005
+        ],
+        "report": {
+          "bodies": 1,
+          "faces": 4,
+          "edges": 6,
+          "vertices": 4,
+          "volumes": [
+            85702.64759
+          ],
+          "area": 16165.361446382161,
+          "source_units": "mm",
+          "scale_applied": 1,
+          "units": "mm",
+          "warnings": [],
+          "small_features": 0,
+          "interfaces": [],
+          "gaps": [],
+          "operations": []
+        }
+      },
+      "metrics": {
+        "seconds": 0.08401613699999871,
+        "faces": 4,
+        "bodies": 1
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/topology/H07/server",
+      "feature": "topology",
+      "geometry": "H07",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import H07 server\"",
+      "status": "pass",
+      "expected": {
+        "topology.bodies": 1,
+        "topology.faces": 11,
+        "topology.edges": 21,
+        "topology.vertices": 14,
+        "volume": 95246.0177631,
+        "area": 17939.4687939,
+        "centroid": [
+          42.3154753286,
+          30,
+          10
+        ],
+        "bbox": [
+          0,
+          0,
+          0,
+          105,
+          60,
+          20
+        ]
+      },
+      "actual": {
+        "topology.bodies": 1,
+        "topology.faces": 11,
+        "topology.edges": 21,
+        "topology.vertices": 14,
+        "volume": 95246.01776313891,
+        "area": 17939.468793930504,
+        "centroid": [
+          42.315475328642684,
+          30.000000000000007,
+          10.000000000000014
+        ],
+        "bbox": [
+          -1e-7,
+          -1e-7,
+          -1e-7,
+          105.0000001,
+          60.0000001,
+          20.0000001
+        ],
+        "report": {
+          "bodies": 1,
+          "faces": 11,
+          "edges": 21,
+          "vertices": 14,
+          "volumes": [
+            95246.01776
+          ],
+          "area": 17939.468793930504,
+          "source_units": "mm",
+          "scale_applied": 1,
+          "units": "mm",
+          "warnings": [],
+          "small_features": 0,
+          "interfaces": [],
+          "gaps": [],
+          "operations": []
+        }
+      },
+      "metrics": {
+        "seconds": 0.11947859099999186,
         "faces": 11,
         "bodies": 1
       },
@@ -19370,7 +20988,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 0.5287994099999996
+        "seconds": 0.7748365660000017
       },
       "evidence": [],
       "notes": ""
@@ -19422,7 +21040,7 @@
         "scale_applied": 0.001
       },
       "metrics": {
-        "seconds": 0.5240038539999987
+        "seconds": 1.0233805850000026
       },
       "evidence": [],
       "notes": "analytic: model unit metre → lengths ×1e-3, volume ×1e-9, unit-density inertia ×1e-15"
@@ -19472,7 +21090,7 @@
         "units": "mm"
       },
       "metrics": {
-        "seconds": 0.5234103489999997
+        "seconds": 0.7685344499999992
       },
       "evidence": [],
       "notes": "manifest override"
@@ -19522,7 +21140,7 @@
         "units": "mm"
       },
       "metrics": {
-        "seconds": 0.5308978849999985
+        "seconds": 0.766712061000002
       },
       "evidence": [],
       "notes": "manifest override"
@@ -19602,7 +21220,7 @@
         "scale_applied": 1
       },
       "metrics": {
-        "seconds": 0.0001429229999994277,
+        "seconds": 0.00010345500000039465,
         "faces": 6,
         "bodies": 1
       },
@@ -19654,7 +21272,7 @@
         "units": "mm"
       },
       "metrics": {
-        "seconds": 0.521951982999999
+        "seconds": 0.7695437949999978
       },
       "evidence": [],
       "notes": "declaring the unit the file already declares (INCH) must change nothing (analytic: same as auto)"
@@ -19718,7 +21336,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 0.5321809269999994
+        "seconds": 0.7755161909999988
       },
       "evidence": [],
       "notes": ""
@@ -19809,7 +21427,7 @@
         "units": "mm"
       },
       "metrics": {
-        "seconds": 0.520535323
+        "seconds": 1.0253043770000003
       },
       "evidence": [],
       "notes": "analytic: scale 2 → edge ×2, volume ×8"
@@ -19848,7 +21466,7 @@
         "scale_applied": 1
       },
       "metrics": {
-        "seconds": 0.0000479830000003858,
+        "seconds": 0.00003221800000028452,
         "faces": 6,
         "bodies": 1
       },
@@ -19900,7 +21518,7 @@
         "units": "mm"
       },
       "metrics": {
-        "seconds": 0.5200930379999991
+        "seconds": 0.7726890469999999
       },
       "evidence": [],
       "notes": "declaring the unit the file already declares (METRE) must change nothing"
@@ -19950,7 +21568,7 @@
         "units": "mm"
       },
       "metrics": {
-        "seconds": 0.5204118289999969
+        "seconds": 1.0282151909999993
       },
       "evidence": [],
       "notes": "numbers read as mm: the 0.1 (m) cube becomes a 0.1 mm cube, scale 1/1000 (same rule as the D02 manifest override)"
@@ -20014,7 +21632,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 0.523146456999999
+        "seconds": 0.7717533670000012
       },
       "evidence": [],
       "notes": ""
@@ -20058,7 +21676,7 @@
         "source_units": "mm"
       },
       "metrics": {
-        "seconds": 0.00004408699999839882,
+        "seconds": 0.000038898999999219085,
         "faces": 16,
         "bodies": 2
       },
@@ -20104,7 +21722,7 @@
         "source_units": "mm"
       },
       "metrics": {
-        "seconds": 0.000017957000000023982,
+        "seconds": 0.000021204999997280537,
         "faces": 15,
         "bodies": 3
       },
@@ -20150,7 +21768,7 @@
         "source_units": "mm"
       },
       "metrics": {
-        "seconds": 0.00007547800000247661,
+        "seconds": 0.000055273000005399805,
         "faces": 14,
         "bodies": 2
       },
@@ -20272,7 +21890,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.3091129619999993
+        "seconds": 1.5390986740000008
       },
       "evidence": [],
       "notes": ""
@@ -20316,7 +21934,7 @@
         "source_units": "mm"
       },
       "metrics": {
-        "seconds": 0.00004150899999876856,
+        "seconds": 0.000025199000003340187,
         "faces": 12,
         "bodies": 2
       },

@@ -44,12 +44,29 @@ HEX_PARTS = ["A01", "A02", "A04", "A05", "A06", "B01", "B02", "B03", "B05", "D01
              "H01", "H02", "H03", "H04", "H05", "H06"]
 HEX_PARTS_AFTER_RECIPE = ["B04", "G02", "G03"]
 # their recipes replayed by a mesh job (PR-B3): the defeature steps of the manifest for G02, the automatic hole rule for
-# B04 (its pinhole). G03's recipe is the merge_faces operation (PR-A5). Measured in PR-B5: a hex job with it keeps
-# tetrahedra (verdict pass), because the kernel leaves tolerant edges up to 0.004 mm off the surfaces and the sweep
-# rules take a wall edge only when it is straight along the sweep (`wall_split`). No PR sweeps within a recipe's stated
-# deviation yet, so the row stays "not built" for PR-B6 to report.
-HEX_RECIPES_NOT_BUILT = {"G03": "after merge_faces its wall edges are tolerant (0.004 mm off the surfaces) and the sweep rules refuse "
-                                "the body (wall_split); a sweep within a recipe's stated deviation is not built"}
+# B04 (its pinhole). G03's recipe is the virtual-topology suggestion of its import (PR-A5: merge_faces and
+# collapse_edges at the suggested limit), accepted as the workspace does. Measured in PR-B5 and again by the gate run
+# (PR-B6): a hex job with it keeps tetrahedra, because the kernel leaves tolerant edges up to 0.004 mm off the surfaces
+# and the sweep rules take a wall edge only when it is straight along the sweep (`wall_split`). The row is run and
+# gated like the other two (decision D1), so the miss is a failing row, not a skipped one.
+HEX_RECIPES_NOT_BUILT: dict[str, str] = {}
+
+
+def round_limit_up(v: float) -> float:
+    """Three significant digits, rounded up: what the workspace stores when a suggested limit is accepted
+    (apps/web/src/lib/virtualTopology.ts roundLimitUp; the same helper as bench_imp.py)."""
+    p = 10 ** (math.floor(math.log10(v)) - 2)
+    return float(f"{math.ceil(v / p - 1e-9) * p:.3g}")
+
+
+def suggested_operations(topo: dict[str, Any]) -> list[dict[str, Any]]:
+    """The virtual-topology suggestion of an import, accepted: the two operations at the suggested limit."""
+    sug = (topo.get("suggested") or {}).get("virtual_topology")
+    if not sug:
+        raise NotBuilt("the topology report suggests no virtual-topology operation for this file")
+    limit, scale = round_limit_up(sug["limit"]), topo.get("scale_applied") or 1.0
+    return [{"id": "op_bench_faces", "kind": "merge_faces", "max_width": limit, "scale": scale},
+            {"id": "op_bench_edges", "kind": "collapse_edges", "max_length": limit, "scale": scale}]
 
 
 def recipe_of(g: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
@@ -63,6 +80,10 @@ def recipe_of(g: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     if g["id"] == "B04":
         r, t = 0.15, 5.0          # the pinhole (generate_corpus.py B04): filled, the plate gains its volume and loses its wall
         return [step("holes", None)], {**g["truth"], "volume": g["truth"]["volume"] + math.pi * r * r * t, "area": g["truth"]["area"] + 2 * math.pi * r * r - 2 * math.pi * r * t}
+    if g["id"] == "G03":
+        # no defeature step: its recipe is operations, built from the import's own suggestion (suggested_operations).
+        # The strips it removes are 2 to 4 micron wide: volume and area stay inside the gate's tolerances
+        return [], g["truth"]
     raise NotBuilt(HEX_RECIPES_NOT_BUILT.get(g["id"], f"no recipe for {g['id']}"))
 
 
@@ -364,7 +385,8 @@ def hex_bench(argv: list[str]) -> int:
     run per part of HEX_PARTS (as imported), every job through Service. Gates: plan section 6. A part whose class no
     merged PR sweeps yet is run once per order and reported. The parts of HEX_PARTS_AFTER_RECIPE are gated with their
     Wave A recipe replayed by the mesh job (rows "B04+recipe", "G02+recipe"; recipe_of) and run once per order as
-    imported, reported with their minimum; G03 after its recipe is not swept by any PR yet (HEX_RECIPES_NOT_BUILT)."""
+    imported, reported with their minimum. G03's recipe is the virtual-topology suggestion of its import, accepted
+    (row "G03+recipe", suggested_operations): no PR sweeps it yet, so the row fails as measured."""
     ap = argparse.ArgumentParser(prog="bench_wave_b.py hex")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--only", default="", help="comma-separated corpus ids")
@@ -384,7 +406,7 @@ def hex_bench(argv: list[str]) -> int:
             g = geoms[gid]
             cls = g["mesh_expect"]["sweep_class"]["step"]
             steps, truth = recipe_of(g) if with_recipe else ([], g["truth"])
-            extra = {"defeature_steps": steps} if with_recipe else {}
+            extra: dict[str, Any] = {"defeature_steps": steps} if steps else {}
             name = f"{gid}+recipe" if with_recipe else gid
             # a part that carries small features on purpose is gated after its recipe; as imported it is reported
             in_scope = with_recipe or (gid not in HEX_PARTS_AFTER_RECIPE and len(cls) == 1 and cls[0] in SWEPT_CLASSES)
@@ -395,6 +417,9 @@ def hex_bench(argv: list[str]) -> int:
                 if imp["topology"] is None:
                     part.update(status="fail", why=f"geometry job {imp['job']['status']}")
                     continue
+                if with_recipe and not steps:
+                    extra = {"operations": suggested_operations(imp["topology"])}
+                    part["recipe"] = [f"{o['kind']} at {o.get('max_width', o.get('max_length'))}" for o in extra["operations"]]
                 sweep = (imp["topology"]["bodies"][0].get("sweep") or {}) if imp["topology"]["bodies"] else {}
                 # a body in blocks (PR-B4) has no one axis: its quick solver check pulls along its first block's
                 axis = sweep.get("axis") or next((b["axis"] for b in (sweep.get("partition") or {}).get("blocks") or []), None)

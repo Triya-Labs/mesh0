@@ -1,0 +1,26 @@
+{
+  "id": "mesh_controls/element_types/A05/hex2_legacy/server",
+  "expected": {
+    "deck_types": [
+      "C3D20R"
+    ],
+    "volume": 118435.252813,
+    "volume_rel": 0.005
+  },
+  "actual": {
+    "deck_types": {
+      "C3D20R": 8692
+    },
+    "volume": 112576.90286765,
+    "volume_rel_err": 0.04946,
+    "failed_checks": [
+      {
+        "check": "mesh_volume_vs_truth",
+        "expected": 118435.252813,
+        "actual": 112576.90286765
+      }
+    ],
+    "warnings": []
+  },
+  "notes": "confirms F-2: subdivided hexes do not follow curved faces"
+}
