@@ -155,7 +155,6 @@ export interface SweepSummary {
   not_analysed: number
   sweepable: number
   entities_not_listed?: number
-  seconds?: number
   engine?: string
   api?: number
   reason?: string

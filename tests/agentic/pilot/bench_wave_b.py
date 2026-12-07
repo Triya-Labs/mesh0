@@ -113,7 +113,7 @@ def analyser_row(svc: Service, path: Path, declared: list[str] | None) -> dict[s
         row.update(
             bodies=len(bodies), classes=dict(collections.Counter(c or "missing" for c in got)),
             not_analysed=sum(1 for b in bodies if not (b.get("sweep") or {}).get("analysed")),
-            analysis_seconds=summary.get("seconds"), stage_seconds=(topo.get("stats", {}).get("stage_seconds") or {}).get("sweep"),
+            analysis_seconds=(topo.get("stats", {}).get("stage_seconds") or {}).get("sweep_analysis"), stage_seconds=(topo.get("stats", {}).get("stage_seconds") or {}).get("sweep"),
             kernel_path=(topo.get("kernel") or {}).get("path"), instanced=bool((topo.get("instancing") or {}).get("enabled")),
             reasons=dict(collections.Counter((b["sweep"].get("reason") or {}).get("code") for b in bodies if b.get("sweep") and b["sweep"]["class"] == "none")),
         )

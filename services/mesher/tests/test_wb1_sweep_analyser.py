@@ -120,6 +120,10 @@ def test_1_the_report_of_a_job_carries_the_classes(tmp_path):
     s = topo["sweep"]
     assert s["status"] == "done" and s["classes"] == {"one_to_one": 3, "stacked": 0, "revolve": 0, "none": 0}
     assert s["analysed"] == s["sweepable"] == 3 and s["not_analysed"] == 0 and s["entities_not_listed"] == 0 and s["api"] == KERNEL_API == 2
+    # times live in the stage table, so two imports of one file give the same report
+    assert not {"seconds", "read_seconds", "export_seconds"} & set(s) and topo["stats"]["stage_seconds"]["sweep_analysis"] < 1.0
+    again = geometry_job(tmp_path, corpus("C04"), "again")
+    assert again["sweep"] == s and [b["sweep"] for b in again["bodies"]] == [b["sweep"] for b in topo["bodies"]]
     for b in topo["bodies"]:   # the faces are named in the report's own tags: all of them belong to the body
         w = b["sweep"]
         assert w["entities_listed"] and sorted(w["source_faces"] + w["target_faces"] + w["side_faces"]) == sorted(b["face_tags"])

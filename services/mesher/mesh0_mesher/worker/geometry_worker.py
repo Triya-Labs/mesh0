@@ -791,6 +791,7 @@ def main(job_dir: str) -> None:
                 except Exception as e:
                     topo["sweep"] = sweep_failed(topo["bodies"], e)
             log_sweep(topo["sweep"])
+            sweep_timings(topo["sweep"], stages)
         (out_dir / "tess.m0b").write_bytes(pack(buffers, meta))
         (out_dir / "topology.json").write_text(json.dumps(topo))
         ipc.progress(100, "done", "Geometry ready")
@@ -814,6 +815,15 @@ def log_sweep(summary: dict, where: str = "") -> None:
         ipc.log(f"Sweep classes: {c['one_to_one']} one-to-one, {c['stacked']} stacked, {c['revolve']} revolve, "
                 f"{c['none']} not sweepable" + (f", {summary['not_analysed']} not analysed" if summary["not_analysed"] else "")
                 + f" ({summary['seconds']:.2f} s{where})")
+
+
+def sweep_timings(summary: dict, stages: Stages) -> None:
+    """Times leave the sweep summary for the stage table (`sweep_analysis`: reading and classifying in the kernel,
+    `sweep_read` its reading part): two imports of one file give the same report apart from stats.stage_seconds."""
+    for key, stage in (("seconds", "sweep_analysis"), ("read_seconds", "sweep_read"), ("export_seconds", None)):
+        value = summary.pop(key, None)
+        if value is not None and stage is not None:
+            stages.seconds[stage] = value
 
 
 def sweep_failed(bodies: list[dict], e: Exception) -> dict:
@@ -912,6 +922,7 @@ def instanced_job(inp: dict, healing: HealingSettings, notes: dict, stages: Stag
     ipc.log(f"Topology: {s['bodies']} bodies ({notes['instancing']['prototypes']} prototypes), {s['faces']} faces, {s['edges']} edges, "
             f"{s['small_features']} small features flagged")
     log_sweep(topo["sweep"], " on the prototypes")
+    sweep_timings(topo["sweep"], stages)
     with stages("prepared", "Writing the prepared bodies (BREP)"):
         prepared = instanced.write_prepared(prep, str(out_dir), names)
         notes["kernel"]["prepared"] = "written"
