@@ -214,6 +214,10 @@ def _show_all(everything: list[tuple[int, int]], instances: Any = None) -> None:
     gmsh.model.setVisibility(everything, 1, recursive=True)
     if hidden:
         gmsh.model.setVisibility([(3, v) for v in sorted(hidden)], 0, recursive=True)
+        # a hidden swept body shares these faces, edges and vertices with a body that is meshed (worker/hex_sweep.py)
+        shown = list(getattr(instances, "shown", None) or [])
+        if shown:
+            gmsh.model.setVisibility(shown, 1)
     gmsh.option.setNumber("Mesh.MeshOnlyVisible", 1 if hidden else 0)
 
 

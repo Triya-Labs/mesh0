@@ -371,6 +371,12 @@ def remap_settings(settings: dict[str, Any], old_topo: dict[str, Any] | None, ne
         inst["unique"], inst["unresolved"] = remap_refs("instancing", owner, inst.get("unique", []), inst.get("unresolved", []))
         inst["outdated"] = len(inst["unresolved"]) > 0
 
+    # the mesh method chosen for single bodies (tetrahedra in a hex job, swept in a tet job) follows the geometry too
+    for h in s.get("hex_methods") or []:
+        owner = {"id": h.get("id", ""), "name": h.get("name") or ("Tetrahedra on bodies" if h.get("method") == "tet" else "Swept hexahedra on bodies")}
+        h["bodies"], h["unresolved"] = remap_refs("hex_method", owner, h.get("bodies", []), h.get("unresolved", []))
+        h["outdated"] = len(h["unresolved"]) > 0
+
     # geometry operations find their body themselves when they are replayed (worker/operations.py); the new
     # topology says how that went
     status_of = {o.get("id"): o for o in new_topo.get("operations", [])}
@@ -446,6 +452,9 @@ def with_fingerprints(settings: dict[str, Any], topo: dict[str, Any]) -> dict[st
             fill(r)
     for r in (settings.get("instancing") or {}).get("unique", []):
         fill(r)
+    for h in settings.get("hex_methods") or []:
+        for r in h.get("bodies", []):
+            fill(r)
     return settings
 
 

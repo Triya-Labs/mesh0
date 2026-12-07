@@ -490,9 +490,11 @@ class Sweep:
 # one candidate through the source ladder
 # ----------------------------------------------------------------------------------------------
 def mesh_source(plan: Any, cand: Candidate, settings: Any, diag: float, hmax: float, hmin: float, deterministic: bool,
-                log: Callable[..., None], scratch: str | None, build: bool, cap_tets: int | None) -> None:
+                log: Callable[..., None], section: Callable[[dict[str, Any], str], dict[str, Any]], build: bool,
+                cap_tets: int | None) -> None:
     """hex_sweep.mesh_sources for one stacked or revolve body: plan.swept gets it when a source clears the bar and the
-    built mesh passes its checks, plan.rows its row either way."""
+    built mesh passes its checks, plan.rows its row either way. section(request, rung): a gmsh rung on the kernel
+    section, in the job's child process and within its budgets."""
     import gmsh
 
     sizes, rules, notes = sizes_for(settings, cand, hmax, hmin)
@@ -505,8 +507,7 @@ def mesh_source(plan: Any, cand: Candidate, settings: Any, diag: float, hmax: fl
         limits.append(f"source size limited to keep the element aspect ratio under {hex_sweep.MAX_ASPECT:g}")
 
     def child(rung: str) -> dict[str, Any]:
-        budget = quad_source.alg11_budget() if rung == "quasi_structured" else quad_source.FULL_QUAD_BUDGET_S
-        return quad_source.run_child(quad_source.section_request(cand.geo, sizes, rung, hmin), budget, scratch)
+        return section(quad_source.section_request(cand.geo, sizes, hmin), rung)
 
     src, tried = quad_source.build(cand.geo, sizes, child, deterministic, None)
     entry = cand.entry
@@ -527,9 +528,8 @@ def mesh_source(plan: Any, cand: Candidate, settings: Any, diag: float, hmax: fl
         plan.refuse(cand.body, r.code, r.text(), **base)
 
     if src is None:
-        best = [f"{quad_source.RUNG_WORDS.get(r['rung'], r['rung'])}: {r.get('why', r['status'])}" for r in tried
-                if r["status"] in ("below_bar", "failed")]
-        return refuse("no_source", "; ".join(best)[:400])
+        r = hex_sweep.no_source(tried)
+        return refuse(r.code, r.detail)
     layers, changed = layer_counts(cand, rules, sizes.per_turn, src.mean_size(), src.min_edge())
     if changed:
         limits.append(f"layer height limited to keep the element aspect ratio under {hex_sweep.MAX_ASPECT:g}")

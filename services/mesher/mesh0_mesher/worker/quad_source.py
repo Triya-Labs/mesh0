@@ -16,7 +16,10 @@ mesh is all quads and clears the source bar (SOURCE_MIN_SJ, SOURCE_MEDIAN_SJ) is
   2. quasi_structured  gmsh Algorithm 11. It hangs on more than one thread, is not repeatable and can run for minutes,
                 so it only ever runs in a child process (this module's command line), on one thread, under a time
                 budget, never in deterministic mode and never on a face with prescribed edge divisions (it doubles
-                them).
+                them). A job has one such process (`Children`): it reads the geometry once and meshes each request
+                in a fork of itself, so an assembly is not read again for every body.
+                All gmsh rungs of a job together have JOB_BUDGET_S of meshing time: once it is used up, a body that
+                still needs one keeps tetrahedra and says so (`source_budget`).
   3. full_quad  gmsh's simple full-quad recombination, with every boundary edge given an even division count first
                 (it raises "1D mesh cannot be divided by 2" otherwise). Also in the child process, on one thread, so
                 the worker's own gmsh state is never touched: repeatable.
@@ -49,14 +52,23 @@ RUNGS = STRUCTURED + CHILD_RUNGS
 RUNG_WORDS = {"mapped": "mapped four-sided face", "grid": "rectilinear grid", "polar": "polar rings", "disc": "disc with a block core",
               "rings": "concentric rings",
               "quasi_structured": "quasi-structured quads (gmsh Algorithm 11)", "full_quad": "full-quad recombination"}
-ALG11_BUDGET_S = 30.0      # per body; MESH0_SWEEP_ALG11_BUDGET_S overrides
+ALG11_BUDGET_S = 30.0      # per body, meshing time only; MESH0_SWEEP_ALG11_BUDGET_S overrides
 ALG11_BUDGET_ENV = "MESH0_SWEEP_ALG11_BUDGET_S"
 FULL_QUAD_BUDGET_S = 120.0
+JOB_BUDGET_S = 600.0       # all gmsh rungs of one job together, meshing time only; MESH0_SWEEP_SOURCES_BUDGET_S overrides.
+JOB_BUDGET_ENV = "MESH0_SWEEP_SOURCES_BUDGET_S"   # An assembly has hundreds of shapes: the rung budgets alone bound nothing
 MATCH_RTOL = 1e-8          # a source node is on a CAD vertex / edge: distance as a fraction of the model diagonal
 HOLE_BLOCK, HOLE_BLOCK_MIN, HOLE_BLOCK_MAX = 2.0, 1.25, 3.0     # half side of the square around a round hole, in radii
 DISC_CORE = 0.6            # corners of the disc's block core, as a fraction of the radius
 DISC_BULGE = math.radians(15.0)   # the core's sides are arcs that leave their chord at this angle: 120 degree corners
 MAX_SOURCE_QUADS = 2_000_000      # a structured rule never builds more than this (the part cap refuses far earlier)
+
+
+def job_budget() -> float:
+    try:
+        return max(0.0, float(os.environ.get(JOB_BUDGET_ENV, JOB_BUDGET_S)))
+    except ValueError:
+        return JOB_BUDGET_S
 
 
 class NotApplicable(Exception):
@@ -69,7 +81,7 @@ class SourceError(Exception):
 
 def alg11_budget() -> float:
     try:
-        return max(0.1, float(os.environ.get(ALG11_BUDGET_ENV, ALG11_BUDGET_S)))
+        return max(0.01, float(os.environ.get(ALG11_BUDGET_ENV, ALG11_BUDGET_S)))
     except ValueError:
         return ALG11_BUDGET_S
 
@@ -1554,45 +1566,175 @@ def clears_bar(src: Source) -> bool:
 
 
 # ----------------------------------------------------------------------------------------------
-# the gmsh rungs: a child process (this module's command line)
+# the gmsh rungs: child processes (this module's command line)
 # ----------------------------------------------------------------------------------------------
-def child_request(inp: dict[str, Any], settings: Any, diag: float, faces: list[int], rung: str) -> dict[str, Any]:
-    """What the child needs to read the geometry as this job did and mesh these faces with this job's sizes."""
+REPLY = "mesh0-source "    # a line of a child that starts with this is an answer (anything else is gmsh talking)
+CHILD_GRACE_S = 20.0       # a child enforces each budget itself; it is given up on this long after that
+
+
+def child_request(inp: dict[str, Any], settings: Any, diag: float) -> dict[str, Any]:
+    """What the child needs to read the geometry as this job did and mesh faces with this job's sizes."""
     return {"source_path": inp["source_path"], "route": inp.get("route"), "prepared_dir": inp.get("prepared_dir"),
-            "settings": settings.model_dump(), "diag": float(diag), "faces": [int(f) for f in faces], "rung": rung}
+            "settings": settings.model_dump(), "diag": float(diag)}
 
 
-def run_child(request: dict[str, Any], budget_s: float, scratch: str | None = None) -> dict[str, Any]:
-    """Mesh the faces in a child process on one thread. Returns the child's answer ({"xyz", "quads", "face",
-    "triangles", "seconds"}), or {"error": ..., "timeout": bool}. The child is killed when the budget runs out."""
-    fd, path = tempfile.mkstemp(suffix=".pkl", prefix="mesh0_source_", dir=scratch)
-    out = path + ".out"
-    try:
-        with os.fdopen(fd, "wb") as fh:
-            pickle.dump(request, fh, protocol=pickle.HIGHEST_PROTOCOL)
-        env = dict(os.environ, OMP_NUM_THREADS="1")
+def section_request(geo: "PlaneGeometry", sizes: Sizes, hmin: float) -> dict[str, Any]:
+    """What a child needs to mesh a kernel section: its BREP and this body's sizes."""
+    return {"section_brep": geo.section["brep"], "h": float(sizes.h), "hmin": float(min(hmin, sizes.h)), "per_turn": int(sizes.per_turn)}
+
+
+class _Child:
+    """One child process of this module. With a request (child_request) it reads the job's geometry and size fields
+    before it answers; without one it holds no model (kernel sections bring their own)."""
+
+    def __init__(self, request: dict[str, Any] | None, scratch: str | None):
+        self.request, self.scratch = request, scratch
+        self.proc: subprocess.Popen | None = None
+        self.files: list[str] = []
+        self.dead: str | None = None      # why it cannot be used (it could not read the geometry)
+        self.load_seconds = 0.0
+
+    def _reply(self, timeout: float | None) -> dict[str, Any] | None:
+        """The child's next answer; None when it ended or said nothing in time."""
+        import json
+        import select
+
+        assert self.proc is not None and self.proc.stdout is not None
+        end = None if timeout is None else time.time() + timeout
+        while True:
+            if end is not None:
+                left = end - time.time()
+                if left <= 0 or not select.select([self.proc.stdout], [], [], left)[0]:
+                    return None
+            line = self.proc.stdout.readline()
+            if not line:
+                return None
+            if line.startswith(REPLY):
+                return json.loads(line[len(REPLY):])
+
+    def _start(self) -> None:
+        t0 = time.time()
+        args = [sys.executable, "-m", "mesh0_mesher.worker.quad_source"]
+        if self.request is not None:
+            fd, path = tempfile.mkstemp(suffix=".pkl", prefix="mesh0_source_", dir=self.scratch)
+            self.files.append(path)
+            with os.fdopen(fd, "wb") as fh:
+                pickle.dump(self.request, fh, protocol=pickle.HIGHEST_PROTOCOL)
+            args.append(path)
+        env = dict(os.environ, OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1")
+        self.proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1, env=env,
+                                     cwd=os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+        ans = self._reply(None)           # reading the geometry has no budget here, as it has none in the job itself
+        self.load_seconds += time.time() - t0
+        if ans is None or ans.get("status") != "ready":
+            self.dead = str((ans or {}).get("why") or "the source process ended while reading the geometry")[:300]
+            self.stop()
+
+    def stop(self) -> None:
+        if self.proc is not None:
+            try:
+                self.proc.kill()
+                self.proc.wait(timeout=10)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+            for s in (self.proc.stdin, self.proc.stdout):
+                try:
+                    if s is not None:
+                        s.close()
+                except OSError:
+                    pass
+            self.proc = None
+
+    def ask(self, message: dict[str, Any], budget_s: float) -> dict[str, Any]:
+        import json
+
+        if self.dead is None and (self.proc is None or self.proc.poll() is not None):
+            self.stop()
+            self._start()
+        if self.dead is not None:
+            return {"error": self.dead, "timeout": False}
+        assert self.proc is not None and self.proc.stdin is not None
+        fd, out = tempfile.mkstemp(suffix=".out", prefix="mesh0_source_", dir=self.scratch)
+        os.close(fd)
         try:
-            p = subprocess.run([sys.executable, "-m", "mesh0_mesher.worker.quad_source", path, out], capture_output=True, text=True,
-                               timeout=budget_s, env=env, cwd=os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-        except subprocess.TimeoutExpired:
-            return {"error": f"no result within its {budget_s:g} s budget", "timeout": True}
-        if p.returncode != 0 or not os.path.exists(out):
-            tail = (p.stderr or p.stdout or "").strip().splitlines()[-1:] or [f"exit code {p.returncode}"]
-            return {"error": tail[0][:300], "timeout": False}
-        with open(out, "rb") as fh:
-            return pickle.load(fh)
-    finally:
-        for f in (path, out):
+            try:
+                self.proc.stdin.write(json.dumps({**message, "budget": float(budget_s), "out": out}) + "\n")
+                self.proc.stdin.flush()
+                ans = self._reply(budget_s + CHILD_GRACE_S)
+            except OSError:
+                ans = None
+            if ans is None:
+                self.stop()               # the next request starts a new one
+                return {"error": "the source process ended without an answer", "timeout": False}
+            if ans["status"] == "timeout":
+                return {"error": f"no result within its {budget_s:g} s budget", "timeout": True}
+            if ans["status"] != "ok":
+                return {"error": str(ans.get("why") or "failed")[:300], "timeout": False}
+            with open(out, "rb") as fh:
+                return pickle.load(fh)
+        finally:
+            for f in (out, out + ".tmp"):
+                try:
+                    os.unlink(f)
+                except OSError:
+                    pass
+
+    def close(self) -> None:
+        self.stop()
+        for f in self.files:
             try:
                 os.unlink(f)
             except OSError:
                 pass
+        self.files = []
 
 
-def section_request(geo: "PlaneGeometry", sizes: Sizes, rung: str, hmin: float) -> dict[str, Any]:
-    """What the child needs to mesh a kernel section: its BREP and this body's sizes."""
-    return {"section_brep": geo.section["brep"], "h": float(sizes.h), "hmin": float(min(hmin, sizes.h)), "per_turn": int(sizes.per_turn),
-            "rung": rung}
+class Children:
+    """The gmsh rungs of one job. One child process reads the job's geometry once (it starts with the first request for
+    faces of the model, so a job whose sources are all built by rule never pays for it) and meshes the faces of each
+    request in a fork of itself, on one thread: every request starts from the model as it was read, as if it had a
+    process of its own, a request over its budget is killed without the geometry being read again, and the budget is
+    meshing time only (an assembly that takes longer to read than the budget would otherwise never get a source).
+    The kernel sections of stacked and revolved bodies bring their own small model: they are meshed in forks of a
+    second child that holds no geometry and never changes an option, so a section is meshed as in a fresh process
+    whatever else the job holds."""
+
+    def __init__(self, request: dict[str, Any], scratch: str | None = None):
+        self.scratch = scratch
+        self.model, self.blank = _Child(request, scratch), _Child(None, scratch)
+
+    @property
+    def proc(self) -> subprocess.Popen | None:
+        """The process that holds the job's geometry (None before the first request and after close)."""
+        return self.model.proc
+
+    @property
+    def load_seconds(self) -> float:
+        """Time spent starting the children and reading the geometry (not part of any budget)."""
+        return self.model.load_seconds + self.blank.load_seconds
+
+    def ask(self, faces: list[int], rung: str, budget_s: float) -> dict[str, Any]:
+        """Mesh faces of the job's model. Returns the child's answer ({"xyz", "quads", "face", "triangles", "seconds",
+        "threads", "pid", "reader": the process that read the geometry}), or {"error": ..., "timeout": bool}."""
+        return self.model.ask({"faces": [int(f) for f in faces], "rung": rung}, budget_s)
+
+    def ask_section(self, request: dict[str, Any], rung: str, budget_s: float) -> dict[str, Any]:
+        """Mesh a kernel section (section_request). Same answer; the faces are numbered in the section's order."""
+        fd, path = tempfile.mkstemp(suffix=".pkl", prefix="mesh0_source_", dir=self.scratch)
+        try:
+            with os.fdopen(fd, "wb") as fh:
+                pickle.dump(request, fh, protocol=pickle.HIGHEST_PROTOCOL)
+            return self.blank.ask({"section": path, "rung": rung}, budget_s)
+        finally:
+            for f in (path, path + ".brep"):
+                try:
+                    os.unlink(f)
+                except OSError:
+                    pass
+
+    def close(self) -> None:
+        self.model.close()
+        self.blank.close()
 
 
 def sweep_settings(settings: Any) -> Any:
@@ -1603,7 +1745,11 @@ def sweep_settings(settings: Any) -> Any:
                                        "virtual_topology": []})
 
 
-def _child_main(request_path: str, out_path: str) -> None:
+def _child_main(request_path: str | None) -> None:
+    """With a request: read the geometry and the size fields once. Then answer requests from stdin, one JSON object per
+    line ({"faces" | "section", "rung", "budget", "out"}), each in a fork that is killed when its budget runs out."""
+    import json
+
     import gmsh
 
     from ..models import MeshSettings
@@ -1611,91 +1757,138 @@ def _child_main(request_path: str, out_path: str) -> None:
     from .scoped_controls import resolve_scoped_controls
     from .sizing import apply_global, build_fields
 
-    with open(request_path, "rb") as fh:
-        req = pickle.load(fh)
-    t0 = time.time()
-    section = req.get("section_brep") is not None
-    settings = None if section else resolve_scoped_controls(MeshSettings.model_validate(req["settings"]))
-    init_gmsh(threads=1, verbosity=1)
-    gmsh.option.setNumber("General.Terminal", 0)
+    def say(**answer: Any) -> None:
+        sys.stdout.write(REPLY + json.dumps(answer) + "\n")
+        sys.stdout.flush()
+
     try:
+        init_gmsh(threads=1, verbosity=1)
+        gmsh.option.setNumber("General.Terminal", 0)
         gmsh.model.add("source")
-        o = gmsh.option.setNumber
-        if section:
-            # a kernel section (the cap arrangement of a stacked body, the meridian section of a revolve): its faces
-            # are the whole model, in the section's order, and the sizes are the ones the parent worked out
-            with open(request_path + ".brep", "wb") as fh:
-                fh.write(req["section_brep"])
-            try:
-                gmsh.model.occ.importShapes(request_path + ".brep")
-            finally:
-                os.unlink(request_path + ".brep")
-            gmsh.model.occ.synchronize()
-            faces = sorted(int(t) for _, t in gmsh.model.getEntities(2))
-            o("Mesh.MeshSizeMax", float(req["h"]))
-            o("Mesh.MeshSizeMin", float(req["hmin"]))
-            o("Mesh.MeshSizeFromCurvature", int(req.get("per_turn") or 0))
-        else:
+        if request_path is not None:
+            with open(request_path, "rb") as fh:
+                req = pickle.load(fh)
+            settings = resolve_scoped_controls(MeshSettings.model_validate(req["settings"]))
             load_geometry(req["source_path"], settings.healing, log=lambda *a, **k: None, operations=settings.recipe_operations(),
                           route=req.get("route"), prepared_dir=req.get("prepared_dir"), threads=1)
-            gs = settings.global_settings
-            sizes = apply_global(gs, req["diag"], True, settings)
+            sizes = apply_global(settings.global_settings, req["diag"], True, settings)
             ents = {d: {t for _, t in gmsh.model.getEntities(d)} for d in range(4)}
             build_fields(settings, sizes["hmax"], sizes["hmin"], ents[2], ents[1], ents[3], ents[0], log=lambda *a, **k: None,
                          floor=sizes["floor"], hmin_free=sizes["hmin_free"])
-            faces = [int(f) for f in req["faces"]]
             gmsh.model.setVisibility(gmsh.model.getEntities(), 0)
-            gmsh.model.setVisibility([(2, f) for f in faces], 1, recursive=True)
-        o("Mesh.MeshOnlyVisible", 1)
-        o("Mesh.ElementOrder", 1)
-        o("Mesh.RecombineAll", 1)
-        o("Mesh.SubdivisionAlgorithm", 0)
-        for k in ("General.NumThreads", "Mesh.MaxNumThreads1D", "Mesh.MaxNumThreads2D", "Mesh.MaxNumThreads3D"):
-            o(k, 1)
-        if req["rung"] == "quasi_structured":
-            o("Mesh.Algorithm", 11)
-            o("Mesh.QuadqsSizemapMethod", 0)     # or the mesh comes out finer than asked on small faces
-        else:
-            o("Mesh.Algorithm", 8)
-            o("Mesh.RecombinationAlgorithm", 2)  # simple full-quad
-            # it halves the 1D mesh first: every edge needs an even number of divisions
-            gmsh.model.mesh.generate(1)
-            edges = sorted({abs(int(t)) for f in faces for _, t in gmsh.model.getBoundary([(2, f)], combined=False, oriented=False, recursive=False)})
-            counts = {e: int(sum(len(t) for t in gmsh.model.mesh.getElements(1, e)[1])) for e in edges}
-            gmsh.model.mesh.clear()
-            for e, n in counts.items():
-                gmsh.model.mesh.setTransfiniteCurve(e, n + (n % 2) + 1)
+    except BaseException as e:  # noqa: BLE001 - whatever stopped the read is the answer to every request
+        say(status="failed", why=f"{type(e).__name__}: {e}"[:300])
+        return
+    say(status="ready")
+    for line in sys.stdin:
+        if not line.strip():
+            continue
+        msg = json.loads(line)
+        sys.stdout.flush()
+        pid = os.fork()
+        if pid == 0:
+            code = 1
+            try:
+                _mesh_faces(msg.get("faces"), msg["rung"], msg["out"], msg.get("section"))
+                code = 0
+            except BaseException as e:  # noqa: BLE001 - reported to the job as this rung's failure
+                try:
+                    with open(msg["out"] + ".tmp", "wb") as fh:
+                        pickle.dump({"error": f"{type(e).__name__}: {e}"[:300], "timeout": False}, fh)
+                    os.replace(msg["out"] + ".tmp", msg["out"])
+                    code = 0
+                except OSError:
+                    pass
+            finally:
+                os._exit(code)
+        end, status = time.time() + float(msg["budget"]), None
+        while status is None:
+            done, st = os.waitpid(pid, os.WNOHANG)
+            if done:
+                status = "ok" if os.WIFEXITED(st) and os.WEXITSTATUS(st) == 0 else "failed"
+            elif time.time() >= end:
+                os.kill(pid, 9)
+                os.waitpid(pid, 0)
+                status = "timeout"
+            else:
+                time.sleep(0.005)
+        say(status=status, why=None if status != "failed" else "the source mesher stopped without a result")
+
+
+def _mesh_faces(faces: list[int] | None, rung: str, out_path: str, section_path: str | None = None) -> None:
+    """In a fork of a child: quad-mesh faces of the job's model, or a kernel section, with this rung and write the
+    answer."""
+    import gmsh
+
+    t0 = time.time()
+    o = gmsh.option.setNumber
+    if section_path is not None:
+        # a kernel section (the cap arrangement of a stacked body, the meridian section of a revolve): its faces
+        # are the whole model, in the section's order, and the sizes are the ones the parent worked out
+        with open(section_path, "rb") as fh:
+            req = pickle.load(fh)
+        with open(section_path + ".brep", "wb") as fh:
+            fh.write(req["section_brep"])
+        try:
+            gmsh.model.occ.importShapes(section_path + ".brep")
+        finally:
+            os.unlink(section_path + ".brep")
+        gmsh.model.occ.synchronize()
+        faces = sorted(int(t) for _, t in gmsh.model.getEntities(2))
+        o("Mesh.MeshSizeMax", float(req["h"]))
+        o("Mesh.MeshSizeMin", float(req["hmin"]))
+        o("Mesh.MeshSizeFromCurvature", int(req.get("per_turn") or 0))
+    else:
+        faces = [int(f) for f in faces or []]
+        gmsh.model.setVisibility([(2, f) for f in faces], 1, recursive=True)
+    o("Mesh.MeshOnlyVisible", 1)
+    o("Mesh.ElementOrder", 1)
+    o("Mesh.RecombineAll", 1)
+    o("Mesh.SubdivisionAlgorithm", 0)
+    for k in ("General.NumThreads", "Mesh.MaxNumThreads1D", "Mesh.MaxNumThreads2D", "Mesh.MaxNumThreads3D"):
+        o(k, 1)
+    if rung == "quasi_structured":
+        o("Mesh.Algorithm", 11)
+        o("Mesh.QuadqsSizemapMethod", 0)     # or the mesh comes out finer than asked on small faces
+    else:
+        o("Mesh.Algorithm", 8)
+        o("Mesh.RecombinationAlgorithm", 2)  # simple full-quad
+        # it halves the 1D mesh first: every edge needs an even number of divisions
+        gmsh.model.mesh.generate(1)
+        edges = sorted({abs(int(t)) for f in faces for _, t in gmsh.model.getBoundary([(2, f)], combined=False, oriented=False, recursive=False)})
+        counts = {e: int(sum(len(t) for t in gmsh.model.mesh.getElements(1, e)[1])) for e in edges}
+        gmsh.model.mesh.clear()
+        for e, n in counts.items():
+            gmsh.model.mesh.setTransfiniteCurve(e, n + (n % 2) + 1)
+    gmsh.model.mesh.generate(2)
+    if rung == "full_quad" and any([int(e) for e in gmsh.model.mesh.getElements(2, f)[0]] != [3] for f in faces):
+        # frontal quads left triangles (D01's plate with a hole) or no mesh at all (a disc with four divisions):
+        # the Delaunay front does not
+        gmsh.model.mesh.clear([(2, f) for f in faces])
+        o("Mesh.Algorithm", 6)
         gmsh.model.mesh.generate(2)
-        if req["rung"] == "full_quad" and any([int(e) for e in gmsh.model.mesh.getElements(2, f)[0]] != [3] for f in faces):
-            # frontal quads left triangles (D01's plate with a hole) or no mesh at all (a disc with four divisions):
-            # the Delaunay front does not
-            gmsh.model.mesh.clear([(2, f) for f in faces])
-            o("Mesh.Algorithm", 6)
-            gmsh.model.mesh.generate(2)
-        nt, xyz, _ = gmsh.model.mesh.getNodes()
-        nt = np.asarray(nt, dtype=np.int64)
-        lut = np.full(int(nt.max()) + 1 if len(nt) else 1, -1, dtype=np.int64)
-        lut[nt] = np.arange(len(nt))
-        quads, owner, triangles = [], [], 0
-        for f in faces:
-            et, _, en = gmsh.model.mesh.getElements(2, f)
-            for e, n in zip(et, en):
-                if int(e) == 3:
-                    qd = lut[np.asarray(n, dtype=np.int64)].reshape(-1, 4)
-                    quads.append(qd)
-                    owner.append(np.full(len(qd), f, dtype=np.int64))
-                else:
-                    triangles += len(n) // 3
-        res = {"xyz": np.asarray(xyz, dtype=float).reshape(-1, 3),
-               "quads": np.concatenate(quads) if quads else np.zeros((0, 4), dtype=np.int64),
-               "face": np.concatenate(owner) if owner else np.zeros(0, dtype=np.int64),
-               "triangles": int(triangles), "seconds": round(time.time() - t0, 3),
-               "threads": int(gmsh.option.getNumber("General.NumThreads")), "pid": os.getpid()}
-        with open(out_path + ".tmp", "wb") as fh:
-            pickle.dump(res, fh, protocol=pickle.HIGHEST_PROTOCOL)
-        os.replace(out_path + ".tmp", out_path)
-    finally:
-        gmsh.finalize()
+    nt, xyz, _ = gmsh.model.mesh.getNodes()
+    nt = np.asarray(nt, dtype=np.int64)
+    lut = np.full(int(nt.max()) + 1 if len(nt) else 1, -1, dtype=np.int64)
+    lut[nt] = np.arange(len(nt))
+    quads, owner, triangles = [], [], 0
+    for f in faces:
+        et, _, en = gmsh.model.mesh.getElements(2, f)
+        for e, n in zip(et, en):
+            if int(e) == 3:
+                qd = lut[np.asarray(n, dtype=np.int64)].reshape(-1, 4)
+                quads.append(qd)
+                owner.append(np.full(len(qd), f, dtype=np.int64))
+            else:
+                triangles += len(n) // 3
+    res = {"xyz": np.asarray(xyz, dtype=float).reshape(-1, 3),
+           "quads": np.concatenate(quads) if quads else np.zeros((0, 4), dtype=np.int64),
+           "face": np.concatenate(owner) if owner else np.zeros(0, dtype=np.int64),
+           "triangles": int(triangles), "seconds": round(time.time() - t0, 3),
+           "threads": int(gmsh.option.getNumber("General.NumThreads")), "pid": os.getpid(), "reader": os.getppid()}
+    with open(out_path + ".tmp", "wb") as fh:
+        pickle.dump(res, fh, protocol=pickle.HIGHEST_PROTOCOL)
+    os.replace(out_path + ".tmp", out_path)
 
 
 # ----------------------------------------------------------------------------------------------
@@ -1705,9 +1898,11 @@ def build(geo_args: Any, sizes: Sizes, child: Callable[[str], dict[str, Any]] | 
           deterministic: bool = False, log: Callable[[str], None] | None = None) -> tuple[Source | None, list[dict[str, Any]]]:
     """Run the ladder for the source faces of one body. geo_args: (source faces, sweep direction, model diagonal), or
     the PlaneGeometry of a kernel section.
-    child(rung) runs a gmsh rung in a child process and returns its answer (None: no child rungs).
+    child(rung) runs a gmsh rung in a child process and returns its answer, or {"skipped": why} when the job's time
+    for these rungs is used up (None: no child rungs).
     Returns (the first source that clears the bar or None, one row per rung tried: {"rung", "status": "used" |
-    "not_applicable" | "failed" | "below_bar" | "skipped", "why", "quads", "sj_min", "sj_median", "seconds"})."""
+    "not_applicable" | "failed" | "below_bar" | "skipped", "why", "quads", "sj_min", "sj_median", "seconds",
+    "timeout": over its own budget, "job_budget": skipped because the job's budget was used up})."""
     tried: list[dict[str, Any]] = []
     try:
         geo = geo_args if isinstance(geo_args, Geometry) else Geometry(*geo_args)
@@ -1733,6 +1928,9 @@ def build(geo_args: Any, sizes: Sizes, child: Callable[[str], dict[str, Any]] | 
                     row.update(status="skipped", why="Algorithm 11 does not keep prescribed edge divisions")
                     continue
                 ans = child(rung)
+                if "skipped" in ans:
+                    row.update(status="skipped", why=ans["skipped"], job_budget=True)
+                    continue
                 if "error" in ans:
                     row.update(status="failed", why=ans["error"], timeout=bool(ans.get("timeout")), seconds=round(time.time() - t0, 3))
                     continue
@@ -1764,4 +1962,4 @@ def build(geo_args: Any, sizes: Sizes, child: Callable[[str], dict[str, Any]] | 
 
 
 if __name__ == "__main__":
-    _child_main(sys.argv[1], sys.argv[2])
+    _child_main(sys.argv[1] if len(sys.argv) > 1 else None)

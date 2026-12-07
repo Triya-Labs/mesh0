@@ -1,6 +1,7 @@
 /** When is a generated mesh out of date, and why. Pure functions, shared by the outline, the inspector and the Generate card. */
 import type { EntityRef, Job, MeshSettings, MeshSummary } from './types.ts'
 import { geometryOperations, operationMeshKey } from './virtualTopology.ts'
+import { bodyMethods } from './hexMesh.ts'
 
 export interface MeshStaleness {
   outOfDate: boolean
@@ -41,6 +42,8 @@ function meshingKey(s: MeshSettings, withGeometry: boolean) {
     bodies: [...s.bodies].sort((a, b) => a - b),
     // settings saved before instanced meshing have no entry: that is the default (shared, nothing made unique)
     instancing: [s.instancing?.mode ?? 'auto', (s.instancing?.unique ?? []).map((e) => e.tag).sort((a, b) => a - b)],
+    // settings saved before PR-B5 have no entry: every body follows the element shape
+    hex_methods: bodyMethods(s),
     body_names: sorted((s.body_names ?? []).filter((b) => !b.outdated).map((b) => [b.entity.tag, b.name])),
     geometry: withGeometry ? { healing: s.healing, operations: sorted(geometryOperations(s).filter((o) => o.enabled).map(operationMeshKey)) } : null,
   }
@@ -55,6 +58,7 @@ const AREAS: [keyof ReturnType<typeof meshingKey>, string][] = [
   ['virtual', 'Virtual topology changed'],
   ['bodies', 'Meshed bodies changed'],
   ['instancing', 'Instanced meshing changed (bodies made unique, or switched on / off)'],
+  ['hex_methods', 'The mesh method of single bodies changed'],
   ['body_names', 'Body names changed'],
   ['geometry', 'Healing or geometry operations changed'],
 ]

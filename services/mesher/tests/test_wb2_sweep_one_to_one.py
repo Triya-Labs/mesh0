@@ -398,7 +398,10 @@ def test_5_named_selections_of_a06_match_the_tet_mesh_face_for_face(jobs, tmp_pa
     selections += [{"name": "E1", "entities": [{"dim": 1, "tag": topo["edges"][0]["tag"]}]}, {"name": "WHOLE", "entities": [{"dim": 3, "tag": 1}]}]
     hexd = inp_parse.parse(jobs(corpus("A06"), hexa(2), named_selections=selections)["out"] / "mesh.inp")
     tetd = inp_parse.parse(jobs(corpus("A06"), {"element_type": "tetrahedral", "element_order": 2}, named_selections=selections)["out"] / "mesh.inp")
-    assert set(hexd.nsets) == set(tetd.nsets) and set(hexd.surfaces) == set(tetd.surfaces) and set(hexd.elsets) - {"ALL_C3D20R"} == set(tetd.elsets) - {"ALL_C3D10"}
+    # the sets of the selections, bodies and types; QUALITY_WARN is not one of them (the tet mesh, which is not repeatable
+    # with several threads, now and then has an element under a warning threshold and then carries that set)
+    other = {"ALL_C3D20R", "ALL_C3D10", "QUALITY_WARN"}
+    assert set(hexd.nsets) == set(tetd.nsets) and set(hexd.surfaces) == set(tetd.surfaces) and set(hexd.elsets) - other == set(tetd.elsets) - other
     assert {f"F{f['tag']}" for f in faces} <= set(hexd.surfaces) and "E1" in hexd.nsets
     index = {int(n): i for i, n in enumerate(hexd.node_ids)}
     tindex = {int(n): i for i, n in enumerate(tetd.node_ids)}
@@ -531,9 +534,8 @@ def test_9_iges_and_mesh_files_keep_tetrahedra(jobs, key, code):
     assert any("tetrahedra, not swept hexahedra" in w for w in res["summary"]["warnings"])
 
 
-def test_9_bodies_joined_to_others_keep_tetrahedra_and_separate_bodies_are_swept(jobs):
-    stack = jobs(corpus("C01"), hexa(2))
-    assert {b["reason"]["code"] for b in stack["summary"]["per_body"]} == {"shared"} and set(stack["summary"]["element_counts"]) == {"C3D10"}
+def test_9_separate_bodies_of_one_file_are_swept(jobs):
+    """Bodies that touch (C01) kept tetrahedra in PR-B2; since PR-B5 they are swept and tied: tests/test_wb5_hex_assemblies.py."""
     apart = jobs(corpus("C05"), hexa(2))["summary"]
     assert [b["method"] for b in apart["per_body"]] == ["sweep"] * 3 and set(apart["element_counts"]) == {"C3D20R"}
     assert apart["hex"]["swept_bodies"] == 3 and apart["gates"]["failed_elements"] == 0
@@ -649,12 +651,12 @@ def test_12_algorithm_11_is_only_asked_for_in_the_child():
 
 def test_12_a_source_over_its_budget_falls_to_the_next_rung_and_says_so(tmp_path):
     settings = {"global_settings": {"element_type": "hexahedral", "element_order": 1}}
-    rc, events, _ = worker(tmp_path / "m", built(tmp_path, "half_disc"), settings, env={quad_source.ALG11_BUDGET_ENV: "0.1"})
+    rc, events, _ = worker(tmp_path / "m", built(tmp_path, "half_disc"), settings, env={quad_source.ALG11_BUDGET_ENV: "0.01"})   # meshing time only: this face takes 0.15 s and more
     assert rc == 0, [e for e in events if e["event"] == "error"]
     s = next(e for e in events if e["event"] == "result")["summary"]
     rungs = {r["rung"]: r for r in s["per_body"][0]["rungs"]}
     assert rungs["quasi_structured"]["status"] == "failed" and rungs["quasi_structured"]["timeout"] is True
-    assert "0.1 s budget" in rungs["quasi_structured"]["why"]
+    assert "0.01 s budget" in rungs["quasi_structured"]["why"]
     assert rungs["full_quad"]["status"] == "used" and s["per_body"][0]["source_rung"] == "full_quad"
     assert any("gave no source mesh within its time budget" in w and "next method" in w for w in s["warnings"]), s["warnings"]
     assert s["element_counts"] == {"C3D8I": s["num_elements"]}
@@ -688,6 +690,6 @@ def test_13_the_summary_the_page_reads():
     # settings saved before PR-B2 have no hex_method: they load as the swept mesher
     assert GlobalMeshSettings.model_validate({"element_type": "hexahedral"}).hex_method == "auto"
     # every reason a body can be refused for has its sentence, and every rung its words
-    assert set(hex_sweep.REASON_TEXT) >= {"class_none", "format_iges", "format_mesh", "instanced", "shared",
+    assert set(hex_sweep.REASON_TEXT) >= {"class_none", "format_iges", "format_mesh",
                                            "virtual_topology", "ends_differ", "wall_split", "wall_imprint", "no_source", "off_cad", "invalid"}
     assert set(quad_source.RUNG_WORDS) == set(quad_source.RUNGS) == {"mapped", "grid", "polar", "disc", "rings", "quasi_structured", "full_quad"}

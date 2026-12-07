@@ -499,6 +499,21 @@ class InstancingSettings(BaseModel):
     unresolved: list[EntityRef] = []
 
 
+class HexMethodChoice(BaseModel):
+    """The mesh method of single bodies (Wave B PR-B5; the Prep Recipe step "hex_method"), whatever the element shape
+    of the job: "tet" keeps tetrahedra on these bodies in a hex job; "auto" sweeps them in a tet job where a swept
+    mesh is found (tetrahedra otherwise, with the reason, as under "Hex"). When two entries name a body, the later one
+    counts. On an instanced import a choice on one body acts on every body that shares its mesh; "make unique" takes a
+    body out of that. Not part of the geometry hash: the imported geometry is the same either way."""
+    id: str = Field(default_factory=lambda: new_id("hxm"))
+    name: str = ""
+    enabled: bool = True
+    method: Literal["auto", "tet"] = "tet"
+    bodies: list[EntityRef] = []
+    outdated: bool = False
+    unresolved: list[EntityRef] = []
+
+
 class MeshSettings(BaseModel):
     global_settings: GlobalMeshSettings = GlobalMeshSettings()
     healing: HealingSettings = HealingSettings()
@@ -518,6 +533,8 @@ class MeshSettings(BaseModel):
     defeature_steps: list[DefeatureOperation] = []
     # instanced meshing of repeated bodies (instanced imports only; see InstancingSettings)
     instancing: InstancingSettings = InstancingSettings()
+    # the mesh method of single bodies: tetrahedra in a hex job, swept hexahedra in a tet job (see HexMethodChoice)
+    hex_methods: list[HexMethodChoice] = []
 
     def recipe_operations(self) -> list[dict[str, Any]]:
         """Every geometry operation as the workers take them (load_geometry): defeature steps, then the others."""
@@ -643,7 +660,7 @@ class GeometryState(BaseModel):
 
 
 class MappingItem(BaseModel):
-    owner_kind: Literal["sizing", "inflation", "selection", "virtual", "bodies", "body_name", "operation", "body_group", "defeature", "instancing"]
+    owner_kind: Literal["sizing", "inflation", "selection", "virtual", "bodies", "body_name", "operation", "body_group", "defeature", "instancing", "hex_method"]
     owner_id: str
     owner_name: str
     dim: int

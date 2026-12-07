@@ -11,7 +11,7 @@ import { InterferenceIssues } from './Interfaces'
 import { binRange, metricFor, VERDICT_LABEL, VERDICT_TONE, verdictText } from '../../lib/gates'
 import type { MeshGates, QualityMetric } from '../../lib/types'
 import { DiagnosticsCard } from './Diagnostics'
-import { bodyHexLine, bodyHexWhy } from '../../lib/hexMesh'
+import { bodyHexLine, bodyHexWhy, tetByChoice } from '../../lib/hexMesh'
 
 export function Dock() {
   const open = useWorkspace((s) => s.dockOpen)
@@ -110,7 +110,7 @@ function StatsTab() {
           <div key={b.tag} className="mb-1.5">
             <div className="flex justify-between"><span className="text-fg-2 truncate">{b.name}</span><span className="mono">{fmtInt(b.elements)}</span></div>
             <div className="h-1 rounded bg-bg-5 overflow-hidden"><div className="h-full bg-violet" style={{ width: `${(b.elements / totalBody) * 100}%` }} /></div>
-            {!isLocal && bodyHexLine(b) && <div className={clsx('text-[11px] mt-0.5', b.method === 'tet' ? 'text-warning' : 'text-fg-4')} data-testid="body-hex" data-body={b.tag} data-method={b.method} data-rung={b.source_rung ?? ''} title={bodyHexWhy(b)}>{bodyHexLine(b)}{b.method === 'tet' && b.reason?.text ? `: ${b.reason.text}` : ''}</div>}
+            {!isLocal && bodyHexLine(b) && <div className={clsx('text-[11px] mt-0.5', b.method === 'tet' && !tetByChoice(b) ? 'text-warning' : 'text-fg-4')} data-testid="body-hex" data-body={b.tag} data-method={b.method} data-chosen={b.method_chosen ?? ''} data-rung={b.source_rung ?? ''} title={bodyHexWhy(b)}>{bodyHexLine(b)}{b.method === 'tet' && !tetByChoice(b) && b.reason?.text ? `: ${b.reason.text}` : ''}</div>}
           </div>
         ))}
         {!m.per_body.length && <div className="text-fg-4">surface mesh</div>}

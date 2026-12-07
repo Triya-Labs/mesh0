@@ -9,7 +9,7 @@ import { renamed, safeName } from '../../engine/inpWriter'
 import { groupLabel, instanceOf, instancingOf, type InstanceGroup, isUnique, meshInstancingLine, meshSharing, withUnique } from '../../lib/instances'
 import { meshStaleness } from '../../lib/meshStatus'
 import { sweepLine, sweepOf, sweepSummaryLine, sweepWhy } from '../../lib/sweep'
-import { hexMethodOf, isSwept, meshHexLine, SWEPT_FORMULATION_OPTIONS, sweptSolverType } from '../../lib/hexMesh'
+import { type BodyMethod, bodyMethodHint, bodyMethodOf, hexMethodOf, isSwept, meshHexLine, SWEPT_FORMULATION_OPTIONS, sweptSolverType, withBodyMethod } from '../../lib/hexMesh'
 import { displayBodyName, isBusy, operationsPending, useWorkspace } from '../../store/workspace'
 import { sectionPlane, unit } from '../../lib/plane'
 import { solverType } from '../../engine/elements'
@@ -346,6 +346,7 @@ function BodyPanel({ tag }: { tag: number }) {
       <MassProperties volume={b.volume} inertia={b.inertia} units={topology.units} />
       <InstanceRows tag={tag} />
       {!isLocal && <SweepRows tag={tag} />}
+      {!isLocal && <BodyMeshMethod tag={tag} />}
       <BodyDisplay tag={tag} />
       <div className="mt-3 flex flex-col gap-1">
         <Toggle checked={!hidden} onChange={() => toggleBodyHidden(tag)} label="Visible in viewport" />
@@ -424,6 +425,35 @@ function InstanceRows({ tag }: { tag: number }) {
         : <button className="hover:text-accent underline decoration-dotted underline-offset-2" title={`Body ${group.prototype}: open it`} onClick={openPrototype}>{displayBodyName({ settings }, group.prototype, info.prototypeName)}</button>} />
       {!isLocal && <InstanceMesh tag={tag} group={group} />}
     </div>
+  )
+}
+
+/** The mesh method of one body (server, Wave B PR-B5): tetrahedra on this body of a hex job, or swept hexahedra on this
+ * body of a tet job. Stored in settings.hex_methods and exported as a `hex_method` step of the Prep Recipe. */
+function BodyMeshMethod({ tag }: { tag: number }) {
+  const topology = useWorkspace((s) => s.topology)!
+  const settings = useWorkspace((s) => s.settings)
+  const gs = settings.global_settings
+  if (gs.element_type !== 'tetrahedral' && gs.element_type !== 'hexahedral') return null
+  const value = bodyMethodOf(settings, tag)
+  const hexJob = gs.element_type === 'hexahedral'
+  const set = (m: BodyMethod) => {
+    useWorkspace.setState((s) => ({
+      settings: { ...s.settings, hex_methods: withBodyMethod(s.settings, tag, m, m === 'default' ? null : { dim: 3, tag, fingerprint: fingerprintOf(topology, 3, tag) }) },
+      settingsDirty: true, estimateStale: true,
+    }))
+    void useWorkspace.getState().saveSettings()
+  }
+  return (
+    <Field label="Mesh method" hint={bodyMethodHint(value, gs)} className="mt-2">
+      <div data-testid="body-mesh-method" data-value={value}>
+        <Select value={value} onChange={set} options={[
+          { value: 'default', label: hexJob ? 'As the mesh settings (swept hexahedra)' : 'As the mesh settings (tetrahedra)' },
+          { value: 'auto', label: 'Swept hexahedra' },
+          { value: 'tet', label: 'Tetrahedra' },
+        ]} />
+      </div>
+    </Field>
   )
 }
 

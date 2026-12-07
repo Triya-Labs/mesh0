@@ -139,6 +139,50 @@ def test_report_sections_gallery_and_friction():
     assert top[0] == "contact / inflation (PR-11 L)" and top[1] >= 4
 
 
+def _hex_body(tag: int, method: str = "sweep", **kw) -> dict:
+    row = {"tag": tag, "name": f"Body {tag}", "elements": 100, "method": method, "mesh_of": None, "source_rung": "mapped" if method == "sweep" else None,
+           "layers": 4 if method == "sweep" else None, "scaled_jacobian": {"min": 0.9, "median": 0.99} if method == "sweep" else None, "straightened": 0, "reason": None}
+    return {**row, **kw}
+
+
+def test_try_hex_is_graded_per_body():
+    """PR-B5: a hex job is graded body by body: swept inside the bar, swept under it, tetrahedra by choice, tetrahedra
+    with the sweep's reason. The report lists the bodies and the friction log names the bodies the sweep refused."""
+    stacked = {"code": "class_none", "text": "No sweep direction: a hole crosses its walls"}
+    mixed = {"mode": "hex", "status": "succeeded", "verdict": "pass", "elements": 700, "hex": {"method": "auto", "ties": 2}, "hex_bodies": [
+        _hex_body(1), _hex_body(2, mesh_of=1), _hex_body(3, "tet", elements=400, reason=stacked), _hex_body(4, "tet", reason={"code": "chosen", "text": "Tetrahedra were chosen for this body"})]}
+    g = R.grade_hex(mixed)
+    assert (g["grade"], g["bodies"], g["swept"], g["swept_low"], g["tet"], g["tet_chosen"], g["copies"], g["ties"]) == ("mixed", 4, 2, 0, 1, 1, 1, 2)
+    assert g["hex_fraction"] == 200 / 700 and g["reasons"] == {"class_none": 1} and (g["worst_sj_min"], g["worst_sj_median"]) == (0.9, 0.99)
+    assert [r["grade"] for r in g["rows"]] == ["swept", "swept", "tet", "tet_chosen"]
+    assert R.hex_line(g) == "2 of 4 bodies swept (1 as copies), hex fraction 0.29; 1 keep tetrahedra: 1 class_none; 1 with tetrahedra by choice; 2 ties to neighbours"
+
+    all_hex = {"mode": "hex", "status": "succeeded", "hex": {"method": "auto"}, "hex_bodies": [_hex_body(1), _hex_body(2)]}
+    assert R.grade_hex(all_hex)["grade"] == "hex" and R.grade_hex(all_hex)["hex_fraction"] == 1.0
+    # the bar is the plan's: min 0.35 and median 0.85, each on its own
+    low = {"mode": "hex", "status": "succeeded", "hex": {"method": "auto"}, "hex_bodies": [_hex_body(1), _hex_body(2, scaled_jacobian={"min": 0.36, "median": 0.84})]}
+    assert R.grade_hex(low)["grade"] == "low" and R.grade_hex(low)["swept_low"] == 1
+    edge = {"mode": "hex", "status": "succeeded", "hex": {"method": "auto"}, "hex_bodies": [_hex_body(1, scaled_jacobian={"min": 0.35, "median": 0.85})]}
+    assert R.grade_hex(edge)["grade"] == "hex"
+    none = {"mode": "hex", "status": "succeeded", "hex": {"method": "auto"}, "hex_bodies": [_hex_body(1, "tet", reason={"code": "class_none", "text": "x"})]}
+    assert R.grade_hex(none)["grade"] == "tet" and R.grade_hex(none)["hex_fraction"] == 0.0
+    # no per-body data (older rows, a failed job, the legacy subdivision mesher): not graded, never guessed
+    assert R.grade_hex({"mode": "hex", "status": "failed"}) is None
+    assert R.grade_hex({"mode": "hex", "status": "succeeded", "hex": {"method": "subdivision"}, "hex_bodies": [_hex_body(1, "tet")]}) is None
+
+    rows = [model("asm", stress=[mixed]), model("bar", stress=[all_hex]), model("bad", stress=[low]), model("old", stress=[{"mode": "hex", "status": "succeeded", "verdict": "fail"}])]
+    md = R.render(Path("/out"), {"title": "T", "models": rows, "options": {}})
+    assert "## Hex per body" in md
+    assert "| asm | mixed | 4 | 2 (1 copies) | 0 | 1 | 1 | 0.29 | 0.9 / 0.99 | 2 | 1 class_none |" in md
+    assert "| Body 2 | swept (copy of body 1) | 100 | mapped | 4 | 0.9 / 0.99 | – |" in md
+    assert "| Body 3 | tetrahedra | 400 | – | – | – / – | No sweep direction: a hole crosses its walls |" in md
+    assert "| bar | hex | 2 | 2 | 0 | 0 | 0 | 1.00 |" in md and "| old |" not in md.split("## Hex per body")[1].split("## Friction log")[0]
+    items = {(i["model"], i["category"]): i for i in R.friction(rows)}
+    assert items[("asm", "Meshing/Timeouts")]["text"].startswith("--try-hex: 2 of 4 bodies swept") and items[("asm", "Meshing/Timeouts")]["tracks"] == [list(R.TRACKS)[0]]
+    assert "under the scaled Jacobian bar (worst min 0.36, median 0.84)" in items[("bad", "Quality Verdict")]["text"]
+    assert not [k for k in items if k[0] == "bar"]
+
+
 # ---- bench_krc.py (Wave A benchmark B-KRC): the gate table, offline ----------------------------------
 
 import bench_krc as B  # noqa: E402

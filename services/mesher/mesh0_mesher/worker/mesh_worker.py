@@ -379,9 +379,12 @@ def _physical_groups(settings: MeshSettings, body_names: dict[int, str], replace
 
 
 def _tie_surfaces(ties: list[dict[str, Any]], face_elements: dict[int, np.ndarray], groups: dict[str, Any],
-                  surfaces: dict[str, list[tuple[int, int]]], dim: int, warnings: list[str]) -> list[dict[str, Any]]:
-    """A *SURFACE for each side of every tied interface (touching bodies of different share-topology groups) and the
-    *TIE that joins them. The slave is the side with the smaller area; for equal areas, the finer mesh."""
+                  surfaces: dict[str, list[tuple[int, int]]], dim: int, warnings: list[str],
+                  elem_body: np.ndarray | None = None) -> list[dict[str, Any]]:
+    """A *SURFACE for each side of every tied interface (touching bodies of different share-topology groups, and a
+    swept body with each neighbour) and the *TIE that joins them. The slave is the side with the smaller area; for
+    equal areas, the finer mesh. A tie marked "shared" (worker/hex_sweep.py) names faces that both bodies use: such a
+    face carries the element faces of both, and elem_body (element -> index in groups["bodies"]) tells them apart."""
     import gmsh
 
     if not ties:
@@ -390,6 +393,7 @@ def _tie_surfaces(ties: list[dict[str, Any]], face_elements: dict[int, np.ndarra
         warnings.append("Tied interfaces between body groups need a volume mesh; no *TIE was written.")
         return []
     name_of = {g["tag"]: g["name"] for g in groups["bodies"]}
+    index_of = {g["tag"]: bi for bi, g in enumerate(groups["bodies"])}
     out: list[dict[str, Any]] = []
     for t in ties:
         sides = []
@@ -397,6 +401,8 @@ def _tie_surfaces(ties: list[dict[str, Any]], face_elements: dict[int, np.ndarra
             fl = [face_elements[f] for f in faces if f in face_elements]
             fe = np.concatenate(fl) if fl else np.zeros((0, 2), dtype=np.int64)
             fe = fe[fe[:, 0] != 0xFFFFFFFF]
+            if t.get("shared") and elem_body is not None and len(fe):
+                fe = fe[elem_body[fe[:, 0]] == index_of.get(body, -1)]
             area = 0.0
             for f in faces:
                 try:
@@ -415,10 +421,12 @@ def _tie_surfaces(ties: list[dict[str, Any]], face_elements: dict[int, np.ndarra
         surfaces[f"TIE{k}_SLAVE"] = slave["faces"]
         surfaces[f"TIE{k}_MASTER"] = master["faces"]
         ns, nm = name_of.get(slave["body"], f"Body {slave['body']}"), name_of.get(master["body"], f"Body {master['body']}")
-        out.append({"name": f"TIE{k}", "slave": f"TIE{k}_SLAVE", "master": f"TIE{k}_MASTER",
-                    "comment": f"Tie {k}: {ns} (slave) to {nm} (master), bodies in different share-topology groups"})
+        why = "a swept body and its neighbour (no shared nodes)" if t.get("shared") else "bodies in different share-topology groups"
+        out.append({"name": f"TIE{k}", "slave": f"TIE{k}_SLAVE", "master": f"TIE{k}_MASTER", "shared": bool(t.get("shared")),
+                    "comment": f"Tie {k}: {ns} (slave) to {nm} (master), {why}"})
     if out:
-        ipc.log(f"Tied interfaces: {len(out)} *TIE between body groups")
+        n_sw = sum(1 for o in out if o["shared"])
+        ipc.log(f"Tied interfaces: {len(out)} *TIE" + (f" ({n_sw} between a swept body and a neighbour)" if n_sw else " between body groups"))
     return out
 
 
@@ -663,7 +671,8 @@ def _estimate(diag: float, hmax: float, settings: MeshSettings, inst: instancing
     faces = gmsh.model.getEntities(2)
     V_all, A_all = V, A = _volume_and_area(vols, faces)
     if sweep is not None and sweep.swept:
-        vols = [(3, v) for _, v in vols if v not in sweep.swept]
+        gone = sweep.swept_bodies()
+        vols = [(3, v) for _, v in vols if v not in gone]
         faces = sorted({(2, abs(int(t))) for _, t in gmsh.model.getBoundary(vols, combined=False, oriented=False, recursive=False)}) if vols else []
         V, A = _volume_and_area(vols, faces) if vols else (0.0, 1.0)
     gs = settings.global_settings
@@ -1144,6 +1153,26 @@ def _split_pyramids_in_model(order: int, warnings: list[str]) -> tuple[int, list
     return count, equations
 
 
+class _Skip:
+    """What gmsh does not mesh in this job, as worker/part_cap.py asks it (`hidden`, `counts()`, `shown`): the copies
+    of instanced meshing and the swept bodies. `shown`: the entities of swept bodies that stay visible because a body
+    gmsh meshes uses them too."""
+
+    def __init__(self, inst: instancing.Plan | None, sweep: hex_sweep.Plan | None):
+        self.inst, self.sweep = inst, sweep
+
+    @property
+    def hidden(self) -> set[int]:
+        return (set(self.inst.hidden) if self.inst is not None else set()) | (set(self.sweep.hidden) if self.sweep is not None else set())
+
+    @property
+    def shown(self) -> list[tuple[int, int]]:
+        return list(self.sweep.shown) if self.sweep is not None and self.sweep.hidden else []
+
+    def counts(self) -> dict[int, int]:
+        return self.inst.counts() if self.inst is not None else {}
+
+
 def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, body_names: dict[int, str], warnings: list[str], t_start: float,
          retries: list[str] | None = None) -> None:
     import gmsh
@@ -1187,12 +1216,21 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     # swept hexahedra (Wave B PR-B2): under "Hex" every body that can be swept is swept and the others get tetrahedra,
     # with the reason per body (decision D2). gmsh is asked for tetrahedra only from here on; the swept bodies are
     # hidden from it and written into the model after it has meshed the rest. hex_method "subdivision" is the old path.
+    # Assemblies (PR-B5): on an instanced import the bodies that are meshed are swept and their copies get the swept
+    # mesh; a swept body that touches another body keeps its own nodes and is joined to it by a tie; settings.hex_methods
+    # choose tetrahedra for single bodies of a hex job, or a swept mesh for single bodies of a tet job.
     hex_job = gs.element_type == "hexahedral"
     sweep: hex_sweep.Plan | None = None
     sweep_cands: list[hex_sweep.Topology] = []
-    if hex_job and gs.hex_method == "auto" and want_volume:
-        entries = hex_sweep.analyse(notes, diag, HELPER.pop("sweep", None), ipc.log)
-        sweep, sweep_cands = hex_sweep.decide(entries, notes, settings, diag, bool(notes.get("instances")), gs.element_order)
+    want, chosen = hex_sweep.wanted(settings, hex_job, [int(t) for _, t in gmsh.model.getEntities(3)],
+                                    (lambda b: inst.targets(3, b)) if inst is not None else None)
+    if chosen and hex_job and gs.hex_method != "auto":
+        warnings.append("The mesh method chosen for single bodies acts with swept hexahedra only: it is ignored by the subdivision method.")
+    if want_volume and ((hex_job and gs.hex_method == "auto") or (gs.element_type == "tetrahedral" and want)):
+        entries = hex_sweep.analyse(notes, diag, HELPER.pop("sweep", None), ipc.log,
+                                    only=set(inst.meshed()) if inst is not None else None)
+        sweep, sweep_cands = hex_sweep.decide(entries, notes, settings, diag, inst, gs.element_order, want if chosen or not hex_job else None,
+                                              hex_job)
         settings = settings.model_copy(update={"global_settings": gs.model_copy(update={"element_type": "tetrahedral"})})
         gs = settings.global_settings
 
@@ -1202,7 +1240,7 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     # converted controls lower Mesh.MeshSizeMin and get their size fields before the surface pre-mesh
     plan: dict[int, dict[str, Any]] = {}
     if want_volume and any(c.enabled and c.method == "prism_layers" for c in settings.inflation_controls):
-        if hex_job:
+        if hex_job or sweep is not None:
             warnings.append("Prism inflation layers are not combined with hexahedral subdivision; layers skipped." if sweep is None
                             else "Prism inflation layers are not combined with hexahedral meshing; layers skipped.")
         else:
@@ -1273,7 +1311,10 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         ipc.progress(6, "sweep", "Meshing the source faces of the swept bodies")
         hex_sweep.mesh_sources(sweep, sweep_cands, settings, inp, diag, sizes["hmax"], sizes["hmin"], gs.deterministic, ipc.log,
                                scratch=str(out_dir), build=mode != "estimate", cap_tets=cap_tets)
+        if inst is not None:
+            sweep.place_copies(inst)   # the copies of a swept body carry its hexahedra: their rows say so
         warnings += [w for w in sweep.warnings + sweep.fallback_warnings(_body_labels(body_names)) if w not in warnings]
+        warnings += [w for w in sweep.find_ties(_body_labels(body_names)) if w not in warnings]
         if sweep.swept and gs.element_order == 2 and not gs.serendipity:
             warnings.append(hex_sweep.SERENDIPITY_WARNING)
         over = hex_sweep.cap_rows(sweep, cap_tets, sizes["hmax"], sizes["effective_min"], _body_labels(body_names))
@@ -1283,8 +1324,8 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
                 raise err
             warnings.append(str(err).replace(" No mesh was written.", " Meshing with these settings will stop before the mesh is built."))
         sweep.hide()
-    # what gmsh does not mesh: the copies of instanced meshing, or the swept bodies (never both: PR-B5)
-    skip: Any = inst if inst is not None else (sweep if sweep is not None and sweep.hidden else None)
+    # what gmsh does not mesh: the copies of instanced meshing and the swept bodies
+    skip: Any = _Skip(inst, sweep) if inst is not None or (sweep is not None and sweep.hidden) else None
 
     if mode == "estimate":
         notes_f = build_fields(settings, sizes["hmax"], sizes["hmin"], face_tags, edge_tags, vol_tags, vertex_tags, proximity=proximity,
@@ -1445,20 +1486,21 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     dropped = _purge_unused_gmsh_nodes()
     if dropped:
         ipc.log(f"Removed {dropped:,} node(s) no element uses (virtual topology / inflation leftovers)")
+    if sweep is not None and sweep.swept:
+        # the swept bodies enter the model as one merged file; the Jacobian guard then straightens what would be
+        # invalid. Before the copies are made: a copy of a swept body carries its hexahedra, guard included
+        ipc.progress(70, "sweep", "Writing the swept hexahedra")
+        hex_sweep.write(sweep, diag, ipc.log, warnings, scratch=str(out_dir))
+        n_straight = sum(int(sw.report.get("straightened") or 0) * sweep.placed.get(b, 1) for b, sw in sweep.swept.items())
+        if ho_summary is not None and n_straight:
+            ho_summary["straightened"] = int(ho_summary.get("straightened") or 0) + n_straight
+            if not str(ho_summary.get("mode", "")).endswith("straightened") and ho_summary.get("mode") != "straight":
+                ho_summary["mode"] = f"{ho_summary.get('mode', 'curved')}_straightened"
     if inst is not None:
         # the meshed bodies are final (quadratic nodes placed, leftovers gone): write their copies into the model.
         # Everything below reads the model, so quality, sets, deck, .msh and viewer hold every instance.
         ipc.progress(70, "instances", "Copying the mesh onto repeated bodies")
         instancing.copy_meshes(inst, ipc.log, scratch=str(out_dir))
-    if sweep is not None and sweep.swept:
-        # the swept bodies enter the model the same way; the Jacobian guard then straightens what would be invalid
-        ipc.progress(70, "sweep", "Writing the swept hexahedra")
-        hex_sweep.write(sweep, diag, ipc.log, warnings, scratch=str(out_dir))
-        n_straight = sum(int(sw.report.get("straightened") or 0) for sw in sweep.swept.values())
-        if ho_summary is not None and n_straight:
-            ho_summary["straightened"] = int(ho_summary.get("straightened") or 0) + n_straight
-            if not str(ho_summary.get("mode", "")).endswith("straightened") and ho_summary.get("mode") != "straight":
-                ho_summary["mode"] = f"{ho_summary.get('mode', 'curved')}_straightened"
     mesh_seconds = time.time() - t_mesh
     ipc.progress(72, "quality", "Computing quality metrics")
 
@@ -1520,11 +1562,17 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
             if r is None:
                 continue
             row.update({k: v for k, v in r.items() if k not in ("tag", "elements")})
+            src = int(inst.source.get(row["tag"], row["tag"])) if inst is not None else int(row["tag"])
+            if chosen.get(src):
+                row["method_chosen"] = chosen[src]   # the method was chosen for this body (settings.hex_methods)
             if r["method"] == "sweep":
                 sj = arrays["jacobian"][elem_body == bi]
                 row["scaled_jacobian"] = {"min": float(sj.min()), "median": float(np.median(sj))} if len(sj) else None
         hex_summary = sweep.summary()
+        hex_summary["swept_elements"] = int(sum(len(b["tags"]) for b in blocks if b["gmsh_type"] in (5, 17, 12)))
         hex_summary["hex_fraction"] = hex_summary["swept_elements"] / n_elem if n_elem else 0.0
+        if not hex_job:
+            hex_summary["by_choice"] = True   # a tet job in which single bodies were chosen to be swept
         hex_summary["source_rungs"] = sorted({r["source_rung"] for r in sweep.rows.values() if r["method"] == "sweep"})
 
     ipc.progress(86, "export", "Writing solver files")
@@ -1542,10 +1590,18 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     node_sets: dict[str, np.ndarray] = {}
     elsets: dict[str, np.ndarray] = dict(body_elsets)
     surfaces: dict[str, list[tuple[int, int]]] = {}
+    # a swept body keeps its own nodes where it touches a neighbour (hex_sweep: Plan.ties): an entity the two share
+    # then carries two meshes, and the nodes of a body, face or edge are those of the elements on it, not the nodes
+    # of its boundary entities (which hold the neighbour's nodes too)
+    by_element = sweep is not None and bool(sweep.ties)
     for s in groups["selections"]:
         nodes_in = []
         for t in s["tags"]:
-            nt, _, _ = gmsh.model.mesh.getNodes(s["dim"], t, includeBoundary=True)
+            if by_element:
+                nd = gmsh.model.mesh.getElements(s["dim"], t)[2]
+                nt = np.unique(np.concatenate([np.asarray(n, dtype=np.int64) for n in nd])) if len(nd) else np.zeros(0, dtype=np.int64)
+            else:
+                nt, _, _ = gmsh.model.mesh.getNodes(s["dim"], t, includeBoundary=True)
             ids = _ids(lut, nt)
             nodes_in.append(ids[ids >= 0] + 1)
         node_sets[s["name"]] = np.unique(np.concatenate(nodes_in)) if nodes_in else np.zeros(0, dtype=np.int64)
@@ -1565,9 +1621,12 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         # a deck with holes is a wrong result: fail instead of writing it (C-3)
         n_skip = sum(len(b["tags"]) for b in blocks if b["ccx"] in skipped)
         raise RuntimeError(f"The CalculiX deck would leave out {n_skip:,} element(s) of type {', '.join(skipped)}, which CalculiX cannot read.")
-    ties = _tie_surfaces(notes.get("ties") or [], face_elements, groups, surfaces, dim, warnings)
+    all_ties = list(notes.get("ties") or []) + (sweep.ties if sweep is not None else [])
+    ties = _tie_surfaces(all_ties, face_elements, groups, surfaces, dim, warnings, elem_body)
+    if hex_summary is not None and sweep is not None and sweep.ties:
+        hex_summary["ties"] = sum(1 for t in ties if t["shared"])
     # node gates after the ties are known: coincident nodes of tied surfaces are separate on purpose (F-1)
-    gate_rows += node_checks(coords, [b["conn"] for b in blocks], diag, _tie_nodes(notes.get("ties") or [], lut) if ties else None)
+    gate_rows += node_checks(coords, [b["conn"] for b in blocks], diag, _tie_nodes(all_ties, lut) if ties else None)
     gates = gate_summary(gate_status, gate_rows)
     written = np.zeros(n_elem + 1, dtype=bool)
     for b, ib in zip(blocks, inp_blocks):
@@ -1779,7 +1838,9 @@ def main(job_dir: str) -> None:
         retries.append(f"{stage_fb.get('stage')}_{'overrun' if why == 'overrun' else 'crash'}: remeshed deterministically ({why})")
         settings = settings.model_copy(update={"global_settings": settings.global_settings.model_copy(update={"deterministic": True})})
         current = settings
-    if settings.global_settings.element_type == "hexahedral" and settings.global_settings.hex_method == "auto":
+    if ((settings.global_settings.element_type == "hexahedral" and settings.global_settings.hex_method == "auto")
+            or (settings.global_settings.element_type == "tetrahedral"
+                and any(h.enabled and h.method == "auto" and h.bodies for h in settings.hex_methods))):
         # the sweep analysis needs the OCP kernel: a helper child loads it now, before gmsh has a thread, so this
         # process neither waits for it nor carries its memory (as in the geometry job)
         HELPER["sweep"] = hex_sweep.start_helper(inp["source_path"])

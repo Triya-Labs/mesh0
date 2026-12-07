@@ -4,7 +4,9 @@
     python3 tests/agentic/pilot/bench_wave_b.py analyser --out <dir>
     python3 tests/agentic/pilot/bench_wave_b.py analyser --out <dir> pilot-models/mit-corpus/krc_actuator.step
     python3 tests/agentic/pilot/bench_wave_b.py hex --out <dir>          # B-HEX: the classes swept so far are gated
-    python3 tests/agentic/pilot/bench_wave_b.py oracle --out <dir>       # B-ORACLE: A06 and A04 (H01, H03, instances later)
+    python3 tests/agentic/pilot/bench_wave_b.py oracle --out <dir>       # B-ORACLE: A06, A04, instances (H01, H03 later)
+    python3 tests/agentic/pilot/bench_wave_b.py assemblies --out <dir>   # hex in assemblies, per body: corpus C01 C04 C05 D06 G01
+    python3 tests/agentic/pilot/bench_wave_b.py assemblies --out <dir> pilot-models/mit-corpus/chess_clock.step [--large krc_actuator.step]
 
 Every job goes through the product's job manager (the FastAPI application in this process, its workers in child
 processes, a data directory of its own under --out), never through a raw worker: a crash of a worker is then a failed
@@ -14,6 +16,11 @@ job with the product's message, not a lost benchmark (open item A6-8 of WAVE_A_R
 imported with default settings and the sweep classes of the report are compared with the manifest, body by body.
 Gated: the classes. Reported: the time of the import and of the analysis, the reason of every body that is not
 sweepable. Further files (pilot models) given on the command line are reported, not gated: there is no truth for them.
+
+`assemblies` (PR-B5): a hex job on multi-body files, graded body by body with the pilot's own grading
+(report.grade_hex: swept inside the bar, swept under it, tetrahedra with the reason), plus every inp_validate check of
+the deck. Corpus files are gated on what the manifest says (the deck is valid; every body the swept mesher sweeps today
+is swept inside the bar; G01 as an instanced import); files given on the command line are reported.
 """
 from __future__ import annotations
 
@@ -37,8 +44,12 @@ HEX_PARTS = ["A01", "A02", "A04", "A05", "A06", "B01", "B02", "B03", "B05", "D01
              "H01", "H02", "H03", "H04", "H05", "H06"]
 HEX_PARTS_AFTER_RECIPE = ["B04", "G02", "G03"]
 # their recipes replayed by a mesh job (PR-B3): the defeature steps of the manifest for G02, the automatic hole rule for
-# B04 (its pinhole). G03's recipe is a virtual-topology step, and a sweep under virtual topology arrives with PR-B5
-HEX_RECIPES_NOT_BUILT = {"G03": "strip faces merged by virtual topology: a sweep under virtual topology arrives with PR-B5"}
+# B04 (its pinhole). G03's recipe is the merge_faces operation (PR-A5). Measured in PR-B5: a hex job with it keeps
+# tetrahedra (verdict pass), because the kernel leaves tolerant edges up to 0.004 mm off the surfaces and the sweep
+# rules take a wall edge only when it is straight along the sweep (`wall_split`). No PR sweeps within a recipe's stated
+# deviation yet, so the row stays "not built" for PR-B6 to report.
+HEX_RECIPES_NOT_BUILT = {"G03": "after merge_faces its wall edges are tolerant (0.004 mm off the surfaces) and the sweep rules refuse "
+                                "the body (wall_split); a sweep within a recipe's stated deviation is not built"}
 
 
 def recipe_of(g: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
@@ -88,9 +99,12 @@ class Service:
         self.client.post(f"/api/jobs/{job_id}/cancel")
         return {"status": "timeout", "error": f"no result after {timeout:g} s"}
 
-    def import_file(self, path: Path, timeout: float = 600.0) -> dict[str, Any]:
-        """A project with this file imported with default settings: {pid, job, seconds, topology or None}."""
+    def import_file(self, path: Path, timeout: float = 600.0, healing: dict[str, Any] | None = None) -> dict[str, Any]:
+        """A project with this file imported with default settings (or the given healing settings, saved to the
+        project first as the page does): {pid, job, seconds, topology or None}."""
         pid = self.client.post("/api/projects", json={"name": f"bench {path.name}"}).json()["id"]
+        if healing:
+            self.client.put(f"/api/projects/{pid}/mesh-settings", json={"healing": healing})
         t0 = time.time()
         with open(path, "rb") as f:
             r = self.client.post(f"/api/projects/{pid}/geometry", files={"file": (path.name, f, "application/octet-stream")})
@@ -201,11 +215,17 @@ def oracles():
     return ccx_check, common, inp_parse, inp_validate
 
 
-def mesh_job(svc: Service, pid: str, gs: dict[str, Any], out: Path, timeout: float = 900.0, **settings: Any) -> dict[str, Any]:
+def mesh_job(svc: Service, pid: str, gs: dict[str, Any], out: Path, timeout: float = 900.0, keep_project_settings: bool = False,
+             **settings: Any) -> dict[str, Any]:
     """One mesh job: {status, error, seconds, summary, inp}. The deck is saved under `out`. `settings`: other mesh
-    settings (defeature_steps)."""
+    settings (defeature_steps). keep_project_settings: the project's own settings (its healing, as an instanced import
+    needs) with these."""
     t0 = time.time()
-    r = svc.client.post(f"/api/projects/{pid}/meshes", json={"name": "bench", "settings": {"global_settings": gs, **settings}})   # one name: it is written into the deck
+    full: dict[str, Any] = {"global_settings": gs, **settings}
+    if keep_project_settings:
+        full = {**svc.client.get(f"/api/projects/{pid}/mesh-settings").json(), **settings}
+        full["global_settings"] = {**full["global_settings"], **gs}
+    r = svc.client.post(f"/api/projects/{pid}/meshes", json={"name": "bench", "settings": full})   # one name: it is written into the deck
     if r.status_code >= 400:
         return {"status": "rejected", "error": r.text[:500], "seconds": time.time() - t0, "summary": None, "inp": None}
     job = svc.wait(r.json()["id"], timeout)
@@ -344,7 +364,7 @@ def hex_bench(argv: list[str]) -> int:
     run per part of HEX_PARTS (as imported), every job through Service. Gates: plan section 6. A part whose class no
     merged PR sweeps yet is run once per order and reported. The parts of HEX_PARTS_AFTER_RECIPE are gated with their
     Wave A recipe replayed by the mesh job (rows "B04+recipe", "G02+recipe"; recipe_of) and run once per order as
-    imported, reported with their minimum; G03 waits for PR-B5 (HEX_RECIPES_NOT_BUILT)."""
+    imported, reported with their minimum; G03 after its recipe is not swept by any PR yet (HEX_RECIPES_NOT_BUILT)."""
     ap = argparse.ArgumentParser(prog="bench_wave_b.py hex")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--only", default="", help="comma-separated corpus ids")
@@ -423,9 +443,10 @@ def hex_bench(argv: list[str]) -> int:
 
 # ---- B-ORACLE ---------------------------------------------------------------------------------------------------------
 TUBE_REFERENCE = 0.07658       # mm at 1 kN: bending PL^3/3EI plus shear PL/kGA with k = 0.541 (plan section 3.1)
-ORACLES_NOT_BUILT = {"H03": "bracket: MultiZone-lite arrives with PR-B4", "instances": "two swept cantilevers as instances: PR-B5"}
+ORACLES_NOT_BUILT = {"H03": "bracket: MultiZone-lite arrives with PR-B4"}
 # H01's reference: C3D10 at these global settings, the last one the reference (the others show it has converged)
 H01_REFERENCE_MESHES = [{}, {"fineness": 0.8}, {"fineness": 1.0}]
+LARGE = {"large_assembly": "on"}     # the instanced import (PR-A2): repeated shapes are found, PR-A3 meshes each once
 
 
 def shaft_oracle(svc: Service, g: dict[str, Any], out: Path) -> dict[str, Any]:
@@ -470,10 +491,55 @@ def shaft_oracle(svc: Service, g: dict[str, Any], out: Path) -> dict[str, Any]:
         svc.drop(imp["pid"])
 
 
+def instances_oracle(svc: Service, out: Path) -> dict[str, Any]:
+    """B-ORACLE "instances" (PR-B5): PR-A3's two cantilevers (one bar, and the same bar turned 90 degrees and moved,
+    found as its copy by the instanced import) in swept C3D20R: both tips within 1.5 % of Timoshenko theory and equal
+    to each other within 1e-6 relative. The bars and the load case are those of the PR-A3 test."""
+    import numpy as np
+
+    sys.path.insert(0, str(MESHER / "tests"))
+    from test_wa3_instanced_mesh import BAR, MOVE, TURN, solve_bars, write_bars
+
+    ccx_check, _, inp_parse, _ = oracles()
+    step = out / "instances" / "bars.step"
+    step.parent.mkdir(parents=True, exist_ok=True)
+    write_bars(step)
+    row: dict[str, Any] = {"id": "instances", "tolerance": 0.015, "equal_tolerance": 1e-6}
+    imp = svc.import_file(step, healing=LARGE)
+    try:
+        if imp["topology"] is None:
+            return {**row, "job": imp["job"]["status"], "status": "fail", "why": str(imp["job"].get("error"))[:300]}
+        names = [b["name"] for b in imp["topology"]["bodies"]]
+        res = mesh_job(svc, imp["pid"], {"element_type": "hexahedral", "hex_method": "auto", "element_order": 2}, out / "decks" / "instances_oracle",
+                       keep_project_settings=True)
+        row["job"] = res["status"]
+        if res["status"] != "succeeded":
+            return {**row, "status": "fail", "why": res["error"]}
+        s = res["summary"]
+        bodies = s["per_body"]
+        row.update(element_counts=s["element_counts"], nodes=s["num_nodes"], hex_fraction=(s.get("hex") or {}).get("hex_fraction"),
+                   source_rung=[b.get("source_rung") for b in bodies], layers=[b.get("layers") for b in bodies], mesh_of=[b.get("mesh_of") for b in bodies])
+        sets = [k for k in inp_parse.parse(res["inp"]).elsets if k.startswith("BODY_")]     # written in body order
+        assert len(sets) == len(names) == 2, sets
+        tips = solve_bars(res["inp"], out / "instances" / "ccx", [(sets[0], np.eye(3), np.zeros(3)), (sets[1], TURN, MOVE)])
+        ref = ccx_check.cantilever_deflection({"length": BAR[0], "width": BAR[1], "height": BAR[2]}, ccx_check.STEEL, 1000.0)["total"]
+        row.update(reference=ref, reference_kind="Timoshenko beam", tip=tips[0], tips=tips, ratio=tips[0] / ref, ratios=[t / ref for t in tips],
+                   equal_relative=abs(tips[1] - tips[0]) / tips[0], error_percent=round(100.0 * (tips[0] / ref - 1.0), 3))
+        ok = (row["hex_fraction"] == 1 and set(row["element_counts"]) == {"C3D20R"} and bodies[1].get("mesh_of") == bodies[0]["tag"]
+              and all(abs(t / ref - 1.0) <= row["tolerance"] for t in tips) and row["equal_relative"] <= row["equal_tolerance"])
+        row["status"] = "pass" if ok else "fail"
+        print(f"instances {row['status']:5s} swept C3D20R {sum(row['element_counts'].values()):,} elements, body 2 a copy of body {bodies[1].get('mesh_of')}: "
+              f"tips {tips[0]:.6f} and {tips[1]:.6f} mm against {ref:.5f} mm ({row['error_percent']:+.2f} %, gate 1.5 %), "
+              f"relative difference {row['equal_relative']:.1e} (gate 1e-6)", flush=True)
+        return row
+    finally:
+        svc.drop(imp["pid"])
+
+
 def oracle_bench(argv: list[str]) -> int:
-    """B-ORACLE: tip deflections of swept C3D20R meshes against theory (A06, A04) and against a converged C3D10 mesh of
-    the same part (H01, PR-B3) through tests/agentic/oracles/ccx_check.py. H03 and the instanced pair arrive with the
-    PRs that sweep them; they are listed as not built."""
+    """B-ORACLE: tip deflections of swept C3D20R meshes against theory (A06, A04, the instanced pair of bars of PR-B5)
+    and against a converged C3D10 mesh of the same part (H01, PR-B3) through tests/agentic/oracles/ccx_check.py. H03
+    arrives with the PR that sweeps it; it is listed as not built."""
     import numpy as np
 
     ap = argparse.ArgumentParser(prog="bench_wave_b.py oracle")
@@ -523,6 +589,11 @@ def oracle_bench(argv: list[str]) -> int:
         print(f"H01  {row['status']:5s} swept C3D20R {sum((row.get('element_counts') or {}).values()):,} elements: tip {row.get('tip', float('nan')):.5f} mm against {row.get('reference', float('nan')):.5f} mm "
               f"({row.get('error_percent', float('nan')):+.2f} %, gate 2 %; C3D10 reference of {row['reference_meshes'][-1]['elements'] if row['reference_meshes'] else 0:,} elements, "
               f"last refinement changed it by {100.0 * row.get('reference_change_last_step', float('nan')):+.2f} %)", flush=True)
+        try:
+            rows.append(instances_oracle(svc, a.out.resolve()))
+        except AssertionError as e:           # the PR-A3 load case asserts what it selects and that ccx ran
+            rows.append({"id": "instances", "status": "fail", "why": f"load case: {e}"[:400]})
+            print(f"instances fail  {rows[-1]['why']}", flush=True)
     finally:
         svc.close()
     failed = [r["id"] for r in rows if r["status"] != "pass"]
@@ -532,7 +603,87 @@ def oracle_bench(argv: list[str]) -> int:
     return 1 if failed else 0
 
 
-BENCHMARKS = {"analyser": analyser, "hex": hex_bench, "oracle": oracle_bench}
+# ---- hex in assemblies (PR-B5) ------------------------------------------------------------------------------------------
+ASSEMBLY_PARTS = {"C01": None, "C04": None, "C05": None, "D06": None, "G01": LARGE}     # corpus id -> healing of the import
+
+
+def assembly_row(svc: Service, path: Path, healing: dict[str, Any] | None, out: Path, classes: list[str] | None, timeout: float) -> dict[str, Any]:
+    """One file: import, a quadratic hex job with default sizes, the pilot's per-body grade and the deck checks.
+    classes: the manifest's sweep class per body (a corpus file), which makes the row a gated one."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import report as R
+
+    _, _, _, inp_validate = oracles()
+    row: dict[str, Any] = {"file": path.name, "import": "large assembly" if healing else "default", "gated": classes is not None}
+    imp = svc.import_file(path, healing=healing, timeout=timeout)
+    row.update(import_status=imp["job"]["status"], import_seconds=round(imp["seconds"], 2))
+    try:
+        if imp["topology"] is None:
+            return {**row, "status": "fail", "why": f"import {imp['job']['status']}: {str(imp['job'].get('error'))[:300]}"}
+        row["bodies"] = len(imp["topology"]["bodies"])
+        res = mesh_job(svc, imp["pid"], {"element_type": "hexahedral", "hex_method": "auto", "element_order": 2}, out / "decks" / path.stem,
+                       timeout=timeout, keep_project_settings=bool(healing))
+        row.update(job=res["status"], mesh_seconds=round(res["seconds"], 2))
+        if res["status"] != "succeeded":
+            return {**row, "status": "fail", "why": res["error"]}
+        s = res["summary"]
+        g = R.grade_hex({"mode": "hex", "status": "succeeded", "hex": s.get("hex"), "hex_bodies": s["per_body"]})
+        vd = inp_validate.validate({"inp": str(res["inp"]), "summary": s, "expect": {"order": 2}})
+        failed = [c["name"] for c in vd.checks if c["status"] == "fail"]
+        row.update(elements=s["num_elements"], element_counts=s["element_counts"], verdict=(s.get("gates") or {}).get("verdict"), hex=s.get("hex"),
+                   instancing={k: (s.get("instancing") or {}).get(k) for k in ("enabled", "meshed_bodies", "copied_bodies")},
+                   grade=g and {k: v for k, v in g.items() if k != "rows"}, per_body=g["rows"] if g else None, line=R.hex_line(g) if g else None,
+                   deck_checks=len(vd.checks), deck_failed=failed, warnings=s.get("warnings", [])[:12])
+        ok = g is not None and not failed and not g["swept_low"] and row["verdict"] in ("pass", "warn")
+        if classes is not None and g is not None:
+            # every body of a class the swept mesher sweeps today, and that no contact divides, is swept (the copies with them)
+            tags = [b["tag"] for b in imp["topology"]["bodies"]]
+            by_tag = {r["tag"]: r for r in g["rows"]}
+            owed = [t for t, c in zip(tags, classes) if c in SWEPT_CLASSES and (by_tag[t]["grade"] not in ("swept", "tet_chosen"))
+                    and by_tag[t]["reason"] not in ("wall_imprint", "wall_split", "ends_differ")]
+            row["not_swept_but_sweepable"] = owed
+            ok = ok and not owed
+        row["status"] = "pass" if ok else "fail"
+        return row
+    finally:
+        svc.drop(imp["pid"])
+
+
+def assemblies(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(prog="bench_wave_b.py assemblies")
+    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--large", action="append", default=[], metavar="NAME", help="import this file (by name) in large-assembly mode, as an instanced import")
+    ap.add_argument("--no-corpus", action="store_true", help="only the files given on the command line")
+    ap.add_argument("--timeout", type=float, default=1800.0)
+    ap.add_argument("files", nargs="*", type=Path, help="further files (pilot models): reported, not gated")
+    a = ap.parse_args(argv)
+    a.out.mkdir(parents=True, exist_ok=True)
+    extra = [f.resolve() for f in a.files]
+    geoms = {g["id"]: g for g in manifest()["geometries"]}
+    svc = Service(a.out.resolve() / "data")
+    rows = []
+    try:
+        todo: list[tuple[Path, dict[str, Any] | None, list[str] | None]] = []
+        if not a.no_corpus:
+            todo += [(CORPUS / geoms[gid]["files"]["step"]["path"], healing, geoms[gid]["mesh_expect"]["sweep_class"]["step"]) for gid, healing in ASSEMBLY_PARTS.items()]
+        todo += [(f, LARGE if f.name in a.large else None, None) for f in extra]
+        for path, healing, classes in todo:
+            row = assembly_row(svc, path, healing, a.out.resolve(), classes, a.timeout)
+            rows.append(row)
+            print(f"{path.name:34s} {row['status']:5s} {'gated   ' if row['gated'] else 'reported'} "
+                  + (f"{row['elements']:,} elements {row['element_counts']}, verdict {row['verdict']}, {row['mesh_seconds']} s: {row['line']}"
+                     + (f"; deck checks failed: {', '.join(row['deck_failed'])}" if row["deck_failed"] else "") if "elements" in row else row.get("why", "")), flush=True)
+    finally:
+        svc.close()
+    failed = [r["file"] for r in rows if r["gated"] and r["status"] != "pass"]
+    out = {"benchmark": "wave-b hex in assemblies", "commit": commit(), "gate": {"rows": sum(r["gated"] for r in rows), "failed": failed},
+           "reported": [r["file"] for r in rows if not r["gated"]], "rows": rows}
+    (a.out / "bench_wave_b_assemblies.json").write_text(json.dumps(out, indent=1, default=str) + "\n")
+    print(f"assemblies: {out['gate']['rows'] - len(failed)} of {out['gate']['rows']} gated files pass; {len(out['reported'])} reported; {a.out / 'bench_wave_b_assemblies.json'}")
+    return 1 if failed else 0
+
+
+BENCHMARKS = {"analyser": analyser, "hex": hex_bench, "oracle": oracle_bench, "assemblies": assemblies}
 
 
 def main(argv: list[str] | None = None) -> int:

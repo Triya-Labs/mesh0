@@ -522,6 +522,11 @@ export interface MeshInstancing {
   seconds?: Record<string, number>
 }
 
+/** The mesh method chosen for single bodies (server, Wave B PR-B5), whatever the element shape of the job: 'tet' keeps
+ * tetrahedra on these bodies in a hex job, 'auto' sweeps them in a tet job where a swept mesh is found. When two
+ * entries name a body, the later one counts. */
+export interface HexMethodChoice { id: string; name?: string; enabled?: boolean; method: 'auto' | 'tet'; bodies: EntityRef[]; outdated?: boolean; unresolved?: EntityRef[] }
+
 export interface MeshSettings {
   global_settings: GlobalMeshSettings
   healing: HealingSettings
@@ -539,6 +544,8 @@ export interface MeshSettings {
   defeature_steps?: DefeatureOperation[]
   /** server only; absent in settings saved before instanced meshing and in the in-browser engine */
   instancing?: InstancingSettings
+  /** server only (PR-B5); absent = every body follows the element shape of the job */
+  hex_methods?: HexMethodChoice[]
 }
 
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
@@ -673,6 +680,10 @@ export interface MeshBodyRow {
   size_limits?: string[]
   controls_not_applied?: string[]
   reason?: { code: string; text: string }
+  /** the method was chosen for this body (settings.hex_methods), PR-B5 */
+  method_chosen?: 'auto' | 'tet'
+  /** the body whose contact divides a face of this one, when that is why it was not swept */
+  divided_by?: number
 }
 
 /** The `hex` block of a mesh summary or an estimate (worker/hex_sweep.py Plan.summary). */
@@ -686,6 +697,12 @@ export interface MeshHex {
   hex_fraction?: number
   source_rungs?: string[]
   per_body?: Partial<MeshBodyRow>[]
+  /** PR-B5: bodies with tetrahedra by choice (not a fallback); swept bodies that were built (the rest are copies of
+   * them); contacts of swept bodies joined by *TIE; a tet job in which single bodies were chosen to be swept */
+  chosen_tet_bodies?: number
+  meshed_swept_bodies?: number
+  ties?: number
+  by_choice?: boolean
 }
 
 export interface GeometryState {
@@ -704,7 +721,7 @@ export interface GeometryState {
 
 export type MappingStatus = 'kept' | 'remapped' | 'unmatched' | 'ambiguous'
 export interface MappingItem {
-  owner_kind: 'sizing' | 'inflation' | 'selection' | 'virtual' | 'bodies' | 'body_name' | 'operation' | 'body_group' | 'defeature' | 'instancing'
+  owner_kind: 'sizing' | 'inflation' | 'selection' | 'virtual' | 'bodies' | 'body_name' | 'operation' | 'body_group' | 'defeature' | 'instancing' | 'hex_method'
   owner_id: string
   owner_name: string
   dim: number
