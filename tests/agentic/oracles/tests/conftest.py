@@ -52,7 +52,7 @@ def bracket_hex8(work):
     if not SERVICE_OK:
         pytest.skip("service workers unavailable")
     summary, out = service.mesh(work / "bracket_hex8", "bracket",
-                                {"global_settings": {"element_type": "hexahedral", "element_order": 1, "fineness": 0.1}})
+                                {"global_settings": {"element_type": "hexahedral", "hex_method": "subdivision", "element_order": 1, "fineness": 0.1}})
     return summary, out
 
 
