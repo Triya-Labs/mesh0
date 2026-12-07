@@ -1,10 +1,11 @@
 # Synthetic CAD corpus (QA audit lane 1A)
 
-34 deterministic geometries in seven tiers (plan: `docs/qa-audit/EXECUTION_PLAN.md` §2; tier G: `docs/qa-audit/WAVE_A_PLAN.md`), 50 files, 5.0 MB, with
+41 deterministic geometries in eight tiers (plan: `docs/qa-audit/EXECUTION_PLAN.md` §2; tier G: `docs/qa-audit/WAVE_A_PLAN.md`;
+tier H: `docs/qa-audit/WAVE_B_PLAN.md`), 57 files, 5.3 MB, with
 analytic ground truth in `manifest.json` (schema `manifest.schema.json`, conventions in `tests/agentic/README.md`).
 
 ```bash
-python3 tests/corpus/generate_corpus.py           # rewrite A/ … G/ and manifest.json
+python3 tests/corpus/generate_corpus.py           # rewrite A/ … H/ and manifest.json
 python3 tests/corpus/generate_corpus.py --check   # regenerate in a temp dir: every file must match its sha256
 python3 -m pytest -q tests/corpus                 # integrity tests (about 90 s), or tests/agentic/run.sh corpus
 ```
@@ -18,6 +19,7 @@ python3 -m pytest -q tests/corpus                 # integrity tests (about 90 s)
 | E replace / remap pairs | E01 hole moved, E02 bodies reordered, E03 mm vs inch, E04 fillet added; each with `E0x.settings.json` |
 | F failure / stress | F01 self-intersecting, F02 edge-only contact, F03 100 holes, F04 1000:1 needle, F05 corrupt inputs |
 | G commercial-parity Wave A | G01 plate with 12 bolts placed by the file (two of them turned over), 4 identical blocks written as separate solids (one at 37°), a mirrored bracket pair that must not be instanced, face names (`NS_fixed`, `NS_bolt_tips`, `NS_pad`, `datum_A`) and colours; G03 block with three strip faces 2 to 4 micron wide (step, chamfer, tangent sliver): fails the default mesh as imported, passes after virtual topology 2.0; G02 defeaturing fixture: two 1 mm holes (through, blind), a 12 mm hole, two 0.5 mm fillets, a 0.4 mm chamfer and three engraved glyphs, each with its closed-form volume in `truth.defeature` |
+| H hex sweep fixtures (Wave B) | H01 stepped shaft (stacked along X, 4 cap levels), H02 flange with a hub and 6 bolt holes (stacked), H03 L-bracket with holes in both legs and H04 T-bracket (not sweepable as one body: need the block partition of PR-B4), H05 plate with 3 ribs (stacked), H06 tapered ring (revolve), H07 plate with a round boss on a side wall (not sweepable: stays tets) |
 
 **How the truth is made.** Every solid is built from primitives with closed-form mass properties (`massprops.py`:
 prisms of rectangles, discs, quarter discs, fillet spandrels and triangles; spheres; tori; rigid motions), so volume,
@@ -41,3 +43,8 @@ by applying the remap rule of `services/mesher/mesh0_mesher/remap.py` to OpenCAS
 **Units.** STEP files declaring INCH or METRE are converted to mm by OpenCASCADE on import, so the mesher's
 `scale_applied` is 1.0 for them (see `geometry_io.resolve_scale`); `truth.units` records the declared unit and the
 override scenarios (source unit, scale factor, target unit).
+
+**Sweep classes.** `mesh_expect.sweep_class` gives, per STEP / BREP file, the sweep class of every body in file order
+(`one_to_one`, `stacked`, `revolve`, `none`), declared in `SWEEP_CLASS` of the generator from how each part is built.
+`services/mesher/tests/test_wb1_sweep_analyser.py` holds the kernel's sweep analyser to it. `mesh_expect.hex_sweepable`
+is derived: the primary file has bodies and none of them is `none`.

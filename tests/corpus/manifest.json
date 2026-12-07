@@ -13,6 +13,7 @@
   "volume": "sum of processed body volumes (= union volume; the overlap of C02 counts once)",
   "processed": "default HealingSettings: duplicates removed, touching bodies fragmented (conformal), no body groups",
   "locators": "tests/agentic/README.md: points in mm after import scaling; faces closest to point (normal optional), edges, vertices, bodies containing the point",
+  "sweep_class": "mesh_expect.sweep_class: per STEP / BREP file, the sweep class of each body as written, in file order (one_to_one, stacked, revolve, none), declared from how the part is built; mesh_expect.hex_sweepable: the primary file has bodies and none is 'none'",
   "truth_source": "analytic = closed form (massprops.py / formulas in generate_corpus.py), cross-checked against OpenCASCADE at generation; occ = observed on the written file because no closed form is practical"
  },
  "geometries": [
@@ -358,7 +359,15 @@
    "mesh_expect": {
     "should_mesh": true,
     "hex_sweepable": true,
-    "proximity_rays": []
+    "proximity_rays": [],
+    "sweep_class": {
+     "step": [
+      "one_to_one"
+     ],
+     "brep": [
+      "one_to_one"
+     ]
+    }
    },
    "budget_s": {
     "server": 30,
@@ -574,8 +583,13 @@
    },
    "mesh_expect": {
     "should_mesh": true,
-    "hex_sweepable": false,
-    "proximity_rays": []
+    "hex_sweepable": true,
+    "proximity_rays": [],
+    "sweep_class": {
+     "step": [
+      "one_to_one"
+     ]
+    }
    },
    "budget_s": {
     "server": 30,
@@ -731,7 +745,12 @@
    "mesh_expect": {
     "should_mesh": true,
     "hex_sweepable": false,
-    "proximity_rays": []
+    "proximity_rays": [],
+    "sweep_class": {
+     "step": [
+      "none"
+     ]
+    }
    },
    "budget_s": {
     "server": 30,
@@ -947,7 +966,7 @@
    },
    "mesh_expect": {
     "should_mesh": true,
-    "hex_sweepable": false,
+    "hex_sweepable": true,
     "proximity_rays": [
      {
       "name": "wall",
@@ -963,7 +982,12 @@
       ],
       "length": 5.0
      }
-    ]
+    ],
+    "sweep_class": {
+     "step": [
+      "one_to_one"
+     ]
+    }
    },
    "budget_s": {
     "server": 30,
@@ -1119,8 +1143,13 @@
    },
    "mesh_expect": {
     "should_mesh": true,
-    "hex_sweepable": false,
-    "proximity_rays": []
+    "hex_sweepable": true,
+    "proximity_rays": [],
+    "sweep_class": {
+     "step": [
+      "revolve"
+     ]
+    }
    },
    "budget_s": {
     "server": 30,
@@ -1351,7 +1380,12 @@
    "mesh_expect": {
     "should_mesh": true,
     "hex_sweepable": true,
-    "proximity_rays": []
+    "proximity_rays": [],
+    "sweep_class": {
+     "step": [
+      "one_to_one"
+     ]
+    }
    },
    "budget_s": {
     "server": 30,
@@ -1586,7 +1620,7 @@
    },
    "mesh_expect": {
     "should_mesh": true,
-    "hex_sweepable": false,
+    "hex_sweepable": true,
     "proximity_rays": [
      {
       "name": "thickness",
@@ -1621,6 +1655,11 @@
      "on_min": 3,
      "off_max": 2,
      "note": "cells across the 1 mm thickness with capture_proximity on (3 across) vs off"
+    },
+    "sweep_class": {
+     "step": [
+      "one_to_one"
+     ]
     }
    },
    "budget_s": {
@@ -1849,7 +1888,7 @@
    },
    "mesh_expect": {
     "should_mesh": true,
-    "hex_sweepable": false,
+    "hex_sweepable": true,
     "proximity_rays": [
      {
       "name": "wall",
@@ -1865,7 +1904,12 @@
       ],
       "length": 1.5
      }
-    ]
+    ],
+    "sweep_class": {
+     "step": [
+      "stacked"
+     ]
+    }
    },
    "budget_s": {
     "server": 30,
@@ -2190,11 +2234,16 @@
    },
    "mesh_expect": {
     "should_mesh": true,
-    "hex_sweepable": false,
+    "hex_sweepable": true,
     "proximity_rays": [],
     "size_floor": {
      "floor": 0.346410161514,
      "note": "size_floor_from_defeature on: min element size >= floor away from explicit controls; off: elements resolve the 0.05 mm step"
+    },
+    "sweep_class": {
+     "step": [
+      "one_to_one"
+     ]
     }
    },
    "budget_s": {
@@ -2514,10 +2563,15 @@
    },
    "mesh_expect": {
     "should_mesh": true,
-    "hex_sweepable": false,
+    "hex_sweepable": true,
     "proximity_rays": [],
     "size_floor": {
      "floor": 0.358329457343
+    },
+    "sweep_class": {
+     "step": [
+      "stacked"
+     ]
     }
    },
    "budget_s": {
@@ -2925,8 +2979,13 @@
    },
    "mesh_expect": {
     "should_mesh": true,
-    "hex_sweepable": false,
-    "proximity_rays": []
+    "hex_sweepable": true,
+    "proximity_rays": [],
+    "sweep_class": {
+     "step": [
+      "stacked"
+     ]
+    }
    },
    "budget_s": {
     "server": 30,
@@ -3205,11 +3264,17 @@
    },
    "mesh_expect": {
     "should_mesh": true,
-    "hex_sweepable": false,
+    "hex_sweepable": true,
     "proximity_rays": [],
     "conformal_faces": [
      "contact"
-    ]
+    ],
+    "sweep_class": {
+     "step": [
+      "one_to_one",
+      "one_to_one"
+     ]
+    }
    },
    "budget_s": {
     "server": 30,
@@ -3479,8 +3544,14 @@
    },
    "mesh_expect": {
     "should_mesh": true,
-    "hex_sweepable": false,
-    "proximity_rays": []
+    "hex_sweepable": true,
+    "proximity_rays": [],
+    "sweep_class": {
+     "step": [
+      "one_to_one",
+      "one_to_one"
+     ]
+    }
    },
    "budget_s": {
     "server": 30,
@@ -3793,8 +3864,15 @@
    },
    "mesh_expect": {
     "should_mesh": true,
-    "hex_sweepable": false,
-    "proximity_rays": []
+    "hex_sweepable": true,
+    "proximity_rays": [],
+    "sweep_class": {
+     "step": [
+      "one_to_one",
+      "one_to_one",
+      "one_to_one"
+     ]
+    }
    },
    "budget_s": {
     "server": 30,
@@ -4193,8 +4271,15 @@
    },
    "mesh_expect": {
     "should_mesh": true,
-    "hex_sweepable": false,
-    "proximity_rays": []
+    "hex_sweepable": true,
+    "proximity_rays": [],
+    "sweep_class": {
+     "step": [
+      "one_to_one",
+      "one_to_one",
+      "one_to_one"
+     ]
+    }
    },
    "budget_s": {
     "server": 30,
@@ -4507,8 +4592,15 @@
    },
    "mesh_expect": {
     "should_mesh": true,
-    "hex_sweepable": false,
-    "proximity_rays": []
+    "hex_sweepable": true,
+    "proximity_rays": [],
+    "sweep_class": {
+     "step": [
+      "one_to_one",
+      "one_to_one",
+      "one_to_one"
+     ]
+    }
    },
    "budget_s": {
     "server": 30,
@@ -4740,8 +4832,16 @@
    },
    "mesh_expect": {
     "should_mesh": true,
-    "hex_sweepable": false,
-    "proximity_rays": []
+    "hex_sweepable": true,
+    "proximity_rays": [],
+    "sweep_class": {
+     "step": [
+      "one_to_one"
+     ],
+     "brep": [
+      "one_to_one"
+     ]
+    }
    },
    "budget_s": {
     "server": 30,
@@ -4957,8 +5057,13 @@
    },
    "mesh_expect": {
     "should_mesh": true,
-    "hex_sweepable": false,
-    "proximity_rays": []
+    "hex_sweepable": true,
+    "proximity_rays": [],
+    "sweep_class": {
+     "step": [
+      "one_to_one"
+     ]
+    }
    },
    "budget_s": {
     "server": 30,
@@ -5169,8 +5274,13 @@
    },
    "mesh_expect": {
     "should_mesh": true,
-    "hex_sweepable": false,
-    "proximity_rays": []
+    "hex_sweepable": true,
+    "proximity_rays": [],
+    "sweep_class": {
+     "step": [
+      "one_to_one"
+     ]
+    }
    },
    "budget_s": {
     "server": 30,
@@ -5291,7 +5401,10 @@
     "hex_sweepable": false,
     "proximity_rays": [],
     "shell_meshable": true,
-    "why": "open shell: no volume to mesh; surface mesh possible"
+    "why": "open shell: no volume to mesh; surface mesh possible",
+    "sweep_class": {
+     "step": []
+    }
    },
    "budget_s": {
     "server": 30,
@@ -5455,7 +5568,8 @@
    "mesh_expect": {
     "should_mesh": true,
     "hex_sweepable": false,
-    "proximity_rays": []
+    "proximity_rays": [],
+    "sweep_class": {}
    },
    "budget_s": {
     "server": 30,
@@ -5885,8 +5999,18 @@
    },
    "mesh_expect": {
     "should_mesh": true,
-    "hex_sweepable": false,
-    "proximity_rays": []
+    "hex_sweepable": true,
+    "proximity_rays": [],
+    "sweep_class": {
+     "step_v1": [
+      "one_to_one",
+      "one_to_one"
+     ],
+     "step_v2": [
+      "one_to_one",
+      "one_to_one"
+     ]
+    }
    },
    "budget_s": {
     "server": 30,
@@ -6342,8 +6466,20 @@
    },
    "mesh_expect": {
     "should_mesh": true,
-    "hex_sweepable": false,
-    "proximity_rays": []
+    "hex_sweepable": true,
+    "proximity_rays": [],
+    "sweep_class": {
+     "step_v1": [
+      "one_to_one",
+      "one_to_one",
+      "one_to_one"
+     ],
+     "step_v2": [
+      "one_to_one",
+      "one_to_one",
+      "one_to_one"
+     ]
+    }
    },
    "budget_s": {
     "server": 30,
@@ -6758,8 +6894,18 @@
    },
    "mesh_expect": {
     "should_mesh": true,
-    "hex_sweepable": false,
-    "proximity_rays": []
+    "hex_sweepable": true,
+    "proximity_rays": [],
+    "sweep_class": {
+     "step_v1": [
+      "one_to_one",
+      "one_to_one"
+     ],
+     "step_v2": [
+      "one_to_one",
+      "one_to_one"
+     ]
+    }
    },
    "budget_s": {
     "server": 30,
@@ -7223,8 +7369,18 @@
    },
    "mesh_expect": {
     "should_mesh": true,
-    "hex_sweepable": false,
-    "proximity_rays": []
+    "hex_sweepable": true,
+    "proximity_rays": [],
+    "sweep_class": {
+     "step_v1": [
+      "one_to_one",
+      "one_to_one"
+     ],
+     "step_v2": [
+      "one_to_one",
+      "one_to_one"
+     ]
+    }
    },
    "budget_s": {
     "server": 30,
@@ -7320,6 +7476,11 @@
      ],
      "retry_options": true,
      "why": "corner (10, 10, -3) pulls two side faces through the bottom face"
+    },
+    "sweep_class": {
+     "step": [
+      "none"
+     ]
     }
    },
    "budget_s": {
@@ -7525,9 +7686,15 @@
    },
    "mesh_expect": {
     "should_mesh": true,
-    "hex_sweepable": false,
+    "hex_sweepable": true,
     "proximity_rays": [],
-    "note": "no crash; record how interfaces and the deck describe the edge contact"
+    "note": "no crash; record how interfaces and the deck describe the edge contact",
+    "sweep_class": {
+     "step": [
+      "one_to_one",
+      "one_to_one"
+     ]
+    }
    },
    "budget_s": {
     "server": 30,
@@ -7701,14 +7868,19 @@
    },
    "mesh_expect": {
     "should_mesh": true,
-    "hex_sweepable": false,
+    "hex_sweepable": true,
     "proximity_rays": [],
     "stress": true,
     "record": [
      "seconds",
      "elements",
      "peak_heap_mb"
-    ]
+    ],
+    "sweep_class": {
+     "step": [
+      "one_to_one"
+     ]
+    }
    },
    "budget_s": {
     "server": 120,
@@ -7894,11 +8066,16 @@
    },
    "mesh_expect": {
     "should_mesh": true,
-    "hex_sweepable": false,
+    "hex_sweepable": true,
     "proximity_rays": [],
     "max_elements_default": 200000,
     "aspect_ratio_warn_expected": true,
-    "note": "default fineness on a 1000:1 bar: no runaway element count; quality gates flag aspect ratio"
+    "note": "default fineness on a 1000:1 bar: no runaway element count; quality gates flag aspect ratio",
+    "sweep_class": {
+     "step": [
+      "one_to_one"
+     ]
+    }
    },
    "budget_s": {
     "server": 60,
@@ -8012,7 +8189,8 @@
    "mesh_expect": {
     "should_mesh": false,
     "hex_sweepable": false,
-    "proximity_rays": []
+    "proximity_rays": [],
+    "sweep_class": {}
    },
    "budget_s": {
     "server": 30,
@@ -8289,8 +8467,15 @@
    },
    "mesh_expect": {
     "should_mesh": true,
-    "hex_sweepable": false,
-    "proximity_rays": []
+    "hex_sweepable": true,
+    "proximity_rays": [],
+    "sweep_class": {
+     "step": [
+      "one_to_one",
+      "one_to_one",
+      "one_to_one"
+     ]
+    }
    },
    "budget_s": {
     "server": 30,
@@ -8655,7 +8840,7 @@
    },
    "mesh_expect": {
     "should_mesh": false,
-    "hex_sweepable": false,
+    "hex_sweepable": true,
     "proximity_rays": [],
     "why": "by design the default mesh has near-degenerate elements at the three strip faces (verdict FAIL); with the merge_faces operation at the automatic limit it must mesh with none. Graded by services/mesher/tests/test_wa5_virtual_topology.py, not by the generic mesh sweeps.",
     "virtual_topology": {
@@ -8672,6 +8857,11 @@
       "edges": 18,
       "vertices": 12
      }
+    },
+    "sweep_class": {
+     "step": [
+      "one_to_one"
+     ]
     }
    },
    "budget_s": {
@@ -9972,8 +10162,31 @@
    },
    "mesh_expect": {
     "should_mesh": true,
-    "hex_sweepable": false,
-    "proximity_rays": []
+    "hex_sweepable": true,
+    "proximity_rays": [],
+    "sweep_class": {
+     "step": [
+      "one_to_one",
+      "stacked",
+      "stacked",
+      "stacked",
+      "stacked",
+      "stacked",
+      "stacked",
+      "stacked",
+      "stacked",
+      "stacked",
+      "stacked",
+      "stacked",
+      "stacked",
+      "one_to_one",
+      "one_to_one",
+      "one_to_one",
+      "one_to_one",
+      "stacked",
+      "stacked"
+     ]
+    }
    },
    "budget_s": {
     "server": 30,
@@ -10347,8 +10560,13 @@
    },
    "mesh_expect": {
     "should_mesh": true,
-    "hex_sweepable": false,
-    "proximity_rays": []
+    "hex_sweepable": true,
+    "proximity_rays": [],
+    "sweep_class": {
+     "step": [
+      "stacked"
+     ]
+    }
    },
    "budget_s": {
     "server": 30,
@@ -10362,7 +10580,1774 @@
     "mesh.tet",
     "export.inp"
    ]
+  },
+  {
+   "id": "H01",
+   "slug": "stepped_shaft",
+   "tier": "H",
+   "files": {
+    "step": {
+     "path": "H/H01_stepped_shaft.step",
+     "sha256": "34f29f68e0622f1961277032721dc801174ee008740bdd11f3306082f89cb47f",
+     "bytes": 13421
+    }
+   },
+   "source_unit": "mm",
+   "truth": {
+    "bodies": 1,
+    "volume": 146649.54507,
+    "centroid": [
+     71.4652956298,
+     0.0,
+     0.0
+    ],
+    "inertia_unit_density": [
+     [
+      27213292.3795,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      220976183.373,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      220976183.373
+     ]
+    ],
+    "mass_kg": {
+     "steel": 1.1511989288,
+     "aluminium": 0.395953771688
+    },
+    "area": 19628.6708996,
+    "bbox": [
+     0,
+     -22.0,
+     -22.0,
+     160,
+     22.0,
+     22.0
+    ],
+    "faces": 7,
+    "edges": 9,
+    "vertices": 6,
+    "body_list": [
+     {
+      "name": "shaft",
+      "locator": {
+       "dim": 3,
+       "point": [
+        70.0,
+        0.0,
+        0.0
+       ]
+      },
+      "volume": 146649.54507,
+      "centroid": [
+       71.4652956298,
+       0.0,
+       0.0
+      ],
+      "inertia_unit_density": [
+       [
+        27213292.3795,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        220976183.373,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        220976183.373
+       ]
+      ],
+      "area": 19628.6708996
+     }
+    ],
+    "topology": {
+     "bodies": 1,
+     "faces": 7,
+     "edges": 9,
+     "vertices": 6
+    },
+    "interfaces": [],
+    "gaps": [],
+    "gaps_not_reported": [],
+    "small_features": {
+     "items": [],
+     "counts": {}
+    },
+    "measurements": [
+     {
+      "name": "length",
+      "a": "fixed_end",
+      "b": "tip",
+      "distance": 160.0,
+      "angle_deg": 0.0
+     }
+    ],
+    "units": {
+     "source_unit": null,
+     "model_unit": "mm"
+    },
+    "remap": null,
+    "truth_source": {
+     "mass_properties": "analytic",
+     "area": "analytic",
+     "topology": "occ"
+    }
+   },
+   "locators": {
+    "body": {
+     "dim": 3,
+     "point": [
+      70.0,
+      0.0,
+      0.0
+     ]
+    },
+    "fixed_end": {
+     "dim": 2,
+     "point": [
+      0.0,
+      5.0,
+      0.0
+     ],
+     "normal": [
+      -1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "tip": {
+     "dim": 2,
+     "point": [
+      160.0,
+      5.0,
+      0.0
+     ],
+     "normal": [
+      1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "shoulder_1": {
+     "dim": 2,
+     "point": [
+      40.0,
+      18.5,
+      0.0
+     ],
+     "normal": [
+      -1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "shoulder_2": {
+     "dim": 2,
+     "point": [
+      100.0,
+      17.0,
+      0.0
+     ],
+     "normal": [
+      1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "journal_mid": {
+     "dim": 2,
+     "point": [
+      70.0,
+      0.0,
+      22.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "tolerances": {
+    "volume_rel": 0.0001,
+    "area_rel": 0.001,
+    "centroid_abs_frac_diag": 1e-05,
+    "inertia_rel": 0.001,
+    "distance_abs": 0.0001,
+    "angle_deg": 0.05,
+    "mesh_volume_rel": {
+     "order1": 0.03,
+     "order2": 0.005
+    }
+   },
+   "mesh_expect": {
+    "should_mesh": true,
+    "hex_sweepable": true,
+    "proximity_rays": [],
+    "sweep_class": {
+     "step": [
+      "stacked"
+     ]
+    }
+   },
+   "budget_s": {
+    "server": 30,
+    "browser": 60
+   },
+   "features": [
+    "import.step",
+    "topology",
+    "mass",
+    "inertia",
+    "sweep"
+   ]
+  },
+  {
+   "id": "H02",
+   "slug": "flange_hub_bolt_holes",
+   "tier": "H",
+   "files": {
+    "step": {
+     "path": "H/H02_flange_hub_bolt_holes.step",
+     "sha256": "15fbe0a83c89750a3d5399b80f61aa689a55d9d1144eda9af9154db965d14732",
+     "bytes": 35492
+    }
+   },
+   "source_unit": "mm",
+   "truth": {
+    "bodies": 1,
+    "volume": 117244.237832,
+    "centroid": [
+     3.49076955393e-17,
+     -1.39630782157e-16,
+     11.7395498392
+    ],
+    "inertia_unit_density": [
+     [
+      74943536.0316,
+      2.61934474111e-10,
+      2.3490405762e-11
+     ],
+     [
+      2.61934474111e-10,
+      74943536.0316,
+      -9.39616230481e-11
+     ],
+     [
+      2.3490405762e-11,
+      -9.39616230481e-11,
+      122497232.076
+     ]
+    ],
+    "mass_kg": {
+     "steel": 0.920367266981,
+     "aluminium": 0.316559442146
+    },
+    "area": 27093.0950446,
+    "bbox": [
+     -50.0,
+     -50.0,
+     0,
+     50.0,
+     50.0,
+     42.0
+    ],
+    "faces": 12,
+    "edges": 27,
+    "vertices": 18,
+    "body_list": [
+     {
+      "name": "flange",
+      "locator": {
+       "dim": 3,
+       "point": [
+        0.0,
+        -30.0,
+        6.0
+       ]
+      },
+      "volume": 117244.237832,
+      "centroid": [
+       3.49076955393e-17,
+       -1.39630782157e-16,
+       11.7395498392
+      ],
+      "inertia_unit_density": [
+       [
+        74943536.0316,
+        2.61934474111e-10,
+        2.3490405762e-11
+       ],
+       [
+        2.61934474111e-10,
+        74943536.0316,
+        -9.39616230481e-11
+       ],
+       [
+        2.3490405762e-11,
+        -9.39616230481e-11,
+        122497232.076
+       ]
+      ],
+      "area": 27093.0950446
+     }
+    ],
+    "topology": {
+     "bodies": 1,
+     "faces": 12,
+     "edges": 27,
+     "vertices": 18
+    },
+    "interfaces": [],
+    "gaps": [],
+    "gaps_not_reported": [],
+    "small_features": {
+     "items": [],
+     "counts": {}
+    },
+    "measurements": [
+     {
+      "name": "height",
+      "a": "bottom",
+      "b": "hub_top",
+      "distance": 42.0,
+      "angle_deg": 0.0
+     }
+    ],
+    "units": {
+     "source_unit": null,
+     "model_unit": "mm"
+    },
+    "remap": null,
+    "truth_source": {
+     "mass_properties": "analytic",
+     "area": "analytic",
+     "topology": "occ"
+    }
+   },
+   "locators": {
+    "body": {
+     "dim": 3,
+     "point": [
+      0.0,
+      -30.0,
+      6.0
+     ]
+    },
+    "bottom": {
+     "dim": 2,
+     "point": [
+      0.0,
+      -30.0,
+      0.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      -1.0
+     ]
+    },
+    "flange_top": {
+     "dim": 2,
+     "point": [
+      0.0,
+      -30.0,
+      12.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "hub_top": {
+     "dim": 2,
+     "point": [
+      0.0,
+      -17.0,
+      42.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "bore": {
+     "dim": 2,
+     "point": [
+      0.0,
+      -12.0,
+      20.0
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ]
+    },
+    "rim": {
+     "dim": 2,
+     "point": [
+      0.0,
+      -50.0,
+      6.0
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "bolt_hole_1": {
+     "dim": 2,
+     "point": [
+      33.0,
+      0.0,
+      6.0
+     ],
+     "normal": [
+      1.0,
+      0.0,
+      0.0
+     ]
+    }
+   },
+   "tolerances": {
+    "volume_rel": 0.0001,
+    "area_rel": 0.001,
+    "centroid_abs_frac_diag": 1e-05,
+    "inertia_rel": 0.001,
+    "distance_abs": 0.0001,
+    "angle_deg": 0.05,
+    "mesh_volume_rel": {
+     "order1": 0.03,
+     "order2": 0.005
+    }
+   },
+   "mesh_expect": {
+    "should_mesh": true,
+    "hex_sweepable": true,
+    "proximity_rays": [],
+    "sweep_class": {
+     "step": [
+      "stacked"
+     ]
+    }
+   },
+   "budget_s": {
+    "server": 30,
+    "browser": 60
+   },
+   "features": [
+    "import.step",
+    "topology",
+    "mass",
+    "inertia",
+    "sweep"
+   ]
+  },
+  {
+   "id": "H03",
+   "slug": "l_bracket_holes_both_legs",
+   "tier": "H",
+   "files": {
+    "step": {
+     "path": "H/H03_l_bracket_holes_both_legs.step",
+     "sha256": "233169b851b781a6dd47564c5d83e2906c32c102cb4235fa60d388be785d441c",
+     "bytes": 33041
+    }
+   },
+   "source_unit": "mm",
+   "truth": {
+    "bodies": 1,
+    "volume": 65998.5842543,
+    "centroid": [
+     24.0700471099,
+     30.0,
+     19.2200851775
+    ],
+    "inertia_unit_density": [
+     [
+      49518764.0641,
+      0.0,
+      20160444.0862
+     ],
+     [
+      0.0,
+      70518222.969,
+      -7.45058059692e-09
+     ],
+     [
+      20160444.0862,
+      -7.45058059692e-09,
+      61297978.2477
+     ]
+    ],
+    "mass_kg": {
+     "steel": 0.518088886396,
+     "aluminium": 0.178196177487
+    },
+    "area": 20535.8937829,
+    "bbox": [
+     0,
+     0,
+     0,
+     80.0,
+     60.0,
+     70.0
+    ],
+    "faces": 11,
+    "edges": 27,
+    "vertices": 18,
+    "body_list": [
+     {
+      "name": "bracket",
+      "locator": {
+       "dim": 3,
+       "point": [
+        30.0,
+        30.0,
+        4.0
+       ]
+      },
+      "volume": 65998.5842543,
+      "centroid": [
+       24.0700471099,
+       30.0,
+       19.2200851775
+      ],
+      "inertia_unit_density": [
+       [
+        49518764.0641,
+        0.0,
+        20160444.0862
+       ],
+       [
+        0.0,
+        70518222.969,
+        -7.45058059692e-09
+       ],
+       [
+        20160444.0862,
+        -7.45058059692e-09,
+        61297978.2477
+       ]
+      ],
+      "area": 20535.8937829
+     }
+    ],
+    "topology": {
+     "bodies": 1,
+     "faces": 11,
+     "edges": 27,
+     "vertices": 18
+    },
+    "interfaces": [],
+    "gaps": [],
+    "gaps_not_reported": [],
+    "small_features": {
+     "items": [],
+     "counts": {}
+    },
+    "measurements": [
+     {
+      "name": "base_thickness",
+      "a": "base_bottom",
+      "b": "base_top",
+      "distance": 8.0,
+      "angle_deg": 0.0
+     }
+    ],
+    "units": {
+     "source_unit": null,
+     "model_unit": "mm"
+    },
+    "remap": null,
+    "truth_source": {
+     "mass_properties": "analytic",
+     "area": "analytic",
+     "topology": "occ"
+    }
+   },
+   "locators": {
+    "body": {
+     "dim": 3,
+     "point": [
+      30.0,
+      30.0,
+      4.0
+     ]
+    },
+    "base_bottom": {
+     "dim": 2,
+     "point": [
+      30.0,
+      30.0,
+      0.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      -1.0
+     ]
+    },
+    "base_top": {
+     "dim": 2,
+     "point": [
+      30.0,
+      30.0,
+      8.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "leg_back": {
+     "dim": 2,
+     "point": [
+      0.0,
+      30.0,
+      20.0
+     ],
+     "normal": [
+      -1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "leg_front": {
+     "dim": 2,
+     "point": [
+      8.0,
+      30.0,
+      20.0
+     ],
+     "normal": [
+      1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "base_end": {
+     "dim": 2,
+     "point": [
+      80.0,
+      30.0,
+      4.0
+     ],
+     "normal": [
+      1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "leg_top": {
+     "dim": 2,
+     "point": [
+      4.0,
+      30.0,
+      70.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "hole_z_1": {
+     "dim": 2,
+     "point": [
+      45.0,
+      15.0,
+      4.0
+     ],
+     "normal": [
+      1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "hole_x": {
+     "dim": 2,
+     "point": [
+      4.0,
+      30.0,
+      39.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "tolerances": {
+    "volume_rel": 0.0001,
+    "area_rel": 0.001,
+    "centroid_abs_frac_diag": 1e-05,
+    "inertia_rel": 0.001,
+    "distance_abs": 0.0001,
+    "angle_deg": 0.05,
+    "mesh_volume_rel": {
+     "order1": 0.03,
+     "order2": 0.005
+    }
+   },
+   "mesh_expect": {
+    "should_mesh": true,
+    "hex_sweepable": false,
+    "proximity_rays": [],
+    "sweep_class": {
+     "step": [
+      "none"
+     ]
+    }
+   },
+   "budget_s": {
+    "server": 30,
+    "browser": 60
+   },
+   "features": [
+    "import.step",
+    "topology",
+    "mass",
+    "inertia",
+    "sweep"
+   ]
+  },
+  {
+   "id": "H04",
+   "slug": "t_bracket",
+   "tier": "H",
+   "files": {
+    "step": {
+     "path": "H/H04_t_bracket.step",
+     "sha256": "47facff697cb7f9e7e55a3529fe88483b60f945e2f4aaebac4b432c3b1f491b6",
+     "bytes": 39571
+    }
+   },
+   "source_unit": "mm",
+   "truth": {
+    "bodies": 1,
+    "volume": 69838.5842543,
+    "centroid": [
+     50.0,
+     30.0,
+     13.564223959
+    ],
+    "inertia_unit_density": [
+     [
+      39751224.4318,
+      -1.49011611938e-08,
+      -1.49011611938e-08
+     ],
+     [
+      -1.49011611938e-08,
+      57151568.5983,
+      -7.45058059692e-09
+     ],
+     [
+      -1.49011611938e-08,
+      -7.45058059692e-09,
+      60568350.187
+     ]
+    ],
+    "mass_kg": {
+     "steel": 0.548232886396,
+     "aluminium": 0.188564177487
+    },
+    "area": 21623.8937829,
+    "bbox": [
+     0,
+     0,
+     0,
+     100.0,
+     60.0,
+     58.0
+    ],
+    "faces": 13,
+    "edges": 33,
+    "vertices": 22,
+    "body_list": [
+     {
+      "name": "bracket",
+      "locator": {
+       "dim": 3,
+       "point": [
+        50.0,
+        5.0,
+        4.0
+       ]
+      },
+      "volume": 69838.5842543,
+      "centroid": [
+       50.0,
+       30.0,
+       13.564223959
+      ],
+      "inertia_unit_density": [
+       [
+        39751224.4318,
+        -1.49011611938e-08,
+        -1.49011611938e-08
+       ],
+       [
+        -1.49011611938e-08,
+        57151568.5983,
+        -7.45058059692e-09
+       ],
+       [
+        -1.49011611938e-08,
+        -7.45058059692e-09,
+        60568350.187
+       ]
+      ],
+      "area": 21623.8937829
+     }
+    ],
+    "topology": {
+     "bodies": 1,
+     "faces": 13,
+     "edges": 33,
+     "vertices": 22
+    },
+    "interfaces": [],
+    "gaps": [],
+    "gaps_not_reported": [],
+    "small_features": {
+     "items": [],
+     "counts": {}
+    },
+    "measurements": [
+     {
+      "name": "web_thickness",
+      "a": "web_side_a",
+      "b": "web_side_b",
+      "distance": 8.0,
+      "angle_deg": 0.0
+     }
+    ],
+    "units": {
+     "source_unit": null,
+     "model_unit": "mm"
+    },
+    "remap": null,
+    "truth_source": {
+     "mass_properties": "analytic",
+     "area": "analytic",
+     "topology": "occ"
+    }
+   },
+   "locators": {
+    "body": {
+     "dim": 3,
+     "point": [
+      50.0,
+      5.0,
+      4.0
+     ]
+    },
+    "flange_bottom": {
+     "dim": 2,
+     "point": [
+      50.0,
+      5.0,
+      0.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      -1.0
+     ]
+    },
+    "web_top": {
+     "dim": 2,
+     "point": [
+      50.0,
+      30.0,
+      58.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "web_side_a": {
+     "dim": 2,
+     "point": [
+      46.0,
+      10.0,
+      30.0
+     ],
+     "normal": [
+      -1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "web_side_b": {
+     "dim": 2,
+     "point": [
+      54.0,
+      10.0,
+      30.0
+     ],
+     "normal": [
+      1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "flange_end_a": {
+     "dim": 2,
+     "point": [
+      0.0,
+      30.0,
+      4.0
+     ],
+     "normal": [
+      -1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "flange_end_b": {
+     "dim": 2,
+     "point": [
+      100.0,
+      30.0,
+      4.0
+     ],
+     "normal": [
+      1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "hole_z_1": {
+     "dim": 2,
+     "point": [
+      15.0,
+      30.0,
+      4.0
+     ],
+     "normal": [
+      1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "hole_x": {
+     "dim": 2,
+     "point": [
+      50.0,
+      30.0,
+      29.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "tolerances": {
+    "volume_rel": 0.0001,
+    "area_rel": 0.001,
+    "centroid_abs_frac_diag": 1e-05,
+    "inertia_rel": 0.001,
+    "distance_abs": 0.0001,
+    "angle_deg": 0.05,
+    "mesh_volume_rel": {
+     "order1": 0.03,
+     "order2": 0.005
+    }
+   },
+   "mesh_expect": {
+    "should_mesh": true,
+    "hex_sweepable": false,
+    "proximity_rays": [],
+    "sweep_class": {
+     "step": [
+      "none"
+     ]
+    }
+   },
+   "budget_s": {
+    "server": 30,
+    "browser": 60
+   },
+   "features": [
+    "import.step",
+    "topology",
+    "mass",
+    "inertia",
+    "sweep"
+   ]
+  },
+  {
+   "id": "H05",
+   "slug": "ribbed_plate",
+   "tier": "H",
+   "files": {
+    "step": {
+     "path": "H/H05_ribbed_plate.step",
+     "sha256": "bd6aefa076a734bbf25f8fe12f015d4797e24e6f0f4f8748ace9deb08ce18991",
+     "bytes": 57036
+    }
+   },
+   "source_unit": "mm",
+   "truth": {
+    "bodies": 1,
+    "volume": 37200.0,
+    "centroid": [
+     50.0,
+     30.0,
+     4.14516129032
+    ],
+    "inertia_unit_density": [
+     [
+      11068416.129,
+      0.0,
+      9.31322574615e-10
+     ],
+     [
+      0.0,
+      29341216.129,
+      0.0
+     ],
+     [
+      9.31322574615e-10,
+      0.0,
+      39272800.0
+     ]
+    ],
+    "mass_kg": {
+     "steel": 0.29202,
+     "aluminium": 0.10044
+    },
+    "area": 17488.0,
+    "bbox": [
+     0,
+     0,
+     0,
+     100.0,
+     60.0,
+     17.0
+    ],
+    "faces": 21,
+    "edges": 48,
+    "vertices": 32,
+    "body_list": [
+     {
+      "name": "plate",
+      "locator": {
+       "dim": 3,
+       "point": [
+        10.0,
+        30.0,
+        2.5
+       ]
+      },
+      "volume": 37200.0,
+      "centroid": [
+       50.0,
+       30.0,
+       4.14516129032
+      ],
+      "inertia_unit_density": [
+       [
+        11068416.129,
+        0.0,
+        9.31322574615e-10
+       ],
+       [
+        0.0,
+        29341216.129,
+        0.0
+       ],
+       [
+        9.31322574615e-10,
+        0.0,
+        39272800.0
+       ]
+      ],
+      "area": 17488.0
+     }
+    ],
+    "topology": {
+     "bodies": 1,
+     "faces": 21,
+     "edges": 48,
+     "vertices": 32
+    },
+    "interfaces": [],
+    "gaps": [],
+    "gaps_not_reported": [],
+    "small_features": {
+     "items": [],
+     "counts": {}
+    },
+    "measurements": [
+     {
+      "name": "rib_height",
+      "a": "plate_top",
+      "b": "rib_2_top",
+      "distance": 12.0,
+      "angle_deg": 0.0
+     }
+    ],
+    "units": {
+     "source_unit": null,
+     "model_unit": "mm"
+    },
+    "remap": null,
+    "truth_source": {
+     "mass_properties": "analytic",
+     "area": "analytic",
+     "topology": "occ"
+    }
+   },
+   "locators": {
+    "body": {
+     "dim": 3,
+     "point": [
+      10.0,
+      30.0,
+      2.5
+     ]
+    },
+    "bottom": {
+     "dim": 2,
+     "point": [
+      10.0,
+      30.0,
+      0.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      -1.0
+     ]
+    },
+    "plate_top": {
+     "dim": 2,
+     "point": [
+      10.0,
+      30.0,
+      5.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "rib_1_top": {
+     "dim": 2,
+     "point": [
+      22.0,
+      30.0,
+      17.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "rib_2_top": {
+     "dim": 2,
+     "point": [
+      50.0,
+      30.0,
+      17.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "rib_3_top": {
+     "dim": 2,
+     "point": [
+      78.0,
+      30.0,
+      17.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "rib_1_side": {
+     "dim": 2,
+     "point": [
+      20.0,
+      30.0,
+      10.0
+     ],
+     "normal": [
+      -1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "end_x0": {
+     "dim": 2,
+     "point": [
+      0.0,
+      30.0,
+      2.5
+     ],
+     "normal": [
+      -1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "end_x1": {
+     "dim": 2,
+     "point": [
+      100.0,
+      30.0,
+      2.5
+     ],
+     "normal": [
+      1.0,
+      0.0,
+      0.0
+     ]
+    }
+   },
+   "tolerances": {
+    "volume_rel": 0.0001,
+    "area_rel": 0.001,
+    "centroid_abs_frac_diag": 1e-05,
+    "inertia_rel": 0.001,
+    "distance_abs": 0.0001,
+    "angle_deg": 0.05,
+    "mesh_volume_rel": {
+     "order1": 0.03,
+     "order2": 0.005
+    }
+   },
+   "mesh_expect": {
+    "should_mesh": true,
+    "hex_sweepable": true,
+    "proximity_rays": [],
+    "sweep_class": {
+     "step": [
+      "stacked"
+     ]
+    }
+   },
+   "budget_s": {
+    "server": 30,
+    "browser": 60
+   },
+   "features": [
+    "import.step",
+    "topology",
+    "mass",
+    "inertia",
+    "sweep"
+   ]
+  },
+  {
+   "id": "H06",
+   "slug": "tapered_ring",
+   "tier": "H",
+   "files": {
+    "step": {
+     "path": "H/H06_tapered_ring.step",
+     "sha256": "8e8410f2b66540ac9f8ccad155afbb7abd742e21364fba868a0eba7db6f81ddd",
+     "bytes": 9386
+    }
+   },
+   "source_unit": "mm",
+   "truth": {
+    "bodies": 1,
+    "volume": 85702.6475899,
+    "centroid": [
+     0.0,
+     0.0,
+     13.0755131965
+    ],
+    "inertia_unit_density": [
+     [
+      40487729.1036,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      40487729.1036,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      68660638.4176
+     ]
+    ],
+    "mass_kg": {
+     "steel": 0.672765783581,
+     "aluminium": 0.231397148493
+    },
+    "area": 16165.3614464,
+    "bbox": [
+     -40.0,
+     -40.0,
+     0,
+     40.0,
+     40.0,
+     30.0
+    ],
+    "faces": 4,
+    "edges": 6,
+    "vertices": 4,
+    "body_list": [
+     {
+      "name": "ring",
+      "locator": {
+       "dim": 3,
+       "point": [
+        0.0,
+        -26.0,
+        15.0
+       ]
+      },
+      "volume": 85702.6475899,
+      "centroid": [
+       0.0,
+       0.0,
+       13.0755131965
+      ],
+      "inertia_unit_density": [
+       [
+        40487729.1036,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        40487729.1036,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        68660638.4176
+       ]
+      ],
+      "area": 16165.3614464
+     }
+    ],
+    "topology": {
+     "bodies": 1,
+     "faces": 4,
+     "edges": 6,
+     "vertices": 4
+    },
+    "interfaces": [],
+    "gaps": [],
+    "gaps_not_reported": [],
+    "small_features": {
+     "items": [],
+     "counts": {}
+    },
+    "measurements": [
+     {
+      "name": "height",
+      "a": "bottom",
+      "b": "top",
+      "distance": 30.0,
+      "angle_deg": 0.0
+     }
+    ],
+    "units": {
+     "source_unit": null,
+     "model_unit": "mm"
+    },
+    "remap": null,
+    "truth_source": {
+     "mass_properties": "analytic",
+     "area": "analytic",
+     "topology": "occ"
+    }
+   },
+   "locators": {
+    "body": {
+     "dim": 3,
+     "point": [
+      0.0,
+      -26.0,
+      15.0
+     ]
+    },
+    "bottom": {
+     "dim": 2,
+     "point": [
+      0.0,
+      -29.0,
+      0.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      -1.0
+     ]
+    },
+    "top": {
+     "dim": 2,
+     "point": [
+      0.0,
+      -24.0,
+      30.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "bore": {
+     "dim": 2,
+     "point": [
+      0.0,
+      -18.0,
+      15.0
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ]
+    },
+    "taper": {
+     "dim": 2,
+     "point": [
+      0.0,
+      -35.0,
+      15.0
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    }
+   },
+   "tolerances": {
+    "volume_rel": 0.0001,
+    "area_rel": 0.001,
+    "centroid_abs_frac_diag": 1e-05,
+    "inertia_rel": 0.001,
+    "distance_abs": 0.0001,
+    "angle_deg": 0.05,
+    "mesh_volume_rel": {
+     "order1": 0.03,
+     "order2": 0.005
+    }
+   },
+   "mesh_expect": {
+    "should_mesh": true,
+    "hex_sweepable": true,
+    "proximity_rays": [],
+    "sweep_class": {
+     "step": [
+      "revolve"
+     ]
+    }
+   },
+   "budget_s": {
+    "server": 30,
+    "browser": 60
+   },
+   "features": [
+    "import.step",
+    "topology",
+    "mass",
+    "inertia",
+    "sweep"
+   ]
+  },
+  {
+   "id": "H07",
+   "slug": "plate_side_boss",
+   "tier": "H",
+   "files": {
+    "step": {
+     "path": "H/H07_plate_side_boss.step",
+     "sha256": "3b232894089d5b93aa3c57f6974d97539d5d4cd37bd7bab28aa76ce09ae344be",
+     "bytes": 26711
+    }
+   },
+   "source_unit": "mm",
+   "truth": {
+    "bodies": 1,
+    "volume": 95246.0177631,
+    "centroid": [
+     42.3154753286,
+     30.0,
+     10.0
+    ],
+    "inertia_unit_density": [
+     [
+      31948394.1047,
+      -2.98023223877e-08,
+      -7.45058059692e-09
+     ],
+     [
+      -2.98023223877e-08,
+      63329454.4571,
+      -1.11758708954e-08
+     ],
+     [
+      -7.45058059692e-09,
+      -1.11758708954e-08,
+      88999155.9261
+     ]
+    ],
+    "mass_kg": {
+     "steel": 0.747681239441,
+     "aluminium": 0.25716424796
+    },
+    "area": 17939.4687939,
+    "bbox": [
+     0,
+     0,
+     0,
+     105.0,
+     60.0,
+     20.0
+    ],
+    "faces": 11,
+    "edges": 21,
+    "vertices": 14,
+    "body_list": [
+     {
+      "name": "plate",
+      "locator": {
+       "dim": 3,
+       "point": [
+        60.0,
+        10.0,
+        10.0
+       ]
+      },
+      "volume": 95246.0177631,
+      "centroid": [
+       42.3154753286,
+       30.0,
+       10.0
+      ],
+      "inertia_unit_density": [
+       [
+        31948394.1047,
+        -2.98023223877e-08,
+        -7.45058059692e-09
+       ],
+       [
+        -2.98023223877e-08,
+        63329454.4571,
+        -1.11758708954e-08
+       ],
+       [
+        -7.45058059692e-09,
+        -1.11758708954e-08,
+        88999155.9261
+       ]
+      ],
+      "area": 17939.4687939
+     }
+    ],
+    "topology": {
+     "bodies": 1,
+     "faces": 11,
+     "edges": 21,
+     "vertices": 14
+    },
+    "interfaces": [],
+    "gaps": [],
+    "gaps_not_reported": [],
+    "small_features": {
+     "items": [],
+     "counts": {}
+    },
+    "measurements": [
+     {
+      "name": "thickness",
+      "a": "bottom",
+      "b": "top",
+      "distance": 20.0,
+      "angle_deg": 0.0
+     }
+    ],
+    "units": {
+     "source_unit": null,
+     "model_unit": "mm"
+    },
+    "remap": null,
+    "truth_source": {
+     "mass_properties": "analytic",
+     "area": "analytic",
+     "topology": "occ"
+    }
+   },
+   "locators": {
+    "body": {
+     "dim": 3,
+     "point": [
+      60.0,
+      10.0,
+      10.0
+     ]
+    },
+    "top": {
+     "dim": 2,
+     "point": [
+      60.0,
+      10.0,
+      20.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "bottom": {
+     "dim": 2,
+     "point": [
+      60.0,
+      10.0,
+      0.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      -1.0
+     ]
+    },
+    "boss_wall": {
+     "dim": 2,
+     "point": [
+      92.5,
+      30.0,
+      18.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "boss_end": {
+     "dim": 2,
+     "point": [
+      105.0,
+      30.0,
+      16.0
+     ],
+     "normal": [
+      1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "bore": {
+     "dim": 2,
+     "point": [
+      85.0,
+      30.0,
+      14.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      -1.0
+     ]
+    },
+    "hole": {
+     "dim": 2,
+     "point": [
+      22.0,
+      30.0,
+      10.0
+     ],
+     "normal": [
+      1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "boss_side_wall": {
+     "dim": 2,
+     "point": [
+      80.0,
+      10.0,
+      10.0
+     ],
+     "normal": [
+      1.0,
+      0.0,
+      0.0
+     ]
+    }
+   },
+   "tolerances": {
+    "volume_rel": 0.0001,
+    "area_rel": 0.001,
+    "centroid_abs_frac_diag": 1e-05,
+    "inertia_rel": 0.001,
+    "distance_abs": 0.0001,
+    "angle_deg": 0.05,
+    "mesh_volume_rel": {
+     "order1": 0.03,
+     "order2": 0.005
+    }
+   },
+   "mesh_expect": {
+    "should_mesh": true,
+    "hex_sweepable": false,
+    "proximity_rays": [],
+    "sweep_class": {
+     "step": [
+      "none"
+     ]
+    }
+   },
+   "budget_s": {
+    "server": 30,
+    "browser": 60
+   },
+   "features": [
+    "import.step",
+    "topology",
+    "mass",
+    "inertia",
+    "sweep"
+   ]
   }
  ],
- "total_bytes": 5035511
+ "total_bytes": 5250169
 }

@@ -1,6 +1,6 @@
 """Deterministic synthetic CAD corpus for the mesh0 QA audit (docs/qa-audit/EXECUTION_PLAN.md section 2).
 
-    python3 tests/corpus/generate_corpus.py            # (re)write tests/corpus/{A..F}/, manifest.json
+    python3 tests/corpus/generate_corpus.py            # (re)write tests/corpus/{A..H}/, manifest.json
     python3 tests/corpus/generate_corpus.py --check    # regenerate into a temp dir, compare sha256 with manifest.json
     python3 tests/corpus/generate_corpus.py --only A01,C04 --out /tmp/x   # a subset into another directory
 
@@ -1726,13 +1726,249 @@ def G02(w: Writer) -> dict:
                  features=["import.step", "topology", "mass", "defeature", "mesh.tet", "export.inp"])
 
 
+# ================================================================================================
+# Tier H: hex sweep fixtures (Wave B). Appended last, in order of arrival, like tier G.
+# ================================================================================================
+H_FEATURES = ["import.step", "topology", "mass", "inertia", "sweep"]
+
+
+def H01(w: Writer) -> dict:
+    """Stepped shaft along x: three diameters, so four cap levels. A stack of prisms (many-to-one sweep); it is also a
+    solid of revolution, but its section touches the axis."""
+    steps = [(0.0, 40.0, 15.0), (40.0, 100.0, 22.0), (100.0, 160.0, 12.0)]   # x0, x1, radius
+    occ = model("H01")
+    parts = [(3, occ.addCylinder(x0, 0, 0, x1 - x0, 0, 0, r)) for x0, x1, r in steps]
+    occ.fuse(parts[:1], parts[1:])
+    sync()
+    files = {"step": w.step("H/H01_stepped_shaft.step")}
+    done()
+    m = mp.total([mp.cylinder("x", 0, 0, r, x0, x1) for x0, x1, r in steps])
+    (_, _, r1), (_, _, r2), (_, _, r3) = steps
+    area = sum(2 * PI * r * (x1 - x0) for x0, x1, r in steps) + PI * r1 * r1 + PI * r3 * r3 + PI * (r2 * r2 - r1 * r1) + PI * (r2 * r2 - r3 * r3)
+    loc = {"body": F(3, [70, 0, 0]), "fixed_end": F(2, [0, 5, 0], [-1, 0, 0]), "tip": F(2, [160, 5, 0], [1, 0, 0]),
+           "shoulder_1": F(2, [40, 18.5, 0], [-1, 0, 0]), "shoulder_2": F(2, [100, 17, 0], [1, 0, 0]),
+           "journal_mid": F(2, [70, 0, r2], [0, 0, 1])}
+    return entry("H01", "stepped_shaft", files, bodies=[B(m, loc["body"], area, "shaft")], area=area,
+                 topology=topo(1, 7, 9, 6), topology_source="occ", bbox=[0, -r2, -r2, 160, r2, r2], locators=loc,
+                 measurements=[{"name": "length", "a": "fixed_end", "b": "tip", "distance": 160.0, "angle_deg": 0.0}],
+                 features=H_FEATURES)
+
+
+def H02(w: Writer) -> dict:
+    """Flange along z: a disc with six bolt holes, a hub and a bore through both. Caps at three levels: stacked."""
+    R, t, rh, H, rb, rbolt, pcd, n = 50.0, 12.0, 22.0, 42.0, 12.0, 4.0, 37.0, 6
+    centres = [(pcd * math.cos(2 * PI * k / n), pcd * math.sin(2 * PI * k / n)) for k in range(n)]
+    occ = model("H02")
+    out, _ = occ.fuse([(3, occ.addCylinder(0, 0, 0, 0, 0, t, R))], [(3, occ.addCylinder(0, 0, t, 0, 0, H - t, rh))])
+    tools = [(3, occ.addCylinder(0, 0, -1, 0, 0, H + 2, rb))] + [(3, occ.addCylinder(x, y, -1, 0, 0, t + 2, rbolt)) for x, y in centres]
+    occ.cut(out, tools)
+    sync()
+    files = {"step": w.step("H/H02_flange_hub_bolt_holes.step")}
+    done()
+    plate = mp.disc(0, 0, R) - mp.disc(0, 0, rb)
+    for x, y in centres:
+        plate = plate - mp.disc(x, y, rbolt)
+    m = mp.prism(plate, "z", 0, t) + mp.prism(mp.disc(0, 0, rh) - mp.disc(0, 0, rb), "z", t, H)
+    area = (PI * (R * R - rb * rb) - n * PI * rbolt ** 2          # bottom
+            + PI * (R * R - rh * rh) - n * PI * rbolt ** 2        # top of the flange around the hub
+            + PI * (rh * rh - rb * rb)                            # top of the hub
+            + 2 * PI * R * t + 2 * PI * rh * (H - t) + 2 * PI * rb * H + n * 2 * PI * rbolt * t)
+    loc = {"body": F(3, [0, -30, 6]), "bottom": F(2, [0, -30, 0], [0, 0, -1]), "flange_top": F(2, [0, -30, t], [0, 0, 1]),
+           "hub_top": F(2, [0, -17, H], [0, 0, 1]), "bore": F(2, [0, -rb, 20], [0, 1, 0]), "rim": F(2, [0, -R, 6], [0, -1, 0]),
+           "bolt_hole_1": F(2, [pcd - rbolt, 0, 6], [1, 0, 0])}
+    return entry("H02", "flange_hub_bolt_holes", files, bodies=[B(m, loc["body"], area, "flange")], area=area,
+                 topology=topo(1, 12, 27, 18), topology_source="occ", bbox=[-R, -R, 0, R, R, H], locators=loc,
+                 measurements=[{"name": "height", "a": "bottom", "b": "hub_top", "distance": H, "angle_deg": 0.0}],
+                 features=H_FEATURES)
+
+
+def H03(w: Writer) -> dict:
+    """L-bracket with holes in both legs: two in the horizontal leg along z, one in the vertical leg along x. No single
+    sweep direction (each hole is a round imprint on a wall of the other direction): not sweepable as one body. One
+    plane cut at the concave edge gives two sweepable blocks (MultiZone-lite, PR-B4)."""
+    LX, LY, LZ, T = 80.0, 60.0, 70.0, 8.0
+    zh = [(50.0, 15.0, 5.0), (50.0, 45.0, 5.0)]   # x, y, radius of the holes along z
+    yh, zc, rx = 30.0, 45.0, 6.0                  # y, z, radius of the hole along x
+    occ = model("H03")
+    out, _ = occ.fuse([(3, occ.addBox(0, 0, 0, LX, LY, T))], [(3, occ.addBox(0, 0, 0, T, LY, LZ))])
+    tools = [(3, occ.addCylinder(x, y, -1, 0, 0, T + 2, r)) for x, y, r in zh] + [(3, occ.addCylinder(-1, yh, zc, T + 2, 0, 0, rx))]
+    occ.cut(out, tools)
+    sync()
+    files = {"step": w.step("H/H03_l_bracket_holes_both_legs.step")}
+    done()
+    m = mp.box(0, 0, 0, LX, LY, T) + mp.box(0, 0, T, T, LY, LZ - T)
+    for x, y, r in zh:
+        m = m - mp.cylinder("z", x, y, r, 0, T)
+    m = m - mp.cylinder("x", yh, zc, rx, 0, T)
+    profile = LX * T + T * (LZ - T)
+    area = 2 * profile + 2 * (LX + LZ) * LY + sum(-2 * PI * r * r + 2 * PI * r * T for _, _, r in zh) - 2 * PI * rx * rx + 2 * PI * rx * T
+    loc = {"body": F(3, [30, 30, 4]), "base_bottom": F(2, [30, 30, 0], [0, 0, -1]), "base_top": F(2, [30, 30, T], [0, 0, 1]),
+           "leg_back": F(2, [0, 30, 20], [-1, 0, 0]), "leg_front": F(2, [T, 30, 20], [1, 0, 0]),
+           "base_end": F(2, [LX, 30, 4], [1, 0, 0]), "leg_top": F(2, [4, 30, LZ], [0, 0, 1]),
+           "hole_z_1": F(2, [45, 15, 4], [1, 0, 0]), "hole_x": F(2, [4, 30, zc - rx], [0, 0, 1])}
+    return entry("H03", "l_bracket_holes_both_legs", files, bodies=[B(m, loc["body"], area, "bracket")], area=area,
+                 topology=topo(1, 11, 27, 18), topology_source="occ", bbox=[0, 0, 0, LX, LY, LZ], locators=loc,
+                 measurements=[{"name": "base_thickness", "a": "base_bottom", "b": "base_top", "distance": T, "angle_deg": 0.0}],
+                 features=H_FEATURES)
+
+
+def H04(w: Writer) -> dict:
+    """T-bracket: a flange plate with two holes along z and a web standing on its middle with a hole along x. Not
+    sweepable as one body; one cut under the web gives two sweepable blocks (PR-B4)."""
+    X, Y, T, x0, tw, hw = 100.0, 60.0, 8.0, 46.0, 8.0, 50.0
+    zh = [(20.0, 30.0, 5.0), (80.0, 30.0, 5.0)]
+    yh, zc, rx = 30.0, 35.0, 6.0
+    occ = model("H04")
+    out, _ = occ.fuse([(3, occ.addBox(0, 0, 0, X, Y, T))], [(3, occ.addBox(x0, 0, T, tw, Y, hw))])
+    tools = [(3, occ.addCylinder(x, y, -1, 0, 0, T + 2, r)) for x, y, r in zh] + [(3, occ.addCylinder(x0 - 1, yh, zc, tw + 2, 0, 0, rx))]
+    occ.cut(out, tools)
+    sync()
+    files = {"step": w.step("H/H04_t_bracket.step")}
+    done()
+    m = mp.box(0, 0, 0, X, Y, T) + mp.box(x0, 0, T, tw, Y, hw)
+    for x, y, r in zh:
+        m = m - mp.cylinder("z", x, y, r, 0, T)
+    m = m - mp.cylinder("x", yh, zc, rx, x0, x0 + tw)
+    area = (2 * (X * Y + X * T + Y * T) + 2 * Y * hw + 2 * tw * hw
+            + sum(-2 * PI * r * r + 2 * PI * r * T for _, _, r in zh) - 2 * PI * rx * rx + 2 * PI * rx * tw)
+    loc = {"body": F(3, [50, 5, 4]), "flange_bottom": F(2, [50, 5, 0], [0, 0, -1]), "web_top": F(2, [50, 30, T + hw], [0, 0, 1]),
+           "web_side_a": F(2, [x0, 10, 30], [-1, 0, 0]), "web_side_b": F(2, [x0 + tw, 10, 30], [1, 0, 0]),
+           "flange_end_a": F(2, [0, 30, 4], [-1, 0, 0]), "flange_end_b": F(2, [X, 30, 4], [1, 0, 0]),
+           "hole_z_1": F(2, [15, 30, 4], [1, 0, 0]), "hole_x": F(2, [50, 30, zc - rx], [0, 0, 1])}
+    return entry("H04", "t_bracket", files, bodies=[B(m, loc["body"], area, "bracket")], area=area,
+                 topology=topo(1, 13, 33, 22), topology_source="occ", bbox=[0, 0, 0, X, Y, T + hw], locators=loc,
+                 measurements=[{"name": "web_thickness", "a": "web_side_a", "b": "web_side_b", "distance": tw, "angle_deg": 0.0}],
+                 features=H_FEATURES)
+
+
+def H05(w: Writer) -> dict:
+    """Ribbed plate: three ribs that stop short of the plate's ends, so no direction sees a constant section. A stack
+    of prisms along z (caps at three levels) whose arrangement is rectilinear."""
+    X, Y, T, hr, y0, y1 = 100.0, 60.0, 5.0, 12.0, 5.0, 55.0
+    ribs = [(20.0, 4.0), (48.0, 4.0), (76.0, 4.0)]   # x0, width
+    occ = model("H05")
+    occ.fuse([(3, occ.addBox(0, 0, 0, X, Y, T))], [(3, occ.addBox(x, y0, T, wr, y1 - y0, hr)) for x, wr in ribs])
+    sync()
+    files = {"step": w.step("H/H05_ribbed_plate.step")}
+    done()
+    m = mp.box(0, 0, 0, X, Y, T) + mp.total([mp.box(x, y0, T, wr, y1 - y0, hr) for x, wr in ribs])
+    area = 2 * (X * Y + X * T + Y * T) + sum(2 * (y1 - y0) * hr + 2 * wr * hr for _, wr in ribs)
+    loc = {"body": F(3, [10, 30, 2.5]), "bottom": F(2, [10, 30, 0], [0, 0, -1]), "plate_top": F(2, [10, 30, T], [0, 0, 1]),
+           "rib_1_top": F(2, [22, 30, T + hr], [0, 0, 1]), "rib_2_top": F(2, [50, 30, T + hr], [0, 0, 1]),
+           "rib_3_top": F(2, [78, 30, T + hr], [0, 0, 1]), "rib_1_side": F(2, [20, 30, 10], [-1, 0, 0]),
+           "end_x0": F(2, [0, 30, 2.5], [-1, 0, 0]), "end_x1": F(2, [X, 30, 2.5], [1, 0, 0])}
+    return entry("H05", "ribbed_plate", files, bodies=[B(m, loc["body"], area, "plate")], area=area,
+                 topology=topo(1, 21, 48, 32), topology_source="occ", bbox=[0, 0, 0, X, Y, T + hr], locators=loc,
+                 measurements=[{"name": "rib_height", "a": "plate_top", "b": "rib_2_top", "distance": hr, "angle_deg": 0.0}],
+                 features=H_FEATURES)
+
+
+def H06(w: Writer) -> dict:
+    """Tapered ring: a conical outer face, a cylindrical bore and two flat ends. The cone rules out a translation sweep;
+    the body is a solid of revolution about z whose section (a trapezoid) does not touch the axis."""
+    r0, r1, rb, H = 40.0, 30.0, 18.0, 30.0
+    occ = model("H06")
+    occ.cut([(3, occ.addCone(0, 0, 0, 0, 0, H, r0, r1))], [(3, occ.addCylinder(0, 0, -1, 0, 0, H + 2, rb))])
+    sync()
+    files = {"step": w.step("H/H06_tapered_ring.step")}
+    done()
+    m = mp.frustum_z(0, 0, r0, r1, 0, H) - mp.cylinder("z", 0, 0, rb, 0, H)
+    slant = math.hypot(H, r0 - r1)
+    area = PI * (r0 + r1) * slant + 2 * PI * rb * H + PI * (r0 * r0 - rb * rb) + PI * (r1 * r1 - rb * rb)
+    loc = {"body": F(3, [0, -26, 15]), "bottom": F(2, [0, -29, 0], [0, 0, -1]), "top": F(2, [0, -24, H], [0, 0, 1]),
+           "bore": F(2, [0, -rb, 15], [0, 1, 0]), "taper": F(2, [0, -(r0 + r1) / 2, H / 2], [0, -1, 0])}
+    return entry("H06", "tapered_ring", files, bodies=[B(m, loc["body"], area, "ring")], area=area,
+                 topology=topo(1, 4, 6, 4), topology_source="occ", bbox=[-r0, -r0, 0, r0, r0, H], locators=loc,
+                 measurements=[{"name": "height", "a": "bottom", "b": "top", "distance": H, "angle_deg": 0.0}],
+                 features=H_FEATURES)
+
+
+def H07(w: Writer) -> dict:
+    """Plate with a through hole along z and a bored boss on a side wall (axis along x). Negative fixture: whichever
+    way the body is swept, a round face runs across the direction (a round imprint on a wall), and no plane cut at a
+    straight concave edge separates the boss. Expected class: none."""
+    X, Y, Z = 80.0, 60.0, 20.0
+    hx, hy, rh = 30.0, 30.0, 8.0                       # through hole along z
+    yb, zb, rboss, lboss, rbore, dbore = 30.0, 10.0, 8.0, 25.0, 4.0, 10.0   # boss on the x = X wall, bore dbore into the plate
+    occ = model("H07")
+    out, _ = occ.fuse([(3, occ.addBox(0, 0, 0, X, Y, Z))], [(3, occ.addCylinder(X, yb, zb, lboss, 0, 0, rboss))])
+    occ.cut(out, [(3, occ.addCylinder(hx, hy, -1, 0, 0, Z + 2, rh)), (3, occ.addCylinder(X - dbore, yb, zb, dbore + lboss + 1, 0, 0, rbore))])
+    sync()
+    files = {"step": w.step("H/H07_plate_side_boss.step")}
+    done()
+    m = (mp.box(0, 0, 0, X, Y, Z) - mp.cylinder("z", hx, hy, rh, 0, Z) + mp.cylinder("x", yb, zb, rboss, X, X + lboss)
+         - mp.cylinder("x", yb, zb, rbore, X - dbore, X + lboss))
+    area = (2 * (X * Y + X * Z + Y * Z) - 2 * PI * rh * rh + 2 * PI * rh * Z      # plate with the through hole
+            - PI * rboss ** 2 + 2 * PI * rboss * lboss                             # boss wall replaces its footprint
+            + PI * (rboss ** 2 - rbore ** 2)                                       # boss end, a ring
+            + 2 * PI * rbore * (dbore + lboss) + PI * rbore ** 2)                  # bore wall and bottom
+    loc = {"body": F(3, [60, 10, 10]), "top": F(2, [60, 10, Z], [0, 0, 1]), "bottom": F(2, [60, 10, 0], [0, 0, -1]),
+           "boss_wall": F(2, [X + lboss / 2, yb, zb + rboss], [0, 0, 1]), "boss_end": F(2, [X + lboss, yb, zb + 6], [1, 0, 0]),
+           "bore": F(2, [X + 5, yb, zb + rbore], [0, 0, -1]), "hole": F(2, [hx - rh, hy, 10], [1, 0, 0]),
+           "boss_side_wall": F(2, [X, 10, 10], [1, 0, 0])}
+    return entry("H07", "plate_side_boss", files, bodies=[B(m, loc["body"], area, "plate")], area=area,
+                 topology=topo(1, 11, 21, 14), topology_source="occ", bbox=[0, 0, 0, X + lboss, Y, Z], locators=loc,
+                 measurements=[{"name": "thickness", "a": "bottom", "b": "top", "distance": Z, "angle_deg": 0.0}],
+                 features=H_FEATURES)
+
+
+# Sweep class of every body of every STEP / BREP file as written, in file order (Wave B PR-B1): one_to_one (a prism:
+# caps at two levels), stacked (a stack of prisms: caps at three or more levels), revolve (a solid of revolution whose
+# section stays off the axis) or none. Declared here from how each part is built, never read back from the analyser;
+# services/mesher/tests/test_wb1_sweep_analyser.py holds the analyser to it. mesh_expect.hex_sweepable is derived: the
+# primary file has bodies and none of them is "none".
+_BOX, _STK = "one_to_one", "stacked"
+SWEEP_CLASS: dict[str, dict[str, list[str]]] = {
+    "A01": {"step": [_BOX], "brep": [_BOX]},          # cube
+    "A02": {"step": [_BOX]},                          # cylinder: a prism along its axis (also a revolve touching the axis)
+    "A03": {"step": ["none"]},                        # sphere
+    "A04": {"step": [_BOX]},                          # tube
+    "A05": {"step": ["revolve"]},                     # torus
+    "A06": {"step": [_BOX]},                          # bar
+    "B01": {"step": [_BOX]},                          # plate with a through slot
+    "B02": {"step": [_STK]},                          # open box: floor, cavity floor, rim
+    "B03": {"step": [_BOX]},                          # the fillet and the chamfer run along one direction
+    "B04": {"step": [_STK]},                          # plate with a pinhole and a raised sliver step
+    "B05": {"step": [_STK]},                          # selection fixture: bosses and pockets along z
+    "C01": {"step": [_BOX] * 2}, "C02": {"step": [_BOX] * 2}, "C03": {"step": [_BOX] * 3}, "C04": {"step": [_BOX] * 3},
+    "C05": {"step": [_BOX] * 3},
+    "D01": {"step": [_BOX], "brep": [_BOX]},
+    "D02": {"step": [_BOX]}, "D03": {"step": [_BOX]},
+    "D04": {"step": []},                              # open shell: no body
+    "D05": {},                                        # STL only
+    "E01": {"step_v1": [_BOX] * 2, "step_v2": [_BOX] * 2}, "E02": {"step_v1": [_BOX] * 3, "step_v2": [_BOX] * 3},
+    "E03": {"step_v1": [_BOX] * 2, "step_v2": [_BOX] * 2}, "E04": {"step_v1": [_BOX] * 2, "step_v2": [_BOX] * 2},
+    "F01": {"step": ["none"]},                        # twisted free-form faces
+    "F02": {"step": [_BOX] * 2},
+    "F03": {"step": [_BOX]},                          # 100 through holes along one direction
+    "F04": {"step": [_BOX]},
+    "F05": {},                                        # corrupt inputs: nothing to read
+    "D06": {"step": [_BOX] * 3},
+    "G03": {"step": [_BOX]},                          # the micro-features run along one direction
+    # plate, 12 bolts (shank and slotted head: stacked), 4 L blocks, a bracket and its mirror (a pocket: stacked)
+    "G01": {"step": [_BOX] + [_STK] * 12 + [_BOX] * 4 + [_STK] * 2},
+    "G02": {"step": [_STK]},                          # blind hole and engraved glyphs add cap levels
+    "H01": {"step": [_STK]}, "H02": {"step": [_STK]},
+    "H03": {"step": ["none"]}, "H04": {"step": ["none"]},   # sweepable only after a partition into blocks (PR-B4)
+    "H05": {"step": [_STK]}, "H06": {"step": ["revolve"]}, "H07": {"step": ["none"]},
+}
+PRIMARY_KEYS = ("step", "brep", "step_v1")
+
+
+def sweep_expectation(gid: str) -> dict:
+    classes = SWEEP_CLASS[gid]
+    primary = next((classes[k] for k in PRIMARY_KEYS if k in classes), [])
+    return {"sweep_class": classes, "hex_sweepable": bool(primary) and all(c != "none" for c in primary)}
+
+
 GEOMETRIES: dict[str, Callable[[Writer], dict]] = {f.__name__: f for f in (
     A01, A02, A03, A04, A05, A06, B01, B02, B03, B04, B05, C01, C02, C03, C04, C05,
     D01, D02, D03, D04, D05, E01, E02, E03, E04, F01, F02, F03, F04, F05,
     D06,   # after F05: OCC numbers the STEP products of a session, so inserting it earlier would change later files
     G03,   # tier G (Wave A) is appended in order of arrival for the same reason
     G01,   # G01's assembly file is written by the OCP kernel
-    G02)}
+    G02,
+    H01, H02, H03, H04, H05, H06, H07)}   # tier H (Wave B): hex sweep fixtures
 
 
 # ================================================================================================
@@ -2094,6 +2330,7 @@ def generate(out: Path, only: list[str] | None = None, verify: bool = True) -> d
             for k, rel in e["files"].items():
                 p = out / rel
                 e["files"][k] = {"path": rel, "sha256": sha256(p), "bytes": p.stat().st_size}
+            e["mesh_expect"].update(sweep_expectation(gid))
             entries.append(e)
         if verify:
             with _quiet_stdout():
@@ -2115,6 +2352,7 @@ def generate(out: Path, only: list[str] | None = None, verify: bool = True) -> d
             "volume": "sum of processed body volumes (= union volume; the overlap of C02 counts once)",
             "processed": "default HealingSettings: duplicates removed, touching bodies fragmented (conformal), no body groups",
             "locators": "tests/agentic/README.md: points in mm after import scaling; faces closest to point (normal optional), edges, vertices, bodies containing the point",
+            "sweep_class": "mesh_expect.sweep_class: per STEP / BREP file, the sweep class of each body as written, in file order (one_to_one, stacked, revolve, none), declared from how the part is built; mesh_expect.hex_sweepable: the primary file has bodies and none is 'none'",
             "truth_source": "analytic = closed form (massprops.py / formulas in generate_corpus.py), cross-checked against OpenCASCADE at generation; occ = observed on the written file because no closed form is practical",
         },
         "geometries": entries,
@@ -2181,7 +2419,7 @@ def main() -> int:
         return 0
     out = args.out.resolve()
     if out == HERE and not only:
-        for tier in "ABCDEFG":
+        for tier in "ABCDEFGH":
             shutil.rmtree(out / tier, ignore_errors=True)
     m = generate(out, only, verify=not args.no_verify)
     if not only:

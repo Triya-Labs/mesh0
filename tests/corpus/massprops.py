@@ -171,3 +171,27 @@ def torus_z(c, R: float, r: float) -> MP:
     c = np.asarray(c, dtype=float)
     local = np.diag([m * (R * R / 2 + 3 * r * r / 8), m * (R * R / 2 + 3 * r * r / 8), m * r * r / 4])
     return MP(m, m * c, local + m * np.outer(c, c))
+
+
+def frustum_z(cx: float, cy: float, r0: float, r1: float, z0: float, z1: float) -> MP:
+    """Solid cone frustum about the axis through (cx, cy) parallel to z: radius r0 at z0, r1 at z1 (r0 == r1 is a
+    cylinder). The integrals of r(z)^2 and r(z)^4 are polynomials in z, integrated exactly."""
+    h = z1 - z0
+    P = np.polynomial.Polynomial
+    r = P([r0, (r1 - r0) / h])              # radius over t = z - z0
+    t = P([0.0, 1.0])
+
+    def integral(poly) -> float:
+        anti = poly.integ()
+        return float(anti(h) - anti(0.0))
+
+    a0, a1, a2, b = integral(r * r), integral(t * r * r), integral(t * t * r * r), integral(r ** 4)
+    m = math.pi * a0
+    qz = math.pi * (z0 * a0 + a1)
+    szz = math.pi * (z0 * z0 * a0 + 2 * z0 * a1 + a2)
+    sxx = math.pi / 4 * b                   # second moment of each disc about a diameter, summed along the axis
+    q = np.array([m * cx, m * cy, qz])
+    S = np.array([[sxx + m * cx * cx, m * cx * cy, cx * qz],
+                  [m * cx * cy, sxx + m * cy * cy, cy * qz],
+                  [cx * qz, cy * qz, szz]])
+    return MP(m, q, S)
