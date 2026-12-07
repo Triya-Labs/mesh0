@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { relative, resolve } from 'node:path'
 import { TimeoutError } from './budget.ts'
 import { RAW, ROOT, WEB } from './paths.ts'
+import { auditPartCap } from './servers.ts'
 
 export type RowStatus = 'pass' | 'fail' | 'skip' | 'timeout' | 'flaky' | 'known_gap' | 'error'
 export type RowMode = 'server' | 'pwa' | 'pwa-offline' | 'ui'
@@ -58,6 +59,8 @@ export function environment(): Record<string, string | null> {
     node: process.version,
     python: sh('python3', ['-c', 'import platform; print(platform.python_version())']),
     playwright_chromium: chromium,
+    // the per-part cap of the services this run starts (servers.ts auditPartCap); null = the service's own default
+    max_tets_per_part: auditPartCap(),
   }
   return envCache
 }

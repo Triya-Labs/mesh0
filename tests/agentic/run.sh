@@ -7,6 +7,8 @@
 #   tests/agentic/run.sh corpus                # pytest tests/corpus
 #   tests/agentic/run.sh mesh_controls --grep B01   # only tests whose name matches
 # Env: MESH0_QA_BUDGET_SCALE (multiply budgets), MESH0_QA_CHROMIUM (browser binary), MESH0_QA_SERVER_SLOTS (default 2).
+# The services the audit starts run with the per-part cap at its 1,000,000 ceiling (harness/servers.ts auditPartCap);
+# MESH0_MAX_TETS_PER_PART overrides it, MESH0_QA_PRODUCT_CAP=1 keeps the service's own default (the pilot does).
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"

@@ -1,8 +1,8 @@
 {
   "lane": "quality_export",
-  "commit": "a061f8f2255a1cec310c2a33d3f3590d392ebba6",
-  "started": "2026-12-06T13:10:02.226Z",
-  "finished": "2026-12-06T13:10:21.594Z",
+  "commit": "af0e4492f634a3e120592d189f99057088319ed3",
+  "started": "2026-12-06T18:19:29.134Z",
+  "finished": "2026-12-06T18:20:26.330Z",
   "env": {
     "gmsh_py": "4.15.2",
     "gmsh_wasm": "5.0.0 (WebAssembly)",
@@ -10,7 +10,8 @@
     "ccx": "2.21",
     "node": "v22.23.5",
     "python": "3.13.18",
-    "playwright_chromium": "153.0.8010.12"
+    "playwright_chromium": "153.0.8010.12",
+    "max_tets_per_part": "1000000"
   },
   "rows": [
     {
@@ -129,15 +130,15 @@
       },
       "actual": {
         "types": {
-          "C3D10": 28364
+          "C3D10": 28726
         },
         "volume": 1000000.000000416
       },
       "metrics": {
-        "seconds": 3.27080707,
-        "elements": 28364,
-        "nodes": 42748,
-        "mesh_seconds": 0.36
+        "seconds": 3.5996394549999997,
+        "elements": 28726,
+        "nodes": 43227,
+        "mesh_seconds": 0.486
       },
       "evidence": [],
       "notes": ""
@@ -150,18 +151,18 @@
       "command": "tests/agentic/run.sh quality_export --grep 'quality_export/sweep/A01_brep/server'",
       "status": "pass",
       "expected": {
-        "dof": 128244,
-        "nodes": 42748
+        "dof": 129681,
+        "nodes": 43227
       },
       "actual": {
-        "dof": 128244,
-        "num_nodes": 42748
+        "dof": 129681,
+        "num_nodes": 43227
       },
       "metrics": {
         "seconds": 0,
-        "elements": 28364,
-        "nodes": 42748,
-        "mesh_seconds": 0.36
+        "elements": 28726,
+        "nodes": 43227,
+        "mesh_seconds": 0.486
       },
       "evidence": [],
       "notes": ""
@@ -180,9 +181,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 28364,
-        "nodes": 42748,
-        "mesh_seconds": 0.36
+        "elements": 28726,
+        "nodes": 43227,
+        "mesh_seconds": 0.486
       },
       "evidence": [],
       "notes": ""
@@ -196,36 +197,25 @@
       "status": "pass",
       "expected": {
         "verdict": "pass",
-        "because": [
-          "skewness_warn=2",
-          "warned_elements=2/28364 (not above 0.05 %)"
-        ]
+        "because": []
       },
       "actual": {
         "verdict": "pass",
         "gates": {
           "verdict": "pass",
           "failed_elements": 0,
-          "warned_elements": 2,
-          "rules": [
-            {
-              "id": "skewness_warn",
-              "label": "Skewness > 0.9",
-              "level": "warn",
-              "count": 2,
-              "unit": "elements"
-            }
-          ],
+          "warned_elements": 0,
+          "rules": [],
           "warn_fraction": 0.0005,
-          "warnings_below_threshold": true
+          "warnings_below_threshold": false
         },
         "consistent_with_own_rules": true
       },
       "metrics": {
         "seconds": 0,
-        "elements": 28364,
-        "nodes": 42748,
-        "mesh_seconds": 0.36
+        "elements": 28726,
+        "nodes": 43227,
+        "mesh_seconds": 0.486
       },
       "evidence": [],
       "notes": ""
@@ -281,7 +271,7 @@
       },
       "actual": {
         "element_counts": {
-          "C3D8": 127292
+          "C3D8": 126476
         },
         "hex_check": {
           "name": "hex_element_type",
@@ -295,8 +285,8 @@
         "failed": []
       },
       "metrics": {
-        "seconds": 19.2201807,
-        "elements": 127292,
+        "seconds": 25.894044231000006,
+        "elements": 126476,
         "hex_share": 1
       },
       "evidence": [],
@@ -353,7 +343,7 @@
       },
       "actual": {
         "element_counts": {
-          "C3D20R": 127376
+          "C3D20R": 126828
         },
         "hex_check": {
           "name": "hex_element_type",
@@ -367,8 +357,8 @@
         "failed": []
       },
       "metrics": {
-        "seconds": 53.74133198000002,
-        "elements": 127376,
+        "seconds": 73.18799364800006,
+        "elements": 126828,
         "hex_share": 1
       },
       "evidence": [],
@@ -505,15 +495,15 @@
       },
       "actual": {
         "types": {
-          "C3D10": 28406
+          "C3D10": 28423
         },
-        "volume": 1000000.0000004158
+        "volume": 1000000.0000004161
       },
       "metrics": {
-        "seconds": 3.950258816,
-        "elements": 28406,
-        "nodes": 42789,
-        "mesh_seconds": 0.582
+        "seconds": 4.837093058000001,
+        "elements": 28423,
+        "nodes": 42814,
+        "mesh_seconds": 0.57
       },
       "evidence": [],
       "notes": ""
@@ -541,18 +531,18 @@
       "command": "tests/agentic/run.sh quality_export --grep 'quality_export/sweep/A01_step/server'",
       "status": "pass",
       "expected": {
-        "dof": 128367,
-        "nodes": 42789
+        "dof": 128442,
+        "nodes": 42814
       },
       "actual": {
-        "dof": 128367,
-        "num_nodes": 42789
+        "dof": 128442,
+        "num_nodes": 42814
       },
       "metrics": {
         "seconds": 0,
-        "elements": 28406,
-        "nodes": 42789,
-        "mesh_seconds": 0.582
+        "elements": 28423,
+        "nodes": 42814,
+        "mesh_seconds": 0.57
       },
       "evidence": [],
       "notes": ""
@@ -571,9 +561,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 28406,
-        "nodes": 42789,
-        "mesh_seconds": 0.582
+        "elements": 28423,
+        "nodes": 42814,
+        "mesh_seconds": 0.57
       },
       "evidence": [],
       "notes": ""
@@ -603,9 +593,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 28406,
-        "nodes": 42789,
-        "mesh_seconds": 0.582
+        "elements": 28423,
+        "nodes": 42814,
+        "mesh_seconds": 0.57
       },
       "evidence": [],
       "notes": ""
@@ -804,7 +794,7 @@
         "reasons": []
       },
       "metrics": {
-        "seconds": 3.217784724
+        "seconds": 3.3222755569999998
       },
       "evidence": [],
       "notes": ""
@@ -826,7 +816,7 @@
         "reasons": []
       },
       "metrics": {
-        "seconds": 3.217784724
+        "seconds": 3.3222755569999998
       },
       "evidence": [],
       "notes": ""
@@ -845,7 +835,7 @@
         "mesh_geometry_hash": "af7151ecf164d3363267b680bf35e680512593a2461f525af7820e9febfcff32"
       },
       "metrics": {
-        "seconds": 3.217784724
+        "seconds": 3.3222755569999998
       },
       "evidence": [],
       "notes": ""
@@ -872,7 +862,7 @@
         ]
       },
       "metrics": {
-        "seconds": 3.217784724
+        "seconds": 3.3222755569999998
       },
       "evidence": [],
       "notes": ""
@@ -906,7 +896,7 @@
         "m1_hash": true
       },
       "metrics": {
-        "seconds": 3.217784724
+        "seconds": 3.3222755569999998
       },
       "evidence": [],
       "notes": ""
@@ -935,7 +925,7 @@
         ]
       },
       "metrics": {
-        "seconds": 3.217784724
+        "seconds": 3.3222755569999998
       },
       "evidence": [],
       "notes": ""
@@ -957,7 +947,7 @@
         "reasons": []
       },
       "metrics": {
-        "seconds": 3.217784724
+        "seconds": 3.3222755569999998
       },
       "evidence": [],
       "notes": ""
@@ -1083,10 +1073,10 @@
         "volume": 196349.42893438344
       },
       "metrics": {
-        "seconds": 2.3568068090000005,
+        "seconds": 2.666778738000001,
         "elements": 16183,
         "nodes": 24863,
-        "mesh_seconds": 0.341
+        "mesh_seconds": 0.355
       },
       "evidence": [],
       "notes": ""
@@ -1110,7 +1100,7 @@
         "seconds": 0,
         "elements": 16183,
         "nodes": 24863,
-        "mesh_seconds": 0.341
+        "mesh_seconds": 0.355
       },
       "evidence": [],
       "notes": ""
@@ -1131,7 +1121,7 @@
         "seconds": 0,
         "elements": 16183,
         "nodes": 24863,
-        "mesh_seconds": 0.341
+        "mesh_seconds": 0.355
       },
       "evidence": [],
       "notes": ""
@@ -1174,7 +1164,7 @@
         "seconds": 0,
         "elements": 16183,
         "nodes": 24863,
-        "mesh_seconds": 0.341
+        "mesh_seconds": 0.355
       },
       "evidence": [],
       "notes": ""
@@ -1300,10 +1290,10 @@
         "volume": 523597.7657370066
       },
       "metrics": {
-        "seconds": 2.590505258000001,
+        "seconds": 3.0878104920000005,
         "elements": 16348,
         "nodes": 24499,
-        "mesh_seconds": 0.475
+        "mesh_seconds": 0.596
       },
       "evidence": [],
       "notes": "known: F-4: sphere fails import with default healing"
@@ -1327,7 +1317,7 @@
         "seconds": 0,
         "elements": 16348,
         "nodes": 24499,
-        "mesh_seconds": 0.475
+        "mesh_seconds": 0.596
       },
       "evidence": [],
       "notes": ""
@@ -1348,7 +1338,7 @@
         "seconds": 0,
         "elements": 16348,
         "nodes": 24499,
-        "mesh_seconds": 0.475
+        "mesh_seconds": 0.596
       },
       "evidence": [],
       "notes": ""
@@ -1391,7 +1381,7 @@
         "seconds": 0,
         "elements": 16348,
         "nodes": 24499,
-        "mesh_seconds": 0.475
+        "mesh_seconds": 0.596
       },
       "evidence": [],
       "notes": ""
@@ -1512,15 +1502,15 @@
       },
       "actual": {
         "types": {
-          "C3D10": 4862
+          "C3D10": 4869
         },
-        "volume": 141372.58617074072
+        "volume": 141372.60369384353
       },
       "metrics": {
-        "seconds": 1.79790748,
-        "elements": 4862,
-        "nodes": 9842,
-        "mesh_seconds": 0.185
+        "seconds": 1.975833318000001,
+        "elements": 4869,
+        "nodes": 9855,
+        "mesh_seconds": 0.186
       },
       "evidence": [],
       "notes": ""
@@ -1533,18 +1523,18 @@
       "command": "tests/agentic/run.sh quality_export --grep 'quality_export/sweep/A04/server'",
       "status": "pass",
       "expected": {
-        "dof": 29526,
-        "nodes": 9842
+        "dof": 29565,
+        "nodes": 9855
       },
       "actual": {
-        "dof": 29526,
-        "num_nodes": 9842
+        "dof": 29565,
+        "num_nodes": 9855
       },
       "metrics": {
         "seconds": 0,
-        "elements": 4862,
-        "nodes": 9842,
-        "mesh_seconds": 0.185
+        "elements": 4869,
+        "nodes": 9855,
+        "mesh_seconds": 0.186
       },
       "evidence": [],
       "notes": ""
@@ -1563,9 +1553,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 4862,
-        "nodes": 9842,
-        "mesh_seconds": 0.185
+        "elements": 4869,
+        "nodes": 9855,
+        "mesh_seconds": 0.186
       },
       "evidence": [],
       "notes": ""
@@ -1595,9 +1585,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 4862,
-        "nodes": 9842,
-        "mesh_seconds": 0.185
+        "elements": 4869,
+        "nodes": 9855,
+        "mesh_seconds": 0.186
       },
       "evidence": [],
       "notes": ""
@@ -1734,10 +1724,10 @@
         "volume": 118359.37501792886
       },
       "metrics": {
-        "seconds": 2.081966555000001,
+        "seconds": 2.241173848999999,
         "elements": 2398,
         "nodes": 4751,
-        "mesh_seconds": 0.075
+        "mesh_seconds": 0.126
       },
       "evidence": [],
       "notes": ""
@@ -1761,7 +1751,7 @@
         "seconds": 0,
         "elements": 2398,
         "nodes": 4751,
-        "mesh_seconds": 0.075
+        "mesh_seconds": 0.126
       },
       "evidence": [],
       "notes": ""
@@ -1782,7 +1772,7 @@
         "seconds": 0,
         "elements": 2398,
         "nodes": 4751,
-        "mesh_seconds": 0.075
+        "mesh_seconds": 0.126
       },
       "evidence": [],
       "notes": ""
@@ -1825,7 +1815,7 @@
         "seconds": 0,
         "elements": 2398,
         "nodes": 4751,
-        "mesh_seconds": 0.075
+        "mesh_seconds": 0.126
       },
       "evidence": [],
       "notes": ""
@@ -1881,7 +1871,7 @@
       },
       "actual": {
         "element_counts": {
-          "C3D8": 8332
+          "C3D8": 8504
         },
         "hex_check": {
           "name": "hex_element_type",
@@ -1895,8 +1885,8 @@
         "failed": []
       },
       "metrics": {
-        "seconds": 1.822682932000025,
-        "elements": 8332,
+        "seconds": 2.256873784999945,
+        "elements": 8504,
         "hex_share": 1
       },
       "evidence": [],
@@ -1953,7 +1943,7 @@
       },
       "actual": {
         "element_counts": {
-          "C3D8": 8368
+          "C3D8": 8204
         },
         "hex_check": {
           "name": "hex_element_type",
@@ -1967,8 +1957,8 @@
         "failed": []
       },
       "metrics": {
-        "seconds": 2.0818486799999953,
-        "elements": 8368,
+        "seconds": 2.375363458999898,
+        "elements": 8204,
         "hex_share": 1
       },
       "evidence": [],
@@ -2025,7 +2015,7 @@
       },
       "actual": {
         "element_counts": {
-          "C3D8I": 8224
+          "C3D8I": 8356
         },
         "hex_check": {
           "name": "hex_element_type",
@@ -2039,8 +2029,8 @@
         "failed": []
       },
       "metrics": {
-        "seconds": 1.5033279050000128,
-        "elements": 8224,
+        "seconds": 2.3690765060000123,
+        "elements": 8356,
         "hex_share": 1
       },
       "evidence": [],
@@ -2097,7 +2087,7 @@
       },
       "actual": {
         "element_counts": {
-          "C3D8R": 8344
+          "C3D8R": 8228
         },
         "hex_check": {
           "name": "hex_element_type",
@@ -2111,8 +2101,8 @@
         "failed": []
       },
       "metrics": {
-        "seconds": 1.944427766000008,
-        "elements": 8344,
+        "seconds": 2.303472274999949,
+        "elements": 8228,
         "hex_share": 1
       },
       "evidence": [],
@@ -2169,7 +2159,7 @@
       },
       "actual": {
         "element_counts": {
-          "C3D20R": 8316
+          "C3D20R": 8444
         },
         "hex_check": {
           "name": "hex_element_type",
@@ -2183,8 +2173,8 @@
         "failed": []
       },
       "metrics": {
-        "seconds": 4.070185207000002,
-        "elements": 8316,
+        "seconds": 5.394587431999971,
+        "elements": 8444,
         "hex_share": 1
       },
       "evidence": [],
@@ -2241,7 +2231,7 @@
       },
       "actual": {
         "element_counts": {
-          "C3D20": 8172
+          "C3D20": 8504
         },
         "hex_check": {
           "name": "hex_element_type",
@@ -2255,8 +2245,8 @@
         "failed": []
       },
       "metrics": {
-        "seconds": 4.641261679999996,
-        "elements": 8172,
+        "seconds": 5.469222797999973,
+        "elements": 8504,
         "hex_share": 1
       },
       "evidence": [],
@@ -2313,7 +2303,7 @@
       },
       "actual": {
         "element_counts": {
-          "C3D20R": 8452
+          "C3D20R": 8332
         },
         "hex_check": {
           "name": "hex_element_type",
@@ -2327,8 +2317,8 @@
         "failed": []
       },
       "metrics": {
-        "seconds": 5.087325454999983,
-        "elements": 8452,
+        "seconds": 5.101517379999976,
+        "elements": 8332,
         "hex_share": 1
       },
       "evidence": [],
@@ -2385,7 +2375,7 @@
       },
       "actual": {
         "element_counts": {
-          "C3D20R": 8140
+          "C3D20R": 8352
         },
         "hex_check": {
           "name": "hex_element_type",
@@ -2399,8 +2389,8 @@
         "failed": []
       },
       "metrics": {
-        "seconds": 3.877688583999989,
-        "elements": 8140,
+        "seconds": 5.497106287000002,
+        "elements": 8352,
         "hex_share": 1
       },
       "evidence": [],
@@ -2722,17 +2712,17 @@
       },
       "actual": {
         "element_counts": {
-          "C3D10": 2174
+          "C3D10": 2222
         },
-        "tip": 0.9520969828571428,
-        "ratio": 0.9921121738698953,
+        "tip": 0.9521201885714287,
+        "ratio": 0.9921363548851289,
         "failed": []
       },
       "metrics": {
-        "seconds": 2.188361230999999,
-        "elements": 2174,
-        "tip_ratio": 0.9921121738698953,
-        "solver_seconds": 0.7839000999999989
+        "seconds": 2.463281439999999,
+        "elements": 2222,
+        "tip_ratio": 0.9921363548851289,
+        "solver_seconds": 0.7919101120000014
       },
       "evidence": [],
       "notes": ""
@@ -2751,17 +2741,17 @@
       },
       "actual": {
         "element_counts": {
-          "C3D20R": 8184
+          "C3D20R": 8496
         },
-        "tip": 0.9532092065268065,
-        "ratio": 0.9932711426121638,
+        "tip": 0.9531973009324008,
+        "ratio": 0.9932587366436966,
         "failed": []
       },
       "metrics": {
-        "seconds": 13.636484863999998,
-        "elements": 8184,
-        "tip_ratio": 0.9932711426121638,
-        "solver_seconds": 9.435631818000001
+        "seconds": 18.883634595999997,
+        "elements": 8496,
+        "tip_ratio": 0.9932587366436966,
+        "solver_seconds": 13.310796277999998
       },
       "evidence": [],
       "notes": ""
@@ -2781,20 +2771,20 @@
       },
       "actual": {
         "element_counts": {
-          "C3D8": 8344
+          "C3D8": 8128
         },
-        "tip": 0.9291698818791947,
-        "ratio": 0.968221481638619,
+        "tip": 0.9298672597315437,
+        "ratio": 0.9689481692235606,
         "failed": []
       },
       "metrics": {
-        "seconds": 3.2572906120000042,
-        "elements": 8344,
-        "tip_ratio": 0.968221481638619,
-        "solver_seconds": 1.3700399439999964
+        "seconds": 4.058470150000001,
+        "elements": 8128,
+        "tip_ratio": 0.9689481692235606,
+        "solver_seconds": 1.6205411040000035
       },
       "evidence": [],
-      "notes": "C3D8 ratio 0.968 recorded (shear locking expected)"
+      "notes": "C3D8 ratio 0.969 recorded (shear locking expected)"
     },
     {
       "id": "quality_export/A06/server/C3D8I/solver.ccx",
@@ -2810,24 +2800,24 @@
       },
       "actual": {
         "element_counts": {
-          "C3D8I": 8364
+          "C3D8I": 8356
         },
-        "tip": 1.0396511812080538,
-        "ratio": 1.0833461422800144,
+        "tip": 1.0396437651006711,
+        "ratio": 1.0833384144848952,
         "failed": [
           {
             "name": "cantilever_tip_deflection",
             "expected": 0.9596666666666667,
-            "actual": 1.0396511812080538,
+            "actual": 1.0396437651006711,
             "detail": "PL^3/3EI = 0.95238, shear term 0.0072857 rel err 0.0833 (tol 0.03)"
           }
         ]
       },
       "metrics": {
-        "seconds": 4.189763419999996,
-        "elements": 8364,
-        "tip_ratio": 1.0833461422800144,
-        "solver_seconds": 2.302641819000004
+        "seconds": 5.801812848000002,
+        "elements": 8356,
+        "tip_ratio": 1.0833384144848952,
+        "solver_seconds": 3.4481124770000022
       },
       "evidence": [],
       "notes": "compare F-3 (C3D8I cantilever too flexible)"
@@ -2845,15 +2835,15 @@
       },
       "actual": {
         "types": {
-          "C3D10": 2231
+          "C3D10": 2205
         },
-        "volume": 80000.00000003327
+        "volume": 80000.00000003328
       },
       "metrics": {
-        "seconds": 1.065669090000003,
-        "elements": 2231,
-        "nodes": 4200,
-        "mesh_seconds": 0.072
+        "seconds": 1.6628132349999978,
+        "elements": 2205,
+        "nodes": 4164,
+        "mesh_seconds": 0.151
       },
       "evidence": [],
       "notes": ""
@@ -2872,17 +2862,17 @@
       },
       "actual": {
         "element_counts": {
-          "C3D8": 8320
+          "C3D8": 8492
         },
-        "tip": 0.9299140261744968,
-        "ratio": 0.9689969011891248,
+        "tip": 0.9299769979865772,
+        "ratio": 0.9690625196108827,
         "failed": []
       },
       "metrics": {
-        "seconds": 3.1970621059999975,
-        "elements": 8320,
-        "tip_ratio": 0.9689969011891248,
-        "solver_seconds": 1.3243507519999984
+        "seconds": 4.267076212,
+        "elements": 8492,
+        "tip_ratio": 0.9690625196108827,
+        "solver_seconds": 1.7324743939999971
       },
       "evidence": [],
       "notes": ""
@@ -2895,18 +2885,18 @@
       "command": "tests/agentic/run.sh quality_export --grep 'quality_export/sweep/A06/server'",
       "status": "pass",
       "expected": {
-        "dof": 12600,
-        "nodes": 4200
+        "dof": 12492,
+        "nodes": 4164
       },
       "actual": {
-        "dof": 12600,
-        "num_nodes": 4200
+        "dof": 12492,
+        "num_nodes": 4164
       },
       "metrics": {
         "seconds": 0,
-        "elements": 2231,
-        "nodes": 4200,
-        "mesh_seconds": 0.072
+        "elements": 2205,
+        "nodes": 4164,
+        "mesh_seconds": 0.151
       },
       "evidence": [],
       "notes": ""
@@ -2925,9 +2915,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 2231,
-        "nodes": 4200,
-        "mesh_seconds": 0.072
+        "elements": 2205,
+        "nodes": 4164,
+        "mesh_seconds": 0.151
       },
       "evidence": [],
       "notes": ""
@@ -2957,9 +2947,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 2231,
-        "nodes": 4200,
-        "mesh_seconds": 0.072
+        "elements": 2205,
+        "nodes": 4164,
+        "mesh_seconds": 0.151
       },
       "evidence": [],
       "notes": ""
@@ -3139,13 +3129,13 @@
         "types": {
           "C3D10": 4108
         },
-        "volume": 7131.739569550004
+        "volume": 7131.739569550003
       },
       "metrics": {
-        "seconds": 1.4813745679999992,
+        "seconds": 1.8502642620000005,
         "elements": 4108,
         "nodes": 8563,
-        "mesh_seconds": 0.133
+        "mesh_seconds": 0.205
       },
       "evidence": [],
       "notes": ""
@@ -3169,7 +3159,7 @@
         "seconds": 0,
         "elements": 4108,
         "nodes": 8563,
-        "mesh_seconds": 0.133
+        "mesh_seconds": 0.205
       },
       "evidence": [],
       "notes": ""
@@ -3190,7 +3180,7 @@
         "seconds": 0,
         "elements": 4108,
         "nodes": 8563,
-        "mesh_seconds": 0.133
+        "mesh_seconds": 0.205
       },
       "evidence": [],
       "notes": ""
@@ -3205,8 +3195,8 @@
       "expected": {
         "verdict": "warn",
         "because": [
-          "skewness_warn=23",
-          "warned_elements=23/4108 (above 0.05 %)"
+          "skewness_warn=27",
+          "warned_elements=27/4108 (above 0.05 %)"
         ]
       },
       "actual": {
@@ -3214,13 +3204,13 @@
         "gates": {
           "verdict": "warn",
           "failed_elements": 0,
-          "warned_elements": 23,
+          "warned_elements": 27,
           "rules": [
             {
               "id": "skewness_warn",
               "label": "Skewness > 0.9",
               "level": "warn",
-              "count": 23,
+              "count": 27,
               "unit": "elements"
             }
           ],
@@ -3233,7 +3223,7 @@
         "seconds": 0,
         "elements": 4108,
         "nodes": 8563,
-        "mesh_seconds": 0.133
+        "mesh_seconds": 0.205
       },
       "evidence": [],
       "notes": ""
@@ -3354,15 +3344,15 @@
       },
       "actual": {
         "types": {
-          "C3D10": 10430
+          "C3D10": 10373
         },
-        "volume": 23023.500000009575
+        "volume": 23023.50000000957
       },
       "metrics": {
-        "seconds": 2.037258179,
-        "elements": 10430,
-        "nodes": 21014,
-        "mesh_seconds": 0.213
+        "seconds": 3.0464568150000013,
+        "elements": 10373,
+        "nodes": 20942,
+        "mesh_seconds": 0.342
       },
       "evidence": [],
       "notes": ""
@@ -3375,18 +3365,18 @@
       "command": "tests/agentic/run.sh quality_export --grep 'quality_export/sweep/B02/server'",
       "status": "pass",
       "expected": {
-        "dof": 63042,
-        "nodes": 21014
+        "dof": 62826,
+        "nodes": 20942
       },
       "actual": {
-        "dof": 63042,
-        "num_nodes": 21014
+        "dof": 62826,
+        "num_nodes": 20942
       },
       "metrics": {
         "seconds": 0,
-        "elements": 10430,
-        "nodes": 21014,
-        "mesh_seconds": 0.213
+        "elements": 10373,
+        "nodes": 20942,
+        "mesh_seconds": 0.342
       },
       "evidence": [],
       "notes": ""
@@ -3405,9 +3395,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 10430,
-        "nodes": 21014,
-        "mesh_seconds": 0.213
+        "elements": 10373,
+        "nodes": 20942,
+        "mesh_seconds": 0.342
       },
       "evidence": [],
       "notes": ""
@@ -3437,9 +3427,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 10430,
-        "nodes": 21014,
-        "mesh_seconds": 0.213
+        "elements": 10373,
+        "nodes": 20942,
+        "mesh_seconds": 0.342
       },
       "evidence": [],
       "notes": ""
@@ -3688,15 +3678,15 @@
       },
       "actual": {
         "types": {
-          "C3D10": 56569
+          "C3D10": 56423
         },
-        "volume": 124974.3038901589
+        "volume": 124974.31281382797
       },
       "metrics": {
-        "seconds": 6.950276034999999,
-        "elements": 56569,
-        "nodes": 86120,
-        "mesh_seconds": 1.066
+        "seconds": 9.197657652000002,
+        "elements": 56423,
+        "nodes": 85939,
+        "mesh_seconds": 1.866
       },
       "evidence": [],
       "notes": ""
@@ -3722,8 +3712,8 @@
           {
             "name": "quality_warn_set",
             "status": "pass",
-            "expected": 139,
-            "actual": 139
+            "expected": 130,
+            "actual": 130
           },
           {
             "name": "quality_fail_size_vs_summary",
@@ -3734,18 +3724,18 @@
           {
             "name": "quality_warn_size_vs_summary",
             "status": "pass",
-            "expected": 139,
-            "actual": 139
+            "expected": 130,
+            "actual": 130
           }
         ],
         "failed_elements": 0,
-        "warned_elements": 139,
+        "warned_elements": 130,
         "rules": [
           {
             "id": "aspect_warn",
             "label": "Edge ratio > 10 (> 100 for inflation-layer wedges)",
             "level": "warn",
-            "count": 114,
+            "count": 116,
             "unit": "elements"
           },
           {
@@ -3759,23 +3749,23 @@
             "id": "min_angle_warn",
             "label": "Min angle < 5 deg (tet, tri) / 10 deg (hex, wedge, quad)",
             "level": "warn",
-            "count": 112,
+            "count": 115,
             "unit": "elements"
           },
           {
             "id": "skewness_warn",
             "label": "Skewness > 0.9",
             "level": "warn",
-            "count": 139,
+            "count": 130,
             "unit": "elements"
           }
         ]
       },
       "metrics": {
         "seconds": 0,
-        "elements": 56569,
-        "nodes": 86120,
-        "mesh_seconds": 1.066
+        "elements": 56423,
+        "nodes": 85939,
+        "mesh_seconds": 1.866
       },
       "evidence": [],
       "notes": ""
@@ -3788,18 +3778,18 @@
       "command": "tests/agentic/run.sh quality_export --grep 'quality_export/sweep/B03/server'",
       "status": "pass",
       "expected": {
-        "dof": 258360,
-        "nodes": 86120
+        "dof": 257817,
+        "nodes": 85939
       },
       "actual": {
-        "dof": 258360,
-        "num_nodes": 86120
+        "dof": 257817,
+        "num_nodes": 85939
       },
       "metrics": {
         "seconds": 0,
-        "elements": 56569,
-        "nodes": 86120,
-        "mesh_seconds": 1.066
+        "elements": 56423,
+        "nodes": 85939,
+        "mesh_seconds": 1.866
       },
       "evidence": [],
       "notes": ""
@@ -3818,9 +3808,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 56569,
-        "nodes": 86120,
-        "mesh_seconds": 1.066
+        "elements": 56423,
+        "nodes": 85939,
+        "mesh_seconds": 1.866
       },
       "evidence": [],
       "notes": ""
@@ -3835,10 +3825,10 @@
       "expected": {
         "verdict": "warn",
         "because": [
-          "aspect_warn=114",
-          "min_angle_warn=112",
-          "skewness_warn=139",
-          "warned_elements=139/56569 (above 0.05 %)"
+          "aspect_warn=116",
+          "min_angle_warn=115",
+          "skewness_warn=130",
+          "warned_elements=130/56423 (above 0.05 %)"
         ]
       },
       "actual": {
@@ -3846,13 +3836,13 @@
         "gates": {
           "verdict": "warn",
           "failed_elements": 0,
-          "warned_elements": 139,
+          "warned_elements": 130,
           "rules": [
             {
               "id": "aspect_warn",
               "label": "Edge ratio > 10 (> 100 for inflation-layer wedges)",
               "level": "warn",
-              "count": 114,
+              "count": 116,
               "unit": "elements"
             },
             {
@@ -3866,14 +3856,14 @@
               "id": "min_angle_warn",
               "label": "Min angle < 5 deg (tet, tri) / 10 deg (hex, wedge, quad)",
               "level": "warn",
-              "count": 112,
+              "count": 115,
               "unit": "elements"
             },
             {
               "id": "skewness_warn",
               "label": "Skewness > 0.9",
               "level": "warn",
-              "count": 139,
+              "count": 130,
               "unit": "elements"
             }
           ],
@@ -3884,9 +3874,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 56569,
-        "nodes": 86120,
-        "mesh_seconds": 1.066
+        "elements": 56423,
+        "nodes": 85939,
+        "mesh_seconds": 1.866
       },
       "evidence": [],
       "notes": ""
@@ -4158,15 +4148,15 @@
       },
       "actual": {
         "types": {
-          "C3D10": 15075
+          "C3D10": 15003
         },
-        "volume": 15988.742680871452
+        "volume": 15988.744031394632
       },
       "metrics": {
-        "seconds": 2.7040352679999997,
-        "elements": 15075,
-        "nodes": 24879,
-        "mesh_seconds": 0.39
+        "seconds": 3.409536530000005,
+        "elements": 15003,
+        "nodes": 24783,
+        "mesh_seconds": 0.469
       },
       "evidence": [],
       "notes": ""
@@ -4181,12 +4171,12 @@
       "expected": "default mesh succeeds (no failure to diagnose)",
       "actual": {
         "status": "succeeded",
-        "elements": 14982,
+        "elements": 14992,
         "verdict": "warn"
       },
       "metrics": {
-        "seconds": 1.284528198,
-        "elements": 14982
+        "seconds": 1.0258897389999984,
+        "elements": 14992
       },
       "evidence": [],
       "notes": ""
@@ -4204,7 +4194,7 @@
         "disabled": "withdrawn from the Diagnostics card (no real defeaturing; it only raised the size floor)"
       },
       "metrics": {
-        "seconds": 6.244057202
+        "seconds": 5.987055518999997
       },
       "evidence": [],
       "notes": ""
@@ -4272,17 +4262,17 @@
       },
       "actual": {
         "meshed": true,
-        "elements": 14975,
+        "elements": 15004,
         "element_counts": {
-          "C3D10": 14975
+          "C3D10": 15004
         },
         "verdict": "warn",
         "deck_failures": [],
         "min_edge": 0.019999999999999574
       },
       "metrics": {
-        "seconds": 1.7956744150000012,
-        "elements": 14975,
+        "seconds": 1.8038579370000043,
+        "elements": 15004,
         "min_edge": 0.019999999999999574
       },
       "evidence": [],
@@ -4296,18 +4286,18 @@
       "command": "tests/agentic/run.sh quality_export --grep 'quality_export/sweep/B04/server'",
       "status": "pass",
       "expected": {
-        "dof": 74637,
-        "nodes": 24879
+        "dof": 74349,
+        "nodes": 24783
       },
       "actual": {
-        "dof": 74637,
-        "num_nodes": 24879
+        "dof": 74349,
+        "num_nodes": 24783
       },
       "metrics": {
         "seconds": 0,
-        "elements": 15075,
-        "nodes": 24879,
-        "mesh_seconds": 0.39
+        "elements": 15003,
+        "nodes": 24783,
+        "mesh_seconds": 0.469
       },
       "evidence": [],
       "notes": ""
@@ -4326,9 +4316,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 15075,
-        "nodes": 24879,
-        "mesh_seconds": 0.39
+        "elements": 15003,
+        "nodes": 24783,
+        "mesh_seconds": 0.469
       },
       "evidence": [],
       "notes": ""
@@ -4345,8 +4335,8 @@
         "because": [
           "aspect_warn=60",
           "min_angle_warn=60",
-          "skewness_warn=84",
-          "warned_elements=84/15075 (above 0.05 %)"
+          "skewness_warn=82",
+          "warned_elements=82/15003 (above 0.05 %)"
         ]
       },
       "actual": {
@@ -4354,7 +4344,7 @@
         "gates": {
           "verdict": "warn",
           "failed_elements": 0,
-          "warned_elements": 84,
+          "warned_elements": 82,
           "rules": [
             {
               "id": "aspect_warn",
@@ -4381,7 +4371,7 @@
               "id": "skewness_warn",
               "label": "Skewness > 0.9",
               "level": "warn",
-              "count": 84,
+              "count": 82,
               "unit": "elements"
             }
           ],
@@ -4392,9 +4382,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 15075,
-        "nodes": 24879,
-        "mesh_seconds": 0.39
+        "elements": 15003,
+        "nodes": 24783,
+        "mesh_seconds": 0.469
       },
       "evidence": [],
       "notes": ""
@@ -4526,15 +4516,15 @@
       },
       "actual": {
         "types": {
-          "C3D10": 26872
+          "C3D10": 26825
         },
-        "volume": 186245.03552980762
+        "volume": 186245.03485113406
       },
       "metrics": {
-        "seconds": 4.587193934999996,
-        "elements": 26872,
-        "nodes": 42599,
-        "mesh_seconds": 0.521
+        "seconds": 4.7842244229999995,
+        "elements": 26825,
+        "nodes": 42545,
+        "mesh_seconds": 0.528
       },
       "evidence": [],
       "notes": ""
@@ -4547,18 +4537,18 @@
       "command": "tests/agentic/run.sh quality_export --grep 'quality_export/sweep/B05/server'",
       "status": "pass",
       "expected": {
-        "dof": 127797,
-        "nodes": 42599
+        "dof": 127635,
+        "nodes": 42545
       },
       "actual": {
-        "dof": 127797,
-        "num_nodes": 42599
+        "dof": 127635,
+        "num_nodes": 42545
       },
       "metrics": {
         "seconds": 0,
-        "elements": 26872,
-        "nodes": 42599,
-        "mesh_seconds": 0.521
+        "elements": 26825,
+        "nodes": 42545,
+        "mesh_seconds": 0.528
       },
       "evidence": [],
       "notes": ""
@@ -4577,9 +4567,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 26872,
-        "nodes": 42599,
-        "mesh_seconds": 0.521
+        "elements": 26825,
+        "nodes": 42545,
+        "mesh_seconds": 0.528
       },
       "evidence": [],
       "notes": ""
@@ -4593,36 +4583,25 @@
       "status": "pass",
       "expected": {
         "verdict": "pass",
-        "because": [
-          "skewness_warn=1",
-          "warned_elements=1/26872 (not above 0.05 %)"
-        ]
+        "because": []
       },
       "actual": {
         "verdict": "pass",
         "gates": {
           "verdict": "pass",
           "failed_elements": 0,
-          "warned_elements": 1,
-          "rules": [
-            {
-              "id": "skewness_warn",
-              "label": "Skewness > 0.9",
-              "level": "warn",
-              "count": 1,
-              "unit": "elements"
-            }
-          ],
+          "warned_elements": 0,
+          "rules": [],
           "warn_fraction": 0.0005,
-          "warnings_below_threshold": true
+          "warnings_below_threshold": false
         },
         "consistent_with_own_rules": true
       },
       "metrics": {
         "seconds": 0,
-        "elements": 26872,
-        "nodes": 42599,
-        "mesh_seconds": 0.521
+        "elements": 26825,
+        "nodes": 42545,
+        "mesh_seconds": 0.528
       },
       "evidence": [],
       "notes": ""
@@ -4743,15 +4722,15 @@
       },
       "actual": {
         "types": {
-          "C3D10": 23339
+          "C3D10": 23340
         },
-        "volume": 250000.00000010396
+        "volume": 250000.000000104
       },
       "metrics": {
-        "seconds": 3.283552017999995,
-        "elements": 23339,
+        "seconds": 3.4993643689999954,
+        "elements": 23340,
         "nodes": 35589,
-        "mesh_seconds": 0.394
+        "mesh_seconds": 0.448
       },
       "evidence": [],
       "notes": ""
@@ -4773,9 +4752,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 23339,
+        "elements": 23340,
         "nodes": 35589,
-        "mesh_seconds": 0.394
+        "mesh_seconds": 0.448
       },
       "evidence": [],
       "notes": ""
@@ -4794,9 +4773,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 23339,
+        "elements": 23340,
         "nodes": 35589,
-        "mesh_seconds": 0.394
+        "mesh_seconds": 0.448
       },
       "evidence": [],
       "notes": ""
@@ -4810,36 +4789,25 @@
       "status": "pass",
       "expected": {
         "verdict": "pass",
-        "because": [
-          "skewness_warn=3",
-          "warned_elements=3/23339 (not above 0.05 %)"
-        ]
+        "because": []
       },
       "actual": {
         "verdict": "pass",
         "gates": {
           "verdict": "pass",
           "failed_elements": 0,
-          "warned_elements": 3,
-          "rules": [
-            {
-              "id": "skewness_warn",
-              "label": "Skewness > 0.9",
-              "level": "warn",
-              "count": 3,
-              "unit": "elements"
-            }
-          ],
+          "warned_elements": 0,
+          "rules": [],
           "warn_fraction": 0.0005,
-          "warnings_below_threshold": true
+          "warnings_below_threshold": false
         },
         "consistent_with_own_rules": true
       },
       "metrics": {
         "seconds": 0,
-        "elements": 23339,
+        "elements": 23340,
         "nodes": 35589,
-        "mesh_seconds": 0.394
+        "mesh_seconds": 0.448
       },
       "evidence": [],
       "notes": ""
@@ -4998,15 +4966,15 @@
       },
       "actual": {
         "types": {
-          "C3D10": 23949
+          "C3D10": 23973
         },
-        "volume": 245000.00000010186
+        "volume": 245000.0000001019
       },
       "metrics": {
-        "seconds": 3.0118309369999987,
-        "elements": 23949,
-        "nodes": 36516,
-        "mesh_seconds": 0.518
+        "seconds": 3.9581625519999943,
+        "elements": 23973,
+        "nodes": 36534,
+        "mesh_seconds": 0.549
       },
       "evidence": [],
       "notes": ""
@@ -5019,18 +4987,18 @@
       "command": "tests/agentic/run.sh quality_export --grep 'quality_export/sweep/C02/server'",
       "status": "pass",
       "expected": {
-        "dof": 109548,
-        "nodes": 36516
+        "dof": 109602,
+        "nodes": 36534
       },
       "actual": {
-        "dof": 109548,
-        "num_nodes": 36516
+        "dof": 109602,
+        "num_nodes": 36534
       },
       "metrics": {
         "seconds": 0,
-        "elements": 23949,
-        "nodes": 36516,
-        "mesh_seconds": 0.518
+        "elements": 23973,
+        "nodes": 36534,
+        "mesh_seconds": 0.549
       },
       "evidence": [],
       "notes": ""
@@ -5049,9 +5017,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 23949,
-        "nodes": 36516,
-        "mesh_seconds": 0.518
+        "elements": 23973,
+        "nodes": 36534,
+        "mesh_seconds": 0.549
       },
       "evidence": [],
       "notes": ""
@@ -5066,8 +5034,8 @@
       "expected": {
         "verdict": "pass",
         "because": [
-          "skewness_warn=1",
-          "warned_elements=1/23949 (not above 0.05 %)"
+          "skewness_warn=2",
+          "warned_elements=2/23973 (not above 0.05 %)"
         ]
       },
       "actual": {
@@ -5075,13 +5043,13 @@
         "gates": {
           "verdict": "pass",
           "failed_elements": 0,
-          "warned_elements": 1,
+          "warned_elements": 2,
           "rules": [
             {
               "id": "skewness_warn",
               "label": "Skewness > 0.9",
               "level": "warn",
-              "count": 1,
+              "count": 2,
               "unit": "elements"
             }
           ],
@@ -5092,9 +5060,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 23949,
-        "nodes": 36516,
-        "mesh_seconds": 0.518
+        "elements": 23973,
+        "nodes": 36534,
+        "mesh_seconds": 0.549
       },
       "evidence": [],
       "notes": ""
@@ -5215,15 +5183,15 @@
       },
       "actual": {
         "types": {
-          "C3D10": 13821
+          "C3D10": 13727
         },
         "volume": 81000.00000003367
       },
       "metrics": {
-        "seconds": 2.3672433059999967,
-        "elements": 13821,
-        "nodes": 22913,
-        "mesh_seconds": 0.351
+        "seconds": 2.7049811160000026,
+        "elements": 13727,
+        "nodes": 22803,
+        "mesh_seconds": 0.405
       },
       "evidence": [],
       "notes": ""
@@ -5236,18 +5204,18 @@
       "command": "tests/agentic/run.sh quality_export --grep 'quality_export/sweep/C03/server'",
       "status": "pass",
       "expected": {
-        "dof": 68739,
-        "nodes": 22913
+        "dof": 68409,
+        "nodes": 22803
       },
       "actual": {
-        "dof": 68739,
-        "num_nodes": 22913
+        "dof": 68409,
+        "num_nodes": 22803
       },
       "metrics": {
         "seconds": 0,
-        "elements": 13821,
-        "nodes": 22913,
-        "mesh_seconds": 0.351
+        "elements": 13727,
+        "nodes": 22803,
+        "mesh_seconds": 0.405
       },
       "evidence": [],
       "notes": ""
@@ -5266,9 +5234,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 13821,
-        "nodes": 22913,
-        "mesh_seconds": 0.351
+        "elements": 13727,
+        "nodes": 22803,
+        "mesh_seconds": 0.405
       },
       "evidence": [],
       "notes": ""
@@ -5282,25 +5250,36 @@
       "status": "pass",
       "expected": {
         "verdict": "pass",
-        "because": []
+        "because": [
+          "skewness_warn=1",
+          "warned_elements=1/13727 (not above 0.05 %)"
+        ]
       },
       "actual": {
         "verdict": "pass",
         "gates": {
           "verdict": "pass",
           "failed_elements": 0,
-          "warned_elements": 0,
-          "rules": [],
+          "warned_elements": 1,
+          "rules": [
+            {
+              "id": "skewness_warn",
+              "label": "Skewness > 0.9",
+              "level": "warn",
+              "count": 1,
+              "unit": "elements"
+            }
+          ],
           "warn_fraction": 0.0005,
-          "warnings_below_threshold": false
+          "warnings_below_threshold": true
         },
         "consistent_with_own_rules": true
       },
       "metrics": {
         "seconds": 0,
-        "elements": 13821,
-        "nodes": 22913,
-        "mesh_seconds": 0.351
+        "elements": 13727,
+        "nodes": 22803,
+        "mesh_seconds": 0.405
       },
       "evidence": [],
       "notes": ""
@@ -5666,15 +5645,15 @@
       },
       "actual": {
         "types": {
-          "C3D10": 9035
+          "C3D10": 9052
         },
         "volume": 76000.0000000316
       },
       "metrics": {
-        "seconds": 2.096794805999998,
-        "elements": 9035,
-        "nodes": 15741,
-        "mesh_seconds": 0.255
+        "seconds": 2.0247925009999963,
+        "elements": 9052,
+        "nodes": 15761,
+        "mesh_seconds": 0.203
       },
       "evidence": [],
       "notes": ""
@@ -5770,8 +5749,8 @@
         "coincident_nodes_on_ties": 0
       },
       "metrics": {
-        "seconds": 6.267169796999999,
-        "elements": 5246
+        "seconds": 7.74897164,
+        "elements": 5284
       },
       "evidence": [],
       "notes": ""
@@ -5814,7 +5793,7 @@
         ]
       },
       "metrics": {
-        "seconds": 6.267169796999999
+        "seconds": 7.74897164
       },
       "evidence": [],
       "notes": ""
@@ -5835,7 +5814,7 @@
         "rules": []
       },
       "metrics": {
-        "seconds": 6.267169796999999
+        "seconds": 7.74897164
       },
       "evidence": [],
       "notes": ""
@@ -5854,28 +5833,28 @@
       },
       "actual": {
         "reaction": [
-          2.648992e-13,
-          2.126077e-13,
+          5.182521e-13,
+          1.410261e-13,
           -2000
         ],
-        "max_displacement": 0.0003061922285338738,
+        "max_displacement": 0.00030658433804271545,
         "failed": [],
         "ties": [
           {
             "name": "tie[TIE1].continuity",
             "status": "pass",
-            "actual": 0.04511673465759994
+            "actual": 0.04449163368924358
           },
           {
             "name": "tie[TIE2].continuity",
             "status": "pass",
-            "actual": 0.04562825685778094
+            "actual": 0.042829073557182885
           }
         ]
       },
       "metrics": {
-        "seconds": 6.267169796999999,
-        "solver_seconds": 1.6186550449999995
+        "seconds": 7.74897164,
+        "solver_seconds": 2.0940737689999995
       },
       "evidence": [],
       "notes": ""
@@ -5918,8 +5897,8 @@
         "deck_failures": []
       },
       "metrics": {
-        "seconds": 6.267169796999999,
-        "elements": 5711
+        "seconds": 7.74897164,
+        "elements": 5733
       },
       "evidence": [],
       "notes": ""
@@ -5932,18 +5911,18 @@
       "command": "tests/agentic/run.sh quality_export --grep 'quality_export/sweep/C04/server'",
       "status": "pass",
       "expected": {
-        "dof": 47223,
-        "nodes": 15741
+        "dof": 47283,
+        "nodes": 15761
       },
       "actual": {
-        "dof": 47223,
-        "num_nodes": 15741
+        "dof": 47283,
+        "num_nodes": 15761
       },
       "metrics": {
         "seconds": 0,
-        "elements": 9035,
-        "nodes": 15741,
-        "mesh_seconds": 0.255
+        "elements": 9052,
+        "nodes": 15761,
+        "mesh_seconds": 0.203
       },
       "evidence": [],
       "notes": ""
@@ -5962,9 +5941,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 9035,
-        "nodes": 15741,
-        "mesh_seconds": 0.255
+        "elements": 9052,
+        "nodes": 15761,
+        "mesh_seconds": 0.203
       },
       "evidence": [],
       "notes": ""
@@ -5994,9 +5973,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 9035,
-        "nodes": 15741,
-        "mesh_seconds": 0.255
+        "elements": 9052,
+        "nodes": 15761,
+        "mesh_seconds": 0.203
       },
       "evidence": [],
       "notes": ""
@@ -6117,15 +6096,15 @@
       },
       "actual": {
         "types": {
-          "C3D10": 8446
+          "C3D10": 8427
         },
-        "volume": 86182.12475228011
+        "volume": 86182.1247522801
       },
       "metrics": {
-        "seconds": 1.8072176489999983,
-        "elements": 8446,
-        "nodes": 14689,
-        "mesh_seconds": 0.186
+        "seconds": 2.447280550999996,
+        "elements": 8427,
+        "nodes": 14664,
+        "mesh_seconds": 0.285
       },
       "evidence": [],
       "notes": ""
@@ -6138,18 +6117,18 @@
       "command": "tests/agentic/run.sh quality_export --grep 'quality_export/sweep/C05/server'",
       "status": "pass",
       "expected": {
-        "dof": 44067,
-        "nodes": 14689
+        "dof": 43992,
+        "nodes": 14664
       },
       "actual": {
-        "dof": 44067,
-        "num_nodes": 14689
+        "dof": 43992,
+        "num_nodes": 14664
       },
       "metrics": {
         "seconds": 0,
-        "elements": 8446,
-        "nodes": 14689,
-        "mesh_seconds": 0.186
+        "elements": 8427,
+        "nodes": 14664,
+        "mesh_seconds": 0.285
       },
       "evidence": [],
       "notes": ""
@@ -6168,9 +6147,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 8446,
-        "nodes": 14689,
-        "mesh_seconds": 0.186
+        "elements": 8427,
+        "nodes": 14664,
+        "mesh_seconds": 0.285
       },
       "evidence": [],
       "notes": ""
@@ -6200,9 +6179,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 8446,
-        "nodes": 14689,
-        "mesh_seconds": 0.186
+        "elements": 8427,
+        "nodes": 14664,
+        "mesh_seconds": 0.285
       },
       "evidence": [],
       "notes": ""
@@ -6334,15 +6313,15 @@
       },
       "actual": {
         "types": {
-          "C3D10": 2580
+          "C3D10": 2543
         },
         "volume": 78429.44460120966
       },
       "metrics": {
-        "seconds": 1.3773586849999992,
-        "elements": 2580,
-        "nodes": 4894,
-        "mesh_seconds": 0.055
+        "seconds": 1.505671567999998,
+        "elements": 2543,
+        "nodes": 4846,
+        "mesh_seconds": 0.093
       },
       "evidence": [],
       "notes": ""
@@ -6355,18 +6334,18 @@
       "command": "tests/agentic/run.sh quality_export --grep 'quality_export/sweep/D01_brep/server'",
       "status": "pass",
       "expected": {
-        "dof": 14682,
-        "nodes": 4894
+        "dof": 14538,
+        "nodes": 4846
       },
       "actual": {
-        "dof": 14682,
-        "num_nodes": 4894
+        "dof": 14538,
+        "num_nodes": 4846
       },
       "metrics": {
         "seconds": 0,
-        "elements": 2580,
-        "nodes": 4894,
-        "mesh_seconds": 0.055
+        "elements": 2543,
+        "nodes": 4846,
+        "mesh_seconds": 0.093
       },
       "evidence": [],
       "notes": ""
@@ -6385,9 +6364,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 2580,
-        "nodes": 4894,
-        "mesh_seconds": 0.055
+        "elements": 2543,
+        "nodes": 4846,
+        "mesh_seconds": 0.093
       },
       "evidence": [],
       "notes": ""
@@ -6403,7 +6382,7 @@
         "verdict": "warn",
         "because": [
           "skewness_warn=2",
-          "warned_elements=2/2580 (above 0.05 %)"
+          "warned_elements=2/2543 (above 0.05 %)"
         ]
       },
       "actual": {
@@ -6428,9 +6407,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 2580,
-        "nodes": 4894,
-        "mesh_seconds": 0.055
+        "elements": 2543,
+        "nodes": 4846,
+        "mesh_seconds": 0.093
       },
       "evidence": [],
       "notes": ""
@@ -6562,15 +6541,15 @@
       },
       "actual": {
         "types": {
-          "C3D10": 2564
+          "C3D10": 2492
         },
-        "volume": 78429.44473355435
+        "volume": 78429.44473355437
       },
       "metrics": {
-        "seconds": 1.3430996159999995,
-        "elements": 2564,
-        "nodes": 4872,
-        "mesh_seconds": 0.073
+        "seconds": 1.4952963040000031,
+        "elements": 2492,
+        "nodes": 4780,
+        "mesh_seconds": 0.068
       },
       "evidence": [],
       "notes": "known: F-7: IGES imports as faces only"
@@ -6583,18 +6562,18 @@
       "command": "tests/agentic/run.sh quality_export --grep 'quality_export/sweep/D01_iges/server'",
       "status": "pass",
       "expected": {
-        "dof": 14616,
-        "nodes": 4872
+        "dof": 14340,
+        "nodes": 4780
       },
       "actual": {
-        "dof": 14616,
-        "num_nodes": 4872
+        "dof": 14340,
+        "num_nodes": 4780
       },
       "metrics": {
         "seconds": 0,
-        "elements": 2564,
-        "nodes": 4872,
-        "mesh_seconds": 0.073
+        "elements": 2492,
+        "nodes": 4780,
+        "mesh_seconds": 0.068
       },
       "evidence": [],
       "notes": ""
@@ -6613,9 +6592,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 2564,
-        "nodes": 4872,
-        "mesh_seconds": 0.073
+        "elements": 2492,
+        "nodes": 4780,
+        "mesh_seconds": 0.068
       },
       "evidence": [],
       "notes": ""
@@ -6630,8 +6609,8 @@
       "expected": {
         "verdict": "warn",
         "because": [
-          "skewness_warn=4",
-          "warned_elements=4/2564 (above 0.05 %)"
+          "skewness_warn=2",
+          "warned_elements=2/2492 (above 0.05 %)"
         ]
       },
       "actual": {
@@ -6639,13 +6618,13 @@
         "gates": {
           "verdict": "warn",
           "failed_elements": 0,
-          "warned_elements": 4,
+          "warned_elements": 2,
           "rules": [
             {
               "id": "skewness_warn",
               "label": "Skewness > 0.9",
               "level": "warn",
-              "count": 4,
+              "count": 2,
               "unit": "elements"
             }
           ],
@@ -6656,9 +6635,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 2564,
-        "nodes": 4872,
-        "mesh_seconds": 0.073
+        "elements": 2492,
+        "nodes": 4780,
+        "mesh_seconds": 0.068
       },
       "evidence": [],
       "notes": ""
@@ -6790,15 +6769,15 @@
       },
       "actual": {
         "types": {
-          "C3D10": 2601
+          "C3D10": 2563
         },
         "volume": 78429.4443467955
       },
       "metrics": {
-        "seconds": 1.3158463540000012,
-        "elements": 2601,
-        "nodes": 4918,
-        "mesh_seconds": 0.059
+        "seconds": 1.6458429499999985,
+        "elements": 2563,
+        "nodes": 4871,
+        "mesh_seconds": 0.125
       },
       "evidence": [],
       "notes": ""
@@ -6811,18 +6790,18 @@
       "command": "tests/agentic/run.sh quality_export --grep 'quality_export/sweep/D01_step/server'",
       "status": "pass",
       "expected": {
-        "dof": 14754,
-        "nodes": 4918
+        "dof": 14613,
+        "nodes": 4871
       },
       "actual": {
-        "dof": 14754,
-        "num_nodes": 4918
+        "dof": 14613,
+        "num_nodes": 4871
       },
       "metrics": {
         "seconds": 0,
-        "elements": 2601,
-        "nodes": 4918,
-        "mesh_seconds": 0.059
+        "elements": 2563,
+        "nodes": 4871,
+        "mesh_seconds": 0.125
       },
       "evidence": [],
       "notes": ""
@@ -6841,9 +6820,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 2601,
-        "nodes": 4918,
-        "mesh_seconds": 0.059
+        "elements": 2563,
+        "nodes": 4871,
+        "mesh_seconds": 0.125
       },
       "evidence": [],
       "notes": ""
@@ -6858,8 +6837,8 @@
       "expected": {
         "verdict": "warn",
         "because": [
-          "skewness_warn=3",
-          "warned_elements=3/2601 (above 0.05 %)"
+          "skewness_warn=4",
+          "warned_elements=4/2563 (above 0.05 %)"
         ]
       },
       "actual": {
@@ -6867,13 +6846,13 @@
         "gates": {
           "verdict": "warn",
           "failed_elements": 0,
-          "warned_elements": 3,
+          "warned_elements": 4,
           "rules": [
             {
               "id": "skewness_warn",
               "label": "Skewness > 0.9",
               "level": "warn",
-              "count": 3,
+              "count": 4,
               "unit": "elements"
             }
           ],
@@ -6884,9 +6863,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 2601,
-        "nodes": 4918,
-        "mesh_seconds": 0.059
+        "elements": 2563,
+        "nodes": 4871,
+        "mesh_seconds": 0.125
       },
       "evidence": [],
       "notes": ""
@@ -7072,15 +7051,15 @@
       },
       "actual": {
         "types": {
-          "C3D10": 3075
+          "C3D10": 3037
         },
         "volume": 78470.52181964369
       },
       "metrics": {
-        "seconds": 3.4030083620000005,
-        "elements": 3075,
-        "nodes": 5847,
-        "mesh_seconds": 0.13
+        "seconds": 4.552105908000005,
+        "elements": 3037,
+        "nodes": 5796,
+        "mesh_seconds": 0.139
       },
       "evidence": [],
       "notes": "known: F-8: STL volume reported as 0"
@@ -7093,18 +7072,18 @@
       "command": "tests/agentic/run.sh quality_export --grep 'quality_export/sweep/D01_stl/server'",
       "status": "pass",
       "expected": {
-        "dof": 17541,
-        "nodes": 5847
+        "dof": 17388,
+        "nodes": 5796
       },
       "actual": {
-        "dof": 17541,
-        "num_nodes": 5847
+        "dof": 17388,
+        "num_nodes": 5796
       },
       "metrics": {
         "seconds": 0,
-        "elements": 3075,
-        "nodes": 5847,
-        "mesh_seconds": 0.13
+        "elements": 3037,
+        "nodes": 5796,
+        "mesh_seconds": 0.139
       },
       "evidence": [],
       "notes": ""
@@ -7123,9 +7102,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 3075,
-        "nodes": 5847,
-        "mesh_seconds": 0.13
+        "elements": 3037,
+        "nodes": 5796,
+        "mesh_seconds": 0.139
       },
       "evidence": [],
       "notes": ""
@@ -7142,8 +7121,8 @@
         "because": [
           "aspect_warn=20",
           "min_angle_warn=3",
-          "skewness_warn=96",
-          "warned_elements=96/3075 (above 0.05 %)"
+          "skewness_warn=98",
+          "warned_elements=98/3037 (above 0.05 %)"
         ]
       },
       "actual": {
@@ -7151,7 +7130,7 @@
         "gates": {
           "verdict": "warn",
           "failed_elements": 0,
-          "warned_elements": 96,
+          "warned_elements": 98,
           "rules": [
             {
               "id": "aspect_warn",
@@ -7178,7 +7157,7 @@
               "id": "skewness_warn",
               "label": "Skewness > 0.9",
               "level": "warn",
-              "count": 96,
+              "count": 98,
               "unit": "elements"
             }
           ],
@@ -7189,9 +7168,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 3075,
-        "nodes": 5847,
-        "mesh_seconds": 0.13
+        "elements": 3037,
+        "nodes": 5796,
+        "mesh_seconds": 0.139
       },
       "evidence": [],
       "notes": ""
@@ -7312,15 +7291,15 @@
       },
       "actual": {
         "types": {
-          "C3D10": 28550
+          "C3D10": 28580
         },
         "volume": 1048772.0960004362
       },
       "metrics": {
-        "seconds": 3.514542813,
-        "elements": 28550,
-        "nodes": 42987,
-        "mesh_seconds": 0.428
+        "seconds": 3.5589001879999995,
+        "elements": 28580,
+        "nodes": 43034,
+        "mesh_seconds": 0.497
       },
       "evidence": [],
       "notes": ""
@@ -7333,18 +7312,18 @@
       "command": "tests/agentic/run.sh quality_export --grep 'quality_export/sweep/D02/server'",
       "status": "pass",
       "expected": {
-        "dof": 128961,
-        "nodes": 42987
+        "dof": 129102,
+        "nodes": 43034
       },
       "actual": {
-        "dof": 128961,
-        "num_nodes": 42987
+        "dof": 129102,
+        "num_nodes": 43034
       },
       "metrics": {
         "seconds": 0,
-        "elements": 28550,
-        "nodes": 42987,
-        "mesh_seconds": 0.428
+        "elements": 28580,
+        "nodes": 43034,
+        "mesh_seconds": 0.497
       },
       "evidence": [],
       "notes": ""
@@ -7363,9 +7342,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 28550,
-        "nodes": 42987,
-        "mesh_seconds": 0.428
+        "elements": 28580,
+        "nodes": 43034,
+        "mesh_seconds": 0.497
       },
       "evidence": [],
       "notes": ""
@@ -7379,25 +7358,36 @@
       "status": "pass",
       "expected": {
         "verdict": "pass",
-        "because": []
+        "because": [
+          "skewness_warn=1",
+          "warned_elements=1/28580 (not above 0.05 %)"
+        ]
       },
       "actual": {
         "verdict": "pass",
         "gates": {
           "verdict": "pass",
           "failed_elements": 0,
-          "warned_elements": 0,
-          "rules": [],
+          "warned_elements": 1,
+          "rules": [
+            {
+              "id": "skewness_warn",
+              "label": "Skewness > 0.9",
+              "level": "warn",
+              "count": 1,
+              "unit": "elements"
+            }
+          ],
           "warn_fraction": 0.0005,
-          "warnings_below_threshold": false
+          "warnings_below_threshold": true
         },
         "consistent_with_own_rules": true
       },
       "metrics": {
         "seconds": 0,
-        "elements": 28550,
-        "nodes": 42987,
-        "mesh_seconds": 0.428
+        "elements": 28580,
+        "nodes": 43034,
+        "mesh_seconds": 0.497
       },
       "evidence": [],
       "notes": ""
@@ -7518,15 +7508,15 @@
       },
       "actual": {
         "types": {
-          "C3D10": 28372
+          "C3D10": 28665
         },
         "volume": 1000000.000000416
       },
       "metrics": {
-        "seconds": 3.312593762999997,
-        "elements": 28372,
-        "nodes": 42752,
-        "mesh_seconds": 0.458
+        "seconds": 3.8880693409999947,
+        "elements": 28665,
+        "nodes": 43132,
+        "mesh_seconds": 0.476
       },
       "evidence": [],
       "notes": ""
@@ -7539,18 +7529,18 @@
       "command": "tests/agentic/run.sh quality_export --grep 'quality_export/sweep/D03/server'",
       "status": "pass",
       "expected": {
-        "dof": 128256,
-        "nodes": 42752
+        "dof": 129396,
+        "nodes": 43132
       },
       "actual": {
-        "dof": 128256,
-        "num_nodes": 42752
+        "dof": 129396,
+        "num_nodes": 43132
       },
       "metrics": {
         "seconds": 0,
-        "elements": 28372,
-        "nodes": 42752,
-        "mesh_seconds": 0.458
+        "elements": 28665,
+        "nodes": 43132,
+        "mesh_seconds": 0.476
       },
       "evidence": [],
       "notes": ""
@@ -7569,9 +7559,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 28372,
-        "nodes": 42752,
-        "mesh_seconds": 0.458
+        "elements": 28665,
+        "nodes": 43132,
+        "mesh_seconds": 0.476
       },
       "evidence": [],
       "notes": ""
@@ -7586,8 +7576,8 @@
       "expected": {
         "verdict": "pass",
         "because": [
-          "skewness_warn=1",
-          "warned_elements=1/28372 (not above 0.05 %)"
+          "skewness_warn=2",
+          "warned_elements=2/28665 (not above 0.05 %)"
         ]
       },
       "actual": {
@@ -7595,13 +7585,13 @@
         "gates": {
           "verdict": "pass",
           "failed_elements": 0,
-          "warned_elements": 1,
+          "warned_elements": 2,
           "rules": [
             {
               "id": "skewness_warn",
               "label": "Skewness > 0.9",
               "level": "warn",
-              "count": 1,
+              "count": 2,
               "unit": "elements"
             }
           ],
@@ -7612,9 +7602,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 28372,
-        "nodes": 42752,
-        "mesh_seconds": 0.458
+        "elements": 28665,
+        "nodes": 43132,
+        "mesh_seconds": 0.476
       },
       "evidence": [],
       "notes": ""
@@ -7783,15 +7773,15 @@
       "expected": {},
       "actual": {
         "types": {
-          "S6": 4257
+          "S6": 4267
         },
         "volume": 0
       },
       "metrics": {
-        "seconds": 1.3995014749999972,
-        "elements": 4257,
-        "nodes": 8592,
-        "mesh_seconds": 0.079
+        "seconds": 1.6939644439999975,
+        "elements": 4267,
+        "nodes": 8612,
+        "mesh_seconds": 0.111
       },
       "evidence": [],
       "notes": ""
@@ -7804,18 +7794,18 @@
       "command": "tests/agentic/run.sh quality_export --grep 'quality_export/sweep/D04/server'",
       "status": "pass",
       "expected": {
-        "dof": 25776,
-        "nodes": 8592
+        "dof": 25836,
+        "nodes": 8612
       },
       "actual": {
-        "dof": 25776,
-        "num_nodes": 8592
+        "dof": 25836,
+        "num_nodes": 8612
       },
       "metrics": {
         "seconds": 0,
-        "elements": 4257,
-        "nodes": 8592,
-        "mesh_seconds": 0.079
+        "elements": 4267,
+        "nodes": 8612,
+        "mesh_seconds": 0.111
       },
       "evidence": [],
       "notes": ""
@@ -7834,9 +7824,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 4257,
-        "nodes": 8592,
-        "mesh_seconds": 0.079
+        "elements": 4267,
+        "nodes": 8612,
+        "mesh_seconds": 0.111
       },
       "evidence": [],
       "notes": ""
@@ -7904,9 +7894,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 4257,
-        "nodes": 8592,
-        "mesh_seconds": 0.079
+        "elements": 4267,
+        "nodes": 8612,
+        "mesh_seconds": 0.111
       },
       "evidence": [],
       "notes": ""
@@ -8038,15 +8028,15 @@
       },
       "actual": {
         "types": {
-          "C3D10": 41719
+          "C3D10": 43809
         },
-        "volume": 267312.0071934818
+        "volume": 267301.3876470132
       },
       "metrics": {
-        "seconds": 6.371548454999997,
-        "elements": 41719,
-        "nodes": 60657,
-        "mesh_seconds": 0.526
+        "seconds": 8.036934819000003,
+        "elements": 43809,
+        "nodes": 63306,
+        "mesh_seconds": 0.594
       },
       "evidence": [],
       "notes": "known: F-8: STL volume reported as 0"
@@ -8059,18 +8049,18 @@
       "command": "tests/agentic/run.sh quality_export --grep 'quality_export/sweep/D05_stl_closed/server'",
       "status": "pass",
       "expected": {
-        "dof": 181971,
-        "nodes": 60657
+        "dof": 189918,
+        "nodes": 63306
       },
       "actual": {
-        "dof": 181971,
-        "num_nodes": 60657
+        "dof": 189918,
+        "num_nodes": 63306
       },
       "metrics": {
         "seconds": 0,
-        "elements": 41719,
-        "nodes": 60657,
-        "mesh_seconds": 0.526
+        "elements": 43809,
+        "nodes": 63306,
+        "mesh_seconds": 0.594
       },
       "evidence": [],
       "notes": ""
@@ -8089,9 +8079,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 41719,
-        "nodes": 60657,
-        "mesh_seconds": 0.526
+        "elements": 43809,
+        "nodes": 63306,
+        "mesh_seconds": 0.594
       },
       "evidence": [],
       "notes": ""
@@ -8106,8 +8096,8 @@
       "expected": {
         "verdict": "pass",
         "because": [
-          "skewness_warn=9",
-          "warned_elements=9/41719 (not above 0.05 %)"
+          "skewness_warn=3",
+          "warned_elements=3/43809 (not above 0.05 %)"
         ]
       },
       "actual": {
@@ -8115,13 +8105,13 @@
         "gates": {
           "verdict": "pass",
           "failed_elements": 0,
-          "warned_elements": 9,
+          "warned_elements": 3,
           "rules": [
             {
               "id": "skewness_warn",
               "label": "Skewness > 0.9",
               "level": "warn",
-              "count": 9,
+              "count": 3,
               "unit": "elements"
             }
           ],
@@ -8132,9 +8122,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 41719,
-        "nodes": 60657,
-        "mesh_seconds": 0.526
+        "elements": 43809,
+        "nodes": 63306,
+        "mesh_seconds": 0.594
       },
       "evidence": [],
       "notes": ""
@@ -8289,7 +8279,7 @@
         ]
       },
       "metrics": {
-        "seconds": 2.8338525530000043
+        "seconds": 3.0856146500000032
       },
       "evidence": [],
       "notes": ""
@@ -8320,7 +8310,7 @@
         ]
       },
       "metrics": {
-        "seconds": 2.8338525530000043
+        "seconds": 3.0856146500000032
       },
       "evidence": [],
       "notes": ""
@@ -8351,7 +8341,7 @@
         ]
       },
       "metrics": {
-        "seconds": 2.8338525530000043
+        "seconds": 3.0856146500000032
       },
       "evidence": [],
       "notes": ""
@@ -8382,7 +8372,7 @@
         ]
       },
       "metrics": {
-        "seconds": 2.8338525530000043
+        "seconds": 3.0856146500000032
       },
       "evidence": [],
       "notes": ""
@@ -8400,15 +8390,15 @@
       },
       "actual": {
         "types": {
-          "C3D10": 2985
+          "C3D10": 3032
         },
         "volume": 29225.06838836564
       },
       "metrics": {
-        "seconds": 2.472652520000003,
-        "elements": 2985,
-        "nodes": 5913,
-        "mesh_seconds": 0.159
+        "seconds": 2.027986616000009,
+        "elements": 3032,
+        "nodes": 5969,
+        "mesh_seconds": 0.168
       },
       "evidence": [],
       "notes": ""
@@ -8421,18 +8411,18 @@
       "command": "tests/agentic/run.sh quality_export --grep 'quality_export/sweep/D06/server'",
       "status": "pass",
       "expected": {
-        "dof": 17739,
-        "nodes": 5913
+        "dof": 17907,
+        "nodes": 5969
       },
       "actual": {
-        "dof": 17739,
-        "num_nodes": 5913
+        "dof": 17907,
+        "num_nodes": 5969
       },
       "metrics": {
         "seconds": 0,
-        "elements": 2985,
-        "nodes": 5913,
-        "mesh_seconds": 0.159
+        "elements": 3032,
+        "nodes": 5969,
+        "mesh_seconds": 0.168
       },
       "evidence": [],
       "notes": ""
@@ -8451,9 +8441,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 2985,
-        "nodes": 5913,
-        "mesh_seconds": 0.159
+        "elements": 3032,
+        "nodes": 5969,
+        "mesh_seconds": 0.168
       },
       "evidence": [],
       "notes": ""
@@ -8483,9 +8473,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 2985,
-        "nodes": 5913,
-        "mesh_seconds": 0.159
+        "elements": 3032,
+        "nodes": 5969,
+        "mesh_seconds": 0.168
       },
       "evidence": [],
       "notes": ""
@@ -8657,15 +8647,15 @@
       },
       "actual": {
         "types": {
-          "C3D10": 5757
+          "C3D10": 5821
         },
         "volume": 84199.33296893435
       },
       "metrics": {
-        "seconds": 1.7098117110000022,
-        "elements": 5757,
-        "nodes": 10751,
-        "mesh_seconds": 0.181
+        "seconds": 2.3758234809999994,
+        "elements": 5821,
+        "nodes": 10833,
+        "mesh_seconds": 0.234
       },
       "evidence": [],
       "notes": ""
@@ -8678,18 +8668,18 @@
       "command": "tests/agentic/run.sh quality_export --grep 'quality_export/sweep/E01/server'",
       "status": "pass",
       "expected": {
-        "dof": 32253,
-        "nodes": 10751
+        "dof": 32499,
+        "nodes": 10833
       },
       "actual": {
-        "dof": 32253,
-        "num_nodes": 10751
+        "dof": 32499,
+        "num_nodes": 10833
       },
       "metrics": {
         "seconds": 0,
-        "elements": 5757,
-        "nodes": 10751,
-        "mesh_seconds": 0.181
+        "elements": 5821,
+        "nodes": 10833,
+        "mesh_seconds": 0.234
       },
       "evidence": [],
       "notes": ""
@@ -8708,9 +8698,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 5757,
-        "nodes": 10751,
-        "mesh_seconds": 0.181
+        "elements": 5821,
+        "nodes": 10833,
+        "mesh_seconds": 0.234
       },
       "evidence": [],
       "notes": ""
@@ -8723,27 +8713,16 @@
       "command": "tests/agentic/run.sh quality_export --grep 'quality_export/sweep/E01/server'",
       "status": "pass",
       "expected": {
-        "verdict": "warn",
-        "because": [
-          "skewness_warn=3",
-          "warned_elements=3/5757 (above 0.05 %)"
-        ]
+        "verdict": "pass",
+        "because": []
       },
       "actual": {
-        "verdict": "warn",
+        "verdict": "pass",
         "gates": {
-          "verdict": "warn",
+          "verdict": "pass",
           "failed_elements": 0,
-          "warned_elements": 3,
-          "rules": [
-            {
-              "id": "skewness_warn",
-              "label": "Skewness > 0.9",
-              "level": "warn",
-              "count": 3,
-              "unit": "elements"
-            }
-          ],
+          "warned_elements": 0,
+          "rules": [],
           "warn_fraction": 0.0005,
           "warnings_below_threshold": false
         },
@@ -8751,9 +8730,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 5757,
-        "nodes": 10751,
-        "mesh_seconds": 0.181
+        "elements": 5821,
+        "nodes": 10833,
+        "mesh_seconds": 0.234
       },
       "evidence": [],
       "notes": ""
@@ -8775,7 +8754,7 @@
         "reasons": []
       },
       "metrics": {
-        "seconds": 2.340977154
+        "seconds": 3.1374906489999996
       },
       "evidence": [],
       "notes": ""
@@ -8804,7 +8783,7 @@
         ]
       },
       "metrics": {
-        "seconds": 2.340977154
+        "seconds": 3.1374906489999996
       },
       "evidence": [],
       "notes": ""
@@ -8975,15 +8954,15 @@
       },
       "actual": {
         "types": {
-          "C3D10": 5474
+          "C3D10": 5590
         },
-        "volume": 42424.620209486195
+        "volume": 42424.62328654017
       },
       "metrics": {
-        "seconds": 1.7763105729999953,
-        "elements": 5474,
-        "nodes": 9606,
-        "mesh_seconds": 0.15
+        "seconds": 1.855263942000005,
+        "elements": 5590,
+        "nodes": 9751,
+        "mesh_seconds": 0.153
       },
       "evidence": [],
       "notes": ""
@@ -8996,18 +8975,18 @@
       "command": "tests/agentic/run.sh quality_export --grep 'quality_export/sweep/E02/server'",
       "status": "pass",
       "expected": {
-        "dof": 28818,
-        "nodes": 9606
+        "dof": 29253,
+        "nodes": 9751
       },
       "actual": {
-        "dof": 28818,
-        "num_nodes": 9606
+        "dof": 29253,
+        "num_nodes": 9751
       },
       "metrics": {
         "seconds": 0,
-        "elements": 5474,
-        "nodes": 9606,
-        "mesh_seconds": 0.15
+        "elements": 5590,
+        "nodes": 9751,
+        "mesh_seconds": 0.153
       },
       "evidence": [],
       "notes": ""
@@ -9026,9 +9005,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 5474,
-        "nodes": 9606,
-        "mesh_seconds": 0.15
+        "elements": 5590,
+        "nodes": 9751,
+        "mesh_seconds": 0.153
       },
       "evidence": [],
       "notes": ""
@@ -9058,9 +9037,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 5474,
-        "nodes": 9606,
-        "mesh_seconds": 0.15
+        "elements": 5590,
+        "nodes": 9751,
+        "mesh_seconds": 0.153
       },
       "evidence": [],
       "notes": ""
@@ -9110,7 +9089,7 @@
         "v2_deck": []
       },
       "metrics": {
-        "seconds": 3.2795422670000005
+        "seconds": 4.363834908
       },
       "evidence": [],
       "notes": ""
@@ -9231,15 +9210,15 @@
       },
       "actual": {
         "types": {
-          "C3D10": 5898
+          "C3D10": 5862
         },
-        "volume": 62429.44628473451
+        "volume": 62429.44628473452
       },
       "metrics": {
-        "seconds": 2.031843089000002,
-        "elements": 5898,
-        "nodes": 10776,
-        "mesh_seconds": 0.188
+        "seconds": 2.3360334839999997,
+        "elements": 5862,
+        "nodes": 10724,
+        "mesh_seconds": 0.22
       },
       "evidence": [],
       "notes": ""
@@ -9252,18 +9231,18 @@
       "command": "tests/agentic/run.sh quality_export --grep 'quality_export/sweep/E03/server'",
       "status": "pass",
       "expected": {
-        "dof": 32328,
-        "nodes": 10776
+        "dof": 32172,
+        "nodes": 10724
       },
       "actual": {
-        "dof": 32328,
-        "num_nodes": 10776
+        "dof": 32172,
+        "num_nodes": 10724
       },
       "metrics": {
         "seconds": 0,
-        "elements": 5898,
-        "nodes": 10776,
-        "mesh_seconds": 0.188
+        "elements": 5862,
+        "nodes": 10724,
+        "mesh_seconds": 0.22
       },
       "evidence": [],
       "notes": ""
@@ -9282,9 +9261,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 5898,
-        "nodes": 10776,
-        "mesh_seconds": 0.188
+        "elements": 5862,
+        "nodes": 10724,
+        "mesh_seconds": 0.22
       },
       "evidence": [],
       "notes": ""
@@ -9314,9 +9293,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 5898,
-        "nodes": 10776,
-        "mesh_seconds": 0.188
+        "elements": 5862,
+        "nodes": 10724,
+        "mesh_seconds": 0.22
       },
       "evidence": [],
       "notes": ""
@@ -9437,15 +9416,15 @@
       },
       "actual": {
         "types": {
-          "C3D10": 17834
+          "C3D10": 17865
         },
-        "volume": 126000.0000000524
+        "volume": 126000.00000005242
       },
       "metrics": {
-        "seconds": 3.0385250220000017,
-        "elements": 17834,
-        "nodes": 27636,
-        "mesh_seconds": 0.446
+        "seconds": 3.182386241999993,
+        "elements": 17865,
+        "nodes": 27680,
+        "mesh_seconds": 0.419
       },
       "evidence": [],
       "notes": ""
@@ -9458,18 +9437,18 @@
       "command": "tests/agentic/run.sh quality_export --grep 'quality_export/sweep/E04/server'",
       "status": "pass",
       "expected": {
-        "dof": 82908,
-        "nodes": 27636
+        "dof": 83040,
+        "nodes": 27680
       },
       "actual": {
-        "dof": 82908,
-        "num_nodes": 27636
+        "dof": 83040,
+        "num_nodes": 27680
       },
       "metrics": {
         "seconds": 0,
-        "elements": 17834,
-        "nodes": 27636,
-        "mesh_seconds": 0.446
+        "elements": 17865,
+        "nodes": 27680,
+        "mesh_seconds": 0.419
       },
       "evidence": [],
       "notes": ""
@@ -9488,9 +9467,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 17834,
-        "nodes": 27636,
-        "mesh_seconds": 0.446
+        "elements": 17865,
+        "nodes": 27680,
+        "mesh_seconds": 0.419
       },
       "evidence": [],
       "notes": ""
@@ -9504,36 +9483,25 @@
       "status": "pass",
       "expected": {
         "verdict": "pass",
-        "because": [
-          "skewness_warn=1",
-          "warned_elements=1/17834 (not above 0.05 %)"
-        ]
+        "because": []
       },
       "actual": {
         "verdict": "pass",
         "gates": {
           "verdict": "pass",
           "failed_elements": 0,
-          "warned_elements": 1,
-          "rules": [
-            {
-              "id": "skewness_warn",
-              "label": "Skewness > 0.9",
-              "level": "warn",
-              "count": 1,
-              "unit": "elements"
-            }
-          ],
+          "warned_elements": 0,
+          "rules": [],
           "warn_fraction": 0.0005,
-          "warnings_below_threshold": true
+          "warnings_below_threshold": false
         },
         "consistent_with_own_rules": true
       },
       "metrics": {
         "seconds": 0,
-        "elements": 17834,
-        "nodes": 27636,
-        "mesh_seconds": 0.446
+        "elements": 17865,
+        "nodes": 27680,
+        "mesh_seconds": 0.419
       },
       "evidence": [],
       "notes": ""
@@ -9765,9 +9733,9 @@
           }
         ],
         "point": [
-          6.65637,
+          8.49945,
           6.25,
-          2.77556e-17
+          0
         ],
         "bottom_tag": 1,
         "named_face_bboxes": [
@@ -9809,7 +9777,7 @@
         "message": "The surface mesh intersects itself, so the volume between the faces cannot be filled. Failing entities: surface 1, surface 9, surface 8."
       },
       "metrics": {
-        "seconds": 0.772371427
+        "seconds": 0.7905907989999998
       },
       "evidence": [],
       "notes": ""
@@ -9829,7 +9797,7 @@
         "error": "Volume meshing failed: PLC Error:  A segment and a facet intersect at point"
       },
       "metrics": {
-        "seconds": 0.5156597099999999
+        "seconds": 0.5161182140000001
       },
       "evidence": [],
       "notes": ""
@@ -9849,7 +9817,7 @@
         "error": "Volume meshing failed: Volume 1 produced no elements (open shell or failed boundary recovery); check the geometry for gaps."
       },
       "metrics": {
-        "seconds": 0.5173770680000003
+        "seconds": 0.5230680149999999
       },
       "evidence": [],
       "notes": ""
@@ -9869,7 +9837,7 @@
         "error": "Volume meshing failed: PLC Error:  A segment and a facet intersect at point"
       },
       "metrics": {
-        "seconds": 0.5174766769999997
+        "seconds": 0.7692036399999997
       },
       "evidence": [],
       "notes": ""
@@ -9887,7 +9855,7 @@
         "disabled": "withdrawn from the Diagnostics card (no real defeaturing; it only raised the size floor)"
       },
       "metrics": {
-        "seconds": 21.641641429
+        "seconds": 25.543385574
       },
       "evidence": [],
       "notes": ""
@@ -9907,7 +9875,7 @@
         "error": "Volume meshing failed: PLC Error:  A segment and a facet intersect at point"
       },
       "metrics": {
-        "seconds": 1.2866137229999985
+        "seconds": 1.28683136
       },
       "evidence": [],
       "notes": ""
@@ -9927,7 +9895,7 @@
         "error": "Volume meshing failed: PLC Error:  A segment and a facet intersect at point"
       },
       "metrics": {
-        "seconds": 14.257133796999998
+        "seconds": 17.837779569000002
       },
       "evidence": [],
       "notes": ""
@@ -10068,15 +10036,15 @@
       },
       "actual": {
         "types": {
-          "C3D10": 12003
+          "C3D10": 12170
         },
         "volume": 250000.00000010396
       },
       "metrics": {
-        "seconds": 2.5537022339999966,
-        "elements": 12003,
-        "nodes": 19553,
-        "mesh_seconds": 0.279
+        "seconds": 2.590941322999992,
+        "elements": 12170,
+        "nodes": 19771,
+        "mesh_seconds": 0.238
       },
       "evidence": [],
       "notes": ""
@@ -10091,12 +10059,12 @@
       "expected": "default mesh succeeds (no failure to diagnose)",
       "actual": {
         "status": "succeeded",
-        "elements": 12069,
+        "elements": 12159,
         "verdict": "pass"
       },
       "metrics": {
-        "seconds": 1.5556110550000013,
-        "elements": 12069
+        "seconds": 1.030830562000003,
+        "elements": 12159
       },
       "evidence": [],
       "notes": ""
@@ -10109,18 +10077,18 @@
       "command": "tests/agentic/run.sh quality_export --grep 'quality_export/sweep/F02/server'",
       "status": "pass",
       "expected": {
-        "dof": 58659,
-        "nodes": 19553
+        "dof": 59313,
+        "nodes": 19771
       },
       "actual": {
-        "dof": 58659,
-        "num_nodes": 19553
+        "dof": 59313,
+        "num_nodes": 19771
       },
       "metrics": {
         "seconds": 0,
-        "elements": 12003,
-        "nodes": 19553,
-        "mesh_seconds": 0.279
+        "elements": 12170,
+        "nodes": 19771,
+        "mesh_seconds": 0.238
       },
       "evidence": [],
       "notes": ""
@@ -10139,9 +10107,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 12003,
-        "nodes": 19553,
-        "mesh_seconds": 0.279
+        "elements": 12170,
+        "nodes": 19771,
+        "mesh_seconds": 0.238
       },
       "evidence": [],
       "notes": ""
@@ -10171,9 +10139,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 12003,
-        "nodes": 19553,
-        "mesh_seconds": 0.279
+        "elements": 12170,
+        "nodes": 19771,
+        "mesh_seconds": 0.238
       },
       "evidence": [],
       "notes": ""
@@ -10444,15 +10412,25 @@
       "geometry": "F03",
       "mode": "server",
       "command": "tests/agentic/run.sh quality_export --grep 'quality_export/sweep/F03/server'",
-      "status": "fail",
-      "expected": "a successful default mesh",
-      "actual": "mesh failed: Body 'Body 1' (volume 1) meshed with 796,145 tetrahedra (1,154,410 nodes) exceeds the per-part element cap of 500,000 tetrahedra (725,000 nodes). A maximum element size of about 8.41 and a minimum size of about 1.09 (1.27x coarser) would fit; or coarsen the local controls on this body. No mesh was w",
+      "status": "pass",
+      "expected": {
+        "volume": 424867.258771,
+        "volume_rel": 0.005
+      },
+      "actual": {
+        "types": {
+          "C3D10": 793854
+        },
+        "volume": 424871.5077521502
+      },
       "metrics": {
-        "seconds": 33.064773868,
-        "elements": null
+        "seconds": 408.337234035,
+        "elements": 793854,
+        "nodes": 1146144,
+        "mesh_seconds": 23.743
       },
       "evidence": [],
-      "notes": "blocked_by: mesh failed"
+      "notes": ""
     },
     {
       "id": "quality_export/F03/server/perf.budget/fineness_0.2",
@@ -10468,25 +10446,61 @@
       "actual": {
         "fineness": 0.2,
         "status": "succeeded",
-        "seconds": 13.440734823000003,
-        "mesh_seconds": 8.45,
-        "elements": 304869,
-        "nodes": 452659,
+        "seconds": 16.878294289000003,
+        "mesh_seconds": 10.562,
+        "elements": 304771,
+        "nodes": 452495,
         "heap_mb": null,
         "verdict": "warn",
-        "warned": 2703,
+        "warned": 2628,
         "rules": {
-          "jacobian_warn": 27,
+          "jacobian_warn": 15,
           "aspect_warn": 1,
-          "skewness_warn": 2692
+          "skewness_warn": 2622
         }
       },
       "metrics": {
-        "seconds": 13.440734823000003,
-        "elements": 304869,
-        "mesh_seconds": 8.45,
+        "seconds": 16.878294289000003,
+        "elements": 304771,
+        "mesh_seconds": 10.562,
         "heap_mb": null,
-        "import_seconds": 22.790929799
+        "import_seconds": 25.852535773
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "quality_export/F03/server/perf.budget/fineness_0.4",
+      "feature": "perf.budget",
+      "geometry": "F03",
+      "mode": "server",
+      "command": "tests/agentic/run.sh quality_export --grep 'quality_export/perf/F03/server'",
+      "status": "pass",
+      "expected": {
+        "status": "succeeded",
+        "within_s": 120
+      },
+      "actual": {
+        "fineness": 0.4,
+        "status": "succeeded",
+        "seconds": 31.44398573500001,
+        "mesh_seconds": 18.85,
+        "elements": 615729,
+        "nodes": 893395,
+        "heap_mb": null,
+        "verdict": "warn",
+        "warned": 2988,
+        "rules": {
+          "jacobian_warn": 9,
+          "skewness_warn": 2987
+        }
+      },
+      "metrics": {
+        "seconds": 31.44398573500001,
+        "elements": 615729,
+        "mesh_seconds": 18.85,
+        "heap_mb": null,
+        "import_seconds": 25.852535773
       },
       "evidence": [],
       "notes": ""
@@ -10497,62 +10511,32 @@
       "geometry": "F03",
       "mode": "server",
       "command": "tests/agentic/run.sh quality_export --grep 'quality_export/perf/F03/server'",
-      "status": "fail",
+      "status": "pass",
       "expected": {
         "status": "succeeded",
         "within_s": 120
       },
       "actual": {
         "fineness": 0.5,
-        "status": "failed",
-        "seconds": 4.624246513999998,
-        "mesh_seconds": null,
-        "elements": null,
-        "nodes": null,
-        "heap_mb": null,
-        "verdict": null,
-        "warned": null,
-        "rules": {}
-      },
-      "metrics": {
-        "seconds": 4.624246513999998,
-        "elements": null,
-        "mesh_seconds": null,
-        "heap_mb": null,
-        "import_seconds": 22.790929799
-      },
-      "evidence": [],
-      "notes": ""
-    },
-    {
-      "id": "quality_export/F03/server/perf.budget/fineness_0.8",
-      "feature": "perf.budget",
-      "geometry": "F03",
-      "mode": "server",
-      "command": "tests/agentic/run.sh quality_export --grep 'quality_export/perf/F03/server'",
-      "status": "fail",
-      "expected": {
         "status": "succeeded",
-        "within_s": 120
-      },
-      "actual": {
-        "fineness": 0.8,
-        "status": "failed",
-        "seconds": 3.3371025389999995,
-        "mesh_seconds": null,
-        "elements": null,
-        "nodes": null,
+        "seconds": 39.54290885200001,
+        "mesh_seconds": 22.732,
+        "elements": 795006,
+        "nodes": 1147641,
         "heap_mb": null,
-        "verdict": null,
-        "warned": null,
-        "rules": {}
+        "verdict": "warn",
+        "warned": 1830,
+        "rules": {
+          "jacobian_warn": 1,
+          "skewness_warn": 1830
+        }
       },
       "metrics": {
-        "seconds": 3.3371025389999995,
-        "elements": null,
-        "mesh_seconds": null,
+        "seconds": 39.54290885200001,
+        "elements": 795006,
+        "mesh_seconds": 22.732,
         "heap_mb": null,
-        "import_seconds": 22.790929799
+        "import_seconds": 25.852535773
       },
       "evidence": [],
       "notes": ""
@@ -10563,39 +10547,39 @@
       "geometry": "F03",
       "mode": "server",
       "command": "tests/agentic/run.sh quality_export --grep 'quality_export/perf/F03/server'",
-      "status": "fail",
+      "status": "pass",
       "expected": "element count grows with fineness; every level meshes within budget",
       "actual": [
         {
           "fineness": 0.2,
-          "elements": 304869,
-          "seconds": 13.44,
-          "el_per_s": 22682,
+          "elements": 304771,
+          "seconds": 16.88,
+          "el_per_s": 18057,
+          "heap_mb": null
+        },
+        {
+          "fineness": 0.4,
+          "elements": 615729,
+          "seconds": 31.44,
+          "el_per_s": 19582,
           "heap_mb": null
         },
         {
           "fineness": 0.5,
-          "elements": null,
-          "seconds": 4.62,
-          "el_per_s": null,
-          "heap_mb": null
-        },
-        {
-          "fineness": 0.8,
-          "elements": null,
-          "seconds": 3.34,
-          "el_per_s": null,
+          "elements": 795006,
+          "seconds": 39.54,
+          "el_per_s": 20105,
           "heap_mb": null
         }
       ],
       "metrics": {
-        "seconds": 21.402083876000003,
-        "loglog_slope_time_vs_elements": null,
-        "max_elements": 304869,
-        "max_seconds": 13.440734823000003
+        "seconds": 87.86518887600002,
+        "loglog_slope_time_vs_elements": 0.89,
+        "max_elements": 795006,
+        "max_seconds": 39.54290885200001
       },
       "evidence": [],
-      "notes": "fineness 0.2 -> 0.8 changes the element count by only x0.00: hole curvature sizing dominates, so \"coarse\" is not coarse on this part"
+      "notes": ""
     },
     {
       "id": "quality_export/F03/server/quality.dof",
@@ -10603,15 +10587,23 @@
       "geometry": "F03",
       "mode": "server",
       "command": "tests/agentic/run.sh quality_export --grep 'quality_export/sweep/F03/server'",
-      "status": "fail",
-      "expected": "a successful default mesh",
-      "actual": "mesh failed: Body 'Body 1' (volume 1) meshed with 796,145 tetrahedra (1,154,410 nodes) exceeds the per-part element cap of 500,000 tetrahedra (725,000 nodes). A maximum element size of about 8.41 and a minimum size of about 1.09 (1.27x coarser) would fit; or coarsen the local controls on this body. No mesh was w",
+      "status": "pass",
+      "expected": {
+        "dof": 3438432,
+        "nodes": 1146144
+      },
+      "actual": {
+        "dof": 3438432,
+        "num_nodes": 1146144
+      },
       "metrics": {
-        "seconds": 33.064773868,
-        "elements": null
+        "seconds": 0,
+        "elements": 793854,
+        "nodes": 1146144,
+        "mesh_seconds": 23.743
       },
       "evidence": [],
-      "notes": "blocked_by: mesh failed"
+      "notes": ""
     },
     {
       "id": "quality_export/F03/server/quality.stats",
@@ -10619,15 +10611,20 @@
       "geometry": "F03",
       "mode": "server",
       "command": "tests/agentic/run.sh quality_export --grep 'quality_export/sweep/F03/server'",
-      "status": "fail",
-      "expected": "a successful default mesh",
-      "actual": "mesh failed: Body 'Body 1' (volume 1) meshed with 796,145 tetrahedra (1,154,410 nodes) exceeds the per-part element cap of 500,000 tetrahedra (725,000 nodes). A maximum element size of about 8.41 and a minimum size of about 1.09 (1.27x coarser) would fit; or coarsen the local controls on this body. No mesh was w",
+      "status": "pass",
+      "expected": "summary.quality equals the recomputation from the .msh (rel 1e-6; histogram within 0.1 %)",
+      "actual": {
+        "metrics": 9,
+        "source": "msh"
+      },
       "metrics": {
-        "seconds": 33.064773868,
-        "elements": null
+        "seconds": 0,
+        "elements": 793854,
+        "nodes": 1146144,
+        "mesh_seconds": 23.743
       },
       "evidence": [],
-      "notes": "blocked_by: mesh failed"
+      "notes": ""
     },
     {
       "id": "quality_export/F03/server/quality.verdict",
@@ -10635,15 +10632,42 @@
       "geometry": "F03",
       "mode": "server",
       "command": "tests/agentic/run.sh quality_export --grep 'quality_export/sweep/F03/server'",
-      "status": "fail",
-      "expected": "a successful default mesh",
-      "actual": "mesh failed: Body 'Body 1' (volume 1) meshed with 796,145 tetrahedra (1,154,410 nodes) exceeds the per-part element cap of 500,000 tetrahedra (725,000 nodes). A maximum element size of about 8.41 and a minimum size of about 1.09 (1.27x coarser) would fit; or coarsen the local controls on this body. No mesh was w",
+      "status": "pass",
+      "expected": {
+        "verdict": "warn",
+        "because": [
+          "skewness_warn=1884",
+          "warned_elements=1884/793854 (above 0.05 %)"
+        ]
+      },
+      "actual": {
+        "verdict": "warn",
+        "gates": {
+          "verdict": "warn",
+          "failed_elements": 0,
+          "warned_elements": 1884,
+          "rules": [
+            {
+              "id": "skewness_warn",
+              "label": "Skewness > 0.9",
+              "level": "warn",
+              "count": 1884,
+              "unit": "elements"
+            }
+          ],
+          "warn_fraction": 0.0005,
+          "warnings_below_threshold": false
+        },
+        "consistent_with_own_rules": true
+      },
       "metrics": {
-        "seconds": 33.064773868,
-        "elements": null
+        "seconds": 0,
+        "elements": 793854,
+        "nodes": 1146144,
+        "mesh_seconds": 23.743
       },
       "evidence": [],
-      "notes": "blocked_by: mesh failed"
+      "notes": ""
     },
     {
       "id": "quality_export/F04/pwa/export.inp",
@@ -10994,10 +11018,10 @@
         "volume": 1000.000000000416
       },
       "metrics": {
-        "seconds": 1.803244814000005,
+        "seconds": 2.120285078999994,
         "elements": 201,
         "nodes": 612,
-        "mesh_seconds": 0.358
+        "mesh_seconds": 0.546
       },
       "evidence": [],
       "notes": ""
@@ -11077,7 +11101,7 @@
         "seconds": 0,
         "elements": 201,
         "nodes": 612,
-        "mesh_seconds": 0.358
+        "mesh_seconds": 0.546
       },
       "evidence": [],
       "notes": ""
@@ -11092,12 +11116,12 @@
       "expected": "default mesh succeeds (no failure to diagnose)",
       "actual": {
         "status": "succeeded",
-        "elements": 196,
+        "elements": 206,
         "verdict": "warn"
       },
       "metrics": {
-        "seconds": 0.7774185419999994,
-        "elements": 196
+        "seconds": 1.0287438739999997,
+        "elements": 206
       },
       "evidence": [],
       "notes": ""
@@ -11118,8 +11142,8 @@
       "actual": {
         "fineness": 0.5,
         "status": "succeeded",
-        "seconds": 0.7763364430000002,
-        "mesh_seconds": 0.369,
+        "seconds": 1.0273786480000127,
+        "mesh_seconds": 0.592,
         "elements": 201,
         "nodes": 612,
         "heap_mb": null,
@@ -11133,11 +11157,11 @@
         }
       },
       "metrics": {
-        "seconds": 0.7763364430000002,
+        "seconds": 1.0273786480000127,
         "elements": 201,
-        "mesh_seconds": 0.369,
+        "mesh_seconds": 0.592,
         "heap_mb": null,
-        "import_seconds": 0.522312797999999
+        "import_seconds": 0.5259658839999902
       },
       "evidence": [],
       "notes": ""
@@ -11156,26 +11180,26 @@
       "actual": {
         "fineness": 0.8,
         "status": "succeeded",
-        "seconds": 1.0294736149999952,
-        "mesh_seconds": 0.651,
-        "elements": 364,
-        "nodes": 1079,
+        "seconds": 1.3273551010000082,
+        "mesh_seconds": 0.556,
+        "elements": 356,
+        "nodes": 1069,
         "heap_mb": null,
         "verdict": "warn",
-        "warned": 364,
+        "warned": 356,
         "rules": {
-          "aspect_warn": 358,
-          "min_angle_warn": 126,
-          "shape_factor_warn": 16,
-          "skewness_warn": 364
+          "aspect_warn": 352,
+          "min_angle_warn": 120,
+          "shape_factor_warn": 8,
+          "skewness_warn": 356
         }
       },
       "metrics": {
-        "seconds": 1.0294736149999952,
-        "elements": 364,
-        "mesh_seconds": 0.651,
+        "seconds": 1.3273551010000082,
+        "elements": 356,
+        "mesh_seconds": 0.556,
         "heap_mb": null,
-        "import_seconds": 0.522312797999999
+        "import_seconds": 0.5259658839999902
       },
       "evidence": [],
       "notes": ""
@@ -11199,7 +11223,7 @@
         "seconds": 0,
         "elements": 201,
         "nodes": 612,
-        "mesh_seconds": 0.358
+        "mesh_seconds": 0.546
       },
       "evidence": [],
       "notes": ""
@@ -11220,7 +11244,7 @@
         "seconds": 0,
         "elements": 201,
         "nodes": 612,
-        "mesh_seconds": 0.358
+        "mesh_seconds": 0.546
       },
       "evidence": [],
       "notes": ""
@@ -11286,7 +11310,7 @@
         "seconds": 0,
         "elements": 201,
         "nodes": 612,
-        "mesh_seconds": 0.358
+        "mesh_seconds": 0.546
       },
       "evidence": [],
       "notes": ""
@@ -11304,15 +11328,15 @@
       },
       "actual": {
         "types": {
-          "C3D10": 22636
+          "C3D10": 22633
         },
-        "volume": 71136.40196647261
+        "volume": 71136.40308896582
       },
       "metrics": {
-        "seconds": 8.265072711999993,
-        "elements": 22636,
-        "nodes": 42363,
-        "mesh_seconds": 1.018
+        "seconds": 8.925214596999984,
+        "elements": 22633,
+        "nodes": 42370,
+        "mesh_seconds": 0.916
       },
       "evidence": [],
       "notes": ""
@@ -11325,18 +11349,18 @@
       "command": "tests/agentic/run.sh quality_export --grep 'quality_export/sweep/G01/server'",
       "status": "pass",
       "expected": {
-        "dof": 127089,
-        "nodes": 42363
+        "dof": 127110,
+        "nodes": 42370
       },
       "actual": {
-        "dof": 127089,
-        "num_nodes": 42363
+        "dof": 127110,
+        "num_nodes": 42370
       },
       "metrics": {
         "seconds": 0,
-        "elements": 22636,
-        "nodes": 42363,
-        "mesh_seconds": 1.018
+        "elements": 22633,
+        "nodes": 42370,
+        "mesh_seconds": 0.916
       },
       "evidence": [],
       "notes": ""
@@ -11355,9 +11379,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 22636,
-        "nodes": 42363,
-        "mesh_seconds": 1.018
+        "elements": 22633,
+        "nodes": 42370,
+        "mesh_seconds": 0.916
       },
       "evidence": [],
       "notes": ""
@@ -11372,8 +11396,8 @@
       "expected": {
         "verdict": "warn",
         "because": [
-          "skewness_warn=59",
-          "warned_elements=59/22636 (above 0.05 %)"
+          "skewness_warn=52",
+          "warned_elements=52/22633 (above 0.05 %)"
         ]
       },
       "actual": {
@@ -11381,13 +11405,13 @@
         "gates": {
           "verdict": "warn",
           "failed_elements": 0,
-          "warned_elements": 59,
+          "warned_elements": 52,
           "rules": [
             {
               "id": "skewness_warn",
               "label": "Skewness > 0.9",
               "level": "warn",
-              "count": 59,
+              "count": 52,
               "unit": "elements"
             }
           ],
@@ -11398,9 +11422,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 22636,
-        "nodes": 42363,
-        "mesh_seconds": 1.018
+        "elements": 22633,
+        "nodes": 42370,
+        "mesh_seconds": 0.916
       },
       "evidence": [],
       "notes": ""
@@ -11418,15 +11442,15 @@
       },
       "actual": {
         "types": {
-          "C3D10": 107902
+          "C3D10": 107885
         },
-        "volume": 45714.67442145552
+        "volume": 45714.686134989875
       },
       "metrics": {
-        "seconds": 13.541554847000008,
-        "elements": 107902,
-        "nodes": 156711,
-        "mesh_seconds": 2.436
+        "seconds": 15.40192209899996,
+        "elements": 107885,
+        "nodes": 156709,
+        "mesh_seconds": 2.059
       },
       "evidence": [],
       "notes": ""
@@ -11439,18 +11463,18 @@
       "command": "tests/agentic/run.sh quality_export --grep 'quality_export/sweep/G02/server'",
       "status": "pass",
       "expected": {
-        "dof": 470133,
-        "nodes": 156711
+        "dof": 470127,
+        "nodes": 156709
       },
       "actual": {
-        "dof": 470133,
-        "num_nodes": 156711
+        "dof": 470127,
+        "num_nodes": 156709
       },
       "metrics": {
         "seconds": 0,
-        "elements": 107902,
-        "nodes": 156711,
-        "mesh_seconds": 2.436
+        "elements": 107885,
+        "nodes": 156709,
+        "mesh_seconds": 2.059
       },
       "evidence": [],
       "notes": ""
@@ -11469,9 +11493,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 107902,
-        "nodes": 156711,
-        "mesh_seconds": 2.436
+        "elements": 107885,
+        "nodes": 156709,
+        "mesh_seconds": 2.059
       },
       "evidence": [],
       "notes": ""
@@ -11486,8 +11510,8 @@
       "expected": {
         "verdict": "pass",
         "because": [
-          "skewness_warn=26",
-          "warned_elements=26/107902 (not above 0.05 %)"
+          "skewness_warn=23",
+          "warned_elements=23/107885 (not above 0.05 %)"
         ]
       },
       "actual": {
@@ -11495,13 +11519,13 @@
         "gates": {
           "verdict": "pass",
           "failed_elements": 0,
-          "warned_elements": 26,
+          "warned_elements": 23,
           "rules": [
             {
               "id": "skewness_warn",
               "label": "Skewness > 0.9",
               "level": "warn",
-              "count": 26,
+              "count": 23,
               "unit": "elements"
             }
           ],
@@ -11512,9 +11536,9 @@
       },
       "metrics": {
         "seconds": 0,
-        "elements": 107902,
-        "nodes": 156711,
-        "mesh_seconds": 2.436
+        "elements": 107885,
+        "nodes": 156709,
+        "mesh_seconds": 2.059
       },
       "evidence": [],
       "notes": ""
@@ -11728,8 +11752,8 @@
         "deck_failures": []
       },
       "metrics": {
-        "seconds": 8.489585875,
-        "elements": 12282
+        "seconds": 9.340871602,
+        "elements": 12295
       },
       "evidence": [],
       "notes": ""
@@ -11757,7 +11781,7 @@
         "interfaces": 3
       },
       "metrics": {
-        "seconds": 8.489585875
+        "seconds": 9.340871602
       },
       "evidence": [],
       "notes": "control for F-13 (service sample, not corpus)"
@@ -11780,13 +11804,13 @@
             "id": "tie_nodes",
             "label": "Coincident nodes on tied surfaces (joined by *TIE)",
             "level": "info",
-            "count": 1400,
+            "count": 1282,
             "unit": "nodes"
           }
         ]
       },
       "metrics": {
-        "seconds": 8.489585875
+        "seconds": 9.340871602
       },
       "evidence": [],
       "notes": ""
@@ -11804,15 +11828,15 @@
       },
       "actual": {
         "reaction": [
-          -4.522771e-14,
-          -1.028413e-13,
+          -1.372027e-13,
+          1.601323e-13,
           -500
         ],
         "failed": []
       },
       "metrics": {
-        "seconds": 8.489585875,
-        "solver_seconds": 5.144410785
+        "seconds": 9.340871602,
+        "solver_seconds": 5.568819608999998
       },
       "evidence": [],
       "notes": ""

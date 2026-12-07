@@ -2,13 +2,17 @@
  * browser, F04 60 / 120).
  *  perf.budget   every mesh finishes (succeeded) inside its budget; F04 at default fineness stays under
  *                mesh_expect.max_elements_default and its gates flag the aspect ratio.
- *  perf.scaling  F03 at fineness 0.2 / 0.5 / 0.8: element counts grow monotonically; records seconds, elements per
- *                second, the log-log slope of time vs elements and (PWA) the JS heap after each mesh. */
+ *  perf.scaling  F03 at fineness 0.2 / 0.4 / 0.5: element counts grow monotonically; records seconds, elements per
+ *                second, the log-log slope of time vs elements and (PWA) the JS heap after each mesh.
+ * F03's levels were 0.2 / 0.5 / 0.8 until the per-part cap: at 0.8 the block is one body of 2.29 M tetrahedra, above
+ * the cap's 1,000,000 ceiling, so no service can mesh it. 0.5 (about 795 k) is the largest level with a margin under
+ * the ceiling; the budgets and the checks are unchanged. F04 keeps 0.5 / 0.8. The element count of F03 moves in steps
+ * (0.2: 305 k, 0.3 and 0.35: 325 k, 0.4 and 0.45: 617 k, 0.5: 795 k), hence 0.4 in the middle. */
 import { describe, test as it } from 'node:test'
 import { budgetFor, entry, sampleHeap, type Mode } from '../../harness/index.ts'
 import { addRow, driver, importEntry, MODES, resetDriver, withGlobal } from './common.ts'
 
-const LEVELS = [0.2, 0.5, 0.8]
+const LEVELS = [0.2, 0.4, 0.5]
 
 interface Point { fineness: number; status: string; seconds: number; mesh_seconds: number | null; elements: number | null; nodes: number | null; heap_mb: number | null; verdict: string | null; warned: number | null; rules: Record<string, number> }
 
