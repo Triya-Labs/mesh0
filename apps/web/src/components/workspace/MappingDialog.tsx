@@ -5,7 +5,7 @@ import { useWorkspace, type InspectorTarget } from '../../store/workspace'
 import { Badge, Dialog } from '../ui'
 
 const OWNER_LABEL: Record<MappingItem['owner_kind'], string> = {
-  sizing: 'Sizing', inflation: 'Inflation', selection: 'Named selection', virtual: 'Virtual topology', bodies: 'Bodies to mesh', body_name: 'Body name', operation: 'Split', body_group: 'Body group', defeature: 'Defeature step', instancing: 'Instanced meshing', hex_method: 'Mesh method of a body',
+  sizing: 'Sizing', inflation: 'Inflation', selection: 'Named selection', virtual: 'Virtual topology', bodies: 'Bodies to mesh', body_name: 'Body name', operation: 'Split', body_group: 'Body group', defeature: 'Defeature step', instancing: 'Instanced meshing', hex_method: 'Mesh method of a body', partition: 'Cut into blocks',
 }
 
 function target(i: MappingItem): InspectorTarget | null {

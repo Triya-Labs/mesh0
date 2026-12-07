@@ -67,7 +67,7 @@ def summary_words(report: dict[str, Any]) -> str:
     if cls == "blocks":
         part = report.get("partition") or {}
         n, cuts = len(part.get("blocks") or []), len(part.get("cuts") or [])
-        return f"{n} swept blocks ({cuts} cut{'' if cuts == 1 else 's'})"
+        return f"{n} blocks, {cuts} cut{'' if cuts == 1 else 's'}"
     return "not sweepable"
 
 

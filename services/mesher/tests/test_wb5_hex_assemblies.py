@@ -38,7 +38,7 @@ ROOT = Path(__file__).resolve().parents[1]
 REPO = ROOT.parents[1]
 HEX = {"element_type": "hexahedral", "element_order": 2, "deterministic": True}
 HEX_TYPES = {"C3D20R"}
-TIE_WARNING = "a swept body does not share nodes with its neighbours yet, so each contact is joined by a tie (*TIE)"
+TIE_WARNING = "they are not meshed as blocks of one mesh, so they share no nodes and each contact is joined by a tie (*TIE)"
 
 pytestmark = pytest.mark.skipif(not GEOMS or not G01.exists(), reason="QA corpus not present")
 

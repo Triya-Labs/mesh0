@@ -812,7 +812,7 @@ def main(job_dir: str) -> None:
 def log_sweep(summary: dict, where: str = "") -> None:
     if summary.get("analysed"):
         c = summary["classes"]
-        ipc.log(f"Sweep classes: {c['one_to_one']} one-to-one, {c['stacked']} stacked, {c['revolve']} revolve, "
+        ipc.log(f"Sweep classes: {c['one_to_one']} one-to-one, {c['stacked']} stacked, {c['revolve']} revolve, {c.get('blocks', 0)} in blocks, "
                 f"{c['none']} not sweepable" + (f", {summary['not_analysed']} not analysed" if summary["not_analysed"] else "")
                 + f" ({summary['seconds']:.2f} s{where})")
 

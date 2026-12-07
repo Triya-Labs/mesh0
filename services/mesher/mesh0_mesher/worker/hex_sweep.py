@@ -781,7 +781,8 @@ class Plan:
 
     def find_ties(self, labels: dict[int, str] | None = None) -> list[str]:
         """The ties of the swept bodies: one per pair of bodies with a common face, at least one of them swept (the
-        common faces carry the mesh of both sides, each with its own nodes). Returns the job warning that says what is
+        common faces carry the mesh of both sides, each with its own nodes). Not between bodies that are blocks of one
+        conformal mesh (worker/hex_blocks.py): those share their nodes. Returns the job warning that says what is
         tied. (A swept body has no common edge or point outside those faces: `decide` refuses such a body.)"""
         import gmsh
 
@@ -811,7 +812,7 @@ class Plan:
             who = f"{n} swept bod{'y' if n == 1 else 'ies'} touch{'es' if n == 1 else ''} {m} other bod{'y' if m == 1 else 'ies'}"
         else:
             who = f"{n} swept bodies touch each other"
-        return [f"{who}: a swept body does not share nodes with its neighbours yet, so each contact is joined by a tie (*TIE) "
+        return [f"{who}: they are not meshed as blocks of one mesh, so they share no nodes and each contact is joined by a tie (*TIE) "
                 f"in the solver deck ({len(self.ties)} tie{'' if len(self.ties) == 1 else 's'}: {pairs_text})."]
 
     def fallback_warnings(self, labels: dict[int, str]) -> list[str]:

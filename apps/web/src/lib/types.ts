@@ -116,7 +116,9 @@ export interface BodyInfo {
 /** What the sweep analyser found for one body (server): whether it can be meshed with swept hexahedra and how. A
  * geometric verdict only: a mesh job may still refuse the source face. Faces and edges are tags of the report. */
 export interface SweepInfo {
-  class: 'one_to_one' | 'stacked' | 'revolve' | 'none'
+  /** 'blocks' (PR-B4): no single sweep, but the cut search found plane cuts that divide the body into blocks that
+   * each have one (see `partition`) */
+  class: 'one_to_one' | 'stacked' | 'revolve' | 'blocks' | 'none'
   /** false: the body was not analysed (a mesh file, no kernel on the server, ...); `reason.text` says why */
   analysed: boolean
   /** "one-to-one along Z", "stacked along X, 4 cap levels", "revolve about Z", "not sweepable", "not analysed" */
@@ -145,12 +147,32 @@ export interface SweepInfo {
   /** false: the class holds but the faces could not be matched to the report, so none are listed */
   entities_listed?: boolean
   reason?: { code: string; text: string; axis?: number[] | null; face?: number | null; faces: number[]; count: number; face_type?: string | null } | null
+  /** class 'blocks' (PR-B4): the cuts, the blocks and the cut faces between them */
+  partition?: SweepPartition | null
+  /** class 'blocks': why the body is not one sweep (the reason it would have as class 'none') */
+  single_sweep?: SweepInfo['reason']
+  /** class 'none': why the cut search found no blocks */
+  no_partition?: { code: string; text: string } | null
+}
+
+/** How a body without a sweep direction is divided into sweepable blocks (server, PR-B4). The body is not cut in the
+ * model: a hex job meshes the blocks as one conformal mesh on the body's own faces. */
+export interface SweepPartition {
+  /** the cut planes; `edges`: the concave edges of the body a cut starts from (report tags) */
+  cuts: { point: number[]; normal: number[]; edges: number[]; area?: number }[]
+  blocks: { class: 'one_to_one' | 'stacked'; axis: number[]; axis_label?: 'X' | 'Y' | 'Z' | null; length: number; volume: number; centroid: number[]; bbox: number[] }[]
+  /** the cut faces: which two blocks meet there (0-based) and the outline of the face */
+  interfaces: { blocks: number[]; area: number; centroid: number[]; loop: number[][] }[]
+  volume_before: number
+  volume_after: number
+  /** the cuts were recorded in the settings (MeshSettings.partitions), not searched */
+  recorded?: boolean
 }
 
 /** Sweep analysis of a geometry (server): how many bodies fall in each class. */
 export interface SweepSummary {
   status: 'done' | 'not_analysed'
-  classes: { one_to_one: number; stacked: number; revolve: number; none: number }
+  classes: { one_to_one: number; stacked: number; revolve: number; blocks?: number; none: number }
   analysed: number
   not_analysed: number
   sweepable: number
@@ -527,6 +549,11 @@ export interface MeshInstancing {
  * entries name a body, the later one counts. */
 export interface HexMethodChoice { id: string; name?: string; enabled?: boolean; method: 'auto' | 'tet'; bodies: EntityRef[]; outdated?: boolean; unresolved?: EntityRef[] }
 
+/** One recorded cut of a body into sweepable blocks (server, Wave B PR-B4; the Prep Recipe step "partition"). A hex
+ * job applies the recorded cuts of a body instead of searching for cuts; `edges` are the concave edges the plane is
+ * placed from again on changed geometry. */
+export interface PartitionChoice { id: string; name?: string; enabled?: boolean; body: EntityRef; point: number[]; normal: number[]; edges: EntityRef[]; outdated?: boolean; unresolved?: EntityRef[] }
+
 export interface MeshSettings {
   global_settings: GlobalMeshSettings
   healing: HealingSettings
@@ -546,6 +573,8 @@ export interface MeshSettings {
   instancing?: InstancingSettings
   /** server only (PR-B5); absent = every body follows the element shape of the job */
   hex_methods?: HexMethodChoice[]
+  /** server only (PR-B4); absent = hex jobs search the cuts of every body that needs them */
+  partitions?: PartitionChoice[]
 }
 
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
@@ -667,7 +696,7 @@ export interface MeshBodyRow {
   mesh_of?: number
   method?: 'sweep' | 'tet'
   /** the sweep class the body was meshed as (PR-B3: stacked and revolve are swept too) */
-  class?: 'one_to_one' | 'stacked' | 'revolve' | 'none'
+  class?: 'one_to_one' | 'stacked' | 'revolve' | 'blocks' | 'none'
   hex_fraction?: number
   source_rung?: string
   source_quads?: number
@@ -684,6 +713,14 @@ export interface MeshBodyRow {
   method_chosen?: 'auto' | 'tet'
   /** the body whose contact divides a face of this one, when that is why it was not swept */
   divided_by?: number
+  /** class 'blocks' (PR-B4): the swept blocks the body was meshed in, one conformal mesh */
+  blocks?: { block: number; class: string; axis: number[]; length: number; source_rule: string; source_quads: number; layers: number; elements: number }[]
+  /** class 'blocks': what the partition did (the volume before and after: no partition is silent about it) */
+  partition?: { cuts: { point: number[]; normal: number[]; edges: number[] }[]; blocks: number; interfaces: number; recorded?: boolean; volume_before: number; volume_after: number; volume_change: number }
+  /** blocks of one conformal mesh (a partitioned body, or touching bodies meshed together): how they are joined */
+  conformal?: { interior_faces: number; faces_between_blocks: number; free_faces_inside: number; joined_nodes: number; lattice_rounds?: number }
+  /** the bodies this one shares nodes with on their common faces (touching sweepable bodies, PR-B4) */
+  conformal_with?: number[]
 }
 
 /** The `hex` block of a mesh summary or an estimate (worker/hex_sweep.py Plan.summary). */
@@ -721,7 +758,7 @@ export interface GeometryState {
 
 export type MappingStatus = 'kept' | 'remapped' | 'unmatched' | 'ambiguous'
 export interface MappingItem {
-  owner_kind: 'sizing' | 'inflation' | 'selection' | 'virtual' | 'bodies' | 'body_name' | 'operation' | 'body_group' | 'defeature' | 'instancing' | 'hex_method'
+  owner_kind: 'sizing' | 'inflation' | 'selection' | 'virtual' | 'bodies' | 'body_name' | 'operation' | 'body_group' | 'defeature' | 'instancing' | 'hex_method' | 'partition'
   owner_id: string
   owner_name: string
   dim: number

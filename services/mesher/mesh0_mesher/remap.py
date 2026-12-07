@@ -377,19 +377,29 @@ def remap_settings(settings: dict[str, Any], old_topo: dict[str, Any] | None, ne
         h["bodies"], h["unresolved"] = remap_refs("hex_method", owner, h.get("bodies", []), h.get("unresolved", []))
         h["outdated"] = len(h["unresolved"]) > 0
 
-    # recorded cuts into sweepable blocks: the body, and the concave edges each cut is placed from again. A cut whose
-    # body is gone is outdated (not applied); one that lost its edges is placed from its recorded point
+    # recorded cuts into sweepable blocks: the concave edges each cut is placed from again, and the body. A body that
+    # changed (a hole moved) is not found by its own fingerprint, but it is the one body that has the cut's edges. A
+    # cut whose body is gone is outdated (not applied: the job searches for cuts itself); one that lost only its
+    # edges is placed from its recorded point
     for c in s.get("partitions") or []:
         owner = {"id": c.get("id", ""), "name": c.get("name") or "Cut into blocks"}
-        was_body = [c["body"]] if not c.get("outdated") else []
-        lost_body = [r for r in c.get("unresolved", []) if int(r.get("dim", 3)) == 3] or ([c["body"]] if c.get("outdated") else [])
+        was_lost = bool(c.get("outdated"))
         lost_edges = [r for r in c.get("unresolved", []) if int(r.get("dim", 3)) == 1]
-        bodies, gone = remap_refs("partition", owner, was_body, lost_body)
         c["edges"], gone_edges = remap_refs("partition", owner, c.get("edges", []), lost_edges)
-        if bodies:
-            c["body"] = bodies[0]
-        c["unresolved"] = (gone if not bodies else []) + gone_edges
-        c["outdated"] = not bodies
+        tags = {int(e["tag"]) for e in c["edges"]}
+        having = [int(b["tag"]) for b in new_topo.get("bodies", []) if tags and tags <= set(b.get("edge_tags") or [])]
+        ref = next((r for r in c.get("unresolved", []) if int(r.get("dim", 3)) == 3), c["body"]) if was_lost else c["body"]
+        tag = int(ref["tag"])
+        fp = ref.get("fingerprint") or (None if was_lost else old.get(3, tag))
+        status, nts, cands = ("unmatched", [], []) if (was_lost and fp is None) else resolve(3, tag, prior(3, fp))
+        if not nts and len(having) == 1:
+            status, nts, cands = ("kept" if having[0] == tag else "remapped"), having, []
+        if nts or not was_lost:
+            note("partition", owner, 3, tag, status, nts[0] if nts else None, cands)
+        if nts:
+            c["body"] = _ref(3, nts[0], new.get(3, nts[0]))
+        c["unresolved"] = ([] if nts else [_ref(3, tag, prior(3, fp))]) + gone_edges
+        c["outdated"] = not nts
 
     # geometry operations find their body themselves when they are replayed (worker/operations.py); the new
     # topology says how that went
