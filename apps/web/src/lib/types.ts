@@ -109,6 +109,56 @@ export interface BodyInfo {
   transform?: number[] | null
   /** colour from the CAD file, sRGB 0..1 */
   color?: number[] | null
+  /** sweep class of the body (server, Wave B PR-B1); absent on reports made before it and in the browser engine */
+  sweep?: SweepInfo | null
+}
+
+/** What the sweep analyser found for one body (server): whether it can be meshed with swept hexahedra and how. A
+ * geometric verdict only: a mesh job may still refuse the source face. Faces and edges are tags of the report. */
+export interface SweepInfo {
+  class: 'one_to_one' | 'stacked' | 'revolve' | 'none'
+  /** false: the body was not analysed (a mesh file, no kernel on the server, ...); `reason.text` says why */
+  analysed: boolean
+  /** "one-to-one along Z", "stacked along X, 4 cap levels", "revolve about Z", "not sweepable", "not analysed" */
+  summary: string
+  axis?: number[] | null
+  axis_label?: 'X' | 'Y' | 'Z' | null
+  /** a point of the revolve axis */
+  axis_point?: number[] | null
+  /** sweep length (model units); null for a revolve */
+  length?: number | null
+  /** turn of a revolve in degrees (360 = full) */
+  angle?: number | null
+  source_faces: number[]
+  target_faces: number[]
+  /** the walls of a sweep; every turned face of a revolve */
+  side_faces: number[]
+  linking_edges: number[]
+  cap_levels: { position: number; faces_down: number[]; faces_up: number[] }[]
+  /** faces judged from sampled normals (free-form surfaces) */
+  sampled_faces?: number[]
+  /** largest angle (radians) by which an accepted face misses its exact role */
+  max_deviation?: number
+  touches_axis?: boolean | null
+  /** other ways the body could be swept (a cylinder is a prism and a solid of revolution) */
+  also?: { class: string; axis: number[] | null; axis_point?: number[] | null; cap_levels?: number; length?: number | null; angle?: number | null; touches_axis?: boolean | null }[]
+  /** false: the class holds but the faces could not be matched to the report, so none are listed */
+  entities_listed?: boolean
+  reason?: { code: string; text: string; axis?: number[] | null; face?: number | null; faces: number[]; count: number; face_type?: string | null } | null
+}
+
+/** Sweep analysis of a geometry (server): how many bodies fall in each class. */
+export interface SweepSummary {
+  status: 'done' | 'not_analysed'
+  classes: { one_to_one: number; stacked: number; revolve: number; none: number }
+  analysed: number
+  not_analysed: number
+  sweepable: number
+  entities_not_listed?: number
+  seconds?: number
+  engine?: string
+  api?: number
+  reason?: string
 }
 export interface FaceInfo {
   tag: number; type: string; area: number; body_tags: number[]; edge_tags: number[]; bbox: number[]; centroid?: number[]
@@ -202,6 +252,8 @@ export interface GeometryTopology {
   instancing?: InstancingSummary | null
   /** interface checks run after the geometry is ready on the instanced path: 'checking' until they finish */
   interface_status?: 'checking' | 'done' | 'failed' | null
+  /** sweep classes of the bodies (server, Wave B PR-B1): the counts; the class of a body is in BodyInfo.sweep */
+  sweep?: SweepSummary | null
 }
 
 export type DefeatureKind = 'holes' | 'fillets' | 'chamfers' | 'text'
