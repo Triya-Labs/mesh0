@@ -148,14 +148,14 @@ def _hex_body(tag: int, method: str = "sweep", **kw) -> dict:
 def test_try_hex_is_graded_per_body():
     """PR-B5: a hex job is graded body by body: swept inside the bar, swept under it, tetrahedra by choice, tetrahedra
     with the sweep's reason. The report lists the bodies and the friction log names the bodies the sweep refused."""
-    stacked = {"code": "class_stacked", "text": "Stacked sweep arrives with PR-B3"}
+    stacked = {"code": "class_none", "text": "No sweep direction: a hole crosses its walls"}
     mixed = {"mode": "hex", "status": "succeeded", "verdict": "pass", "elements": 700, "hex": {"method": "auto", "ties": 2}, "hex_bodies": [
         _hex_body(1), _hex_body(2, mesh_of=1), _hex_body(3, "tet", elements=400, reason=stacked), _hex_body(4, "tet", reason={"code": "chosen", "text": "Tetrahedra were chosen for this body"})]}
     g = R.grade_hex(mixed)
     assert (g["grade"], g["bodies"], g["swept"], g["swept_low"], g["tet"], g["tet_chosen"], g["copies"], g["ties"]) == ("mixed", 4, 2, 0, 1, 1, 1, 2)
-    assert g["hex_fraction"] == 200 / 700 and g["reasons"] == {"class_stacked": 1} and (g["worst_sj_min"], g["worst_sj_median"]) == (0.9, 0.99)
+    assert g["hex_fraction"] == 200 / 700 and g["reasons"] == {"class_none": 1} and (g["worst_sj_min"], g["worst_sj_median"]) == (0.9, 0.99)
     assert [r["grade"] for r in g["rows"]] == ["swept", "swept", "tet", "tet_chosen"]
-    assert R.hex_line(g) == "2 of 4 bodies swept (1 as copies), hex fraction 0.29; 1 keep tetrahedra: 1 class_stacked; 1 with tetrahedra by choice; 2 ties to neighbours"
+    assert R.hex_line(g) == "2 of 4 bodies swept (1 as copies), hex fraction 0.29; 1 keep tetrahedra: 1 class_none; 1 with tetrahedra by choice; 2 ties to neighbours"
 
     all_hex = {"mode": "hex", "status": "succeeded", "hex": {"method": "auto"}, "hex_bodies": [_hex_body(1), _hex_body(2)]}
     assert R.grade_hex(all_hex)["grade"] == "hex" and R.grade_hex(all_hex)["hex_fraction"] == 1.0
@@ -173,9 +173,9 @@ def test_try_hex_is_graded_per_body():
     rows = [model("asm", stress=[mixed]), model("bar", stress=[all_hex]), model("bad", stress=[low]), model("old", stress=[{"mode": "hex", "status": "succeeded", "verdict": "fail"}])]
     md = R.render(Path("/out"), {"title": "T", "models": rows, "options": {}})
     assert "## Hex per body" in md
-    assert "| asm | mixed | 4 | 2 (1 copies) | 0 | 1 | 1 | 0.29 | 0.9 / 0.99 | 2 | 1 class_stacked |" in md
+    assert "| asm | mixed | 4 | 2 (1 copies) | 0 | 1 | 1 | 0.29 | 0.9 / 0.99 | 2 | 1 class_none |" in md
     assert "| Body 2 | swept (copy of body 1) | 100 | mapped | 4 | 0.9 / 0.99 | – |" in md
-    assert "| Body 3 | tetrahedra | 400 | – | – | – / – | Stacked sweep arrives with PR-B3 |" in md
+    assert "| Body 3 | tetrahedra | 400 | – | – | – / – | No sweep direction: a hole crosses its walls |" in md
     assert "| bar | hex | 2 | 2 | 0 | 0 | 0 | 1.00 |" in md and "| old |" not in md.split("## Hex per body")[1].split("## Friction log")[0]
     items = {(i["model"], i["category"]): i for i in R.friction(rows)}
     assert items[("asm", "Meshing/Timeouts")]["text"].startswith("--try-hex: 2 of 4 bodies swept") and items[("asm", "Meshing/Timeouts")]["tracks"] == [list(R.TRACKS)[0]]

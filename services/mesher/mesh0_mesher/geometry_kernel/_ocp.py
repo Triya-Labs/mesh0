@@ -8,13 +8,15 @@ from __future__ import annotations
 
 import OCP
 from OCP.Bnd import Bnd_Box
+from OCP.BOPAlgo import BOPAlgo_Builder
 from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Curve2d, BRepAdaptor_Surface
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Check, BRepAlgoAPI_Defeaturing
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Check, BRepAlgoAPI_Common, BRepAlgoAPI_Defeaturing
 from OCP.BRepBndLib import BRepBndLib
-from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex, BRepBuilderAPI_Transform
+from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeVertex, BRepBuilderAPI_Transform
 from OCP.BRepCheck import BRepCheck_Analyzer, BRepCheck_Shell
 from OCP.BRepClass import BRepClass_FaceClassifier
+from OCP.BRepClass3d import BRepClass3d_SolidClassifier
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepGProp import BRepGProp
 from OCP.BRepLProp import BRepLProp_SLProps
@@ -24,7 +26,7 @@ from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopToo
 from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as _ShapeMap
 from OCP.collections import Sequence_TDF_Label
 from OCP.GCPnts import GCPnts_TangentialDeflection
-from OCP.gp import gp_Pnt, gp_Pnt2d, gp_Trsf, gp_Vec
+from OCP.gp import gp_Ax1, gp_Ax3, gp_Dir, gp_Pln, gp_Pnt, gp_Pnt2d, gp_Trsf, gp_Vec
 from OCP.GProp import GProp_GProps
 from OCP.IFSelect import IFSelect_RetDone
 from OCP.IGESControl import IGESControl_Reader
@@ -41,8 +43,8 @@ from OCP.TCollection import TCollection_ExtendedString
 from OCP.TDataStd import TDataStd_Name
 from OCP.TDF import TDF_Label
 from OCP.TDocStd import TDocStd_Document
-from OCP.TopAbs import (TopAbs_EDGE, TopAbs_FACE, TopAbs_FORWARD, TopAbs_IN, TopAbs_ON, TopAbs_REVERSED, TopAbs_SHELL,
-                        TopAbs_SOLID, TopAbs_VERTEX, TopAbs_WIRE)
+from OCP.TopAbs import (TopAbs_EDGE, TopAbs_FACE, TopAbs_FORWARD, TopAbs_IN, TopAbs_ON, TopAbs_OUT, TopAbs_REVERSED,
+                        TopAbs_SHELL, TopAbs_SOLID, TopAbs_VERTEX, TopAbs_WIRE)
 from OCP.TopExp import TopExp, TopExp_Explorer
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Iterator, TopoDS_Shape, TopoDS_Wire
@@ -50,6 +52,8 @@ from OCP.TopTools import TopTools_FormatVersion
 from OCP.XCAFDoc import XCAFDoc_ColorTool, XCAFDoc_ColorType, XCAFDoc_DocumentTool, XCAFDoc_ShapeTool
 
 __all__ = [
+    "BOPAlgo_Builder", "BRepAlgoAPI_Common", "BRepBuilderAPI_MakeFace", "BRepClass3d_SolidClassifier", "TopAbs_OUT",
+    "gp_Ax1", "gp_Ax3", "gp_Dir", "gp_Pln",
     "BRepAdaptor_Curve", "BRepAdaptor_Curve2d", "BRepAdaptor_Surface", "BRepAlgoAPI_Check",
     "BRepAlgoAPI_Defeaturing", "BRepBndLib", "BRepBuilderAPI_MakeVertex",
     "BRepBuilderAPI_Transform", "BRepCheck_Analyzer", "BRepCheck_Shell", "BRepClass_FaceClassifier",

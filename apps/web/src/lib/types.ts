@@ -666,10 +666,14 @@ export interface MeshBodyRow {
   elements: number
   mesh_of?: number
   method?: 'sweep' | 'tet'
+  /** the sweep class the body was meshed as (PR-B3: stacked and revolve are swept too) */
+  class?: 'one_to_one' | 'stacked' | 'revolve' | 'none'
   hex_fraction?: number
   source_rung?: string
   source_quads?: number
   layers?: number
+  /** stacked: layers between each pair of cap levels; revolve: layers of each part of the turn */
+  layers_per_interval?: number[]
   scaled_jacobian?: { min: number; median: number }
   source_scaled_jacobian?: { min: number; median: number }
   straightened?: number

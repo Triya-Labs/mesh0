@@ -690,6 +690,6 @@ def test_13_the_summary_the_page_reads():
     # settings saved before PR-B2 have no hex_method: they load as the swept mesher
     assert GlobalMeshSettings.model_validate({"element_type": "hexahedral"}).hex_method == "auto"
     # every reason a body can be refused for has its sentence, and every rung its words
-    assert set(hex_sweep.REASON_TEXT) >= {"class_none", "class_stacked", "class_revolve", "format_iges", "format_mesh",
+    assert set(hex_sweep.REASON_TEXT) >= {"class_none", "format_iges", "format_mesh",
                                            "virtual_topology", "ends_differ", "wall_split", "wall_imprint", "no_source", "off_cad", "invalid"}
-    assert set(quad_source.RUNG_WORDS) == set(quad_source.RUNGS) == {"mapped", "grid", "polar", "disc", "quasi_structured", "full_quad"}
+    assert set(quad_source.RUNG_WORDS) == set(quad_source.RUNGS) == {"mapped", "grid", "polar", "disc", "rings", "quasi_structured", "full_quad"}

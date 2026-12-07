@@ -116,7 +116,7 @@ def grade_hex(stage: dict) -> dict | None:
 
 
 def hex_line(g: dict) -> str:
-    """One line for a graded hex row: '3 of 5 bodies swept (hex fraction 0.62), 2 keep tetrahedra: 2 class_stacked'."""
+    """One line for a graded hex row: '3 of 5 bodies swept (hex fraction 0.62), 2 keep tetrahedra: 2 class_none'."""
     swept = g["swept"] + g["swept_low"]
     parts = [f"{swept} of {g['bodies']} bodies swept" + (f" ({g['copies']} as copies)" if g["copies"] else "") + f", hex fraction {g['hex_fraction']:.2f}"]
     if g["swept_low"]:

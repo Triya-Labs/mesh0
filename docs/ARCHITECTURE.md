@@ -90,6 +90,7 @@ data crosses the package boundary.
 | `tessellate.py` | display triangles of a body from `BRepMesh`, per face | yes |
 | `parallel.py` | forked children for kernel work (`fork_map`, `Background`): OCP holds the GIL, so threads do not help | no |
 | `sweep.py` | sweep class of a body (Wave B PR-B1): `one_to_one`, `stacked`, `revolve` or `none` with the reason and the faces in the way; axis, source / target / side faces, linking edges, cap levels | yes |
+| `arrangement.py` | plane section of a stacked or revolved body for the swept mesher (Wave B PR-B3): the fuse of its caps on one plane or its meridian section, as vertices, line / circle edges and faces in plane coordinates, with the body entity (or inside / outside) each lies on at every station of the sweep | yes |
 
 * **Lazy import.** OCP costs 0.6 to 1 s and about 230 MB of resident memory per process. Modules that import it are
   imported at the point of use inside a worker; the FastAPI process and a gmsh-path import never load it
@@ -183,6 +184,10 @@ data crosses the package boundary.
   tolerances are angles (1e-6 rad exact, 1e-5 rad sampled) and lengths relative to the body, so the class does not
   depend on units or placement. The verdict is geometric: it is necessary for a swept hex mesh, not sufficient (the
   mesh job adds its own verdict on the source mesh, PR-B2).
+  * **What the swept mesher adds (PR-B2, PR-B3).** `worker/hex_sweep.py` analyses the final model of a mesh job the
+    same way, decides body by body, and sweeps one-to-one bodies itself; stacked and revolved bodies go to
+    `worker/hex_stacked.py`, which sweeps the plane section `arrangement.py` returns (asked for only in mesh jobs)
+    through the cap levels or about the axis. `worker/quad_source.py` meshes the source face or the section.
   * **What is classified.** The model that will be meshed: on the default import the final gmsh model (after healing,
     operations and fragmenting) is written as BREP and read by the kernel; bodies, faces and edges are found again by
     size and centre (1e-6), and the report names them by its own tags. On the instanced import the prototypes are

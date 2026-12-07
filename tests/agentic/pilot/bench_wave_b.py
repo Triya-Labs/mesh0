@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import collections
 import json
+import math
 import os
 import subprocess
 import sys
@@ -42,6 +43,27 @@ SWEEP_CLASSES = ("one_to_one", "stacked", "revolve", "none")
 HEX_PARTS = ["A01", "A02", "A04", "A05", "A06", "B01", "B02", "B03", "B05", "D01", "D02", "D03", "F03", "F04",
              "H01", "H02", "H03", "H04", "H05", "H06"]
 HEX_PARTS_AFTER_RECIPE = ["B04", "G02", "G03"]
+# their recipes replayed by a mesh job (PR-B3): the defeature steps of the manifest for G02, the automatic hole rule for
+# B04 (its pinhole). G03's recipe is the merge_faces operation (PR-A5). Measured in PR-B5: a hex job with it keeps
+# tetrahedra (verdict pass), because the kernel leaves tolerant edges up to 0.004 mm off the surfaces and the sweep
+# rules take a wall edge only when it is straight along the sweep (`wall_split`). No PR sweeps within a recipe's stated
+# deviation yet, so the row stays "not built" for PR-B6 to report.
+HEX_RECIPES_NOT_BUILT = {"G03": "after merge_faces its wall edges are tolerant (0.004 mm off the surfaces) and the sweep rules refuse "
+                                "the body (wall_split); a sweep within a recipe's stated deviation is not built"}
+
+
+def recipe_of(g: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """(the defeature steps of a part of HEX_PARTS_AFTER_RECIPE, its volume and area once they are applied)."""
+    def step(kind: str, max_size: float | None) -> dict[str, Any]:
+        return {"id": f"df_{kind}", "name": kind, "kind": "defeature", "enabled": True, "feature": kind, "max_size": max_size, "faces": []}
+
+    if g["id"] == "G02":
+        df = g["truth"]["defeature"]
+        return [step(k, df["limits"].get(k)) for k in ("holes", "fillets", "chamfers", "text")], {**g["truth"], "volume": df["after"]["volume"], "area": df["after"]["area"]}
+    if g["id"] == "B04":
+        r, t = 0.15, 5.0          # the pinhole (generate_corpus.py B04): filled, the plate gains its volume and loses its wall
+        return [step("holes", None)], {**g["truth"], "volume": g["truth"]["volume"] + math.pi * r * r * t, "area": g["truth"]["area"] + 2 * math.pi * r * r - 2 * math.pi * r * t}
+    raise NotBuilt(HEX_RECIPES_NOT_BUILT.get(g["id"], f"no recipe for {g['id']}"))
 
 
 class NotBuilt(RuntimeError):
@@ -177,11 +199,13 @@ def analyser(argv: list[str]) -> int:
 
 # ---- B-HEX -----------------------------------------------------------------------------------------------------------
 # What each merged PR sweeps (manifest classes): the parts of B-HEX whose class is in here are gated, the others are
-# run once and reported as "not swept yet". PR-B3 adds "stacked" and "revolve", PR-B4 the blocks of class "none".
-SWEPT_CLASSES = {"one_to_one"}
+# run once and reported as "not swept yet". PR-B2: one_to_one; PR-B3: stacked and revolve; PR-B4 adds the blocks of
+# class "none".
+SWEPT_CLASSES = {"one_to_one", "stacked", "revolve"}
 SJ_MIN, SJ_MEDIAN = 0.35, 0.85                      # the plan's source bar, also asked of the hexahedra
 NODE_RTOL, VOLUME_RTOL_QUADRATIC = 1e-9, 5e-4       # boundary nodes over the diagonal; volume of a quadratic mesh
 HEX_FAMILY = {"C3D8": 1, "C3D8I": 1, "C3D8R": 1, "C3D20": 2, "C3D20R": 2}
+SPOOLES_ABORT = "fatal error in GPart_makeYCmap"    # SPOOLES' graph partitioner giving up on a large regular grid
 
 
 def oracles():
@@ -191,15 +215,17 @@ def oracles():
     return ccx_check, common, inp_parse, inp_validate
 
 
-def mesh_job(svc: Service, pid: str, gs: dict[str, Any], out: Path, timeout: float = 900.0, keep_project_settings: bool = False) -> dict[str, Any]:
-    """One mesh job: {status, error, seconds, summary, inp}. The deck is saved under `out`. keep_project_settings: the
-    project's own settings (its healing, as an instanced import needs) with these global settings."""
+def mesh_job(svc: Service, pid: str, gs: dict[str, Any], out: Path, timeout: float = 900.0, keep_project_settings: bool = False,
+             **settings: Any) -> dict[str, Any]:
+    """One mesh job: {status, error, seconds, summary, inp}. The deck is saved under `out`. `settings`: other mesh
+    settings (defeature_steps). keep_project_settings: the project's own settings (its healing, as an instanced import
+    needs) with these."""
     t0 = time.time()
-    settings: dict[str, Any] = {"global_settings": gs}
+    full: dict[str, Any] = {"global_settings": gs, **settings}
     if keep_project_settings:
-        settings = svc.client.get(f"/api/projects/{pid}/mesh-settings").json()
-        settings["global_settings"] = {**settings["global_settings"], **gs}
-    r = svc.client.post(f"/api/projects/{pid}/meshes", json={"name": "bench", "settings": settings})   # one name: it is written into the deck
+        full = {**svc.client.get(f"/api/projects/{pid}/mesh-settings").json(), **settings}
+        full["global_settings"] = {**full["global_settings"], **gs}
+    r = svc.client.post(f"/api/projects/{pid}/meshes", json={"name": "bench", "settings": full})   # one name: it is written into the deck
     if r.status_code >= 400:
         return {"status": "rejected", "error": r.text[:500], "seconds": time.time() - t0, "summary": None, "inp": None}
     job = svc.wait(r.json()["id"], timeout)
@@ -247,15 +273,18 @@ def deck_facts(inp: Path) -> dict[str, Any]:
     return out
 
 
-def sweep_load_case(truth: dict[str, Any], axis: list[float]) -> dict[str, Any]:
-    """The quick solver check of a swept body: one end face held, 1 kN pulled on the other, along the sweep axis."""
+def sweep_load_case(truth: dict[str, Any], axis: list[float], band: float = 0.0) -> dict[str, Any]:
+    """The quick solver check of a swept body: one end face held, 1 kN pulled on the other, along the sweep axis (the
+    axis of a revolve). `band`: for a body with no flat end there (a torus), the faces within this fraction of its
+    extent from each end."""
     b = truth["bbox"]
     k = max(range(3), key=lambda i: abs(axis[i]))
     lo, hi, n = [0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]
     lo[k], hi[k], n[k] = b[k], b[k + 3], 1.0
     force = [0.0, 0.0, 0.0]
     force[k] = 1000.0
-    return {"fixed": {"plane": {"point": lo, "normal": n, "tol": 1e-6}}, "load": {"on": {"plane": {"point": hi, "normal": n, "tol": 1e-6}}, "force": force}, "timeout_s": 600}
+    tol = max(1e-6, band * (b[k + 3] - b[k]))
+    return {"fixed": {"plane": {"point": lo, "normal": n, "tol": tol}}, "load": {"on": {"plane": {"point": hi, "normal": n, "tol": tol}}, "force": force}, "timeout_s": 600}
 
 
 def grade_run(res: dict[str, Any], order: int, truth: dict[str, Any], axis: list[float] | None, cache: dict[str, Any]) -> dict[str, Any]:
@@ -292,7 +321,19 @@ def grade_run(res: dict[str, Any], order: int, truth: dict[str, Any], axis: list
                 checks["ccx"] = {"status": "skip", "why": "CalculiX (ccx) is not installed"}
             else:
                 c = ccx_check.run({"inp": str(res["inp"]), **sweep_load_case(truth, axis)})
-                checks["ccx"] = {"status": c.status, "failed": [x["name"] for x in c.to_json()["checks"] if x["status"] == "fail"]}
+                band = 0.0
+                if any(x["name"] in ("fixed_selection", "load_selection") and x["status"] == "fail" for x in c.to_json()["checks"]):
+                    band = 0.15       # no flat end across the axis (a torus): hold and pull the faces near each end
+                    c = ccx_check.run({"inp": str(res["inp"]), **sweep_load_case(truth, axis, band)})
+                checks["ccx"] = {"status": c.status, "failed": [x["name"] for x in c.to_json()["checks"] if x["status"] == "fail"], "band": band, "solver": "default (SPOOLES)"}
+                crash = next((x for x in c.to_json()["checks"] if x["name"] == "solver_accepted" and x["status"] == "fail" and SPOOLES_ABORT in str(x.get("detail"))), None)
+                if crash:
+                    # the direct solver aborted while ordering the equations, before it looked at an element: that is
+                    # not a verdict on the deck. The same deck, the same checks, with CalculiX's iterative solver;
+                    # the row keeps both results
+                    c = ccx_check.run({"inp": str(res["inp"]), **sweep_load_case(truth, axis, band), "solver": "ITERATIVE CHOLESKY"})
+                    checks["ccx"] = {"status": c.status, "failed": [x["name"] for x in c.to_json()["checks"] if x["status"] == "fail"], "band": band,
+                                     "solver": "ITERATIVE CHOLESKY", "direct_solver": f"SPOOLES aborted ({SPOOLES_ABORT})"}
         cache[sha] = checks
     checks = cache[sha]
     facts = checks["facts"]
@@ -321,8 +362,9 @@ def grade_run(res: dict[str, Any], order: int, truth: dict[str, Any], axis: list
 def hex_bench(argv: list[str]) -> int:
     """B-HEX: `element_type: hexahedral`, `hex_method: auto`, quadratic and linear, 5 normal runs and 1 deterministic
     run per part of HEX_PARTS (as imported), every job through Service. Gates: plan section 6. A part whose class no
-    merged PR sweeps yet is run once per order and reported. The parts of HEX_PARTS_AFTER_RECIPE need their Wave A
-    recipe replayed first: PR-B3 (stacked: B04, G02) and PR-B5 (virtual topology under a sweep: G03) bring them."""
+    merged PR sweeps yet is run once per order and reported. The parts of HEX_PARTS_AFTER_RECIPE are gated with their
+    Wave A recipe replayed by the mesh job (rows "B04+recipe", "G02+recipe"; recipe_of) and run once per order as
+    imported, reported with their minimum; G03 after its recipe is not swept by any PR yet (HEX_RECIPES_NOT_BUILT)."""
     ap = argparse.ArgumentParser(prog="bench_wave_b.py hex")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--only", default="", help="comma-separated corpus ids")
@@ -335,14 +377,19 @@ def hex_bench(argv: list[str]) -> int:
     svc = Service(a.out.resolve() / "data")
     parts = []
     try:
-        for gid in HEX_PARTS:
+        recipes = [gid for gid in HEX_PARTS_AFTER_RECIPE if gid not in HEX_RECIPES_NOT_BUILT]
+        for gid, with_recipe in [(gid, False) for gid in HEX_PARTS + recipes] + [(gid, True) for gid in recipes]:
             if only and gid not in only:
                 continue
             g = geoms[gid]
             cls = g["mesh_expect"]["sweep_class"]["step"]
-            in_scope = len(cls) == 1 and cls[0] in SWEPT_CLASSES
+            steps, truth = recipe_of(g) if with_recipe else ([], g["truth"])
+            extra = {"defeature_steps": steps} if with_recipe else {}
+            name = f"{gid}+recipe" if with_recipe else gid
+            # a part that carries small features on purpose is gated after its recipe; as imported it is reported
+            in_scope = with_recipe or (gid not in HEX_PARTS_AFTER_RECIPE and len(cls) == 1 and cls[0] in SWEPT_CLASSES)
             imp = svc.import_file(CORPUS / g["files"]["step"]["path"])
-            part: dict[str, Any] = {"id": gid, "class": cls, "gated": in_scope, "import": imp["job"]["status"], "runs": []}
+            part: dict[str, Any] = {"id": name, "class": cls, "gated": in_scope, "recipe": [s["feature"] for s in steps], "import": imp["job"]["status"], "runs": []}
             parts.append(part)
             try:
                 if imp["topology"] is None:
@@ -354,17 +401,17 @@ def hex_bench(argv: list[str]) -> int:
                     for k in range(a.runs + 1):
                         det = k == a.runs
                         gs = {"element_type": "hexahedral", "hex_method": "auto", "element_order": order, "deterministic": det}
-                        res = mesh_job(svc, imp["pid"], gs, a.out / "decks" / f"{gid}_o{order}_{'det' if det else k}")
-                        row = {"order": order, "deterministic": det, "run": k, **grade_run(res, order, g["truth"], sweep.get("axis"), cache)}
+                        res = mesh_job(svc, imp["pid"], gs, a.out / "decks" / f"{name}_o{order}_{'det' if det else k}", **extra)
+                        row = {"order": order, "deterministic": det, "run": k, **grade_run(res, order, truth, sweep.get("axis"), cache)}
                         part["runs"].append(row)
                         if not in_scope:
                             break      # a refusal is the same every run: one run per order is the report
                 if not a.no_compare:
                     part["compare"] = {}
-                    for name, gs in (("subdivision_hex_o2", {"element_type": "hexahedral", "hex_method": "subdivision", "element_order": 2}),
+                    for ref, gs in (("subdivision_hex_o2", {"element_type": "hexahedral", "hex_method": "subdivision", "element_order": 2}),
                                      ("tet_o2", {"element_type": "tetrahedral", "element_order": 2})):
-                        res = mesh_job(svc, imp["pid"], gs, a.out / "decks" / f"{gid}_{name}")
-                        part["compare"][name] = {"job": res["status"], "elements": (res["summary"] or {}).get("num_elements"), "nodes": (res["summary"] or {}).get("num_nodes"),
+                        res = mesh_job(svc, imp["pid"], gs, a.out / "decks" / f"{name}_{ref}", **extra)
+                        part["compare"][ref] = {"job": res["status"], "elements": (res["summary"] or {}).get("num_elements"), "nodes": (res["summary"] or {}).get("num_nodes"),
                                                  "verdict": ((res["summary"] or {}).get("gates") or {}).get("verdict"), "seconds": round(res["seconds"], 2), "why": res["error"]}
                 failed = sorted({f"o{r['order']}{' deterministic' if r['deterministic'] else ''}: {name}" for r in part["runs"] for name, ok in r["gates"].items() if not ok})
                 swept_runs = [r for r in part["runs"] if r.get("hex_fraction") == 1]
@@ -373,11 +420,11 @@ def hex_bench(argv: list[str]) -> int:
                 if in_scope:
                     part.update(status="fail" if failed else "pass", failed=failed)
                 else:
-                    part.update(status="swept" if part["runs"] and all(all(r["gates"].values()) for r in part["runs"]) else "not swept yet")
+                    part.update(status="swept" if part["runs"] and all(all(r["gates"].values()) for r in part["runs"]) else "not swept yet" if gid not in HEX_PARTS_AFTER_RECIPE else "reported")
                 why = sorted({(b.get("reason") or {}).get("code") for r in part["runs"] for b in r.get("bodies", []) if b.get("reason")} | {r["why"][:120] for r in part["runs"] if r.get("why")})
                 part["reasons"] = why
                 first = next((r for r in part["runs"] if r.get("elements")), {})
-                print(f"{gid:4s} {'/'.join(cls):10s} {part['status']:14s} {','.join(part['rungs']) or '-':28s} {first.get('elements', '-')!s:>8s} elements (o2)  "
+                print(f"{name:10s} {'/'.join(cls):10s} {part['status']:14s} {','.join(part['rungs']) or '-':28s} {first.get('elements', '-')!s:>8s} elements (o2)  "
                       f"{'; '.join(failed[:4]) if in_scope else ', '.join(why)}", flush=True)
             finally:
                 svc.drop(imp["pid"])
@@ -387,7 +434,7 @@ def hex_bench(argv: list[str]) -> int:
     failed = [p["id"] for p in gated if p["status"] != "pass"]
     out = {"benchmark": "wave-b B-HEX", "commit": commit(), "cpu_count": os.cpu_count(), "protocol": {"runs": a.runs, "deterministic_runs": 1, "orders": [2, 1], "swept_classes": sorted(SWEPT_CLASSES)},
            "gate": {"parts": len(gated), "passed": len(gated) - len(failed), "failed": failed}, "not_gated_yet": [p["id"] for p in parts if not p["gated"]],
-           "after_recipe_not_run": HEX_PARTS_AFTER_RECIPE, "parts": parts}
+           "after_recipe_not_run": HEX_RECIPES_NOT_BUILT, "parts": parts}
     (a.out / "bench_wave_b_hex.json").write_text(json.dumps(out, indent=1, default=str) + "\n")
     print(f"B-HEX: {out['gate']['passed']} of {out['gate']['parts']} parts of the classes swept so far ({', '.join(sorted(SWEPT_CLASSES))}) pass every gate in all runs"
           + (f"; failing: {', '.join(failed)}" if failed else "") + f"; {len(out['not_gated_yet'])} parts wait for a later PR; {a.out / 'bench_wave_b_hex.json'}")
@@ -396,8 +443,52 @@ def hex_bench(argv: list[str]) -> int:
 
 # ---- B-ORACLE ---------------------------------------------------------------------------------------------------------
 TUBE_REFERENCE = 0.07658       # mm at 1 kN: bending PL^3/3EI plus shear PL/kGA with k = 0.541 (plan section 3.1)
-ORACLES_NOT_BUILT = {"H01": "stepped shaft: the stacked sweep arrives with PR-B3", "H03": "bracket: MultiZone-lite arrives with PR-B4"}
+ORACLES_NOT_BUILT = {"H03": "bracket: MultiZone-lite arrives with PR-B4"}
+# H01's reference: C3D10 at these global settings, the last one the reference (the others show it has converged)
+H01_REFERENCE_MESHES = [{}, {"fineness": 0.8}, {"fineness": 1.0}]
 LARGE = {"large_assembly": "on"}     # the instanced import (PR-A2): repeated shapes are found, PR-A3 meshes each once
+
+
+def shaft_oracle(svc: Service, g: dict[str, Any], out: Path) -> dict[str, Any]:
+    """H01 (stepped shaft, stacked sweep): held at x = 0, 1 kN across its tip. Swept C3D20R at default settings against
+    a converged C3D10 mesh of the same part, both through ccx_check; gate 2 %."""
+    import numpy as np
+
+    ccx_check, _, _, _ = oracles()
+    b = g["truth"]["bbox"]
+    case = {"fixed": {"plane": {"point": [b[0], 0, 0], "normal": [1, 0, 0], "tol": 1e-6}},
+            "load": {"on": {"plane": {"point": [b[3], 0, 0], "normal": [1, 0, 0], "tol": 1e-6}}, "force": [0, 0, -1000]}, "timeout_s": 1800}
+
+    def tip(res: dict[str, Any]) -> tuple[str, float]:
+        rep = ccx_check.run({"inp": str(res["inp"]), **case})
+        disp = ccx_check.parse_dat(Path(rep.extra["workdir"]) / "job.dat")["displacements"]["ORACLE_LOAD"]
+        return rep.status, -float(np.mean([v[2] for v in disp.values()]))
+
+    row: dict[str, Any] = {"id": g["id"], "tolerance": 0.02, "reference_kind": "converged C3D10 mesh of the same part", "reference_meshes": []}
+    imp = svc.import_file(CORPUS / g["files"]["step"]["path"])
+    try:
+        for k, gs in enumerate(H01_REFERENCE_MESHES):
+            res = mesh_job(svc, imp["pid"], {"element_type": "tetrahedral", "element_order": 2, **gs}, out / "decks" / f"{g['id']}_c3d10_{k}")
+            if res["status"] != "succeeded":
+                return {**row, "job": res["status"], "status": "fail", "why": res["error"]}
+            status, t = tip(res)
+            row["reference_meshes"].append({"settings": gs, "elements": res["summary"]["num_elements"], "nodes": res["summary"]["num_nodes"], "ccx": status, "tip": t})
+        row["reference"] = row["reference_meshes"][-1]["tip"]
+        row["reference_change_last_step"] = row["reference"] / row["reference_meshes"][-2]["tip"] - 1.0
+        res = mesh_job(svc, imp["pid"], {"element_type": "hexahedral", "hex_method": "auto", "element_order": 2}, out / "decks" / f"{g['id']}_oracle")
+        row["job"] = res["status"]
+        if res["status"] != "succeeded":
+            return {**row, "status": "fail", "why": res["error"]}
+        s = res["summary"]
+        status, t = tip(res)
+        row.update(element_counts=s["element_counts"], nodes=s["num_nodes"], hex_fraction=(s.get("hex") or {}).get("hex_fraction"),
+                   source_rung=[x.get("source_rung") for x in s["per_body"]], layers=[x.get("layers") for x in s["per_body"]], tip=t, ratio=t / row["reference"], ccx=status)
+        ok = (status == "pass" and row["hex_fraction"] == 1 and set(row["element_counts"]) == {"C3D20R"} and abs(row["ratio"] - 1.0) <= row["tolerance"]
+              and all(m["ccx"] == "pass" for m in row["reference_meshes"]) and abs(row["reference_change_last_step"]) <= 0.005)
+        row.update(status="pass" if ok else "fail", error_percent=round(100.0 * (row["ratio"] - 1.0), 3))
+        return row
+    finally:
+        svc.drop(imp["pid"])
 
 
 def instances_oracle(svc: Service, out: Path) -> dict[str, Any]:
@@ -446,9 +537,9 @@ def instances_oracle(svc: Service, out: Path) -> dict[str, Any]:
 
 
 def oracle_bench(argv: list[str]) -> int:
-    """B-ORACLE: tip deflections of swept C3D20R meshes against theory (A06, A04, the instanced pair of bars) through
-    tests/agentic/oracles/ccx_check.py. H01 and H03 (against a converged C3D10 mesh) arrive with the PRs that sweep
-    them; they are listed as not built."""
+    """B-ORACLE: tip deflections of swept C3D20R meshes against theory (A06, A04, the instanced pair of bars of PR-B5)
+    and against a converged C3D10 mesh of the same part (H01, PR-B3) through tests/agentic/oracles/ccx_check.py. H03
+    arrives with the PR that sweeps it; it is listed as not built."""
     import numpy as np
 
     ap = argparse.ArgumentParser(prog="bench_wave_b.py oracle")
@@ -493,6 +584,11 @@ def oracle_bench(argv: list[str]) -> int:
                       f"({row['error_percent']:+.2f} %, gate 1.5 %)", flush=True)
             finally:
                 svc.drop(imp["pid"])
+        row = shaft_oracle(svc, geoms["H01"], a.out)
+        rows.append(row)
+        print(f"H01  {row['status']:5s} swept C3D20R {sum((row.get('element_counts') or {}).values()):,} elements: tip {row.get('tip', float('nan')):.5f} mm against {row.get('reference', float('nan')):.5f} mm "
+              f"({row.get('error_percent', float('nan')):+.2f} %, gate 2 %; C3D10 reference of {row['reference_meshes'][-1]['elements'] if row['reference_meshes'] else 0:,} elements, "
+              f"last refinement changed it by {100.0 * row.get('reference_change_last_step', float('nan')):+.2f} %)", flush=True)
         try:
             rows.append(instances_oracle(svc, a.out.resolve()))
         except AssertionError as e:           # the PR-A3 load case asserts what it selects and that ccx ran

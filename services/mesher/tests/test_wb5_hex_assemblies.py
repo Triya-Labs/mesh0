@@ -60,9 +60,10 @@ def runs(tmp_path_factory) -> dict:
     base = tmp_path_factory.mktemp("wb5")
     bars = base / "bars.step"
     write_bars(bars)                       # gmsh in this process: before the threads start
+    stepped, half = stepped_on_plate(base / "stepped_on_plate.brep"), built(base, "half_disc")
 
-    def raw(name: str, gid: str, gs: dict, **settings) -> dict:
-        rc, events, out = worker(base / name, corpus(gid), {"global_settings": {**HEX, **gs}, **settings})
+    def raw(name: str, gid: str | Path, gs: dict, env: dict | None = None, **settings) -> dict:
+        rc, events, out = worker(base / name, gid if isinstance(gid, Path) else corpus(gid), {"global_settings": {**HEX, **gs}, **settings}, env=env)
         assert rc == 0, [e for e in events if e["event"] == "error"]
         return {"summary": next(e for e in events if e["event"] == "result")["summary"], "events": events, "out": out}
 
@@ -76,6 +77,9 @@ def runs(tmp_path_factory) -> dict:
             "c05": pool.submit(raw, "c05", "C05", {"element_type": "tetrahedral"},
                                hex_methods=[{"id": "hxm_auto", "method": "auto", "bodies": [{"dim": 3, "tag": 2}]}]),
         }
+        jobs["stepped"] = pool.submit(raw, "stepped", stepped, {"size_mode": "manual", "max_size": 2.5})
+        # no time at all for the gmsh rungs: the half disc has no source by rule
+        jobs["late"] = pool.submit(raw, "late", half, {"element_order": 1, "deterministic": False}, env={quad_source.JOB_BUDGET_ENV: "0"})
         jobs["service"] = pool.submit(service_flow)
         topo, _, prepared = geo["g01"].result()
         g01 = {"global_settings": {**HEX, "fineness": 0.4}}
@@ -85,6 +89,26 @@ def runs(tmp_path_factory) -> dict:
         jobs["bars"] = pool.submit(mesh, base / "bars", bars, bars_topo, bars_out, {"global_settings": {**HEX, "size_mode": "manual", "max_size": 8.0}},
                                    body_names={"1": "bar", "2": "bar turned"})
         return {"topo": topo, "bars_topo": bars_topo, "base": base, **{k: f.result() for k, f in jobs.items()}}
+
+
+def stepped_on_plate(path: Path) -> Path:
+    """A plate 20 x 20 x 5 under a stepped block (20 x 20 x 5 with a 10 x 10 x 10 boss on it): two bodies of one file
+    that share the plate's top face. No corpus file has a stacked body in contact with another body."""
+    import gmsh
+
+    from mesh0_mesher.worker.geometry_io import init_gmsh
+
+    init_gmsh(1, 0)
+    try:
+        occ = gmsh.model.occ
+        occ.addBox(0, 0, 0, 20, 20, 5)
+        occ.fuse([(3, occ.addBox(0, 0, 5, 20, 20, 5))], [(3, occ.addBox(5, 5, 10, 10, 10, 10))])
+        occ.synchronize()
+        assert len(gmsh.model.getEntities(3)) == 2
+        gmsh.write(str(path))
+    finally:
+        gmsh.finalize()
+    return path
 
 
 def service_flow() -> dict:
@@ -226,12 +250,13 @@ def test_1_g01_swept_once_per_shape_and_copied(runs):
         assert np.allclose(rows[b]["axis"], m[:, :3] @ np.array(rows[14]["axis"]), atol=1e-9)
         assert set(rows[b]["source_faces"]) | set(rows[b]["target_faces"]) <= set(topo["bodies"][b - 1]["face_tags"])
         assert not set(rows[b]["source_faces"]) & set(rows[14]["source_faces"])
-    # the bolts are one family too: all of them like the bolt that is meshed, whatever its method (stacked sweeps are
-    # PR-B3: until then the bolt keeps tetrahedra and says why)
+    # the bolts are one family too, swept as a stack of prisms (PR-B3) once and copied; so is every other body
+    assert rows[2]["method"] == "sweep" and rows[2]["class"] == "stacked" and "mesh_of" not in rows[2]
     for b in BOLTS[1:]:
-        assert rows[b]["mesh_of"] == 2 and rows[b]["method"] == rows[2]["method"] and rows[b]["elements"] == rows[2]["elements"]
-    if rows[2]["method"] == "tet":
-        assert rows[2]["reason"]["code"] == "class_stacked" and all(rows[b]["reason"]["code"] == "class_stacked" for b in BOLTS)
+        assert rows[b]["mesh_of"] == 2 and rows[b]["method"] == "sweep" and rows[b]["class"] == "stacked"
+        assert rows[b]["elements"] == rows[2]["elements"] and rows[b]["layers_per_interval"] == rows[2]["layers_per_interval"]
+        assert np.allclose(rows[b]["axis"], placement(topo, b)[:, :3] @ np.array(rows[2]["axis"]), atol=1e-9)
+    assert all(r["method"] == "sweep" for r in rows.values()) and s["hex"]["hex_fraction"] == 1.0
     # counts: the sums over all 19 bodies, hexahedra and tetrahedra apart
     swept = [b for b in rows if rows[b]["method"] == "sweep"]
     hexes = sum(rows[b]["elements"] for b in swept)
@@ -293,6 +318,31 @@ def test_2_c01_two_swept_bodies_are_tied_and_solve(runs, tmp_path):
     assert rep.status == "pass", rep.to_json()
     ((n, jump),) = tie_jumps(run["out"], disp).values()
     assert n >= 96 and jump <= 1e-5, (n, jump)
+
+
+def test_2_a_stacked_body_is_tied_to_the_body_it_stands_on(runs, tmp_path):
+    run = runs["stepped"]
+    s = run["summary"]
+    rows = per_body(s)
+    assert {r["class"] for r in rows.values()} == {"one_to_one", "stacked"} and all(r["method"] == "sweep" for r in rows.values())
+    assert s["element_counts"] == {"C3D20R": s["num_elements"]} and s["hex"]["ties"] == 1 and s["gates"]["verdict"] == "pass"
+    block = next(r for r in rows.values() if r["class"] == "stacked")
+    assert block["cap_levels"] == 3 and len(block["layers_per_interval"]) == 2
+    for r in rows.values():
+        assert r["scaled_jacobian"]["min"] >= GATE_MIN and r["scaled_jacobian"]["median"] >= GATE_MEDIAN
+    d, _, elements = deck_of(run["out"])
+    assert [t["name"] for t in d.ties] == ["TIE1"]
+    plate, upper = ({int(n) for e in d.elsets[k] for n in elements[int(e)][1]} for k in body_sets(d, [1, 2]))
+    assert not plate & upper
+    status = validated(run, {"order": 2, "volume": 20 * 20 * 10 + 10 * 10 * 10})
+    for name in ("tie[TIE1].coincident", "tie[TIE1].no_shared_nodes", "coincident_nodes", "surface_faces_on_boundary"):
+        assert status[name] == "pass", name
+    # ccx: clamped under the plate, pushed and sheared on top of the boss: the load passes through the tie
+    plane = lambda z: {"plane": {"point": [0, 0, z], "normal": [0, 0, 1], "tol": 1e-6}}   # noqa: E731
+    rep, disp = solved(run, tmp_path, plane(0), {"on": plane(20), "force": [300, 0, -1000]})
+    assert rep.status == "pass", rep.to_json()
+    ((n, jump),) = tie_jumps(run["out"], disp).values()
+    assert n >= 64 and jump <= 1e-5, (n, jump)
 
 
 def test_2_d06_every_body_is_swept_and_the_deck_solves(runs, tmp_path):
@@ -517,11 +567,8 @@ def test_7_one_source_process_reads_the_geometry_once_for_all_bodies(tmp_path):
         lost.close()
 
 
-def test_7_the_gmsh_sources_of_a_job_have_one_time_budget_and_a_body_past_it_says_so(tmp_path):
-    settings = {"global_settings": {"element_type": "hexahedral", "element_order": 1}}
-    rc, events, _ = worker(tmp_path / "m", built(tmp_path, "half_disc"), settings, env={quad_source.JOB_BUDGET_ENV: "0"})
-    assert rc == 0, [e for e in events if e["event"] == "error"]
-    s = next(e for e in events if e["event"] == "result")["summary"]
+def test_7_the_gmsh_sources_of_a_job_have_one_time_budget_and_a_body_past_it_says_so(runs):
+    s = runs["late"]["summary"]
     row = s["per_body"][0]
     assert row["method"] == "tet" and row["reason"]["code"] == "source_budget" and "0 s for a job" in row["reason"]["text"]
     rungs = {r["rung"]: r for r in row["rungs"]}
