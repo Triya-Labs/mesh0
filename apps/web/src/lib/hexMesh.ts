@@ -1,6 +1,8 @@
 /** Swept hexahedra (server, Wave B PR-B2): what the settings panel, the generate card and the mesh statistics say about
  * the `hex_method` setting and the `hex` block of a mesh summary. Under "Hex" the server sweeps every body it can
- * (one quad-meshed end face carried along the body) and gives the others tetrahedra with the reason, body by body;
+ * (one quad-meshed end face carried along a prism; since PR-B3 the plane section of a stack of prisms carried through
+ * its levels, and the section of a solid of revolution turned about its axis) and gives the others tetrahedra with the
+ * reason, body by body;
  * `hex_method: "subdivision"` is the legacy mesher (every tetrahedron cut into four hexahedra). The in-browser engine
  * only knows subdivision, so nothing here is shown with the local backend. */
 import type { Estimate, GlobalMeshSettings, HexFormulation, HexMethod, MeshBodyRow, MeshSummary } from './types.ts'
@@ -35,7 +37,7 @@ export const SWEPT_FORMULATION_OPTIONS: Record<1 | 2, { value: HexFormulation; l
 }
 
 const RUNG_LABEL: Record<string, string> = {
-  mapped: 'mapped', grid: 'grid', polar: 'polar rings', disc: 'disc with a block core', quasi_structured: 'quasi-structured quads', full_quad: 'full-quad recombination',
+  mapped: 'mapped', grid: 'grid', polar: 'polar rings', disc: 'disc with a block core', rings: 'concentric rings', quasi_structured: 'quasi-structured quads', full_quad: 'full-quad recombination',
 }
 
 /** The name of a source method ("rung" of the source ladder) as the reports say it. */
@@ -63,11 +65,17 @@ function sj(v: number): string {
   return (Math.floor(v * 100) / 100).toFixed(2)
 }
 
+/** How a swept body was swept (PR-B3): a prism is "swept", a stack of prisms a "stacked sweep", a solid of revolution
+ * "revolved". */
+export function sweepWord(row: Pick<MeshBodyRow, 'class'>): string {
+  return row.class === 'stacked' ? 'stacked sweep' : row.class === 'revolve' ? 'revolved' : 'swept'
+}
+
 /** The line under a body in the statistics: "swept · mapped · 32 layers · scaled Jacobian min 1.00, median 1.00" or
  * "tetrahedra"; null when the row carries no method (not a hex job that sweeps). */
 export function bodyHexLine(row: MeshBodyRow): string | null {
   if (row.method === 'sweep') {
-    const parts = ['swept', rungLabel(row.source_rung), row.layers != null ? `${row.layers} ${row.layers === 1 ? 'layer' : 'layers'}` : '']
+    const parts = [sweepWord(row), rungLabel(row.source_rung), row.layers != null ? `${row.layers} ${row.layers === 1 ? 'layer' : 'layers'}` : '']
     if (row.scaled_jacobian) parts.push(`scaled Jacobian min ${sj(row.scaled_jacobian.min)}, median ${sj(row.scaled_jacobian.median)}`)
     return parts.filter(Boolean).join(' · ')
   }

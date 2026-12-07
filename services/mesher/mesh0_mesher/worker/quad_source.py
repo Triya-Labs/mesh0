@@ -43,10 +43,11 @@ import numpy as np
 
 SOURCE_MIN_SJ = 0.35       # source bar: smallest corner scaled Jacobian of the source quads (the B-HEX gate numbers)
 SOURCE_MEDIAN_SJ = 0.85    # and the median over the quads
-STRUCTURED = ("mapped", "grid", "polar", "disc")
+STRUCTURED = ("mapped", "grid", "polar", "disc", "rings")
 CHILD_RUNGS = ("quasi_structured", "full_quad")
 RUNGS = STRUCTURED + CHILD_RUNGS
 RUNG_WORDS = {"mapped": "mapped four-sided face", "grid": "rectilinear grid", "polar": "polar rings", "disc": "disc with a block core",
+              "rings": "concentric rings",
               "quasi_structured": "quasi-structured quads (gmsh Algorithm 11)", "full_quad": "full-quad recombination"}
 ALG11_BUDGET_S = 30.0      # per body; MESH0_SWEEP_ALG11_BUDGET_S overrides
 ALG11_BUDGET_ENV = "MESH0_SWEEP_ALG11_BUDGET_S"
@@ -206,6 +207,122 @@ class Geometry:
         return 0.5 * float(np.sum(p[:, 0] * q[:, 1] - q[:, 0] * p[:, 1]))
 
 
+class PlaneEdge:
+    """One edge of a kernel section (geometry_kernel/arrangement.py) in the section plane: a straight line or an arc
+    of a circle, by its formula. The same interface as Edge; its parameter is the arc length (line) or the angle
+    (circle). Any other curve has type "Curve" and no formula: the rules and the ladder do not take it."""
+
+    def __init__(self, tag: int, row: dict[str, Any]):
+        self.tag = tag
+        self.kind = row["kind"]
+        self.type = {"line": "Line", "circle": "Circle"}.get(self.kind, "Curve")
+        self.vertices = (int(row["v"][0]) + 1, int(row["v"][1]) + 1)
+        self.closed = bool(row["closed"])
+        self.p0, self.p1 = np.asarray(row["p0"], dtype=float), np.asarray(row["p1"], dtype=float)
+        self.exact = True
+        if self.kind == "line":
+            self.length = float(np.linalg.norm(self.p1 - self.p0))
+            self.u0, self.u1 = 0.0, self.length
+            self._d = (self.p1 - self.p0) / max(self.length, 1e-300)
+        elif self.kind == "circle":
+            self._c = np.asarray(row["centre"], dtype=float)
+            self.radius = float(row["radius"])
+            self.u0, self.u1 = float(row["a0"]), float(row["a0"]) + float(row["turn"])
+            self.length = self.radius * abs(self.u1 - self.u0)
+        else:
+            pts = np.asarray(row["points"], dtype=float)
+            self.length = float(np.linalg.norm(np.diff(pts, axis=0), axis=1).sum())
+            self.u0, self.u1 = 0.0, self.length
+
+    def centre(self, pts: np.ndarray | None = None) -> np.ndarray:
+        if self.kind != "circle":
+            raise NotApplicable("an edge of the source is not a circle")
+        return self._c.copy()
+
+    def at(self, us: Any) -> np.ndarray:
+        us = np.atleast_1d(np.asarray(us, dtype=float))
+        if self.kind == "line":
+            return self.p0 + us[:, None] * self._d
+        if self.kind == "circle":
+            return self._c + self.radius * np.stack([np.cos(us), np.sin(us)], axis=1)
+        raise NotApplicable("an edge of the source is neither straight nor circular")
+
+    def fractions(self, t: np.ndarray, forward: bool = True) -> np.ndarray:
+        t = np.asarray(t, dtype=float)
+        if not forward:
+            t = 1.0 - t
+        out = self.at(self.u0 + (self.u1 - self.u0) * t)
+        # the ends exactly, whatever the rounding of sin and cos
+        out[t == 0.0] = self.p0
+        out[t == 1.0] = self.p1
+        return out
+
+    def _along(self, xy: np.ndarray) -> np.ndarray:
+        """Angle travelled from the start of the arc to each point, in [0, 2 pi)."""
+        d = xy - self._c
+        sign = 1.0 if self.u1 >= self.u0 else -1.0
+        t = (sign * (np.arctan2(d[:, 1], d[:, 0]) - self.u0)) % (2.0 * math.pi)
+        t[t > 2.0 * math.pi - 1e-9] = 0.0      # the start itself, a rounding error before it
+        return t
+
+    def distance(self, xy: np.ndarray) -> np.ndarray:
+        """Distance of plane points from the edge (its own extent, not the whole line or circle)."""
+        xy = np.asarray(xy, dtype=float).reshape(-1, 2)
+        if self.kind == "line":
+            s = np.clip((xy - self.p0) @ self._d, 0.0, self.length)
+            return np.linalg.norm(xy - (self.p0 + s[:, None] * self._d), axis=1)
+        if self.kind == "circle":
+            on = np.abs(np.linalg.norm(xy - self._c, axis=1) - self.radius)
+            if self.closed:
+                return on
+            ends = np.minimum(np.linalg.norm(xy - self.p0, axis=1), np.linalg.norm(xy - self.p1, axis=1))
+            return np.where(self._along(xy) <= abs(self.u1 - self.u0) + 1e-12, on, ends)
+        raise NotApplicable("an edge of the source is neither straight nor circular")
+
+    def mids(self, a: np.ndarray, b: np.ndarray) -> np.ndarray:
+        """Points of the edge half way between plane points a and b (M, 2) that lie on it."""
+        if self.kind == "line":
+            return 0.5 * (a + b)
+        ta, tb = self._along(a), self._along(b)
+        if self.closed:
+            # the seam is both the start and the end of a closed circle: take the short way round
+            two_pi = 2.0 * math.pi
+            far = np.abs(ta - tb) > math.pi
+            ta, tb = np.where(far & (ta < tb), ta + two_pi, ta), np.where(far & (tb < ta), tb + two_pi, tb)
+        sign = 1.0 if self.u1 >= self.u0 else -1.0
+        ang = self.u0 + sign * 0.5 * (ta + tb)
+        return self._c + self.radius * np.stack([np.cos(ang), np.sin(ang)], axis=1)
+
+
+class PlaneGeometry(Geometry):
+    """The faces of a kernel section (the cap arrangement of a stacked body, the meridian section of a revolved one)
+    as the source of a sweep. Faces, edges and vertices are numbered from 1 in the section's own order; the sweeper
+    carries them onto the body's CAD entities with the section's classification table (worker/hex_stacked.py)."""
+
+    def __init__(self, section: dict[str, Any], diag: float):
+        self.section = section
+        self.diag = float(diag)
+        self.origin = np.asarray(section["origin"], dtype=float)
+        self.eu, self.ev, self.en = (np.asarray(section[k], dtype=float) for k in ("eu", "ev", "en"))
+        self.faces = list(range(1, len(section["faces"]) + 1))
+        self.edges = {j + 1: PlaneEdge(j + 1, row) for j, row in enumerate(section["edges"])}
+        self.vertices = {i + 1: np.asarray(xy, dtype=float) for i, xy in enumerate(section["vertices"])}
+        self.vertex_xyz = {v: self.space(xy) for v, xy in self.vertices.items()}
+        self._loops = {f: [[(int(e) + 1, bool(fwd)) for e, fwd in loop] for loop in section["faces"][f - 1]["loops"]] for f in self.faces}
+        self.face_edges = {f: sorted({e for loop in self._loops[f] for e, _ in loop}) for f in self.faces}
+        self.edge_faces = {e: [f for f in self.faces if e in self.face_edges[f]] for e in self.edges}
+        self.area = {f: float(section["faces"][f - 1]["area"]) for f in self.faces}
+        if not self.vertices:
+            raise NotApplicable("the source faces have no vertex")
+
+    def curves(self) -> list[int]:
+        """The edges that are neither straight nor circular."""
+        return [e for e, ed in self.edges.items() if ed.type == "Curve"]
+
+    def loops(self, face: int) -> list[list[tuple[int, bool]]]:
+        return sorted(self._loops[face], key=lambda lp: -abs(self.loop_area(lp)))
+
+
 class Sizes:
     """Element sizes on the source: the default h, a size per source face and edge, exact division counts per edge
     and the least number of segments on a full circle (0: no curvature rule)."""
@@ -348,11 +465,15 @@ def _inside(points: np.ndarray, polygon: np.ndarray) -> np.ndarray:
 
 def _holes(geo: Geometry) -> tuple[list[tuple[int, list[tuple[int, bool]]]], list[tuple[int, np.ndarray, float, list[int]]]]:
     """The loops of the source faces as ([(face, loop of straight edges)], [(face, centre, radius, edges of a full
-    circle)]). Raises NotApplicable for any other loop."""
+    circle)]). A loop of straight edges may also hold quarter circles (rounded corners: grid() checks them). Raises
+    NotApplicable for any other loop."""
     straight, holes = [], []
     for f in geo.faces:
         for loop in geo.loops(f):
             if all(geo.edges[e].type == "Line" for e, _ in loop):
+                straight.append((f, loop))
+            elif any(geo.edges[e].type == "Line" for e, _ in loop) and all(
+                    geo.edges[e].type == "Line" or (geo.edges[e].type == "Circle" and abs(_turn(geo, e) - 0.5 * math.pi) < 1e-9) for e, _ in loop):
                 straight.append((f, loop))
             else:
                 try:
@@ -387,6 +508,38 @@ def grid(geo: Geometry, sizes: Sizes, notes: list[str]) -> tuple[np.ndarray, np.
     tol = 1e-9 * geo.diag
     pts = {v: np.array([p @ ex, p @ ey]) for v, p in geo.vertices.items()}
     corners = [pts[v] for e in edges for v in e.vertices]
+    # rounded corners: a quarter circle that leaves its two neighbours along the grid directions, with the face on
+    # the side of its centre. The corner it rounds is a point of the grid; the quarter disc is meshed as three blocks
+    fillets: list[dict[str, Any]] = []
+    polygons: list[tuple[int, np.ndarray]] = []
+    for f, loop in straight:
+        poly = []
+        outer = loop is geo.loops(f)[0] or loop == geo.loops(f)[0]
+        arcs = []
+        for e, fwd in loop:
+            ed = geo.edges[e]
+            start, end = (ed.p0, ed.p1) if fwd else (ed.p1, ed.p0)
+            poly.append(np.array([start @ ex, start @ ey]))
+            if ed.type != "Circle":
+                continue
+            if e in sizes.divisions:
+                raise NotApplicable("divisions are prescribed on a rounded corner")
+            c = ed.centre()
+            c, a, b_ = np.array([c @ ex, c @ ey]), np.array([start @ ex, start @ ey]), np.array([end @ ex, end @ ey])
+            r = float(np.linalg.norm(a - c))
+            da, db = (a - c) / r, (b_ - c) / r
+            if not ((abs(abs(da[0]) - 1) < 1e-9 and abs(abs(db[1]) - 1) < 1e-9) or (abs(abs(da[1]) - 1) < 1e-9 and abs(abs(db[0]) - 1) < 1e-9)):
+                raise NotApplicable("a rounded corner does not meet the grid directions")
+            corner = a + b_ - c
+            poly.append(corner)
+            arcs.append({"face": f, "edge": e, "centre": c, "radius": r, "corner": corner})
+            corners += [corner, c]
+        poly_a = np.asarray(poly)
+        for arc in arcs:
+            if bool(_inside(arc["centre"][None, :], poly_a)[0]) != outer:
+                raise NotApplicable("a rounded inside corner has no rule in the grid")
+        fillets += arcs
+        polygons.append((f, poly_a))
     xs = _cluster(np.array([p[0] for p in corners]), tol)
     ys = _cluster(np.array([p[1] for p in corners]), tol)
     # a square around every hole: out to the nearest lattice line or half way to the next hole when that is close,
@@ -406,12 +559,30 @@ def grid(geo: Geometry, sizes: Sizes, notes: list[str]) -> tuple[np.ndarray, np.
         xs = _cluster(np.concatenate([xs] + [[c[0] - a, c[0] + a] for c, a in zip(centres_h, half)]), tol)
         ys = _cluster(np.concatenate([ys] + [[c[1] - a, c[1] + a] for c, a in zip(centres_h, half)]), tol)
     hole_cell: dict[tuple[int, int], int] = {}
+    # blocks of several cells: a hole whose block other lines of the grid run through, and every rounded corner
+    wide: dict[int, tuple[int, int, int, int]] = {}
+    block_cell: dict[tuple[int, int], tuple[str, int]] = {}
     for k, (c, a) in enumerate(zip(centres_h, half)):
         i0, i1 = int(np.argmin(np.abs(xs - (c[0] - a)))), int(np.argmin(np.abs(xs - (c[0] + a))))
         j0, j1 = int(np.argmin(np.abs(ys - (c[1] - a)))), int(np.argmin(np.abs(ys - (c[1] + a))))
         if i1 != i0 + 1 or j1 != j0 + 1:
-            raise NotApplicable("a line of the grid runs through the block around a round hole")
+            wide[k] = (i0, i1, j0, j1)
+            for i in range(i0, i1):
+                for j in range(j0, j1):
+                    if (i, j) in block_cell:
+                        raise NotApplicable("the blocks around two round holes overlap")
+                    block_cell[(i, j)] = ("hole", k)
+            continue
         hole_cell[(i0, j0)] = k
+    for k, fl in enumerate(fillets):
+        ic, io = int(np.argmin(np.abs(xs - fl["centre"][0]))), int(np.argmin(np.abs(xs - fl["corner"][0])))
+        jc, jo = int(np.argmin(np.abs(ys - fl["centre"][1]))), int(np.argmin(np.abs(ys - fl["corner"][1])))
+        fl["index"] = (ic, io, jc, jo)
+        for i in range(min(ic, io), max(ic, io)):
+            for j in range(min(jc, jo), max(jc, jo)):
+                if (i, j) in block_cell or (i, j) in hole_cell:
+                    raise NotApplicable("a rounded corner and the block around a round hole overlap")
+                block_cell[(i, j)] = ("fillet", k)
 
     def spans(e: Edge, lines: np.ndarray, k: int) -> tuple[int, int]:
         a, b = sorted((pts[e.vertices[0]][k], pts[e.vertices[1]][k]))
@@ -455,7 +626,41 @@ def grid(geo: Geometry, sizes: Sizes, notes: list[str]) -> tuple[np.ndarray, np.
                 middle = any(min(abs(a - m * math.pi), abs(a - m * math.pi - 2.0 * math.pi)) < 1e-9 for a in seam[k] for m in sides)
                 if middle and n[idx] % 2:
                     n[idx] += 1
-    rings = {k: max(1, int(round((half[k] - holes[k][2]) / sizes.face_size(geo, holes[k][0])))) for k in hole_cell.values()}
+    def widen(n: list[int], fixed: list[bool], lines: np.ndarray, lo: int, hi: int, least: int) -> None:
+        """At least `least` divisions over the strips lo..hi - 1: the widest strip that is free takes the rest."""
+        short = least - sum(n[lo:hi])
+        free = [i for i in range(lo, hi) if not fixed[i]]
+        if short > 0 and free:
+            n[max(free, key=lambda i: lines[i + 1] - lines[i])] += short
+
+    for k, (i0, i1, j0, j1) in wide.items():
+        f, _, r, es = holes[k]
+        hq = min([sizes.face_size(geo, f)] + [sizes.edge_size(geo, e) for e in es])
+        nq = max(1, int(round(0.5 * math.pi * r / hq)), int(math.ceil(sizes.per_turn / 4.0 - 1e-9)) if sizes.per_turn else 1)
+        widen(nx, fixed_x, xs, i0, i1, nq)
+        widen(ny, fixed_y, ys, j0, j1, nq)
+        c = centres_h[k]
+        seam[k] = sorted({round(math.atan2(pts[v][1] - c[1], pts[v][0] - c[0]) % (2.0 * math.pi), 12) for e in es for v in geo.edges[e].vertices})
+    for fl in fillets:
+        ic, io, jc, jo = fl["index"]
+        (i0, i1), (j0, j1) = sorted((ic, io)), sorted((jc, jo))
+        hq = min(sizes.face_size(geo, fl["face"]), sizes.edge_size(geo, fl["edge"]))
+        nq = max(2, int(round(0.5 * math.pi * fl["radius"] / hq)), int(math.ceil(sizes.per_turn / 4.0 - 1e-9)) if sizes.per_turn else 2)
+        # two divisions at least on each straight side (one in the core, one out to the arc); the arc gets what is left
+        # of both sides after the blocks out to it: enough for its own size
+        widen(nx, fixed_x, xs, i0, i1, 2)
+        widen(ny, fixed_y, ys, j0, j1, 2)
+        for _ in range(2 * nq):
+            na, nb = sum(nx[i0:i1]), sum(ny[j0:j1])
+            if na + nb - 2 * max(1, min(na, nb) // 2) >= nq:
+                break
+            if (xs[i1] - xs[i0]) / na >= (ys[j1] - ys[j0]) / nb:
+                widen(nx, fixed_x, xs, i0, i1, na + 1)
+            else:
+                widen(ny, fixed_y, ys, j0, j1, nb + 1)
+        if min(sum(nx[i0:i1]), sum(ny[j0:j1])) < 2:
+            raise NotApplicable("prescribed divisions leave a rounded corner fewer than two divisions on a side")
+    rings = {k: max(1, int(round((half[k] - holes[k][2]) / sizes.face_size(geo, holes[k][0])))) for k in list(hole_cell.values()) + list(wide)}
     if sum(nx) * sum(ny) + sum(2 * (nx[i] + ny[j]) * rings[k] for (i, j), k in hole_cell.items()) > MAX_SOURCE_QUADS:
         raise NotApplicable("too many source quads")
     # which coarse cells belong to which source face
@@ -465,24 +670,23 @@ def grid(geo: Geometry, sizes: Sizes, notes: list[str]) -> tuple[np.ndarray, np.
     area = 0.0
     for f in geo.faces:
         inside = np.zeros(len(centres), dtype=bool)
-        for lf, loop in straight:
-            if lf != f:
-                continue
-            poly = []
-            for e, fwd in loop:
-                v = geo.edges[e].vertices[0 if fwd else 1]
-                poly.append(pts[v])
-            inside ^= _inside(centres, np.asarray(poly))
+        for lf, poly in polygons:
+            if lf == f:
+                inside ^= _inside(centres, poly)
         if np.any(owner[inside]):
             raise NotApplicable("the source faces overlap in the plane")
         owner[inside] = f
     for (i, j), k in hole_cell.items():
         if owner[j * (len(xs) - 1) + i] != holes[k][0]:
             raise NotApplicable("a circle of the source is not a hole in its face")
+    for (i, j), (what, k) in block_cell.items():
+        if owner[j * (len(xs) - 1) + i] != (holes[k][0] if what == "hole" else fillets[k]["face"]):
+            raise NotApplicable("a circle of the source is not a hole in its face" if what == "hole" else "a rounded corner is not a corner of its face")
     widths = np.outer(np.diff(ys), np.diff(xs)).ravel()
-    area = float(widths[owner > 0].sum()) - sum(math.pi * r * r for _, _, r, _ in holes)
+    area = (float(widths[owner > 0].sum()) - sum(math.pi * r * r for _, _, r, _ in holes)
+            - sum((1.0 - 0.25 * math.pi) * fl["radius"] ** 2 for fl in fillets))
     total = sum(geo.area.values())
-    if abs(area - total) > (1e-6 if holes else 1e-9) * max(total, 1e-300):
+    if abs(area - total) > (1e-6 if holes or fillets else 1e-9) * max(total, 1e-300):
         raise NotApplicable("the grid cells do not add up to the source faces")
     # fine lattice lines (twice the element resolution)
     def lattice(lines: np.ndarray, n: list[int]) -> tuple[np.ndarray, np.ndarray]:
@@ -509,10 +713,99 @@ def grid(geo: Geometry, sizes: Sizes, notes: list[str]) -> tuple[np.ndarray, np.
                 k = hole_cell[(ci, cj)]
                 _hole_block(b, at, k, f, centres_h[k], holes[k][2], seam[k], (fx[ci], fx[ci + 1], fy[cj], fy[cj + 1]), rings[k], X, Y, ex, ey)
                 continue
+            if (ci, cj) in block_cell:
+                continue
             for j in range(ny[cj]):
                 for i in range(nx[ci]):
                     b.cell(at, fx[ci] // 2 + i, fy[cj] // 2 + j, f)
+
+    def xy(i: int, j: int) -> np.ndarray:
+        return X[i] * ex + Y[j] * ey
+
+    for k, (i0, i1, j0, j1) in wide.items():
+        a0, a1, b0, b1 = fx[i0], fx[i1], fy[j0], fy[j1]
+        border = ([(i, b0) for i in range(a0, a1)] + [(a1, j) for j in range(b0, b1)]
+                  + [(i, b1) for i in range(a1, a0, -1)] + [(a0, j) for j in range(b1, b0, -1)])
+        c = centres_h[k][0] * ex + centres_h[k][1] * ey
+        turn = math.atan2(ex[1], ex[0])     # the seam angles are measured from the first grid direction
+        _hole_ring(b, ("wide", k), holes[k][0], c, holes[k][2], [a + turn for a in seam[k]], [(at(i, j), xy(i, j)) for i, j in border],
+                   [0, a1 - a0, a1 - a0 + b1 - b0, 2 * (a1 - a0) + b1 - b0], rings[k])
+    for k, fl in enumerate(fillets):
+        ic, io, jc, jo = fl["index"]
+        side_a = [(i, fy[jc]) for i in range(fx[ic], fx[io] + (1 if io > ic else -1), 1 if io > ic else -1)]
+        side_b = [(fx[ic], j) for j in range(fy[jc], fy[jo] + (1 if jo > jc else -1), 1 if jo > jc else -1)]
+        _quarter_disc(b, ("fillet", k), fl["face"], fl["centre"][0] * ex + fl["centre"][1] * ey, fl["radius"],
+                      [(at(i, j), xy(i, j)) for i, j in side_a], [(at(i, j), xy(i, j)) for i, j in side_b])
     return b.arrays()
+
+
+def _quarter_disc(b: _Builder, key: Any, face: int, c: np.ndarray, r: float, side_a: list[tuple[int, np.ndarray]],
+                  side_b: list[tuple[int, np.ndarray]]) -> None:
+    """A quarter disc (a rounded corner) as three blocks: a core at the centre c and one block from each of its two
+    far sides out to the arc. side_a, side_b: (node, plane position) of the lattice points on the two straight
+    sides, from the centre out to the ends of the arc; an odd number each (every second one is a corner of an
+    element), at least five."""
+    na, nb = (len(side_a) - 1) // 2, (len(side_b) - 1) // 2
+    m = max(1, min(na, nb) // 2)
+    p, q = na - m, nb - m                       # divisions of the core along side a and along side b
+    A = np.array([xy for _, xy in side_a], dtype=float)
+    B = np.array([xy for _, xy in side_b], dtype=float)
+    D = c + 0.78 * ((A[2 * p] - c) + (B[2 * q] - c))
+    ang_a = math.atan2(A[-1][1] - c[1], A[-1][0] - c[0])
+    ang_b = ang_a + (((math.atan2(B[-1][1] - c[1], B[-1][0] - c[0]) - ang_a + math.pi) % (2.0 * math.pi)) - math.pi)
+
+    def arc(t: np.ndarray) -> np.ndarray:        # from the end of side a (t = 0) to the end of side b (t = 1)
+        ang = ang_a + (ang_b - ang_a) * np.asarray(t, dtype=float)
+        return c + r * np.stack([np.cos(ang), np.sin(ang)], axis=1)
+
+    split = q / (p + q)                          # the arc from side a to M faces the core's side of q divisions
+    M = arc(np.array([split]))[0]
+
+    def line(P: np.ndarray, Q: np.ndarray, n: int) -> np.ndarray:
+        t = np.linspace(0.0, 1.0, 2 * n + 1)[:, None]
+        return P + (Q - P) * t
+
+    a_to_d, b_to_d, d_to_m = line(A[2 * p], D, q), line(B[2 * q], D, p), line(D, M, m)
+    core = _coons(A[: 2 * p + 1], a_to_d, b_to_d, B[: 2 * q + 1])
+    arc_a = arc(np.linspace(0.0, split, 2 * q + 1))
+    arc_b = arc(np.linspace(1.0, split, 2 * p + 1))
+    one = _coons(A[2 * p:], arc_a, d_to_m, a_to_d)        # s: out along side a, t: towards the line D - M
+    two = _coons(B[2 * q:], arc_b, d_to_m, b_to_d)        # s: out along side b, t: towards the line D - M
+
+    def core_at(i: int, j: int) -> int:
+        if j == 0:
+            return side_a[i][0]
+        if i == 0:
+            return side_b[j][0]
+        return b.node((key, "c", i, j), core[i, j])
+
+    def one_at(s_: int, t: int) -> int:
+        if t == 0:
+            return side_a[2 * p + s_][0]
+        if s_ == 0:
+            return core_at(2 * p, t)
+        if t == 2 * q:
+            return b.node((key, "dm", s_), d_to_m[s_])
+        return b.node((key, "a", s_, t), arc_a[t] if s_ == 2 * m else one[s_, t])
+
+    def two_at(s_: int, t: int) -> int:
+        if t == 0:
+            return side_b[2 * q + s_][0]
+        if s_ == 0:
+            return core_at(t, 2 * q)
+        if t == 2 * p:
+            return b.node((key, "dm", s_), d_to_m[s_])
+        return b.node((key, "b", s_, t), arc_b[t] if s_ == 2 * m else two[s_, t])
+
+    for j in range(q):
+        for i in range(p):
+            b.cell(core_at, i, j, face)
+    for t in range(q):
+        for s_ in range(m):
+            b.cell(one_at, s_, t, face)
+    for t in range(p):
+        for s_ in range(m):
+            b.cell(two_at, s_, t, face)
 
 
 def _hole_block(b: _Builder, at: Callable[[int, int], int], k: int, face: int, c: np.ndarray, r: float, seam: list[float],
@@ -746,8 +1039,306 @@ def disc(geo: Geometry, sizes: Sizes, notes: list[str]) -> tuple[np.ndarray, np.
     return b.arrays()
 
 
+def _hole_ring(b: _Builder, key: Any, face: int, c: np.ndarray, r: float, seam: list[float], stations: list[tuple[int, np.ndarray]],
+               corners: list[int], rings: int) -> None:
+    """The cells between a round hole and the border of the block of lattice cells around it. stations: (node, plane
+    position) of the lattice points on the border, counter-clockwise, an even number (every second one is a corner of
+    an element); corners: the stations at the four corners of the block. Every station is joined to the circle by a
+    straight line towards the centre; the vertices of the circle (seam: their angles about c) take the nearest
+    station that is a corner of an element but not of the block."""
+    m = len(stations)
+    xy = np.array([p for _, p in stations], dtype=float)
+    ang = np.unwrap(np.arctan2(xy[:, 1] - c[1], xy[:, 0] - c[0]))
+    two_pi = 2.0 * math.pi
+    if m < 8 or m % 2 or np.any(np.diff(ang) <= 0) or ang[-1] - ang[0] >= two_pi:
+        raise NotApplicable("the block around a round hole is not seen in order from its centre")
+    theta = ang.copy()
+    moved: dict[int, float] = {}
+    for a in seam:
+        a = ang[0] + ((a - ang[0]) % two_pi)
+        d = np.abs(((ang[::2] - a + math.pi) % two_pi) - math.pi)
+        d[[k // 2 for k in corners if k % 2 == 0]] = np.inf
+        if d.min() < 1e-9:
+            continue
+        k = 2 * int(np.argmin(d))
+        if k in moved:
+            raise NotApplicable("the vertices of a round hole are too close together for its block")
+        moved[k] = a
+    if moved:
+        anchors = sorted(set(corners) | set(moved))
+        kx = [ang[k] for k in anchors]
+        ky = [moved.get(k, ang[k]) for k in anchors]
+        ky = [y if abs(y - x) <= math.pi else y - two_pi * round((y - x) / two_pi) for x, y in zip(kx, ky)]
+        kx.append(kx[0] + two_pi)
+        ky.append(ky[0] + two_pi)
+        if any(y1 <= y0 for y0, y1 in zip(ky, ky[1:])):
+            raise NotApplicable("the vertices of a round hole are too close together for its block")
+        shifted = np.where(ang < kx[0], ang + two_pi, ang)
+        theta = np.interp(shifted, kx, ky)
+
+    def node(a: int, j: int) -> int:   # a: station, j: outwards
+        a %= m
+        if j == 2 * rings:
+            return stations[a][0]
+        inner = c + r * np.array([math.cos(theta[a]), math.sin(theta[a])])
+        return b.node((key, a, j), inner + (xy[a] - inner) * j / (2 * rings))
+
+    for j in range(rings):
+        for a in range(m // 2):
+            b.cell(node, a, j, face)
+
+
+def rings(geo: Geometry, sizes: Sizes, notes: list[str]) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Faces bounded by full circles about one centre (the caps of a stepped shaft, a flange with a hub and a bore):
+    polar rings through all of them with the same divisions around, and a disc with a block core in the middle when
+    the innermost face is a disc. A ring may carry round holes (a bolt circle): each sits in a block of the polar
+    lattice, meshed like the hole blocks of the grid rule."""
+    tol = 1e-9 * geo.diag
+    two_pi = 2.0 * math.pi
+    loops: list[tuple[int, np.ndarray, float, list[int], list[tuple[int, bool]]]] = []
+    for f in geo.faces:
+        for loop in geo.loops(f):
+            try:
+                c, r = _circle_loop(geo, loop)
+            except NotApplicable:
+                raise NotApplicable("a loop of the source is not a full circle") from None
+            loops.append((f, c, r, [e for e, _ in loop], loop))
+    c0 = max(loops, key=lambda t: t[2])[1]
+    conc = [t for t in loops if np.linalg.norm(t[1] - c0) <= tol]
+    holes = [t for t in loops if np.linalg.norm(t[1] - c0) > tol]
+    if len(geo.faces) == 1 and not holes:
+        raise NotApplicable("a single ring or disc")
+    radii = _cluster(np.array([t[2] for t in conc]), tol)
+    face_of: dict[int, int] = {}           # ring k (between radii[k - 1] and radii[k]; ring 0 is the disc) -> face
+    for f in geo.faces:
+        ks = sorted(int(np.argmin(np.abs(radii - t[2]))) for t in conc if t[0] == f)
+        if not ((len(ks) == 1 and ks[0] == 0) or (len(ks) == 2 and ks[1] == ks[0] + 1)) or ks[-1] in face_of:
+            raise NotApplicable("the source faces are not rings about one centre")
+        face_of[ks[-1]] = f
+    core = 0 in face_of
+    if set(face_of) != set(range(0 if core else 1, len(radii))):
+        raise NotApplicable("the source faces are not rings about one centre")
+    ring_of = {f: k for k, f in face_of.items()}
+    for k, f in face_of.items():
+        want = math.pi * (radii[k] ** 2 - (radii[k - 1] ** 2 if k else 0.0)) - sum(math.pi * t[2] ** 2 for t in holes if t[0] == f)
+        if abs(want - geo.area[f]) > 1e-6 * geo.area[f]:
+            raise NotApplicable("a source face is not a ring with round holes")
+    if any(e in sizes.divisions for t in holes for e in t[3]):
+        raise NotApplicable("divisions are prescribed on a round hole")
+    R = float(radii[-1])
+    h = min(sizes.face_size(geo, f) for f in geo.faces)
+    # the block of every hole: out to the edge of its ring or half way to the next hole when that is close, twice
+    # the radius otherwise (the grid rule's numbers), as wide around as it is deep at the hole's centre
+    polar_h = []
+    for f, ch, a, es, _ in holes:
+        if any(geo.edge_faces[e] != [f] for e in es) or ring_of[f] == 0:
+            raise NotApplicable("a round hole is not inside one ring")
+        d = ch - c0
+        polar_h.append((float(np.linalg.norm(d)), math.atan2(d[1], d[0])))
+    half: list[float] = []
+    for k, (f, _, a, _, _) in enumerate(holes):
+        rho, phi = polar_h[k]
+        reach = min(rho - radii[ring_of[f] - 1], radii[ring_of[f]] - rho)
+        for o, (rho2, phi2) in enumerate(polar_h):
+            if o != k:
+                dphi = abs(((phi2 - phi + math.pi) % two_pi) - math.pi)
+                reach = min(reach, 0.5 * max(abs(rho2 - rho), rho * dphi))
+        if reach < HOLE_BLOCK_MIN * a:
+            raise NotApplicable("a round hole is too close to an edge or to another hole for a block around it")
+        half.append(reach if reach <= HOLE_BLOCK_MAX * a else HOLE_BLOCK * a)
+    base = _angles(geo, [t[4] for t in conc], c0)
+    theta0 = float(base[0])
+
+    def hole_spans(quantum: float | None) -> list[tuple[float, float]]:
+        """(angle at which the block of every hole starts, its width), on the lattice of a disc core when there is one."""
+        out = []
+        for k, (_, _, a, _, _) in enumerate(holes):
+            rho, phi = polar_h[k]
+            delta = half[k] / rho
+            if quantum is not None:
+                pos = ((phi - theta0) % two_pi) / quantum
+                if abs(2.0 * pos - round(2.0 * pos)) > 1e-7:
+                    raise NotApplicable("a round hole does not sit on the lattice of the disc in the middle")
+                on_line = abs(pos - round(pos)) <= 1e-7
+                steps = max(1, math.ceil(delta / quantum - 1e-9)) if on_line else max(0, math.ceil(delta / quantum - 0.5 - 1e-9)) + 0.5
+                delta = steps * quantum
+            if (rho - half[k]) * delta < 1.1 * a:
+                raise NotApplicable("a round hole is too close to the centre for a block around it")
+            out.append((theta0 + ((phi - delta - theta0) % two_pi), 2.0 * delta))
+        return out
+
+    def breaks_of(spans: list[tuple[float, float]]) -> np.ndarray:
+        vals = sorted([float(x) for x in base] + [theta0 + ((a + w * k - theta0) % two_pi) for a, w in spans for k in (0, 1)])
+        keep = [vals[0]]
+        for x in vals[1:]:
+            if x - keep[-1] > 1e-9:
+                keep.append(x)
+        if len(keep) > 1 and keep[-1] - keep[0] > two_pi - 1e-9:
+            keep.pop()
+        return np.asarray(keep)
+
+    quarter = [max(1, int(round(0.5 * math.pi * a / min([sizes.face_size(geo, f)] + [sizes.edge_size(geo, e) for e in es]))),
+                   int(math.ceil(sizes.per_turn / 4.0 - 1e-9)) if sizes.per_turn else 1) for f, _, a, es, _ in holes]
+
+    def sectors_of(breaks: np.ndarray, start: float, width: float) -> list[int]:
+        first = int(np.argmin(np.abs(((breaks - start + math.pi) % two_pi) - math.pi)))
+        out, got = [], 0.0
+        while got < width - 1e-9:
+            k = (first + len(out)) % len(breaks)
+            got += (breaks[(k + 1) % len(breaks)] - breaks[k]) % two_pi or two_pi
+            out.append(k)
+            if len(out) > len(breaks):
+                raise NotApplicable("the block around a round hole could not be placed")
+        if abs(got - width) > 1e-7:
+            raise NotApplicable("the block around a round hole could not be placed")
+        return out
+
+    if core:
+        # the disc rule's lattice: 4 n equal divisions around, the vertices of every circle and the sides of every
+        # hole block on it
+        free = breaks_of(hole_spans(None))
+        n = max(1, int(math.ceil(sum(_sector_counts(geo, sizes, [t[4] for t in conc], c0, R, free, h, notes)) / 4.0 - 1e-9)))
+        for n in range(n, n + 25):
+            quantum = two_pi / (4 * n)
+            try:
+                spans = hole_spans(quantum)
+            except NotApplicable:
+                continue
+            breaks = breaks_of(spans)
+            if np.abs((breaks - theta0) / quantum - np.round((breaks - theta0) / quantum)).max() > 1e-7:
+                continue
+            widths = [(breaks[(k + 1) % len(breaks)] - breaks[k]) % two_pi or two_pi for k in range(len(breaks))]
+            nt = [int(round(w / quantum)) for w in widths]
+            if all(sum(nt[s] for s in sectors_of(breaks, a, w)) >= quarter[k] for k, (a, w) in enumerate(spans)):
+                break
+        else:
+            raise NotApplicable("the vertices of the circles and the round holes do not fall on the nodes of a disc mesh")
+    else:
+        spans = hole_spans(None)
+        breaks = breaks_of(spans)
+        nt = _sector_counts(geo, sizes, [t[4] for t in conc], c0, R, breaks, h, notes)
+        widths = [(breaks[(k + 1) % len(breaks)] - breaks[k]) % two_pi or two_pi for k in range(len(breaks))]
+        for k, (a, w) in enumerate(spans):
+            over = sectors_of(breaks, a, w)
+            short = quarter[k] - sum(nt[s] for s in over)
+            if short > 0:
+                nt[max(over, key=lambda s: widths[s])] += short
+    # radial lattice: the circles, and the inner and outer side of every hole block
+    rho = _cluster(np.concatenate([radii] + [[polar_h[k][0] - half[k], polar_h[k][0] + half[k]] for k in range(len(holes))]), tol)
+    strip_face = []
+    for p in range(len(rho) - 1):
+        k = int(np.searchsorted(radii, 0.5 * (rho[p] + rho[p + 1])))
+        strip_face.append(face_of[k])
+    nr = [max(1, int(round((rho[p + 1] - rho[p]) / sizes.face_size(geo, strip_face[p])))) for p in range(len(rho) - 1)]
+    cell_hole: dict[tuple[int, int], int] = {}
+    blocks = []
+    for k, (a, w) in enumerate(spans):
+        over = sectors_of(breaks, a, w)
+        p0 = int(np.argmin(np.abs(rho - (polar_h[k][0] - half[k]))))
+        p1 = int(np.argmin(np.abs(rho - (polar_h[k][0] + half[k]))))
+        short = quarter[k] - sum(nr[p0:p1])
+        if short > 0:
+            nr[max(range(p0, p1), key=lambda p: rho[p + 1] - rho[p])] += short
+        for sct in over:
+            for p in range(p0, p1):
+                if (sct, p) in cell_hole:
+                    raise NotApplicable("the blocks around two round holes overlap")
+                cell_hole[(sct, p)] = k
+        blocks.append((over, p0, p1))
+    m_core = max(1, int(round(0.46 * radii[0] / sizes.face_size(geo, face_of[0])))) if core else 0
+    if sum(nt) * (sum(nr) + m_core) + (sum(nt) // 4) ** 2 > MAX_SOURCE_QUADS:
+        raise NotApplicable("too many source quads")
+    theta: list[float] = []
+    fi = [0]
+    for k, a in enumerate(breaks):
+        w = (breaks[(k + 1) % len(breaks)] - a) % two_pi or two_pi
+        theta += [a + w * i / (2 * nt[k]) for i in range(2 * nt[k])]
+        fi.append(fi[-1] + 2 * nt[k])
+    G = len(theta)
+    radial = [float(rho[0])]
+    fj = [0]
+    for p in range(len(rho) - 1):
+        radial += [float(rho[p] + (rho[p + 1] - rho[p]) * i / (2 * nr[p])) for i in range(1, 2 * nr[p] + 1)]
+        radial[-1] = float(rho[p + 1])
+        fj.append(fj[-1] + 2 * nr[p])
+    b = _Builder()
+
+    def xy(i: int, j: int) -> np.ndarray:
+        return c0 + radial[j] * np.array([math.cos(theta[i % G]), math.sin(theta[i % G])])
+
+    def at(i: int, j: int) -> int:   # i: around, j: outwards
+        return b.node((i % G, j), lambda: xy(i, j))
+
+    if core:
+        # the disc in the middle, as the disc rule builds it: a block core with bulged sides and four blocks around
+        n, R0 = G // 8, float(radii[0])
+        corners = [c0 + DISC_CORE * R0 * np.array([math.cos(theta0 + k * math.pi / 2), math.sin(theta0 + k * math.pi / 2)]) for k in range(4)]
+
+        def side(k: int, t: np.ndarray) -> np.ndarray:
+            A, B = corners[k], corners[(k + 1) % 4]
+            chord = B - A
+            L = float(np.linalg.norm(chord))
+            mid = 0.5 * (A + B)
+            out = (mid - c0) / np.linalg.norm(mid - c0)
+            rad = 0.5 * L / math.sin(DISC_BULGE)
+            centre = mid - rad * math.cos(DISC_BULGE) * out
+            psi = (2.0 * np.asarray(t, dtype=float) - 1.0) * DISC_BULGE
+            P = centre + rad * (np.cos(psi)[:, None] * out + np.sin(psi)[:, None] * chord / L)
+            P[0], P[-1] = A, B
+            return P
+
+        t = np.linspace(0.0, 1.0, 2 * n + 1)
+        S = [side(k, t) for k in range(4)]
+        inner = _coons(S[0], S[1], S[2][::-1], S[3][::-1])
+
+        def core_at(i: int, j: int) -> int:
+            return b.node(("c", i, j), inner[i, j])
+
+        def rim(g: int) -> tuple[int, int]:
+            g %= 8 * n
+            k, a = divmod(g, 2 * n)
+            return ((a, 0), (2 * n, a), (2 * n - a, 2 * n), (0, 2 * n - a))[k]
+
+        def ring_at(g: int, r: int) -> int:   # g: around, r: outwards from the core
+            g %= 8 * n
+            if r == 0:
+                return core_at(*rim(g))
+            if r == 2 * m_core:
+                return at(g, 0)
+            i, j = rim(g)
+            tau = r / (2 * m_core)
+            return b.node(("o", g, r), (1 - tau) * inner[i, j] + tau * xy(g, 0))
+
+        for j in range(n):
+            for i in range(n):
+                b.cell(core_at, i, j, face_of[0])
+        for r in range(m_core):
+            for g in range(4 * n):
+                b.cell(ring_at, g, r, face_of[0])
+    for p in range(len(rho) - 1):
+        for sct in range(len(breaks)):
+            if (sct, p) in cell_hole:
+                continue
+            for j in range(nr[p]):
+                for i in range(nt[sct]):
+                    b.cell(at, fi[sct] // 2 + i, fj[p] // 2 + j, strip_face[p])
+    for k, (over, p0, p1) in enumerate(blocks):
+        f, ch, a, es, _ = holes[k]
+        i0 = fi[over[0]]
+        i1 = i0 + sum(2 * nt[sct] for sct in over)
+        j0, j1 = fj[p0], fj[p1]
+        border = ([(i0, j) for j in range(j0, j1)] + [(i, j1) for i in range(i0, i1)]
+                  + [(i1, j) for j in range(j1, j0, -1)] + [(i, j0) for i in range(i1, i0, -1)])
+        stations = [(at(i, j), xy(i, j)) for i, j in border]
+        seam = sorted({round(math.atan2(geo.vertices[v][1] - ch[1], geo.vertices[v][0] - ch[0]) % two_pi, 12) for e in es for v in geo.edges[e].vertices})
+        corner_at = [0, j1 - j0, j1 - j0 + i1 - i0, 2 * (j1 - j0) + i1 - i0]
+        n_rings = max(1, int(round((half[k] - a) / sizes.face_size(geo, f))))
+        _hole_ring(b, ("hole", k), f, ch, a, seam, stations, corner_at, n_rings)
+    return b.arrays()
+
+
 RULES: dict[str, Callable[[Geometry, Sizes, list[str]], tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]]] = {
-    "mapped": mapped, "grid": grid, "polar": polar, "disc": disc}
+    "mapped": mapped, "grid": grid, "polar": polar, "disc": disc, "rings": rings}
 
 
 # ----------------------------------------------------------------------------------------------
@@ -801,17 +1392,21 @@ def quad_scaled_jacobian(xyz: np.ndarray, quads: np.ndarray, axis: np.ndarray) -
     return out
 
 
-def _curve_distance(edge: int, xyz: np.ndarray) -> np.ndarray:
-    import gmsh
-
+def _curve_distance(edge: int, xyz: np.ndarray, geo: Geometry | None = None) -> np.ndarray:
     if not len(xyz):
         return np.zeros(0)
+    if isinstance(geo, PlaneGeometry):
+        return geo.edges[edge].distance(geo.plane(xyz))
+    import gmsh
+
     close = np.asarray(gmsh.model.getClosestPoint(1, edge, xyz.ravel().tolist())[0], dtype=float).reshape(-1, 3)
     return np.linalg.norm(close - xyz, axis=1)
 
 
-def _curve_mids(ed: Edge, a: np.ndarray, b: np.ndarray) -> np.ndarray:
+def _curve_mids(ed: Any, a: np.ndarray, b: np.ndarray, geo: Geometry | None = None) -> np.ndarray:
     """Points of the CAD edge half way (in its parameter) between points a and b (M, 3) that lie on it."""
+    if isinstance(geo, PlaneGeometry):
+        return geo.space(ed.mids(geo.plane(a), geo.plane(b)))
     import gmsh
 
     ua = np.asarray(gmsh.model.getParametrization(1, ed.tag, a.ravel().tolist()), dtype=float)
@@ -891,7 +1486,7 @@ def finish(geo: Geometry, xy: np.ndarray, quads: np.ndarray, mids: np.ndarray | 
     # CAD edges: which boundary nodes are on which edge
     pos = np.full(n_c, -1, dtype=np.int64)
     pos[bnodes] = np.arange(len(bnodes))
-    on = {e: _curve_distance(e, bxyz) <= tol for e in geo.edges}
+    on = {e: _curve_distance(e, bxyz, geo) <= tol for e in geo.edges}
     a, b = uniq[cad_edges, 0], uniq[cad_edges, 1]
     edge_of = np.zeros(len(cad_edges), dtype=np.int64)
     best = np.full(len(cad_edges), np.inf)
@@ -907,7 +1502,7 @@ def finish(geo: Geometry, xy: np.ndarray, quads: np.ndarray, mids: np.ndarray | 
         idx = idx[ok]
         if not len(idx):
             continue
-        d = _curve_distance(e, chord_mid[idx])
+        d = _curve_distance(e, chord_mid[idx], geo)
         better = d < best[idx]
         edge_of[idx[better]] = e
         best[idx[better]] = d[better]
@@ -935,7 +1530,7 @@ def finish(geo: Geometry, xy: np.ndarray, quads: np.ndarray, mids: np.ndarray | 
     for e, ed in geo.edges.items():
         sel = cad_edges[edge_of == e]
         if len(sel):
-            mid_xyz[sel] = _curve_mids(ed, corner_xyz[uniq[sel, 0]], corner_xyz[uniq[sel, 1]])
+            mid_xyz[sel] = _curve_mids(ed, corner_xyz[uniq[sel, 0]], corner_xyz[uniq[sel, 1]], geo)
             mid_dim[sel], mid_tag[sel] = 1, e
     src = Source()
     src.rung = rung
@@ -994,6 +1589,12 @@ def run_child(request: dict[str, Any], budget_s: float, scratch: str | None = No
                 pass
 
 
+def section_request(geo: "PlaneGeometry", sizes: Sizes, rung: str, hmin: float) -> dict[str, Any]:
+    """What the child needs to mesh a kernel section: its BREP and this body's sizes."""
+    return {"section_brep": geo.section["brep"], "h": float(sizes.h), "hmin": float(min(hmin, sizes.h)), "per_turn": int(sizes.per_turn),
+            "rung": rung}
+
+
 def sweep_settings(settings: Any) -> Any:
     """The settings whose sizes act on a swept body's source: no refinement regions, no inflation, no proximity (the
     job reports those as not applied), tetrahedral options for everything gmsh is asked."""
@@ -1013,22 +1614,38 @@ def _child_main(request_path: str, out_path: str) -> None:
     with open(request_path, "rb") as fh:
         req = pickle.load(fh)
     t0 = time.time()
-    settings = resolve_scoped_controls(MeshSettings.model_validate(req["settings"]))
+    section = req.get("section_brep") is not None
+    settings = None if section else resolve_scoped_controls(MeshSettings.model_validate(req["settings"]))
     init_gmsh(threads=1, verbosity=1)
     gmsh.option.setNumber("General.Terminal", 0)
     try:
         gmsh.model.add("source")
-        load_geometry(req["source_path"], settings.healing, log=lambda *a, **k: None, operations=settings.recipe_operations(),
-                      route=req.get("route"), prepared_dir=req.get("prepared_dir"), threads=1)
-        gs = settings.global_settings
-        sizes = apply_global(gs, req["diag"], True, settings)
-        ents = {d: {t for _, t in gmsh.model.getEntities(d)} for d in range(4)}
-        build_fields(settings, sizes["hmax"], sizes["hmin"], ents[2], ents[1], ents[3], ents[0], log=lambda *a, **k: None,
-                     floor=sizes["floor"], hmin_free=sizes["hmin_free"])
-        faces = [int(f) for f in req["faces"]]
-        gmsh.model.setVisibility(gmsh.model.getEntities(), 0)
-        gmsh.model.setVisibility([(2, f) for f in faces], 1, recursive=True)
         o = gmsh.option.setNumber
+        if section:
+            # a kernel section (the cap arrangement of a stacked body, the meridian section of a revolve): its faces
+            # are the whole model, in the section's order, and the sizes are the ones the parent worked out
+            with open(request_path + ".brep", "wb") as fh:
+                fh.write(req["section_brep"])
+            try:
+                gmsh.model.occ.importShapes(request_path + ".brep")
+            finally:
+                os.unlink(request_path + ".brep")
+            gmsh.model.occ.synchronize()
+            faces = sorted(int(t) for _, t in gmsh.model.getEntities(2))
+            o("Mesh.MeshSizeMax", float(req["h"]))
+            o("Mesh.MeshSizeMin", float(req["hmin"]))
+            o("Mesh.MeshSizeFromCurvature", int(req.get("per_turn") or 0))
+        else:
+            load_geometry(req["source_path"], settings.healing, log=lambda *a, **k: None, operations=settings.recipe_operations(),
+                          route=req.get("route"), prepared_dir=req.get("prepared_dir"), threads=1)
+            gs = settings.global_settings
+            sizes = apply_global(gs, req["diag"], True, settings)
+            ents = {d: {t for _, t in gmsh.model.getEntities(d)} for d in range(4)}
+            build_fields(settings, sizes["hmax"], sizes["hmin"], ents[2], ents[1], ents[3], ents[0], log=lambda *a, **k: None,
+                         floor=sizes["floor"], hmin_free=sizes["hmin_free"])
+            faces = [int(f) for f in req["faces"]]
+            gmsh.model.setVisibility(gmsh.model.getEntities(), 0)
+            gmsh.model.setVisibility([(2, f) for f in faces], 1, recursive=True)
         o("Mesh.MeshOnlyVisible", 1)
         o("Mesh.ElementOrder", 1)
         o("Mesh.RecombineAll", 1)
@@ -1084,15 +1701,16 @@ def _child_main(request_path: str, out_path: str) -> None:
 # ----------------------------------------------------------------------------------------------
 # the ladder
 # ----------------------------------------------------------------------------------------------
-def build(geo_args: tuple[list[int], Any, float], sizes: Sizes, child: Callable[[str], dict[str, Any]] | None,
+def build(geo_args: Any, sizes: Sizes, child: Callable[[str], dict[str, Any]] | None,
           deterministic: bool = False, log: Callable[[str], None] | None = None) -> tuple[Source | None, list[dict[str, Any]]]:
-    """Run the ladder for the source faces of one body. geo_args: (source faces, sweep direction, model diagonal).
+    """Run the ladder for the source faces of one body. geo_args: (source faces, sweep direction, model diagonal), or
+    the PlaneGeometry of a kernel section.
     child(rung) runs a gmsh rung in a child process and returns its answer (None: no child rungs).
     Returns (the first source that clears the bar or None, one row per rung tried: {"rung", "status": "used" |
     "not_applicable" | "failed" | "below_bar" | "skipped", "why", "quads", "sj_min", "sj_median", "seconds"})."""
     tried: list[dict[str, Any]] = []
     try:
-        geo = Geometry(*geo_args)
+        geo = geo_args if isinstance(geo_args, Geometry) else Geometry(*geo_args)
     except NotApplicable as e:
         return None, [{"rung": "geometry", "status": "failed", "why": str(e)}]
     for rung in RUNGS:

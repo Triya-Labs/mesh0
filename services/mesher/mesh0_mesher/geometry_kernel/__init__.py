@@ -4,7 +4,7 @@
 Rules of this package (docs/DECISIONS.md, "Geometry kernel"):
 
 * `_ocp.py` is the only module that imports OCP. It, and every module here that imports it (shapes, signature, check,
-  handoff, assembly, instancing, topology, tessellate, sweep), may only be imported inside a worker process, at the point of
+  handoff, assembly, instancing, topology, tessellate, sweep, arrangement), may only be imported inside a worker process, at the point of
   use. Importing OCP costs 0.6 to 1 s and about 230 MB of resident memory, so the FastAPI process must never do it.
   This file, `recipe.py` and `parallel.py` are free of OCP and safe to import anywhere.
 * Only plain data (dict, list, str, float, int, bool) crosses the kernel boundary: callers never receive or pass an
