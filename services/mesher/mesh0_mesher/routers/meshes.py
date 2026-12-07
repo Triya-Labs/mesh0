@@ -94,9 +94,13 @@ def estimate(pid: str, body: MeshRequest) -> Job:
             return
         est = j.result.get("estimate", {})
         gs = ms.global_settings
+        # a hex job that sweeps (hex_method auto) has no subdivision step: its count is exact for the swept bodies
+        etype = "tetrahedral" if (est.get("hex") or {}).get("method") == "auto" else gs.element_type
         e = pricing.estimate(est.get("elements", 0), est.get("nodes", 0), est.get("surface_elements", 0), gs.threads,
-                             gs.algorithm_3d, gs.element_order, gs.element_type, j.result.get("warnings"))
+                             gs.algorithm_3d, gs.element_order, etype, j.result.get("warnings"))
         e["hmax"], e["hmin"] = est.get("hmax"), est.get("hmin")
+        if est.get("hex"):
+            e["hex"] = est["hex"]
         j.result = {"estimate": e}
         j.estimate_credits = e["credits"]
         LAST_ESTIMATE[pid] = {"elements": e["elements"], "credits": e["credits"], "settings": ms.model_dump()}
@@ -148,7 +152,7 @@ def create_mesh(pid: str, body: MeshRequest) -> Job:
                 skin_triangles=s.get("skin_triangles", 0), mesh_seconds=s.get("mesh_seconds", 0.0), metered_credits=metered,
                 geometry_hash=ghash, deterministic=s.get("deterministic"), threads_used=s.get("threads_used"),
                 algorithm_3d_used=s.get("algorithm_3d_used"), gmsh_version=s.get("gmsh_version"), retries=s.get("retries", []), high_order=s.get("high_order"), virtual_topology=s.get("virtual_topology"),
-                instancing=s.get("instancing"),
+                instancing=s.get("instancing"), hex=s.get("hex"),
             )
             store.save_mesh_summary(summary)
             store.update_project(pid, lambda proj: proj.mesh_ids.append(mid))

@@ -9,6 +9,7 @@ import { renamed, safeName } from '../../engine/inpWriter'
 import { groupLabel, instanceOf, instancingOf, type InstanceGroup, isUnique, meshInstancingLine, meshSharing, withUnique } from '../../lib/instances'
 import { meshStaleness } from '../../lib/meshStatus'
 import { sweepLine, sweepOf, sweepSummaryLine, sweepWhy } from '../../lib/sweep'
+import { hexMethodOf, isSwept, meshHexLine, SWEPT_FORMULATION_OPTIONS, sweptSolverType } from '../../lib/hexMesh'
 import { displayBodyName, isBusy, operationsPending, useWorkspace } from '../../store/workspace'
 import { sectionPlane, unit } from '../../lib/plane'
 import { solverType } from '../../engine/elements'
@@ -590,6 +591,8 @@ const ELEMENT_TYPES: { value: GlobalMeshSettings['element_type']; label: string;
   { value: 'surface_quad', label: 'Quad', title: 'Surface quads (S4 / S8)' },
 ]
 
+const HEX_TITLE_SERVER = 'Hexahedral: swept where a body can be swept (C3D20R quadratic / C3D8I linear by default), tetrahedra elsewhere'
+
 // CalculiX hex formulations per element order (see engine/elements.ts HEX_FORMULATIONS)
 const HEX_FORMULATION_OPTIONS: Record<1 | 2, { value: HexFormulation; label: string }[]> = {
   2: [
@@ -614,6 +617,7 @@ function GlobalPanel() {
     useWorkspace.setState((s) => ({ settings: { ...s.settings, instancing: { ...instancingOf(s.settings), mode: on ? 'auto' : 'off' } }, settingsDirty: true, estimateStale: true }))
     void useWorkspace.getState().saveSettings()
   }
+  const swept = isSwept(gs, isLocal)
   const units = topology?.units ?? 'mm'
   const diag = topology?.diagonal ?? 100
   const autoMax = diag * Math.exp(Math.log(0.08) + gs.fineness * (Math.log(0.012) - Math.log(0.08)))
@@ -637,17 +641,25 @@ function GlobalPanel() {
         <Field label="Physics preference" hint="Presets set element order, growth rate and curvature angle; everything stays editable">
           <div className="flex gap-1.5">{presets.map((pr) => <button key={pr.label} title={pr.title} data-testid={`preset-${pr.label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`} className="btn-secondary btn-sm flex-1" onClick={() => updateGlobal(pr.p)}>{pr.label}</button>)}</div>
         </Field>
-        <Field label="Element shape"><Segmented value={gs.element_type} onChange={(v) => updateGlobal({ element_type: v })} options={ELEMENT_TYPES} className="w-full" /></Field>
+        <Field label="Element shape"><Segmented value={gs.element_type} onChange={(v) => updateGlobal({ element_type: v })} options={isLocal ? ELEMENT_TYPES : ELEMENT_TYPES.map((t) => (t.value === 'hexahedral' ? { ...t, title: HEX_TITLE_SERVER } : t))} className="w-full" /></Field>
         <Field label="Element order" hint="Quadratic elements (C3D10 / C3D20) capture bending and stress gradients far better; linear tets are stiff.">
           <Segmented value={gs.element_order} onChange={(v) => updateGlobal({ element_order: v })} options={[{ value: 1, label: 'Linear' }, { value: 2, label: 'Quadratic' }]} className="w-full" />
         </Field>
-        {gs.element_order === 2 && gs.element_type === 'hexahedral' && <Toggle checked={gs.serendipity} onChange={(v) => updateGlobal({ serendipity: v })} label="Serendipity (20-node hex)" hint="Off: 27-node Lagrange elements" />}
-        {gs.element_type === 'hexahedral' && (
+        {gs.element_order === 2 && gs.element_type === 'hexahedral' && !swept && <Toggle checked={gs.serendipity} onChange={(v) => updateGlobal({ serendipity: v })} label="Serendipity (20-node hex)" hint="Off: 27-node Lagrange elements" />}
+        {gs.element_type === 'hexahedral' && !swept && (
           <Field label="Hex formulation" hint={`Written to the .inp as ${solverType(gs.element_order === 2 ? 'C3D20' : 'C3D8', gs.hex_formulation ?? 'default')}. ${gs.element_order === 1 ? ' Linear subdivision hexes are poor in bending: quadratic (C3D20R) is recommended.' : ''} Wedges (C3D6 / C3D15) and tets have one formulation in CalculiX.`}>
             <Select value={HEX_FORMULATION_OPTIONS[gs.element_order].some((o) => o.value === gs.hex_formulation) ? gs.hex_formulation! : 'default'} onChange={(v) => updateGlobal({ hex_formulation: v })} options={HEX_FORMULATION_OPTIONS[gs.element_order]} />
           </Field>
         )}
-        {gs.element_type === 'hexahedral' && <div className="text-[11.5px] text-fg-4 bg-bg-1 border border-line-1 rounded-md p-2">Hexahedra are created by subdividing a tetrahedral mesh (4 hexes per tet). Robust on any CAD, but element quality is lower than a swept/mapped hex mesh.</div>}
+        {swept && (
+          <Field label="Hex formulation" hint={`Swept hexahedra are written to the .inp as ${sweptSolverType(gs.element_order, gs.hex_formulation)}. Bodies that cannot be swept get tetrahedra, which have one formulation in CalculiX.`}>
+            <div data-testid="hex-formulation" data-value={sweptSolverType(gs.element_order, gs.hex_formulation)}>
+              <Select value={SWEPT_FORMULATION_OPTIONS[gs.element_order].some((o) => o.value === gs.hex_formulation) ? gs.hex_formulation! : 'default'} onChange={(v) => updateGlobal({ hex_formulation: v })} options={SWEPT_FORMULATION_OPTIONS[gs.element_order]} />
+            </div>
+          </Field>
+        )}
+        {gs.element_type === 'hexahedral' && !swept && <div className="text-[11.5px] text-fg-4 bg-bg-1 border border-line-1 rounded-md p-2" data-testid="hex-note" data-method="subdivision">Hexahedra are created by subdividing a tetrahedral mesh (4 hexes per tet). Robust on any CAD, but element quality is lower than a swept/mapped hex mesh.{!isLocal && ' This is the legacy method: switch back to swept hexahedra under Advanced.'}</div>}
+        {swept && <div className="text-[11.5px] text-fg-4 bg-bg-1 border border-line-1 rounded-md p-2" data-testid="hex-note" data-method="auto">Swept hexahedra: a body that is a prism (one end face carried straight to the other) gets a quad mesh on that face, swept along the body. A body that cannot be swept gets tetrahedra, and the mesh report says why, body by body. Refinement regions and inflation do not act on a swept body.</div>}
       </Collapsible>
       <Collapsible title="Sizing">
         <Field label="Size mode">
@@ -696,6 +708,15 @@ function GlobalPanel() {
         )}
         {!isLocal && <Field label="Threads" hint={`CPU cores for the meshing job; billed per core-second. This server allows up to ${maxThreads}.`} inline><NumberField value={gs.threads} onChange={(v) => updateGlobal({ threads: Math.max(1, Math.min(maxThreads, Math.round(v))) })} step={1} min={1} max={maxThreads} width="w-28" /></Field>}
       </Collapsible>
+      {!isLocal && gs.element_type === 'hexahedral' && (
+        <Collapsible title={<span data-testid="advanced-section">Advanced</span>} defaultOpen={false}>
+          <Field label="Hex method" hint="Swept: every body that can be swept gets hexahedra built layer by layer from a quad mesh of one end face; the others get tetrahedra. Subdivision (legacy): every tetrahedron of a tet mesh is cut into four hexahedra, on any body, at lower element quality.">
+            <div data-testid="hex-method" data-value={hexMethodOf(gs)}>
+              <Select value={hexMethodOf(gs)} onChange={(v) => updateGlobal({ hex_method: v })} options={[{ value: 'auto', label: 'Swept (recommended)' }, { value: 'subdivision', label: 'Subdivision of a tet mesh (legacy)' }]} />
+            </div>
+          </Field>
+        </Collapsible>
+      )}
     </div>
   )
 }
@@ -1051,6 +1072,7 @@ function MeshPanel({ id }: { id: string }) {
   const gs = m.settings.global_settings
   const sicn = m.quality.find((q) => q.name === 'element_quality') ?? m.quality.find((q) => q.name === 'sicn')
   const instancing = meshInstancingLine(m, fmtInt)
+  const hexLine = isLocal ? null : meshHexLine(m, fmtInt)
   return (
     <div>
       <Header title={m.name} subtitle={isLocal ? `${timeAgo(m.created_at)} · ${fmtDuration(m.wall_seconds)} on this device` : `${timeAgo(m.created_at)} · ${fmtDuration(m.wall_seconds)} on ${m.cpu_cores} cores · ${fmtCredits(m.cost_credits)}`} icon={<Hexagon size={15} />}
@@ -1071,6 +1093,7 @@ function MeshPanel({ id }: { id: string }) {
           <Stat label="Min element quality" value={sicn ? fmtNum(sicn.min, 3) : '–'} sub={sicn ? `${fmtInt(sicn.below_threshold)} below ${sicn.threshold}` : ''} />
           {m.gates && <Stat label="Quality gates" value={<Badge tone={VERDICT_TONE[m.gates.verdict]}>{VERDICT_LABEL[m.gates.verdict]}</Badge>} sub={m.gates.verdict === 'pass' ? (m.gates.warned_elements ? `${fmtInt(m.gates.warned_elements)} warn, below threshold` : 'spec 4.3 checks') : `${fmtInt(m.gates.failed_elements)} fail · ${fmtInt(m.gates.warned_elements)} warn`} />}
           {!!m.dof && <Stat label="Degrees of freedom" value={fmtInt(m.dof)} sub="3 per node" />}
+          {hexLine && <div data-testid="mesh-hex" data-swept={m.hex?.swept_bodies} data-tets={m.hex?.tet_bodies} data-fraction={m.hex?.hex_fraction} title="Bodies that can be swept got swept hexahedra; the others got tetrahedra. The method, the source mesh and the scaled Jacobian of each body are under Statistics, per body."><Stat label="Hex meshing" value={hexLine.value} sub={hexLine.sub} /></div>}
           {instancing && <div data-testid="mesh-instancing" data-meshed={m.instancing?.meshed_bodies} data-copied={m.instancing?.copied_bodies} title="Bodies with one shape were meshed once; the others carry that mesh moved to their place, with their own nodes, elements and element set."><Stat label="Instanced meshing" value={instancing.value} sub={instancing.sub} /></div>}
           {isLocal ? <Stat label="Runtime" value={fmtDuration(m.wall_seconds)} sub={`meshing ${fmtDuration(m.mesh_seconds ?? 0)} · free`} /> : <Stat label="Cost" value={fmtCredits(m.cost_credits)} sub={m.metered_credits != null && m.cost_credits > m.metered_credits ? `min. applied · metered ${fmtCredits(m.metered_credits)}` : `${m.wall_seconds.toFixed(1)} s × ${m.cpu_cores} cores`} />}
         </div>

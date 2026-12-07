@@ -3,6 +3,7 @@ import { useEffect, useMemo } from 'react'
 import { meshStaleness } from '../../lib/meshStatus'
 import { solverType } from '../../engine/elements'
 import { isLocal } from '../../lib/api'
+import { estimateHexLine, isSwept, sweptSolverType } from '../../lib/hexMesh'
 import { fmtCredits, fmtDuration, fmtInt, fmtUsd } from '../../lib/format'
 import { activeJob, operationsPending, useWorkspace } from '../../store/workspace'
 import { ProgressBar, Tooltip } from '../ui'
@@ -57,6 +58,7 @@ export function GenerateCard() {
           <AlertTriangle size={12} className="shrink-0 mt-0.5" /><span>The mesh shown ({activeMesh?.name}) is out of date: {stale.reasons.map((r) => r.charAt(0).toLowerCase() + r.slice(1)).join('; ')}. Generate again to update it.</span>
         </div>
       )}
+      {!isLocal && estimateHexLine(estimate, fmtInt) && <div className="text-[11px] text-fg-3" data-testid="estimate-hex" data-swept={estimate?.hex?.swept_bodies ?? 0} data-tets={estimate?.hex?.tet_bodies ?? 0}>Hex: {estimateHexLine(estimate, fmtInt)}</div>}
       {estimate?.warnings.map((w, i) => <div key={i} className="text-[11px] text-warning">{w}</div>)}
       {overBalance && <div className="text-[11px] text-danger">Estimated cost exceeds your balance of {fmtCredits(balance)}.</div>}
       {estimate && isLocal && <div className="text-[10.5px] text-fg-4">gmsh and OpenCASCADE run in this browser (WebAssembly): free, private, works offline.</div>}
@@ -75,7 +77,7 @@ export function GenerateCard() {
       ) : (
         <button className="btn-primary w-full h-9 text-[13px]" data-testid="generate-mesh" disabled={!canGenerate} onClick={() => generateMesh()}>
           <Hexagon size={14} /> Generate mesh
-          <span className="ml-1 text-[11px] opacity-80 font-normal">{gs.element_type === 'tetrahedral' ? (gs.element_order === 2 ? 'C3D10' : 'C3D4') : gs.element_type === 'hexahedral' ? solverType(gs.element_order === 2 ? 'C3D20' : 'C3D8', gs.hex_formulation ?? 'default') : 'shell'}</span>
+          <span className="ml-1 text-[11px] opacity-80 font-normal">{gs.element_type === 'tetrahedral' ? (gs.element_order === 2 ? 'C3D10' : 'C3D4') : gs.element_type === 'hexahedral' ? (isSwept(gs, isLocal) ? sweptSolverType(gs.element_order, gs.hex_formulation) : solverType(gs.element_order === 2 ? 'C3D20' : 'C3D8', gs.hex_formulation ?? 'default')) : 'shell'}</span>
         </button>
       )}
     </div>

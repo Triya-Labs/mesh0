@@ -52,7 +52,7 @@ def _jacobian(r):
 
 
 def test_bracket_default_linear_hex(tmp_path):
-    r, out = _mesh(tmp_path / "d", "bracket", {"global_settings": {"element_type": "hexahedral", "element_order": 1, "fineness": 0.2}})
+    r, out = _mesh(tmp_path / "d", "bracket", {"global_settings": {"element_type": "hexahedral", "hex_method": "subdivision", "element_order": 1, "fineness": 0.2}})
     s = r["summary"]
     assert set(s["element_counts"]) == {"C3D8"}
     assert LINEAR_HEX_DEFAULT_WARNING in s["warnings"]
@@ -62,11 +62,11 @@ def test_bracket_default_linear_hex(tmp_path):
 
 
 def test_bracket_explicit_incompatible_and_quadratic(tmp_path):
-    r, out = _mesh(tmp_path / "i", "bracket", {"global_settings": {"element_type": "hexahedral", "element_order": 1, "fineness": 0.2,
+    r, out = _mesh(tmp_path / "i", "bracket", {"global_settings": {"element_type": "hexahedral", "hex_method": "subdivision", "element_order": 1, "fineness": 0.2,
                                                                      "hex_formulation": "incompatible"}})
     assert set(r["summary"]["element_counts"]) == {"C3D8I"}
     assert LINEAR_HEX_INCOMPATIBLE_WARNING in r["summary"]["warnings"]
-    r, _ = _mesh(tmp_path / "q", "bracket", {"global_settings": {"element_type": "hexahedral", "element_order": 2, "fineness": 0.2}})
+    r, _ = _mesh(tmp_path / "q", "bracket", {"global_settings": {"element_type": "hexahedral", "hex_method": "subdivision", "element_order": 2, "fineness": 0.2}})
     assert set(r["summary"]["element_counts"]) == {"C3D20R"}
     assert not {LINEAR_HEX_DEFAULT_WARNING, LINEAR_HEX_INCOMPATIBLE_WARNING} & set(r["summary"]["warnings"])
     assert _jacobian(r)["std"] > 0.01

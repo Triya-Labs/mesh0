@@ -17,7 +17,7 @@ from typing import Any
 import numpy as np
 
 from ..models import GlobalMeshSettings, MeshSettings
-from . import high_order, instancing, intersect, ipc, part_cap
+from . import hex_sweep, high_order, instancing, intersect, ipc, part_cap
 from .binary import pack
 from .elements import CCX_SUPPORTED, FAMILY, GMSH_TYPES, PYRAMID_TYPES, WEDGE_QUADS, bilinear_centre_equation, diagonal_rotation, face_centre_equation, face_keys, hash_keys, hex_formulation_warning, solver_type, split_pyramids_centre, split_pyramids_quadratic, to_abaqus, unsupported_types
 from .geometry_io import init_gmsh, load_geometry, model_bbox
@@ -42,6 +42,8 @@ def announce(stage: str | None, fallback: str | None = None, budget_s: float | N
 # global settings of the last _run attempt after its inflation plan (prism layers force a deterministic run only when a
 # body extrudes): main() decides its retry from what actually ran
 LAST_RUN: dict[str, Any] = {}
+# the helper child that loads the OCP kernel for the sweep analysis of a hex job (started by main() before gmsh)
+HELPER: dict[str, Any] = {}
 
 EXPORTS = {"inp": "mesh.inp", "msh": "mesh.msh", "vtk": "mesh.vtk", "unv": "mesh.unv", "bdf": "mesh.bdf"}
 
@@ -643,10 +645,13 @@ def _volume_and_area(vols, faces) -> tuple[float, float]:
     return V, A or 1.0
 
 
-def _estimate(diag: float, hmax: float, settings: MeshSettings, inst: instancing.Plan | None = None) -> dict[str, Any]:
+def _estimate(diag: float, hmax: float, settings: MeshSettings, inst: instancing.Plan | None = None,
+              sweep: hex_sweep.Plan | None = None) -> dict[str, Any]:
     """Cheap estimate from the surface mesh: N3D ~ k * V * (T/A)^1.5 for a size-graded tet mesh.
     inst: the instancing plan; only the meshed bodies carry triangles then, and those of a body that is copied count
-    once for every body that gets its mesh (volume and area are those of all bodies either way)."""
+    once for every body that gets its mesh (volume and area are those of all bodies either way).
+    sweep: the swept bodies of a hex job are left out of the estimate formula; their exact counts (source quads times
+    layers) are added to it."""
     import gmsh
 
     etypes, etags, _ = gmsh.model.mesh.getElements(2)
@@ -655,9 +660,16 @@ def _estimate(diag: float, hmax: float, settings: MeshSettings, inst: instancing
         for src, copies in inst.copies.items():
             T += len(copies) * sum(len(t) for f in inst.entities[src][2] for t in gmsh.model.mesh.getElements(2, int(f))[1])
     vols = gmsh.model.getEntities(3)
-    V, A = _volume_and_area(vols, gmsh.model.getEntities(2))
+    faces = gmsh.model.getEntities(2)
+    V_all, A_all = V, A = _volume_and_area(vols, faces)
+    if sweep is not None and sweep.swept:
+        vols = [(3, v) for _, v in vols if v not in sweep.swept]
+        faces = sorted({(2, abs(int(t))) for _, t in gmsh.model.getBoundary(vols, combined=False, oriented=False, recursive=False)}) if vols else []
+        V, A = _volume_and_area(vols, faces) if vols else (0.0, 1.0)
     gs = settings.global_settings
-    if gs.element_type.startswith("surface") or V <= 0:
+    if sweep is not None and sweep.swept and not vols:
+        n_el = n_nodes = 0
+    elif gs.element_type.startswith("surface") or V <= 0:
         n_el = T
         n_nodes = int(T * (0.55 if gs.element_order == 1 else 2.1))
     else:
@@ -670,7 +682,12 @@ def _estimate(diag: float, hmax: float, settings: MeshSettings, inst: instancing
         else:
             n_el = n_tet
             n_nodes = int(n_el * (0.27 if gs.element_order == 1 else 1.45))
-    return {"surface_elements": T, "elements": int(n_el), "nodes": int(n_nodes), "volume": V, "area": A}
+    out = {"surface_elements": T, "elements": int(n_el), "nodes": int(n_nodes), "volume": V_all, "area": A_all}
+    if sweep is not None:
+        out["elements"] += sweep.elements()
+        out["nodes"] += sweep.nodes()
+        out["hex"] = {**sweep.summary(), "per_body": [sweep.rows[b] for b in sorted(sweep.rows)]}
+    return out
 
 
 # ----------------------------------------------------------------------------------------------
@@ -1167,14 +1184,27 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     if solid and not gmsh.model.getEntities(3):
         warnings.append("No solid body available; generating a surface mesh instead.")
 
+    # swept hexahedra (Wave B PR-B2): under "Hex" every body that can be swept is swept and the others get tetrahedra,
+    # with the reason per body (decision D2). gmsh is asked for tetrahedra only from here on; the swept bodies are
+    # hidden from it and written into the model after it has meshed the rest. hex_method "subdivision" is the old path.
+    hex_job = gs.element_type == "hexahedral"
+    sweep: hex_sweep.Plan | None = None
+    sweep_cands: list[hex_sweep.Topology] = []
+    if hex_job and gs.hex_method == "auto" and want_volume:
+        entries = hex_sweep.analyse(notes, diag, HELPER.pop("sweep", None), ipc.log)
+        sweep, sweep_cands = hex_sweep.decide(entries, notes, settings, diag, bool(notes.get("instances")), gs.element_order)
+        settings = settings.model_copy(update={"global_settings": gs.model_copy(update={"element_type": "tetrahedral"})})
+        gs = settings.global_settings
+
     compounds = _apply_virtual_topology(settings, warnings)
 
     # inflation: decide prism layers vs graded fallback per body before anything is sized or meshed (F-20), so that the
     # converted controls lower Mesh.MeshSizeMin and get their size fields before the surface pre-mesh
     plan: dict[int, dict[str, Any]] = {}
     if want_volume and any(c.enabled and c.method == "prism_layers" for c in settings.inflation_controls):
-        if gs.element_type == "hexahedral":
-            warnings.append("Prism inflation layers are not combined with hexahedral subdivision; layers skipped.")
+        if hex_job:
+            warnings.append("Prism inflation layers are not combined with hexahedral subdivision; layers skipped." if sweep is None
+                            else "Prism inflation layers are not combined with hexahedral meshing; layers skipped.")
         else:
             hmax0, hmin0 = resolve_sizes(gs, diag)
             floor0 = size_floor(gs, diag, settings)
@@ -1237,6 +1267,25 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
             for line in proximity_floor_notes(proximity, face_tags, sizes, gs.proximity_cells_across):
                 ipc.log(line)
 
+    # swept bodies: their source faces are quad-meshed now (never by this process's gmsh), their element counts are
+    # exact from here on, and they are hidden from gmsh
+    if sweep is not None:
+        ipc.progress(6, "sweep", "Meshing the source faces of the swept bodies")
+        hex_sweep.mesh_sources(sweep, sweep_cands, settings, inp, diag, sizes["hmax"], sizes["hmin"], gs.deterministic, ipc.log,
+                               scratch=str(out_dir), build=mode != "estimate", cap_tets=cap_tets)
+        warnings += [w for w in sweep.warnings + sweep.fallback_warnings(_body_labels(body_names)) if w not in warnings]
+        if sweep.swept and gs.element_order == 2 and not gs.serendipity:
+            warnings.append(hex_sweep.SERENDIPITY_WARNING)
+        over = hex_sweep.cap_rows(sweep, cap_tets, sizes["hmax"], sizes["effective_min"], _body_labels(body_names))
+        if over:
+            err = part_cap.PartCapError(part_cap.message(over, "sweep"), over)
+            if mode != "estimate":
+                raise err
+            warnings.append(str(err).replace(" No mesh was written.", " Meshing with these settings will stop before the mesh is built."))
+        sweep.hide()
+    # what gmsh does not mesh: the copies of instanced meshing, or the swept bodies (never both: PR-B5)
+    skip: Any = inst if inst is not None else (sweep if sweep is not None and sweep.hidden else None)
+
     if mode == "estimate":
         notes_f = build_fields(settings, sizes["hmax"], sizes["hmin"], face_tags, edge_tags, vol_tags, vertex_tags, proximity=proximity,
                                floor=sizes["floor"], hmin_free=sizes["hmin_free"], own_bodies_only=inst is not None)
@@ -1249,7 +1298,7 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
             try:
                 announce("mesh_2d", None if runs_deterministic(gs) or stage_fb else "deterministic")
                 part_cap.precheck(cap_tets, gs.element_order, gs.element_type, sizes["hmax"], sizes["effective_min"],
-                                        _body_labels(body_names), ipc.log, gs.growth_rate, instances=inst)
+                                        _body_labels(body_names), ipc.log, gs.growth_rate, instances=skip)
                 announce(None)
             except part_cap.PartCapError as e:
                 announce(None)
@@ -1259,6 +1308,9 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
                 est = {"surface_elements": 0, "elements": sum(r["elements"] * int(r.get("instances") or 1) for r in e.rows),
                        "nodes": sum(r["nodes"] * int(r.get("instances") or 1) for r in e.rows), "partial": True,
                        "hmax": sizes["hmax"], "hmin": sizes["hmin"]}
+                if sweep is not None:
+                    est["elements"] += sweep.elements()
+                    est["nodes"] += sweep.nodes()
                 ipc.progress(100, "done", "Estimate ready")
                 ipc.result(estimate=est, seconds=round(time.time() - t_start, 3), warnings=warnings)
                 return
@@ -1267,15 +1319,15 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         announce("mesh_2d", None if runs_deterministic(gs) or stage_fb else "deterministic")
         gmsh.model.mesh.generate(2)
         announce(None)
-        est = _estimate(diag, sizes["hmax"], settings, inst)
+        est = _estimate(diag, sizes["hmax"], settings, inst, sweep)
         est["hmax"], est["hmin"] = sizes["hmax"], sizes["hmin"]
         if want_volume:
             try:
                 part_cap.check_surface(cap_tets, gs.element_order, gs.element_type, sizes["hmax"], sizes["effective_min"],
-                                       _body_labels(body_names), growth=gs.growth_rate, instances=inst)
+                                       _body_labels(body_names), growth=gs.growth_rate, instances=skip)
             except part_cap.PartCapError as e:
                 e = part_cap.verify_suggestion(e, cap_tets, gs.element_order, gs.element_type, sizes["hmax"], sizes["effective_min"],
-                                               _body_labels(body_names), gs.growth_rate, ipc.log, inst)
+                                               _body_labels(body_names), gs.growth_rate, ipc.log, skip)
                 warnings.append(str(e).replace(" No mesh was written.", " Meshing with these settings will stop before the volume mesh."))
         ipc.progress(100, "done", "Estimate ready")
         ipc.result(estimate=est, seconds=round(time.time() - t_start, 3), warnings=warnings)
@@ -1324,7 +1376,7 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
             if want_volume:
                 # fail fast on a large assembly: the riskiest bodies are surface-meshed and checked first
                 part_cap.precheck(cap_tets, order, gs.element_type, sizes["hmax"], sizes["effective_min"], names, ipc.log,
-                                  gs.growth_rate, instances=inst)
+                                  gs.growth_rate, instances=skip)
             gmsh.model.mesh.generate(2)
         if want_volume:
             # per-part cap (PR-P3): from the surface mesh before the volume mesh, and on the real linear count before
@@ -1332,13 +1384,13 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
             # made here explicitly after the check, the same elements as generate(3) at order 2 gave.
             try:
                 part_cap.check_surface(cap_tets, order, gs.element_type, sizes["hmax"], sizes["effective_min"], names, replaced,
-                                       ipc.log, gs.growth_rate, instances=inst)
+                                       ipc.log, gs.growth_rate, instances=skip)
             except part_cap.PartCapError as e:
                 if replaced:
                     raise
                 # the job stops: try the suggestion on that body so that the error names what fits
                 raise part_cap.verify_suggestion(e, cap_tets, order, gs.element_type, sizes["hmax"], sizes["effective_min"],
-                                                 names, gs.growth_rate, ipc.log, inst) from None
+                                                 names, gs.growth_rate, ipc.log, skip) from None
             if notes.get("large_assembly") and not plan:
                 # bodies meshed on their own (not fragmented): one body whose surface mesh crosses itself stops gmsh's
                 # whole volume mesh (krc_actuator: a 0.35 mm via under the 0.75 minimum size); leave it out, named
@@ -1350,7 +1402,7 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
             gmsh.model.mesh.generate(3)
             announce(None)
             part_cap.check_linear(cap_tets, order, gs.element_type, sizes["hmax"], sizes["effective_min"], names, replaced,
-                                  instances=inst)
+                                  instances=skip)
             if order == 2 and plan:
                 gmsh.option.setNumber("Mesh.ElementOrder", 2)
                 gmsh.model.mesh.setOrder(2)
@@ -1367,7 +1419,7 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         raise
     if want_volume:
         # a volume without elements is a failed volume mesh, never a surface-only "success" (F-27)
-        empty = _empty_volumes(inst.hidden if inst is not None else None)
+        empty = _empty_volumes(skip.hidden if skip is not None else None)
         if empty:
             intersect.report(ipc.log)
             raise VolumeMeshError(
@@ -1398,6 +1450,15 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         # Everything below reads the model, so quality, sets, deck, .msh and viewer hold every instance.
         ipc.progress(70, "instances", "Copying the mesh onto repeated bodies")
         instancing.copy_meshes(inst, ipc.log, scratch=str(out_dir))
+    if sweep is not None and sweep.swept:
+        # the swept bodies enter the model the same way; the Jacobian guard then straightens what would be invalid
+        ipc.progress(70, "sweep", "Writing the swept hexahedra")
+        hex_sweep.write(sweep, diag, ipc.log, warnings, scratch=str(out_dir))
+        n_straight = sum(int(sw.report.get("straightened") or 0) for sw in sweep.swept.values())
+        if ho_summary is not None and n_straight:
+            ho_summary["straightened"] = int(ho_summary.get("straightened") or 0) + n_straight
+            if not str(ho_summary.get("mode", "")).endswith("straightened") and ho_summary.get("mode") != "straight":
+                ho_summary["mode"] = f"{ho_summary.get('mode', 'curved')}_straightened"
     mesh_seconds = time.time() - t_mesh
     ipc.progress(72, "quality", "Computing quality metrics")
 
@@ -1406,11 +1467,11 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     bad = non_finite_nodes(coords)
     if bad:
         raise NonFiniteNodesError(bad)
-    hex_warning = hex_formulation_warning([b["ccx"] for b in blocks], gs.hex_formulation)
+    hex_warning = hex_formulation_warning([b["ccx"] for b in blocks], gs.hex_formulation, swept=sweep is not None)
     if hex_warning:
         warnings.append(hex_warning)
     for b in blocks:  # solver formulation (C3D20R / C3D8 ...) names the block everywhere: deck, counts, viewer
-        b["ccx"] = solver_type(b["ccx"], gs.hex_formulation)
+        b["ccx"] = solver_type(b["ccx"], gs.hex_formulation, swept=sweep is not None)
     if not blocks:
         raise RuntimeError("Mesher produced no elements")
     type_blocks = [{"gmsh_type": b["gmsh_type"], "tags": b["tags"], "dim": b["dim"], "corners": b["conn"][:, : b["corners"]]} for b in blocks]
@@ -1451,6 +1512,20 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
             per_body.append({"tag": g["tag"], "name": g["name"], "elements": count})
             if inst is not None and inst.source.get(g["tag"], g["tag"]) != g["tag"]:
                 per_body[-1]["mesh_of"] = inst.source[g["tag"]]   # this body carries a copy of that body's mesh
+    # hex jobs: how every body was meshed (method, hex fraction, source rung, scaled Jacobian, or the reason)
+    hex_summary: dict[str, Any] | None = {"method": "subdivision"} if hex_job and dim == 3 else None
+    if sweep is not None and dim == 3:
+        for bi, row in enumerate(per_body):
+            r = sweep.rows.get(int(row["tag"]))
+            if r is None:
+                continue
+            row.update({k: v for k, v in r.items() if k not in ("tag", "elements")})
+            if r["method"] == "sweep":
+                sj = arrays["jacobian"][elem_body == bi]
+                row["scaled_jacobian"] = {"min": float(sj.min()), "median": float(np.median(sj))} if len(sj) else None
+        hex_summary = sweep.summary()
+        hex_summary["hex_fraction"] = hex_summary["swept_elements"] / n_elem if n_elem else 0.0
+        hex_summary["source_rungs"] = sorted({r["source_rung"] for r in sweep.rows.values() if r["method"] == "sweep"})
 
     ipc.progress(86, "export", "Writing solver files")
     exports: list[str] = []
@@ -1557,9 +1632,12 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         "dim": dim, "order": order, "sizes": sizes, "skin_triangles": int(len(skin["tris"])),
         "selections": [{"name": s["name"], "dim": s["dim"], "count": len(s["tags"])} for s in groups["selections"]],
         # what actually ran (parity metadata, F-37 / D6)
-        "deterministic": runs_deterministic(gs), "threads_used": threads_for(gs), "algorithm_3d_used": algorithm_3d_for(gs) if dim == 3 else None,
+        "deterministic": _job_deterministic(gs, sweep), "threads_used": threads_for(gs),
+        "algorithm_3d_used": algorithm_3d_for(gs) if dim == 3 and not (sweep is not None and hex_summary and not hex_summary["tet_bodies"]) else None,
         "gmsh_version": gmsh.__version__, "retries": list(retries or []), "high_order": ho_summary,
     }
+    if hex_summary is not None:         # hexahedral jobs only (PR-B2)
+        summary["hex"] = hex_summary
     if notes.get("virtual_topology"):   # only when a merge_faces / collapse_edges operation ran (PR-A5)
         summary["virtual_topology"] = notes["virtual_topology"]
     if inst is not None:                # instanced imports only (PR-A3)
@@ -1569,6 +1647,16 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     (out_dir / "summary.json").write_text(json.dumps(summary))
     ipc.progress(100, "done", f"{n_elem:,} elements, {len(coords):,} nodes")
     ipc.result(summary=summary, seconds=round(wall, 3))
+
+
+def _job_deterministic(gs: GlobalMeshSettings, sweep: hex_sweep.Plan | None) -> bool:
+    """Whether the mesh is the same on every run: what gmsh meshed is (sizing.runs_deterministic), and no swept body
+    took its source from Algorithm 11 (the structured rules and full-quad recombination are repeatable)."""
+    if sweep is None:
+        return runs_deterministic(gs)
+    rows = list(sweep.rows.values())
+    swept_ok = all(r.get("source_rung") != "quasi_structured" for r in rows if r["method"] == "sweep")
+    return swept_ok and (runs_deterministic(gs) or all(r["method"] == "sweep" for r in rows))
 
 
 def _plan_instancing(settings: MeshSettings, notes: dict[str, Any], diag: float) -> tuple[instancing.Plan | None, str | None]:
@@ -1691,6 +1779,10 @@ def main(job_dir: str) -> None:
         retries.append(f"{stage_fb.get('stage')}_{'overrun' if why == 'overrun' else 'crash'}: remeshed deterministically ({why})")
         settings = settings.model_copy(update={"global_settings": settings.global_settings.model_copy(update={"deterministic": True})})
         current = settings
+    if settings.global_settings.element_type == "hexahedral" and settings.global_settings.hex_method == "auto":
+        # the sweep analysis needs the OCP kernel: a helper child loads it now, before gmsh has a thread, so this
+        # process neither waits for it nor carries its memory (as in the geometry job)
+        HELPER["sweep"] = hex_sweep.start_helper(inp["source_path"])
     while True:
         gs = current.global_settings
         init_gmsh(threads=threads_for(gs), verbosity=4)
@@ -1753,6 +1845,9 @@ def main(job_dir: str) -> None:
             ipc.error(f"{type(e).__name__}: {e}", traceback=traceback.format_exc(), warnings=warnings)
             sys.exit(2)
         finally:
+            helper = HELPER.pop("sweep", None)
+            if helper is not None:
+                helper.cancel()
             try:
                 gmsh.finalize()
             except Exception:

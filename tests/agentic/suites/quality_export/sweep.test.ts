@@ -73,11 +73,17 @@ function cases(): Case[] {
   return out
 }
 
-const HEX: { key: string; geo: string; order: 1 | 2; form: 'default' | 'incompatible' | 'full' | 'reduced' }[] = [
+// Hex rows (Wave B, plan section 6): on the server these rows grade the swept mesher (hex_method auto), which must
+// make A06 and A01 all hexahedra; its linear default is C3D8I (decision D3), so the oracle is told `incompatible` for
+// the default linear row. The `_legacy` copies keep the old rows with hex_method subdivision (server only: the frozen
+// in-browser engine only knows subdivision, so its rows keep their old meaning).
+type HexCase = { key: string; geo: string; order: 1 | 2; form: 'default' | 'incompatible' | 'full' | 'reduced'; legacy?: boolean }
+const HEX_BASE: HexCase[] = [
   ...(['default', 'incompatible', 'full', 'reduced'] as const).flatMap((form) => ([1, 2] as const).map((order) => ({ key: `A06_hex_o${order}_${form}`, geo: 'A06', order, form }))),
   { key: 'A01_hex_o1_default', geo: 'A01', order: 1, form: 'default' },
   { key: 'A01_hex_o2_default', geo: 'A01', order: 2, form: 'default' },
 ]
+const HEX: HexCase[] = [...HEX_BASE, ...HEX_BASE.map((h) => ({ ...h, key: `${h.key}_legacy`, legacy: true }))]
 
 interface MeshRun { job: DriverJob | null; mesh: MeshSummary | null; v: Validation | null; blocked: string | null; seconds: number; notes: string }
 
@@ -184,18 +190,22 @@ for (const mode of MODES) {
     }
 
     for (const h of HEX) {
+      if (h.legacy && mode !== 'server') continue
+      const swept = mode === 'server' && !h.legacy
       const test = `quality_export/hex/${h.key}/${mode}`
       it(test, async () => {
         const id = `quality_export/${h.key}/${mode}/export.hex_default`
         const e = entries({ ids: [h.geo] })[0]
-        const expect = { order: h.order, hex_formulation: h.form, volume: e.truth.volume, volume_rel: h.order === 1 ? 0.03 : 0.005 }
+        const expect = { order: h.order, hex_formulation: swept && h.order === 1 && h.form === 'default' ? 'incompatible' : h.form, volume: e.truth.volume, volume_rel: h.order === 1 ? 0.03 : 0.005 }
         let r: MeshRun
-        try { r = await meshAndValidate(mode, test, { e }, { element_type: 'hexahedral', element_order: h.order, hex_formulation: h.form }, expect) } catch (err) { return errorRows(test, `quality_export/${h.key}/${mode}`, h.geo, mode, ['export.hex_default'], err) }
+        try { r = await meshAndValidate(mode, test, { e }, { element_type: 'hexahedral', element_order: h.order, hex_formulation: h.form, ...(mode === 'server' ? { hex_method: h.legacy ? 'subdivision' : 'auto' } : {}) }, expect) } catch (err) { return errorRows(test, `quality_export/${h.key}/${mode}`, h.geo, mode, ['export.hex_default'], err) }
         if (!r.v) return blockedRows(test, `quality_export/${h.key}/${mode}`, h.geo, mode, ['export.hex_default'], r)
         const types = Object.keys(r.mesh!.element_counts)
         const fails = failedChecks(r.v.inp)
+        // a swept row is all hexahedra, and the report says every body was swept
+        const allHex = !swept || (r.mesh!.hex?.method === 'auto' && r.mesh!.hex.hex_fraction === 1 && types.length === 1)
         addRow({ test, id, feature: 'export.hex_default', geometry: h.geo, mode }, {
-          status: oracleStatus(r.v.inp) as 'pass', expected: expect, actual: { element_counts: r.mesh!.element_counts, hex_check: r.v.inp.checks.find((x) => x.name === 'hex_element_type'), failed: fails },
+          status: (allHex ? oracleStatus(r.v.inp) : 'fail') as 'pass', expected: swept ? { ...expect, hex_method: 'auto', hex_fraction: 1 } : expect, actual: { element_counts: r.mesh!.element_counts, ...(r.mesh!.hex ? { hex: r.mesh!.hex } : {}), hex_check: r.v.inp.checks.find((x) => x.name === 'hex_element_type'), failed: fails },
           metrics: { elements: r.mesh!.num_elements, hex_share: (r.mesh!.element_counts[types.find((t) => /^C3D(8|20)/.test(t)) ?? ''] ?? 0) / r.mesh!.num_elements },
           notes: [fails.some((f) => f.name === 'mesh_volume_vs_truth') && h.order === 2 && h.geo !== 'A06' ? 'see F-2 (subdivided hexes do not follow curved faces)' : '', r.notes].filter(Boolean).join('\n'),
         }, r.seconds)

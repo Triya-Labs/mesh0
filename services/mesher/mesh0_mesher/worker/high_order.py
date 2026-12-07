@@ -154,11 +154,13 @@ def _straight_weights(et: int) -> tuple[np.ndarray, int, list[tuple[int, int] | 
 
 
 def straighten_invalid(dim: int, log: Callable[[str], None] | None = None, min_sj: float = MIN_SCALED_JACOBIAN,
-                       max_offset: float = MAX_OFFSET, max_rounds: int = MAX_ROUNDS) -> dict[str, Any]:
+                       max_offset: float = MAX_OFFSET, max_rounds: int = MAX_ROUNDS,
+                       volumes: list[int] | None = None) -> dict[str, Any]:
     """Reset the mid-side (and face / interior) nodes of every curved element of dimension ``dim`` whose shape is invalid
     (gmsh minSJ < min_sj, or an edge mid-node off the edge midpoint by more than max_offset x the edge) to their
     straight-sided positions. Moving a shared node changes the neighbours, so this repeats on the elements touching the
-    moved nodes until no curved element is invalid. Returns {"straightened", "rounds", "invalid_left", "elements", "seconds"}."""
+    moved nodes until no curved element is invalid. Returns {"straightened", "rounds", "invalid_left", "elements", "seconds"}.
+    volumes: only the elements of these entities of dimension ``dim`` (the swept bodies, worker/hex_sweep.py)."""
     import gmsh
 
     t0 = time.time()
@@ -171,7 +173,15 @@ def straighten_invalid(dim: int, log: Callable[[str], None] | None = None, min_s
     xyz = np.asarray(coords, dtype=np.float64).reshape(-1, 3).copy()
 
     blocks = []
-    types, tags, nodes = gmsh.model.mesh.getElements(dim)
+    if volumes is None:
+        types, tags, nodes = gmsh.model.mesh.getElements(dim)
+    else:
+        types, tags, nodes = [], [], []
+        for v in volumes:
+            for et, tg, nd in zip(*gmsh.model.mesh.getElements(dim, int(v))):
+                types.append(et)
+                tags.append(tg)
+                nodes.append(nd)
     for et, tg, nd in zip(types, tags, nodes):
         et = int(et)
         props = gmsh.model.mesh.getElementProperties(et)

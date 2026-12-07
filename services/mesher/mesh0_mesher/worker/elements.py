@@ -46,9 +46,18 @@ HEX_FORMULATIONS = {
 }
 
 
-def solver_type(ccx: str, hex_formulation: str = "default") -> str:
-    """CalculiX element name for a base element name under the chosen hex formulation."""
-    table = HEX_FORMULATIONS.get(ccx)
+# Swept hexes (Wave B PR-B2, decision D3) are regular, so incompatible modes work as intended: the linear default is
+# C3D8I (0.990 of beam theory on the reference bar with 288 hexes, against 0.937 for C3D8 and 1.112 for C3D8R). Quadratic stays C3D20R.
+SWEPT_HEX_FORMULATIONS = {
+    "C3D8": {"default": "C3D8I", "incompatible": "C3D8I", "full": "C3D8", "reduced": "C3D8R"},
+    "C3D20": HEX_FORMULATIONS["C3D20"],
+}
+
+
+def solver_type(ccx: str, hex_formulation: str = "default", swept: bool = False) -> str:
+    """CalculiX element name for a base element name under the chosen hex formulation. swept: the hexes of this job
+    come from a sweep, not from subdividing tets."""
+    table = (SWEPT_HEX_FORMULATIONS if swept else HEX_FORMULATIONS).get(ccx)
     return table.get(hex_formulation, table["default"]) if table else ccx
 
 
@@ -58,10 +67,21 @@ LINEAR_HEX_INCOMPATIBLE_WARNING = ("C3D8I (incompatible modes) on hexes made by 
                                    "in bending and does not converge with refinement; use quadratic hexes (C3D20R).")
 
 
-def hex_formulation_warning(base_types, hex_formulation: str = "default") -> str | None:
+SWEPT_LINEAR_HEX_FULL_WARNING = ("Linear hexes are written as C3D8 (full integration), which is stiff in bending (shear "
+                                 "locking). C3D8I, the default for swept hexes, or quadratic hexes (C3D20R) are recommended.")
+
+
+SWEPT_LINEAR_HEX_REDUCED_WARNING = ("Linear hexes are written as C3D8R (reduced integration), whose hourglass modes make a coarse "
+                                    "mesh too flexible in bending (11 % on a bar three elements thick). C3D8I, the default for "
+                                    "swept hexes, or quadratic hexes (C3D20R) are recommended.")
+
+
+def hex_formulation_warning(base_types, hex_formulation: str = "default", swept: bool = False) -> str | None:
     """Warning for the linear-hex formulation actually written, given the base (gmsh-derived) element names."""
     if "C3D8" not in set(base_types):
         return None
+    if swept:
+        return {"C3D8": SWEPT_LINEAR_HEX_FULL_WARNING, "C3D8R": SWEPT_LINEAR_HEX_REDUCED_WARNING}.get(solver_type("C3D8", hex_formulation, swept=True))
     name = solver_type("C3D8", hex_formulation)
     if name == "C3D8I":
         return LINEAR_HEX_INCOMPATIBLE_WARNING
