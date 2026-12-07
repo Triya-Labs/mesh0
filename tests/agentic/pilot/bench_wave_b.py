@@ -4,7 +4,7 @@
     python3 tests/agentic/pilot/bench_wave_b.py analyser --out <dir>
     python3 tests/agentic/pilot/bench_wave_b.py analyser --out <dir> pilot-models/mit-corpus/krc_actuator.step
     python3 tests/agentic/pilot/bench_wave_b.py hex --out <dir>          # B-HEX: the classes swept so far are gated
-    python3 tests/agentic/pilot/bench_wave_b.py oracle --out <dir>       # B-ORACLE: A06, A04, instances (H01, H03 later)
+    python3 tests/agentic/pilot/bench_wave_b.py oracle --out <dir>       # B-ORACLE: A06, A04, H01, H03, instances
     python3 tests/agentic/pilot/bench_wave_b.py assemblies --out <dir>   # hex in assemblies, per body: corpus C01 C04 C05 D06 G01
     python3 tests/agentic/pilot/bench_wave_b.py assemblies --out <dir> pilot-models/mit-corpus/chess_clock.step [--large krc_actuator.step]
 
@@ -201,7 +201,7 @@ def analyser(argv: list[str]) -> int:
 # What each merged PR sweeps (manifest classes): the parts of B-HEX whose class is in here are gated, the others are
 # run once and reported as "not swept yet". PR-B2: one_to_one; PR-B3: stacked and revolve; PR-B4 adds the blocks of
 # class "none".
-SWEPT_CLASSES = {"one_to_one", "stacked", "revolve"}
+SWEPT_CLASSES = {"one_to_one", "stacked", "revolve", "blocks"}
 SJ_MIN, SJ_MEDIAN = 0.35, 0.85                      # the plan's source bar, also asked of the hexahedra
 NODE_RTOL, VOLUME_RTOL_QUADRATIC = 1e-9, 5e-4       # boundary nodes over the diagonal; volume of a quadratic mesh
 HEX_FAMILY = {"C3D8": 1, "C3D8I": 1, "C3D8R": 1, "C3D20": 2, "C3D20R": 2}
@@ -302,8 +302,8 @@ def grade_run(res: dict[str, Any], order: int, truth: dict[str, Any], axis: list
     bodies = s.get("per_body") or []
     row.update(elements=s["num_elements"], nodes=s["num_nodes"], element_counts=s.get("element_counts"), verdict=(s.get("gates") or {}).get("verdict"),
                hex_fraction=hexb.get("hex_fraction"), stage_seconds=hexb.get("seconds"), seconds_mesh=(s.get("stats") or {}).get("seconds"),
-               bodies=[{k: b.get(k) for k in ("tag", "method", "source_rung", "source_quads", "layers", "scaled_jacobian", "source_scaled_jacobian", "straightened",
-                                               "cad_deviation_relative", "volume_error", "reason") if b.get(k) is not None} for b in bodies])
+               bodies=[{k: b.get(k) for k in ("tag", "method", "class", "source_rung", "source_quads", "layers", "scaled_jacobian", "source_scaled_jacobian", "straightened",
+                                               "cad_deviation_relative", "volume_error", "reason", "blocks", "partition", "conformal", "conformal_with") if b.get(k) is not None} for b in bodies])
     sha = hashlib.sha256(res["inp"].read_bytes()).hexdigest()
     row["deck_sha256"] = sha[:16]
     if sha not in cache:
@@ -396,13 +396,15 @@ def hex_bench(argv: list[str]) -> int:
                     part.update(status="fail", why=f"geometry job {imp['job']['status']}")
                     continue
                 sweep = (imp["topology"]["bodies"][0].get("sweep") or {}) if imp["topology"]["bodies"] else {}
+                # a body in blocks (PR-B4) has no one axis: its quick solver check pulls along its first block's
+                axis = sweep.get("axis") or next((b["axis"] for b in (sweep.get("partition") or {}).get("blocks") or []), None)
                 cache: dict[str, Any] = {}
                 for order in (2, 1):
                     for k in range(a.runs + 1):
                         det = k == a.runs
                         gs = {"element_type": "hexahedral", "hex_method": "auto", "element_order": order, "deterministic": det}
                         res = mesh_job(svc, imp["pid"], gs, a.out / "decks" / f"{name}_o{order}_{'det' if det else k}", **extra)
-                        row = {"order": order, "deterministic": det, "run": k, **grade_run(res, order, truth, sweep.get("axis"), cache)}
+                        row = {"order": order, "deterministic": det, "run": k, **grade_run(res, order, truth, axis, cache)}
                         part["runs"].append(row)
                         if not in_scope:
                             break      # a refusal is the same every run: one run per order is the report
@@ -443,7 +445,9 @@ def hex_bench(argv: list[str]) -> int:
 
 # ---- B-ORACLE ---------------------------------------------------------------------------------------------------------
 TUBE_REFERENCE = 0.07658       # mm at 1 kN: bending PL^3/3EI plus shear PL/kGA with k = 0.541 (plan section 3.1)
-ORACLES_NOT_BUILT = {"H03": "bracket: MultiZone-lite arrives with PR-B4"}
+ORACLES_NOT_BUILT: dict[str, str] = {}
+# H03's reference (PR-B4): C3D10 at these sizes, the last one the reference
+H03_REFERENCE_MESHES = [{"size_mode": "manual", "max_size": 3.0}, {"size_mode": "manual", "max_size": 2.0}, {"size_mode": "manual", "max_size": 1.5}]
 # H01's reference: C3D10 at these global settings, the last one the reference (the others show it has converged)
 H01_REFERENCE_MESHES = [{}, {"fineness": 0.8}, {"fineness": 1.0}]
 LARGE = {"large_assembly": "on"}     # the instanced import (PR-A2): repeated shapes are found, PR-A3 meshes each once
@@ -452,22 +456,44 @@ LARGE = {"large_assembly": "on"}     # the instanced import (PR-A2): repeated sh
 def shaft_oracle(svc: Service, g: dict[str, Any], out: Path) -> dict[str, Any]:
     """H01 (stepped shaft, stacked sweep): held at x = 0, 1 kN across its tip. Swept C3D20R at default settings against
     a converged C3D10 mesh of the same part, both through ccx_check; gate 2 %."""
-    import numpy as np
-
-    ccx_check, _, _, _ = oracles()
     b = g["truth"]["bbox"]
     case = {"fixed": {"plane": {"point": [b[0], 0, 0], "normal": [1, 0, 0], "tol": 1e-6}},
             "load": {"on": {"plane": {"point": [b[3], 0, 0], "normal": [1, 0, 0], "tol": 1e-6}}, "force": [0, 0, -1000]}, "timeout_s": 1800}
+    return converged_oracle(svc, g, out, case, H01_REFERENCE_MESHES)
+
+
+def bracket_oracle(svc: Service, g: dict[str, Any], out: Path) -> dict[str, Any]:
+    """H03 (L-bracket with holes in both legs, swept in two blocks, PR-B4): held at the back of the upright leg, 500 N
+    down on the end of the base, so the load passes through the cut. Swept C3D20R at default settings against a
+    converged C3D10 mesh of the same part; gate 2 %. The deck has no *TIE: the blocks are one mesh."""
+    b = g["truth"]["bbox"]
+    case = {"fixed": {"plane": {"point": [b[0], 0, 0], "normal": [1, 0, 0], "tol": 1e-6}},
+            "load": {"on": {"plane": {"point": [b[3], 0, 0], "normal": [1, 0, 0], "tol": 1e-6}}, "force": [0, 0, -500]}, "timeout_s": 1800}
+    row = converged_oracle(svc, g, out, case, H03_REFERENCE_MESHES)
+    if row.get("status") == "pass" and not (row.get("ties") == 0 and row.get("classes") == ["blocks"]):
+        row["status"] = "fail"
+    return row
+
+
+def converged_oracle(svc: Service, g: dict[str, Any], out: Path, case: dict[str, Any], references: list[dict[str, Any]]) -> dict[str, Any]:
+    """Swept C3D20R of a part at default settings against C3D10 meshes of the same part at the settings of
+    `references` (the last one is the reference, the one before shows it has converged: within 0.5 %), all through
+    ccx_check with the load case `case`: the mean deflection of the loaded face along the force; gate 2 %."""
+    import numpy as np
+
+    ccx_check, _, inp_parse, _ = oracles()
+    k_force = max(range(3), key=lambda i: abs(case["load"]["force"][i]))
+    sign = 1.0 if case["load"]["force"][k_force] > 0 else -1.0
 
     def tip(res: dict[str, Any]) -> tuple[str, float]:
         rep = ccx_check.run({"inp": str(res["inp"]), **case})
         disp = ccx_check.parse_dat(Path(rep.extra["workdir"]) / "job.dat")["displacements"]["ORACLE_LOAD"]
-        return rep.status, -float(np.mean([v[2] for v in disp.values()]))
+        return rep.status, sign * float(np.mean([v[k_force] for v in disp.values()]))
 
     row: dict[str, Any] = {"id": g["id"], "tolerance": 0.02, "reference_kind": "converged C3D10 mesh of the same part", "reference_meshes": []}
     imp = svc.import_file(CORPUS / g["files"]["step"]["path"])
     try:
-        for k, gs in enumerate(H01_REFERENCE_MESHES):
+        for k, gs in enumerate(references):
             res = mesh_job(svc, imp["pid"], {"element_type": "tetrahedral", "element_order": 2, **gs}, out / "decks" / f"{g['id']}_c3d10_{k}")
             if res["status"] != "succeeded":
                 return {**row, "job": res["status"], "status": "fail", "why": res["error"]}
@@ -482,7 +508,8 @@ def shaft_oracle(svc: Service, g: dict[str, Any], out: Path) -> dict[str, Any]:
         s = res["summary"]
         status, t = tip(res)
         row.update(element_counts=s["element_counts"], nodes=s["num_nodes"], hex_fraction=(s.get("hex") or {}).get("hex_fraction"),
-                   source_rung=[x.get("source_rung") for x in s["per_body"]], layers=[x.get("layers") for x in s["per_body"]], tip=t, ratio=t / row["reference"], ccx=status)
+                   source_rung=[x.get("source_rung") for x in s["per_body"]], layers=[x.get("layers") for x in s["per_body"]], tip=t, ratio=t / row["reference"], ccx=status,
+                   classes=[x.get("class") for x in s["per_body"]], ties=len(inp_parse.parse(res["inp"]).ties))
         ok = (status == "pass" and row["hex_fraction"] == 1 and set(row["element_counts"]) == {"C3D20R"} and abs(row["ratio"] - 1.0) <= row["tolerance"]
               and all(m["ccx"] == "pass" for m in row["reference_meshes"]) and abs(row["reference_change_last_step"]) <= 0.005)
         row.update(status="pass" if ok else "fail", error_percent=round(100.0 * (row["ratio"] - 1.0), 3))
@@ -538,8 +565,8 @@ def instances_oracle(svc: Service, out: Path) -> dict[str, Any]:
 
 def oracle_bench(argv: list[str]) -> int:
     """B-ORACLE: tip deflections of swept C3D20R meshes against theory (A06, A04, the instanced pair of bars of PR-B5)
-    and against a converged C3D10 mesh of the same part (H01, PR-B3) through tests/agentic/oracles/ccx_check.py. H03
-    arrives with the PR that sweeps it; it is listed as not built."""
+    and against a converged C3D10 mesh of the same part (H01, PR-B3; H03 in two blocks, PR-B4) through
+    tests/agentic/oracles/ccx_check.py."""
     import numpy as np
 
     ap = argparse.ArgumentParser(prog="bench_wave_b.py oracle")
@@ -589,6 +616,11 @@ def oracle_bench(argv: list[str]) -> int:
         print(f"H01  {row['status']:5s} swept C3D20R {sum((row.get('element_counts') or {}).values()):,} elements: tip {row.get('tip', float('nan')):.5f} mm against {row.get('reference', float('nan')):.5f} mm "
               f"({row.get('error_percent', float('nan')):+.2f} %, gate 2 %; C3D10 reference of {row['reference_meshes'][-1]['elements'] if row['reference_meshes'] else 0:,} elements, "
               f"last refinement changed it by {100.0 * row.get('reference_change_last_step', float('nan')):+.2f} %)", flush=True)
+        row = bracket_oracle(svc, geoms["H03"], a.out)
+        rows.append(row)
+        print(f"H03  {row['status']:5s} swept C3D20R {sum((row.get('element_counts') or {}).values()):,} elements in blocks, {row.get('ties')} ties: tip {row.get('tip', float('nan')):.5f} mm against "
+              f"{row.get('reference', float('nan')):.5f} mm ({row.get('error_percent', float('nan')):+.2f} %, gate 2 %; C3D10 reference of "
+              f"{row['reference_meshes'][-1]['elements'] if row['reference_meshes'] else 0:,} elements, last refinement changed it by {100.0 * row.get('reference_change_last_step', float('nan')):+.2f} %)", flush=True)
         try:
             rows.append(instances_oracle(svc, a.out.resolve()))
         except AssertionError as e:           # the PR-A3 load case asserts what it selects and that ccx ran

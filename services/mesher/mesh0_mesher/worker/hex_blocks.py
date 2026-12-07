@@ -439,11 +439,14 @@ def mesh_set(plan: Any, bs: BlockSet, settings: Any, diag: float, hmax: float, h
     # over the per-part cap (a group: any of its bodies): not built, the job stops on it
     over = hex_sweep.over_cap(bs, cap_tets) if bs.kind == "partition" else any(hex_sweep.over_cap(sw, cap_tets) for sw in bs.sweeps)
     conformal = None
-    if build and not over:
+    joined = not over and bs.elements <= hex_stacked.MAX_PLANNED_HEXES
+    if joined:
+        # an estimate joins the blocks too (array code, no 3D work in gmsh): its node count is the meshed one
         try:
             bs.build()
         except hex_sweep.Refused as r:
             return r
+    if build and not over:
         conf = bs.conformity()
         if conf["free_off_cad"] or conf["overused"]:
             return hex_sweep.Refused("blocks", f"{conf['free_off_cad']} element faces inside the body are not shared by two hexahedra")
@@ -483,7 +486,7 @@ def mesh_set(plan: Any, bs: BlockSet, settings: Any, diag: float, hmax: float, h
         return None
     # a group: one row and one Part per body
     owner = None
-    if conformal is not None:
+    if joined:
         # every node is counted with the first body that uses it
         owner = np.full(bs.nodes, -1, dtype=np.int64)
         for k in range(len(bs.blocks) - 1, -1, -1):
@@ -495,9 +498,8 @@ def mesh_set(plan: Any, bs: BlockSet, settings: Any, diag: float, hmax: float, h
                "source_faces": [], "target_faces": [], "layers": sw.layers, "layers_per_interval": list(sw.per_interval),
                "source_rung": bs.rules[k], "source_quads": r["source_quads"], "source_scaled_jacobian": r["source_scaled_jacobian"],
                "elements": sw.elements, "nodes": sw.nodes, "conformal_with": others[blk.body]}
-        nodes = sw.nodes
+        nodes = int((owner == k).sum()) if joined else sw.nodes
         if conformal is not None:
-            nodes = int((owner == k).sum())
             sel = bs.block_of_hex == k
             vol = float(hex_sweep.hex_volumes(bs.xyz, bs.hexes[sel]).sum())
             cad = float(gmsh.model.occ.getMass(3, blk.body))

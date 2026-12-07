@@ -276,7 +276,8 @@ def decompose(solid: Any, sections: bool = True, budget_s: float = BUDGET_S, cut
      "blocks": [{"class", "axis", "length", "volume", "centroid", "bbox", "report": its sweep report (the block's own
                  face and edge numbers), "section": its plane section (arrangement.stacked; classes in the block's own
                  numbers), "on": {"faces", "edges", "vertices": [[dim, number] per block entity]: the body's vertex
-                 (0), edge (1) or face (2) it lies on, or (3, 0): inside the body, on a cut}}],
+                 (0), edge (1) or face (2) it lies on, or (3, 0): inside the body, on a cut},
+                 "face_areas": the area of each face of the block, in the order of "on"["faces"]}],
      "interfaces": [{"blocks": [i, j], "area", "centroid", "sides": number of edges, "loop": [[x, y, z]] its outer
                      boundary, "faces": its number in each of the two blocks}],
      "body_vertices": {the body's vertex number: [x, y, z]} for the vertices named in "on",
@@ -337,7 +338,8 @@ def decompose(solid: Any, sections: bool = True, budget_s: float = BUDGET_S, cut
                                      f"block {k + 1}" + (f": {_why(block)}" if cls["class"] == "none" else ""))
             m = shapes.mass_properties(block, 3)
             row = {"class": report["class"], "axis": report["axis"], "length": report["length"], "volume": m["mass"],
-                   "centroid": m["centroid"], "bbox": shapes.bbox(block), "report": report, "on": _on(block, locator)}
+                   "centroid": m["centroid"], "bbox": shapes.bbox(block), "report": report, "on": _on(block, locator),
+                   "face_areas": [shapes.mass_properties(f, 2)["mass"] for f in shapes.subshapes(block, "face")]}
             if sections:
                 try:
                     row["section"] = arrangement.stacked(block, report)
