@@ -9,7 +9,9 @@ Input (stdin JSON):
       "load": {"on": <selector>, "force": [0, 0, -1000]},             # total force, spread as a uniform traction
       "analytic": {"kind": "cantilever", "length": 200, "width": 20, "height": 20, "axis": 2},   # optional
       "expect": {"tip_rel": 0.05, "balance_rel": 1e-3, "max_displacement": 1.0, "tie_continuity_rel": 0.05},
-      "timeout_s": 300, "workdir": "optional/dir/to/keep/files"
+      "timeout_s": 300, "workdir": "optional/dir/to/keep/files",
+      "solver": "ITERATIVE CHOLESKY"      # optional: the equation solver of the *STATIC step (default: CalculiX's own
+                                          # default, the direct solver SPOOLES); the report's extra names it
     }
 <selector>: {"plane": {"point": [x,y,z], "normal": [nx,ny,nz], "tol": 1e-6}, "elset": "BODY_BASE"?}
             | {"surface": "NAME"} | {"locator": {"dim": 2, "point": [...], "normal": [...]}}   (a planar-face locator)
@@ -290,7 +292,7 @@ def run(args: dict[str, Any]) -> Report:
     deck += nset("ORACLE_FIX", fixed_nodes) + nset("ORACLE_LOAD", load_nodes) + "".join(extra)
     deck += (f"*MATERIAL, NAME=ORACLE_STEEL\n*ELASTIC\n{mat['E']:.12g}, {mat['nu']:.12g}\n*DENSITY\n{mat['density']:.12g}\n"
              "*SOLID SECTION, ELSET=ORACLE_SOLID, MATERIAL=ORACLE_STEEL\n"
-             "*BOUNDARY\nORACLE_FIX, 1, 3, 0.\n*STEP\n*STATIC\n*CLOAD\n" + "\n".join(cl) + "\n"
+             "*BOUNDARY\nORACLE_FIX, 1, 3, 0.\n*STEP\n*STATIC" + (f", SOLVER={args['solver']}" if args.get("solver") else "") + "\n*CLOAD\n" + "\n".join(cl) + "\n"
              "*NODE PRINT, NSET=ORACLE_LOAD\nU\n*NODE PRINT, NSET=ORACLE_FIX, TOTALS=ONLY\nRF\n")
     deck += "".join(f"*NODE PRINT, NSET=ORACLE_T{k}{role[0].upper()}\nU\n" for k, role, _ in tie_sets)
     deck += "*NODE FILE\nU\n*END STEP\n"
@@ -311,6 +313,7 @@ def run(args: dict[str, Any]) -> Report:
     ok = r.check("solver_accepted", rc == 0 and not errors and dat.exists(), "exit 0, no *ERROR", {"exit": rc, "errors": errors[:10]},
                  log[-1500:] if (rc or errors) else "")
     r.extra["workdir"] = str(work)
+    r.extra["solver"] = str(args.get("solver") or "default")
     r.extra["applied_force"] = force.tolist()
     r.extra["load_area"] = area
     if not ok:

@@ -1,5 +1,5 @@
-"""Plane sections of sweepable bodies (Wave B PR-B3; new plain data, KERNEL_API stays 2): what a stacked or a revolved hex sweep moves.
-Imports OCP: worker processes only.
+"""Plane sections of sweepable bodies (Wave B PR-B3): what a stacked or a revolved hex sweep moves. New plain data;
+KERNEL_API stays 2 (the topology report does not change). Imports OCP: worker processes only.
 
   stacked(solid, report)    the cap arrangement of a stacked body: every cap face (a plane normal to the sweep axis,
                             at three or more levels) is moved onto the lowest level and the copies are intersected
