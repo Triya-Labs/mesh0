@@ -24,6 +24,13 @@ operators, largest node move, volume change, time of the stage) and the deck's h
 Corpus rows: G03 as imported (the rescue part) and, as parts with nothing to repair, A06 and C04. Files given on the
 command line (the impeller as imported, pilot models) are run the same way and reported; `--gate-files` gates them too.
 
+The curve guard's rows (PR-C3; benchmark rows, not on the PR gate). The guard is the operator of the cause
+"curved_only": its row is in the report's operators and `changed` is true when it straightened an element.
+  ODRI foot structure (fails only when curved: 24 elements without repair, 0 with it):
+    python3 tests/agentic/pilot/bench_wave_c.py repair --no-corpus --out <dir> pilot-models/pilot-corpus/odri_foot_structure.step
+  impeller, the whole Wave A recipe, 6 runs (carried row A6-1: PASS or WARN in 6 of 6):
+    python3 tests/agentic/pilot/bench_wave_a.py imp --defeature pilot-models/mit-corpus/impeller_gmn50.step --out <dir>
+
 `wrap` and the krc row of `hex` are not built yet: they exit 3 with the PR that brings them, like bench_wave_b.py's
 rows did before their PRs. `hex` runs the carried rows of Wave B (B03, G03 after its recipe, B04 after its recipe) with
 bench_wave_b.py's own B-HEX protocol.
@@ -112,6 +119,10 @@ def repair_part(svc: B.Service, path: Path, label: str, out: Path, runs: int, ti
         if not det["auto"]["report"].get("changed"):
             gates["untouched"] = det["auto"]["deck_sha256"] == det["off"]["deck_sha256"]
         gates["never_worse"] = det["auto"]["failed"] <= det["off"]["failed"] and det["auto"]["warned"] <= det["off"]["warned"]
+        # reported beside the row (PR-C3): an element lifted over the fail line is, as a rule, a warned one afterwards, so
+        # the warned count alone can rise while no element got worse; the sum of both says whether one did
+        part["never_worse_counts"] = {k: {"off": det["off"][k], "auto": det["auto"][k]} for k in ("failed", "warned")}
+        part["never_worse_counts"]["failed_or_warned"] = {m: det[m]["failed"] + det[m]["warned"] for m in ("off", "auto")}
     fails_without = bool(off) and all(r["verdict"] == "fail" for r in off)
     rescued = bool(auto) and all(r["verdict"] in ("pass", "warn") for r in auto)
     api = max((r["report"].get("api") or 0 for r in auto), default=0)
