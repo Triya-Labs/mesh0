@@ -507,7 +507,9 @@ def bench_row(row: dict) -> dict:
         "failed_elements": mesh.get("failed_elements") if meshed else None, "warned_elements": mesh.get("warned_elements") if meshed else None,
         "worst_sicn": _g(mesh, "worst", "sicn") if meshed else None,
         "solver": cx.get("solver"), "ccx": cx.get("status"), "inp_validate": iv.get("status"),
-        "repaired": bool(mesh.get("repair")) if meshed else False, "wrapped": wrapped, "wrap_volume_delta_percent": wrap_delta,
+        # every mesh summary carries a repair report (PR-C1); "repaired" is true only when an operator's result was kept
+        "repaired": bool(meshed and (mesh.get("repair") or {}).get("changed")), "repair_status": (mesh.get("repair") or {}).get("status") if meshed else None,
+        "wrapped": wrapped, "wrap_volume_delta_percent": wrap_delta,
         "seconds": {"import": imp.get("wall_seconds"), "mesh": mesh.get("wall_seconds"), "ccx": cx.get("seconds"),
                     "total": round((row.get("session_seconds") or 0) + (cx.get("seconds") or 0) + (iv.get("seconds") or 0), 1)},
         "peak_rss_mb": mesh.get("peak_rss_mb"), "why": " ".join(str(why).split())[:300],

@@ -456,6 +456,14 @@ def test_benchmark_gate_edges_and_wrap_rule():
     by = {r["id"]: r for r in b["models"]}
     assert by["m00"]["solvable"] and by["m00"]["wrapped"] and not by["m01"]["solvable"] and "volume delta of 1.0 %" in by["m01"]["why"]
     assert not by["m02"]["solvable"] and b["total"]["wrapped"] == 3 and b["total"]["solvable"] == 38
+    # the repair report is in every summary (PR-C1): only a kept operator makes a model "repaired"
+    rows = suite_rows()
+    rows[0]["mesh"]["repair"] = {"status": "measured", "changed": False, "operators": []}
+    rows[1]["mesh"]["repair"] = {"status": "repaired", "changed": True, "operators": [{"name": "collapse", "kept": True}]}
+    b = R.benchmark({"models": rows, "suite": "pilot"})
+    by = {r["id"]: r for r in b["models"]}
+    assert not by["m00"]["repaired"] and by["m00"]["repair_status"] == "measured" and by["m01"]["repaired"] and not by["m02"]["repaired"]
+    assert b["total"]["repaired"] == 1 and by["m02"]["repair_status"] is None
 
 
 def test_benchmark_rescued_against_a_baseline():
