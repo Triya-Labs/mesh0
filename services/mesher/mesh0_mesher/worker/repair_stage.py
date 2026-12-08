@@ -428,6 +428,11 @@ def finish(log: Callable[..., None] | None = None) -> list[str]:
     return warnings
 
 
+def _flagged(mesh: P.TetMesh) -> int:
+    """Elements the quality gate fails or warns about, by its rules on straight-sided tetrahedra."""
+    return int(metrics.tet_flagged(mesh.xyz, mesh.tets, RepairSpec().min_sicn).sum())
+
+
 def _measure(mesh: P.TetMesh, spec: RepairSpec) -> tuple[np.ndarray, np.ndarray, float | None]:
     sicn = metrics.tet_sicn(mesh.xyz, mesh.tets)
     ratio = metrics.tet_edge_ratio(mesh.xyz, mesh.tets) if spec.max_edge_ratio is not None else None
@@ -526,6 +531,7 @@ def run(mode: str, spec: RepairSpec, log: Callable[..., None] | None = None, *, 
             size = float(np.median(metrics.tet_edge_lengths(now.mesh.xyz, now.mesh.tets[[e]])[0]))
             points.append(([float(v) for v in p.mean(axis=0)], LOCAL_SIZE_REACH * size, LOCAL_SIZE_FACTOR * size))
         state = (_STATE.wrote, list(_STATE.twins), list(_STATE.vertices), _STATE.repaired)
+        flagged_before = _flagged(now.mesh)
         settle = remesh(points)
         row_note = "the model could not be re-meshed with the finer size"
         took = False
@@ -536,6 +542,13 @@ def run(mode: str, spec: RepairSpec, log: Callable[..., None] | None = None, *, 
                                                  else (None, None, "no linear tetrahedra after the re-mesh"))
             fail_2 = (second.after["failing"] if second_stats is not None else second.before["failing"]) if second is not None else None
             took = fail_2 is not None and fail_2 < after["failing"]
+            why_not = ""
+            if took:      # never worse, and within the contract's cap: counted on the mesh the model holds now
+                final = read(locked_faces).mesh
+                if _flagged(final) > flagged_before:
+                    took, why_not = False, "it has more elements with a quality warning"
+                elif spec.max_elements is not None and len(final.tets) > spec.max_elements:
+                    took, why_not = False, "it is over the element cap of the contract"
             settle(took)
             if took:
                 kept = True
@@ -559,8 +572,9 @@ def run(mode: str, spec: RepairSpec, log: Callable[..., None] | None = None, *, 
             else:
                 _STATE.wrote, _STATE.twins, _STATE.vertices, _STATE.repaired = state
                 row_note = (f"{len(points)} place(s) refined to {LOCAL_SIZE_FACTOR:g} of the local size: "
-                            + (f"{fail_2:,} element(s) at or below the target against {after['failing']:,} without it; "
-                               "the mesh was put back" if fail_2 is not None else second_note))
+                            + (f"{fail_2:,} element(s) at or below the target against {after['failing']:,} without it"
+                               + (f", but {why_not}" if why_not else "") + "; the mesh was put back"
+                               if fail_2 is not None else second_note))
         if not took:
             operators.append(_operator("local_size", "other", len(points), after["failing"], after["failing"], 0.0, volume_after,
                                        volume_after, False, time.monotonic() - t1, row_note, steps=0))

@@ -24,8 +24,8 @@ import numpy as np
 from . import collapse as C
 from . import mmg as MMG
 from . import patch as P
-from .metrics import tet_sicn, tet_volume
-from .spec import RepairSpec
+from .metrics import tet_flagged, tet_sicn, tet_volume
+from .spec import GATE_SICN_FAIL, RepairSpec
 
 # all MMG children of one job together may take this long; a patch gets at most MMG_PATCH_BUDGET_S of it
 MMG_BUDGET_S = 60.0
@@ -162,7 +162,8 @@ def _region(p: P.Patch, rows: np.ndarray | None = None) -> dict[str, Any]:
     pts = p.xyz[np.unique(p.tets[p.seeds])] if len(p.seeds) else p.xyz
     centre = pts.mean(axis=0)
     return {"body": int(p.body), "center": [float(v) for v in centre],
-            "radius": float(np.linalg.norm(pts - centre, axis=1).max()) if len(pts) else 0.0}
+            "radius": float(np.linalg.norm(pts - centre, axis=1).max()) if len(pts) else 0.0,
+            "bbox": [float(v) for v in pts.min(axis=0)] + [float(v) for v in pts.max(axis=0)]}
 
 
 def run(mesh: P.TetMesh, spec: RepairSpec, max_elements: dict[int, int] | int | None = None, use_mmg: bool = True,
@@ -181,10 +182,12 @@ def run(mesh: P.TetMesh, spec: RepairSpec, max_elements: dict[int, int] | int | 
     vol0 = _body_volumes(mesh)
     size0 = {int(b): int((mesh.tet_body == b).sum()) for b in bodies}
 
-    def cap(body: int) -> int | None:
-        own = max_elements.get(body) if isinstance(max_elements, dict) else max_elements
-        both = [c for c in (own, spec.max_elements) if c is not None]
-        return min(both) if both else None
+    def cap(body: int) -> int | None:           # the job's cap on the elements of one body
+        return max_elements.get(body) if isinstance(max_elements, dict) else max_elements
+
+    def flagged(xyz: np.ndarray, tets: np.ndarray) -> int:
+        """Elements the quality gate fails or warns about (rules on straight-sided tetrahedra)."""
+        return int(tet_flagged(xyz, tets, GATE_SICN_FAIL).sum())
 
     operators: list[dict[str, Any]] = []
     notes: list[str] = []
@@ -200,9 +203,18 @@ def run(mesh: P.TetMesh, spec: RepairSpec, max_elements: dict[int, int] | int | 
         limit = spec.max_volume_change_percent / 100.0 * abs(vol0[b])
         if volume_used[b] + abs(volume_change) > limit:
             return "the body's volume would change by more than the contract allows"
+        more = tets_after - len(p.tets)
         c = cap(b)
-        if c is not None and tets_after > len(p.tets) and size0[b] + growth[b] + tets_after - len(p.tets) > c:
-            return "over the element cap"
+        if c is not None and more > 0 and size0[b] + growth[b] + more > c:
+            return "over the element cap of the body"
+        if spec.max_elements is not None and more > 0 and len(mesh.tets) + sum(growth.values()) + more > spec.max_elements:
+            return "over the element cap of the contract"
+        return None
+
+    def no_new_warnings(p: P.Patch, xyz: np.ndarray, tets: np.ndarray) -> str | None:
+        """Never worse: a patch is not traded for one with more elements the gate fails or warns about."""
+        if flagged(xyz, tets) > flagged(p.xyz, p.tets):
+            return "more elements with a quality warning than before"
         return None
 
     # ---- 1. surgery ------------------------------------------------------------------------------------------------------
@@ -222,7 +234,7 @@ def run(mesh: P.TetMesh, spec: RepairSpec, max_elements: dict[int, int] | int | 
         if not res.changed:
             continue
         change = float(tet_volume(p.xyz, res.tets).sum() - tet_volume(p.xyz, p.tets).sum())
-        why = fits(p, len(res.tets), change)
+        why = fits(p, len(res.tets), change) or no_new_warnings(p, p.xyz, res.tets)
         if why:
             notes.append(f"body {p.body}: collapse, snap and peel were dropped on a patch: {why}")
             continue
@@ -283,7 +295,7 @@ def run(mesh: P.TetMesh, spec: RepairSpec, max_elements: dict[int, int] | int | 
                 reasons["not better"] = reasons.get("not better", 0) + 1
                 continue
             change = float(tet_volume(res.xyz, res.tets).sum() - tet_volume(p.xyz, p.tets).sum())
-            why = fits(p, len(res.tets), change)
+            why = fits(p, len(res.tets), change) or no_new_warnings(p, res.xyz, res.tets)
             if why:
                 reasons[why] = reasons.get(why, 0) + 1
                 continue
