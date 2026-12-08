@@ -5,6 +5,11 @@ section 4). It reads the tetrahedra of the gmsh model into plain arrays, hands t
 PR-C1: the stage only measures. It counts the tetrahedra at or below the contract's target, says why each fails
 (repair/patch.causes) and how large the patches around them are. It reads the model and writes nothing to it: every
 deck is bit for bit the deck of a job with repair "off". PR-C2 puts the operators here.
+
+PR-C3: the curve guard is the loop's operator for elements that fail only when curved. It cannot run here (the mesh
+is still linear): it runs at the end of the quadratic step (worker/high_order.py) and `add_curve_guard` writes its
+row into this stage's report. `note_repaired_nodes` / `repaired_nodes` hand the nodes an operator wrote to that step,
+which checks the mid-side nodes of the edges between them against the CAD.
 """
 from __future__ import annotations
 
@@ -28,6 +33,22 @@ CAUSE_LABELS = {
     "other": "other",
     "curved_only": "only when curved",
 }
+
+
+CURVE_GUARD = "curve_guard"         # the operator's name in the report
+_repaired_nodes = np.zeros(0, dtype=np.int64)
+
+
+def note_repaired_nodes(tags: Any) -> None:
+    """For the operators: gmsh tags of the corner nodes of every element an operator wrote into the model or moved.
+    The quadratic step reads them (`repaired_nodes`) and checks the mid-side nodes of the edges between them against
+    the CAD before its guards run. `run` forgets them at the start of every job."""
+    global _repaired_nodes
+    _repaired_nodes = np.union1d(_repaired_nodes, np.asarray(tags, dtype=np.int64).ravel())
+
+
+def repaired_nodes() -> np.ndarray:
+    return _repaired_nodes
 
 
 def _node_lookup() -> tuple[np.ndarray, np.ndarray]:
@@ -102,6 +123,8 @@ def targets(spec: RepairSpec, sicn: np.ndarray, edge_ratio: np.ndarray | None = 
 
 def run(mode: str, spec: RepairSpec, log: Callable[..., None] | None = None) -> dict[str, Any]:
     """The stage. Returns the repair report (repair/report.py). Nothing in the model is changed."""
+    global _repaired_nodes
+    _repaired_nodes = np.zeros(0, dtype=np.int64)
     t0 = time.monotonic()
     if mode == "off":
         return R.build("off", spec, "off", message="Repair is off for this job: nothing was measured.")
@@ -140,6 +163,33 @@ def run(mode: str, spec: RepairSpec, log: Callable[..., None] | None = None) -> 
     return R.build(mode, spec, "measured", before=R.counts(len(tets), len(failing), worst, by_cause), volume_before=volume,
                    patches=patch_counts, bodies=bodies, seconds=seconds,
                    message="Failing elements were counted by cause. This version measures only: no element was changed.")
+
+
+def add_curve_guard(report: dict[str, Any] | None, guard: dict[str, Any] | None) -> None:
+    """Write the curve guard's result (high_order.curve_guard, run at the end of the quadratic step) into the report
+    as the operator row of the cause "curved_only". The row is added when the guard found such elements, kept when it
+    straightened at least one; its volumes are those of the curved tetrahedra before and after (the report's own
+    volumes are the corner skeleton's, which the guard does not change), its node move the largest move of a
+    mid-side node on the boundary. `count_curved_only` then counts what is left in the finished mesh."""
+    if report is None or not guard or not (guard["curved_only"] or guard["straightened"]):
+        return
+    kept = guard["straightened"] > 0
+    notes = [f"{guard['nodes_moved']:,} mid-side nodes made straight in {guard['rounds']} round(s); volumes of the curved tetrahedra"]
+    if guard["over_allowed_move"]:
+        notes.append(f"{guard['over_allowed_move']:,} element(s) kept curved: over the allowed node move")
+    volume = guard["volume_before"] if guard["volume_before"] is not None else (report.get("volume_after") or 0.0)
+    report["operators"].append(R.operator_row(
+        CURVE_GUARD, P.CURVED_ONLY, guard["straightened"], guard["curved_only"], guard["left"], guard["largest_boundary_move"],
+        volume, guard["volume_after"] if guard["volume_after"] is not None else volume, kept, guard["seconds"], "; ".join(notes)))
+    if kept:
+        report["changed"] = True
+        report["largest_node_move"] = max(float(report["largest_node_move"]), float(guard["largest_boundary_move"]))
+        before = ("No element at or below the target before the quadratic step." if report["status"] == "clean"
+                  else report["message"])
+        report["message"] = (before + " " if before else "") + (
+            f"After the quadratic step the curve guard gave {guard['straightened']:,} element(s) straight edges: "
+            "they would have failed only because of curved mid-side nodes.")
+    R.validate(report)
 
 
 def count_curved_only(report: dict[str, Any] | None, spec: RepairSpec, blocks: list[dict[str, Any]], coords: np.ndarray,

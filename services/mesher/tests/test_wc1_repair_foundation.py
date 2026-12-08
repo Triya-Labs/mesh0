@@ -607,7 +607,12 @@ def test_7_decks_with_repair_auto_are_bit_for_bit_those_of_repair_off(runs, part
     sa, so = auto["summary"], off["summary"]
     timing = {"wall_seconds", "mesh_seconds", "repair", "high_order"}
     assert {k: v for k, v in sa.items() if k not in timing} == {k: v for k, v in so.items() if k not in timing}
-    assert {k: v for k, v in sa["high_order"].items() if k != "seconds"} == {k: v for k, v in so["high_order"].items() if k != "seconds"}
+    # PR-C3: with repair "auto" the quadratic step also reports its curve guard, which found nothing to do on these parts
+    apart = {"seconds", "curve_guard"}
+    assert {k: v for k, v in sa["high_order"].items() if k not in apart} == {k: v for k, v in so["high_order"].items() if k not in apart}
+    guard = sa["high_order"]["curve_guard"]
+    assert "curve_guard" not in so["high_order"] and guard["checked"] == sa["num_elements"]
+    assert (guard["curved_only"], guard["straightened"], guard["nodes_moved"], guard["jacobian_after"]) == (0, 0, 0, 0)
     ra, ro = RR.validate(sa["repair"]), RR.validate(so["repair"])
     assert ro["status"] == "off" and ro["mode"] == "off" and ro["before"] is None and ro["curved_only"] is None
     assert not [line for line in off["log"] if "Repair" in line]
