@@ -58,6 +58,54 @@ jobs:
       - run: cd apps/web && npm run build:server
       - run: cd apps/web && npm run build
 
+  image:
+    name: Docker image (build, three engines, size)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      # the image serves the web build when it is there (make docker builds it first); the size check needs only the folder
+      - name: Build the service image
+        run: |
+          mkdir -p apps/web/dist
+          docker build -q -f services/mesher/Dockerfile -t mesh0-mesher:head .
+      # gmsh, the OCP kernel and mmgpy side by side in the image, and MMG in its child process on a real patch
+      - name: The three engines run in the image
+        run: |
+          docker run --rm mesh0-mesher:head python -c "
+          import gmsh, numpy as np
+          from mesh0_mesher.geometry_kernel import shapes
+          from mesh0_mesher.repair import mmg, patch as P
+          from mesh0_mesher.worker import repair_stage
+          from mesh0_mesher.worker.geometry_io import init_gmsh
+          init_gmsh(1, 0)
+          gmsh.model.occ.addBox(0, 0, 0, 10, 10, 10); gmsh.model.occ.synchronize()
+          gmsh.option.setNumber('Mesh.MeshSizeMax', 2.0); gmsh.model.mesh.generate(3)
+          mesh = repair_stage.read_model(); gmsh.finalize()
+          patch = P.patches(mesh, np.arange(4))[0]
+          r = mmg.remesh_patch(patch, budget_s=120)
+          assert r.changed and r.required_shift <= 1e-12, (r.status, r.reason, r.message)
+          print('MMG', r.versions, 'patch', len(patch.tets), '->', len(r.tets), 'tetrahedra in', r.seconds, 's; kernel:', shapes.__name__)
+          "
+      - name: Image size (and growth against the base branch on a pull request)
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          mb() { docker image inspect "$1" --format '{{.Size}}' | awk '{printf "%.1f", $1 / 1048576}'; }
+          head=$(mb mesh0-mesher:head)
+          { echo "### Docker image of the meshing service"; echo; echo "| image | size (MB) |"; echo "|---|---|"; echo "| this commit | $head |"; } >> "$GITHUB_STEP_SUMMARY"
+          echo "image size: $head MB"
+          if [ -n "$BASE_REF" ]; then
+            git fetch -q --depth=1 origin "$BASE_REF"
+            git worktree add -q "$RUNNER_TEMP/base" FETCH_HEAD
+            mkdir -p "$RUNNER_TEMP/base/apps/web/dist"
+            docker build -q -f "$RUNNER_TEMP/base/services/mesher/Dockerfile" -t mesh0-mesher:base "$RUNNER_TEMP/base"
+            base=$(mb mesh0-mesher:base)
+            growth=$(awk -v a="$head" -v b="$base" 'BEGIN { printf "%+.1f", a - b }')
+            { echo "| base ($BASE_REF) | $base |"; echo "| growth | $growth |"; } >> "$GITHUB_STEP_SUMMARY"
+            echo "base image size: $base MB; growth: $growth MB"
+          fi
+
   audit-smoke:
     name: Audit harness + server smoke (MESH0_QA_MODES=server)
     runs-on: ubuntu-latest
