@@ -3,7 +3,7 @@
 a crash or a time cap never takes the other models down):
 
     python3 tests/agentic/pilot/batch_session.py --file x.step --id x --out <dir> [--import-budget-s 600]
-            [--mesh-budget-s 600] [--set repair=off ...]
+            [--mesh-budget-s 600] [--set global_settings.repair=off ...]
 
 The Python counterpart of pilot_session.ts for the benchmark of the pilot suite (Wave C, PR-C5): the mesher service in
 this process (FastAPI test client, its workers as child processes, a data directory of its own under <out>/data/<id>),
@@ -15,7 +15,8 @@ Writes <out>/raw/<id>.json (the same row as pilot_session.ts, without screenshot
 <out>/decks/<id>.inp and <id>.summary.json. Nothing here raises past main(): every stage records its own failure.
 
 --set KEY=VALUE changes one mesh setting of the default job (VALUE is JSON, or a plain word; a dotted KEY goes into a
-nested object): the gate run uses it to run the suite with and without the repair loop, for example `--set repair=off`.
+nested object): the gate run uses it to run the suite with and without the repair loop, for example `--set global_settings.repair=off`
+(repair, wrap, fineness and the other mesh settings live under `global_settings`; a key without that prefix lands beside it and changes nothing).
 """
 from __future__ import annotations
 

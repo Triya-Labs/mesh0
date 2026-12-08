@@ -351,7 +351,7 @@ def main(argv: list[str] | None = None) -> int:
                     "then --batch --resume on it, compared with docs/qa-audit/raw/pilot_baseline.json")
     ap.add_argument("--batch", action="store_true", help="no browser and no screenshots: import, default mesh and deck through the job manager (batch_session.py)")
     ap.add_argument("--resume", action="store_true", help="take over the finished rows of an earlier run into the same --out (same file, commit and options)")
-    ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="batch mode: change one mesh setting of the default job, e.g. repair=off")
+    ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="batch mode: change one mesh setting of the default job, e.g. global_settings.repair=off")
     ap.add_argument("--baseline", type=Path, default=None, help="a pilot_benchmark.json to compare with (the 'rescued' column)")
     ap.add_argument("--no-fetch", action="store_true", help="with --suite: do not fetch, run what is in the folder")
     ap.add_argument("--gate", action="store_true", help="batch mode: exit 1 when gate C-PILOT does not pass (the default is to report it)")

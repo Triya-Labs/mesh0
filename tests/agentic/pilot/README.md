@@ -46,7 +46,7 @@ Options of `run_pilot.py`:
 | `--batch` | off | no browser, no screenshots, default mesh only: one `batch_session.py` process per model |
 | `--resume` | off (on with `--suite`) | take over the finished rows of an earlier run into the same `--out` (`<out>/rows/<id>.json`): same file by sha256, same commit, same options. A model whose run was killed has no finished row and runs again |
 | `--suite` | | the benchmark of the pilot suite: fetch what is missing, then `--batch --resume` on `pilot-models/pilot-corpus`, results in `pilot-models/results/suite`, compared with `docs/qa-audit/raw/pilot_baseline.json` |
-| `--set KEY=VALUE` | | batch mode: one mesh setting of the default job (JSON value, dotted key for a nested object), for example `--set repair=off` |
+| `--set KEY=VALUE` | | batch mode: one mesh setting of the default job (JSON value, dotted key for a nested object), for example `--set global_settings.repair=off` (the mesh settings live under `global_settings`; a key without that prefix changes nothing) |
 | `--baseline FILE` | the committed baseline with `--suite` | a `pilot_benchmark.json` to compare with: the "rescued" and "lost" lists |
 | `--gate` | off | batch mode: exit 1 when gate C-PILOT does not pass |
 | `--ccx-iterative-above N` | 150 000 | nodes above which the quick check uses CalculiX's iterative solver (decision D4 b of the Wave C plan) |
@@ -55,7 +55,7 @@ Options of `run_pilot.py`:
 
 ```bash
 python3 tests/agentic/pilot/run_pilot.py --suite      # fetch + run + PILOT_BENCHMARK.md; about 2 hours on 4 vCPU, resumable
-python3 tests/agentic/pilot/run_pilot.py --suite --out <dir> --set repair=off --baseline docs/qa-audit/raw/pilot_baseline.json
+python3 tests/agentic/pilot/run_pilot.py --suite --out <dir> --set global_settings.repair=off --baseline docs/qa-audit/raw/pilot_baseline.json
 python3 tests/agentic/pilot/report.py bench <dir>/pilot_results.json --baseline docs/qa-audit/raw/pilot_baseline.json
 ```
 

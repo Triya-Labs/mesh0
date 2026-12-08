@@ -1,8 +1,8 @@
 {
   "lane": "import_healing",
-  "commit": "8e9033264458763f4d9cec29178f00fe8e10311b",
-  "started": "2026-12-07T13:26:38.405Z",
-  "finished": "2026-12-07T13:27:05.082Z",
+  "commit": "802315138769c503bf2f31c2cadf8905a3333b8e",
+  "started": "2026-12-08T13:03:25.801Z",
+  "finished": "2026-12-08T13:03:27.864Z",
   "env": {
     "gmsh_py": "4.15.2",
     "gmsh_wasm": "5.0.0 (WebAssembly)",
@@ -14,78 +14,6 @@
     "max_tets_per_part": "1000000"
   },
   "rows": [
-    {
-      "id": "import_healing/conformal/C01/conformal_off_no_dedupe/pwa",
-      "feature": "conformal",
-      "geometry": "C01",
-      "mode": "pwa",
-      "command": "tests/agentic/run.sh import_healing --grep \"conformal C01 pwa\"",
-      "status": "pass",
-      "expected": {
-        "bodies": 2,
-        "faces": 12
-      },
-      "actual": {
-        "bodies": 2,
-        "faces": 12,
-        "edges": 24,
-        "vertices": 16,
-        "warnings": [],
-        "small_features": [],
-        "interfaces": [
-          {
-            "kind": "contact",
-            "faces": [
-              6,
-              11
-            ],
-            "area": 2500
-          }
-        ]
-      },
-      "metrics": {
-        "seconds": 1.3100572580000007,
-        "volume": 249999.99999999997
-      },
-      "evidence": [],
-      "notes": "conformal off and duplicate removal off: the two coincident faces must stay separate"
-    },
-    {
-      "id": "import_healing/conformal/C01/conformal_off_no_dedupe/server",
-      "feature": "conformal",
-      "geometry": "C01",
-      "mode": "server",
-      "command": "tests/agentic/run.sh import_healing --grep \"conformal C01 server\"",
-      "status": "pass",
-      "expected": {
-        "bodies": 2,
-        "faces": 12
-      },
-      "actual": {
-        "bodies": 2,
-        "faces": 12,
-        "edges": 24,
-        "vertices": 16,
-        "warnings": [],
-        "small_features": [],
-        "interfaces": [
-          {
-            "kind": "contact",
-            "faces": [
-              6,
-              11
-            ],
-            "area": 2500
-          }
-        ]
-      },
-      "metrics": {
-        "seconds": 0.7711877600000007,
-        "volume": 249999.99999999997
-      },
-      "evidence": [],
-      "notes": "conformal off and duplicate removal off: the two coincident faces must stay separate"
-    },
     {
       "id": "import_healing/conformal/C01/conformal_off/pwa",
       "feature": "conformal",
@@ -152,11 +80,83 @@
         ]
       },
       "metrics": {
-        "seconds": 1.0249075340000018,
+        "seconds": 1.0264315019999994,
         "volume": 249999.99999999997
       },
       "evidence": [],
       "notes": "conformal off: each cube keeps its own face (12 faces, nothing shared)"
+    },
+    {
+      "id": "import_healing/conformal/C01/conformal_off_no_dedupe/pwa",
+      "feature": "conformal",
+      "geometry": "C01",
+      "mode": "pwa",
+      "command": "tests/agentic/run.sh import_healing --grep \"conformal C01 pwa\"",
+      "status": "pass",
+      "expected": {
+        "bodies": 2,
+        "faces": 12
+      },
+      "actual": {
+        "bodies": 2,
+        "faces": 12,
+        "edges": 24,
+        "vertices": 16,
+        "warnings": [],
+        "small_features": [],
+        "interfaces": [
+          {
+            "kind": "contact",
+            "faces": [
+              6,
+              11
+            ],
+            "area": 2500
+          }
+        ]
+      },
+      "metrics": {
+        "seconds": 1.3100572580000007,
+        "volume": 249999.99999999997
+      },
+      "evidence": [],
+      "notes": "conformal off and duplicate removal off: the two coincident faces must stay separate"
+    },
+    {
+      "id": "import_healing/conformal/C01/conformal_off_no_dedupe/server",
+      "feature": "conformal",
+      "geometry": "C01",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"conformal C01 server\"",
+      "status": "pass",
+      "expected": {
+        "bodies": 2,
+        "faces": 12
+      },
+      "actual": {
+        "bodies": 2,
+        "faces": 12,
+        "edges": 24,
+        "vertices": 16,
+        "warnings": [],
+        "small_features": [],
+        "interfaces": [
+          {
+            "kind": "contact",
+            "faces": [
+              6,
+              11
+            ],
+            "area": 2500
+          }
+        ]
+      },
+      "metrics": {
+        "seconds": 1.0286078159999996,
+        "volume": 249999.99999999997
+      },
+      "evidence": [],
+      "notes": "conformal off and duplicate removal off: the two coincident faces must stay separate"
     },
     {
       "id": "import_healing/conformal/C01/step_default/pwa",
@@ -219,7 +219,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.7744305359999999
+        "seconds": 1.0306628130000026
       },
       "evidence": [],
       "notes": "conformal on (default): the contact face is one shared face"
@@ -347,7 +347,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.028084554000001
+        "seconds": 1.0335551930000002
       },
       "evidence": [],
       "notes": "deck *TIE and solver load transfer are lane 2C"
@@ -463,7 +463,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.7744868959999985
+        "seconds": 1.032794848999998
       },
       "evidence": [],
       "notes": ""
@@ -607,7 +607,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.108195127
+        "seconds": 1.1666047069999994
       },
       "evidence": [],
       "notes": ""
@@ -725,7 +725,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.1103075079999998
+        "seconds": 1.1378977690000012
       },
       "evidence": [],
       "notes": ""
@@ -843,7 +843,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.1116518149999992
+        "seconds": 1.4117305390000001
       },
       "evidence": [],
       "notes": ""
@@ -907,7 +907,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 1.0331835689999997
+        "seconds": 1.2883351009999997
       },
       "evidence": [],
       "notes": ""
@@ -1025,7 +1025,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.1142485769999986
+        "seconds": 1.1125068310000006
       },
       "evidence": [],
       "notes": "a 1e-3 mm healing tolerance is below every feature of the part (smallest 0.02 mm), so nothing may change"
@@ -1141,7 +1141,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.8549170790000007
+        "seconds": 1.1313564900000002
       },
       "evidence": [],
       "notes": ""
@@ -1257,7 +1257,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.8639639150000002
+        "seconds": 1.123754728
       },
       "evidence": [],
       "notes": ""
@@ -1373,7 +1373,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.8556457879999998
+        "seconds": 1.1221595539999998
       },
       "evidence": [],
       "notes": ""
@@ -1437,7 +1437,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 1.0280311330000005
+        "seconds": 1.0292810709999993
       },
       "evidence": [],
       "notes": ""
@@ -1553,7 +1553,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.8658616220000004
+        "seconds": 1.120050175999997
       },
       "evidence": [],
       "notes": "a 1e-3 mm healing tolerance is below every feature of the part (smallest 0.02 mm), so nothing may change"
@@ -1621,7 +1621,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 0.7764549620000003
+        "seconds": 1.030647114
       },
       "evidence": [],
       "notes": ""
@@ -1710,9 +1710,9 @@
             9.999999999999169
           ],
           "bbox": [
-            -0.000009728013526886304,
-            -0.00000972801403248187,
-            -0.000009728013526886304,
+            -9.728013526886304e-06,
+            -9.72801403248187e-06,
+            -9.728013526886304e-06,
             200.00000972801354,
             20.000009728022615,
             20.000009728013527
@@ -1720,17 +1720,17 @@
           "inertia": [
             [
               5271155.978733795,
-              -1.4901161193847656e-8,
-              -1.4901161193847656e-8
+              -1.4901161193847656e-08,
+              -1.4901161193847656e-08
             ],
             [
-              -1.4901161193847656e-8,
+              -1.4901161193847656e-08,
               269313698.3792486,
-              -9.12696123123169e-8
+              -9.12696123123169e-08
             ],
             [
-              -1.4901161193847656e-8,
-              -9.12696123123169e-8,
+              -1.4901161193847656e-08,
+              -9.12696123123169e-08,
               269271155.9787333
             ]
           ],
@@ -1831,9 +1831,9 @@
             9.999999999999169
           ],
           "bbox": [
-            -1e-7,
-            -0.000009728013992480422,
-            -1e-7,
+            -1e-07,
+            -9.728013992480422e-06,
+            -1e-07,
             200.0000001,
             20.000009727653087,
             20.0000001
@@ -1841,17 +1841,17 @@
           "inertia": [
             [
               5271155.978733795,
-              -1.4901161193847656e-8,
-              -1.4901161193847656e-8
+              -1.4901161193847656e-08,
+              -1.4901161193847656e-08
             ],
             [
-              -1.4901161193847656e-8,
+              -1.4901161193847656e-08,
               269313698.3792486,
-              -9.12696123123169e-8
+              -9.12696123123169e-08
             ],
             [
-              -1.4901161193847656e-8,
-              -9.12696123123169e-8,
+              -1.4901161193847656e-08,
+              -9.12696123123169e-08,
               269271155.9787333
             ]
           ],
@@ -1863,7 +1863,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.1124795649999997
+        "seconds": 1.154503917
       },
       "evidence": [],
       "notes": "corpus: OpenCASCADE sews it into the solid at tolerance 1e-4 mm; at 1e-6 mm or tighter (the mesher's default healing tolerance is 1e-8) no solid forms"
@@ -1919,7 +1919,7 @@
         "small_features": []
       },
       "metrics": {
-        "seconds": 1.0258109439999998
+        "seconds": 1.029423986
       },
       "evidence": [],
       "notes": "healing off: the five faces as written (unshared edges and vertices)"
@@ -1979,7 +1979,7 @@
         "small_features": []
       },
       "metrics": {
-        "seconds": 0.7792388999999998
+        "seconds": 1.028704784
       },
       "evidence": [],
       "notes": "tolerance 1e-5 ≥ the 0.000001 mm corner offset: fully sewn open box (4 free edges)"
@@ -2043,7 +2043,7 @@
         ]
       },
       "metrics": {
-        "seconds": 1.0432447780000003
+        "seconds": 1.0635507589999997
       },
       "evidence": [],
       "notes": "the mesher heals at 1e-8 mm, below the 1e-6 mm offset: the lifted corner may stay unsewn (an extra edge and vertex)"
@@ -2162,8 +2162,8 @@
         "oracle_failures": []
       },
       "metrics": {
-        "seconds": 1.110483314,
-        "import_s": 1.02130222
+        "seconds": 1.1182381289999999,
+        "import_s": 1.0206830009999999
       },
       "evidence": [],
       "notes": ""
@@ -2282,8 +2282,8 @@
         "oracle_failures": []
       },
       "metrics": {
-        "seconds": 0.8574926200000009,
-        "import_s": 0.7655153839999984
+        "seconds": 1.1432977399999982,
+        "import_s": 1.0243078690000003
       },
       "evidence": [],
       "notes": ""
@@ -2349,7 +2349,7 @@
         "after": "A01 after: succeeded"
       },
       "metrics": {
-        "seconds": 1.7928275809999996
+        "seconds": 2.0560638830000006
       },
       "evidence": [],
       "notes": ""
@@ -2415,7 +2415,7 @@
         "after": "A01 after: succeeded"
       },
       "metrics": {
-        "seconds": 1.542562832
+        "seconds": 2.0603373140000003
       },
       "evidence": [],
       "notes": ""
@@ -2481,7 +2481,7 @@
         "after": "A01 after: succeeded"
       },
       "metrics": {
-        "seconds": 1.5459864589999996
+        "seconds": 2.055965476
       },
       "evidence": [],
       "notes": ""
@@ -2547,7 +2547,7 @@
         "after": "A01 after: succeeded"
       },
       "metrics": {
-        "seconds": 1.562599342
+        "seconds": 2.069476432
       },
       "evidence": [],
       "notes": ""
@@ -2666,8 +2666,8 @@
         "oracle_failures": []
       },
       "metrics": {
-        "seconds": 0.8771782050000002,
-        "import_s": 0.7837682249999998
+        "seconds": 1.1157196640000002,
+        "import_s": 1.0204243719999977
       },
       "evidence": [],
       "notes": "corpus note: 7 trimmed faces, no solid; OpenCASCADE sews it into the solid at tolerance 1e-4 mm; at 1e-6 mm or tighter (the mesher's default healing tolerance is 1e-8) no solid forms"
@@ -2678,19 +2678,6 @@
       "geometry": "D01",
       "mode": "pwa",
       "command": "tests/agentic/run.sh import_healing --grep \"known gaps pwa\"",
-      "status": "known_gap",
-      "expected": null,
-      "actual": null,
-      "metrics": {},
-      "evidence": [],
-      "notes": "NS_ named-selection tags in STEP are not read; known gap (brief): the OCCT/XDE stage waits on the server-vs-browser system-of-record decision"
-    },
-    {
-      "id": "import_healing/import.ns_tags/D01/server",
-      "feature": "import.ns_tags",
-      "geometry": "D01",
-      "mode": "server",
-      "command": "tests/agentic/run.sh import_healing --grep \"known gaps server\"",
       "status": "known_gap",
       "expected": null,
       "actual": null,
@@ -2740,77 +2727,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.0022513299999991432
-      },
-      "evidence": [],
-      "notes": ""
-    },
-    {
-      "id": "import_healing/import.step_names/D01/pwa",
-      "feature": "import.step_names",
-      "geometry": "D01",
-      "mode": "pwa",
-      "command": "tests/agentic/run.sh import_healing --grep \"known gaps pwa\"",
-      "status": "known_gap",
-      "expected": null,
-      "actual": null,
-      "metrics": {},
-      "evidence": [],
-      "notes": "STEP body names are not read; known gap (brief): the OCCT/XDE stage waits on the server-vs-browser system-of-record decision"
-    },
-    {
-      "id": "import_healing/import.step_names/D01/server",
-      "feature": "import.step_names",
-      "geometry": "D01",
-      "mode": "server",
-      "command": "tests/agentic/run.sh import_healing --grep \"known gaps server\"",
-      "status": "known_gap",
-      "expected": null,
-      "actual": null,
-      "metrics": {},
-      "evidence": [],
-      "notes": "STEP body names are not read; known gap (brief): the OCCT/XDE stage waits on the server-vs-browser system-of-record decision"
-    },
-    {
-      "id": "import_healing/import.step_names/D06/server",
-      "feature": "import.step_names",
-      "geometry": "D06",
-      "mode": "server",
-      "command": "tests/agentic/run.sh import_healing --grep \"cad names D06 server\"",
-      "status": "pass",
-      "expected": {
-        "bracket": "Bracket",
-        "pin": "Pin",
-        "support": "NS_fixed_support"
-      },
-      "actual": {
-        "bracket": "Bracket",
-        "pin": "Pin",
-        "support": "NS_fixed_support",
-        "report": {
-          "bodies": 3,
-          "faces": 16,
-          "edges": 30,
-          "vertices": 20,
-          "volumes": [
-            22869.02664,
-            2356.19449,
-            4000
-          ],
-          "area": 10250.353876128824,
-          "source_units": "mm",
-          "scale_applied": 1,
-          "units": "mm",
-          "warnings": [],
-          "small_features": 0,
-          "interfaces": [],
-          "gaps": [],
-          "operations": []
-        }
-      },
-      "metrics": {
-        "seconds": 0.7852421350000004,
-        "import_s": 0.7668969839999991
+        "seconds": 0.0033596919999999953
       },
       "evidence": [],
       "notes": ""
@@ -2895,8 +2812,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.0378657720000002,
-        "import_s": 1.0243851210000003
+        "seconds": 1.0578075610000002,
+        "import_s": 1.038500792
       },
       "evidence": [],
       "notes": ""
@@ -2981,8 +2898,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7782566710000001,
-        "import_s": 0.7696375579999999
+        "seconds": 1.0307026940000006,
+        "import_s": 1.0213416389999994
       },
       "evidence": [],
       "notes": ""
@@ -3071,8 +2988,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7751606209999999,
-        "import_s": 0.7678451329999998
+        "seconds": 1.0281422750000002,
+        "import_s": 1.0202167060000003
       },
       "evidence": [],
       "notes": ""
@@ -3157,8 +3074,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7787970169999998,
-        "import_s": 0.7700884859999997
+        "seconds": 1.0279706300000007,
+        "import_s": 1.0187637809999996
       },
       "evidence": [],
       "notes": ""
@@ -3243,8 +3160,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.0302397429999992,
-        "import_s": 1.0194423340000012
+        "seconds": 1.025422077000001,
+        "import_s": 1.0161413840000004
       },
       "evidence": [],
       "notes": ""
@@ -3329,8 +3246,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7725895179999989,
-        "import_s": 0.765121975
+        "seconds": 1.032958270000001,
+        "import_s": 1.023130380999999
       },
       "evidence": [],
       "notes": ""
@@ -3415,8 +3332,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.0293745689999996,
-        "import_s": 1.0211386630000014
+        "seconds": 1.0300809979999994,
+        "import_s": 1.0204926110000014
       },
       "evidence": [],
       "notes": ""
@@ -3501,8 +3418,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7735866379999988,
-        "import_s": 0.765641517
+        "seconds": 1.0289706150000002,
+        "import_s": 1.0201369410000007
       },
       "evidence": [],
       "notes": ""
@@ -3587,8 +3504,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.0316493489999994,
-        "import_s": 1.0198950969999987
+        "seconds": 1.0339387960000004,
+        "import_s": 1.0214465240000008
       },
       "evidence": [],
       "notes": ""
@@ -3673,8 +3590,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7706132300000008,
-        "import_s": 0.7630674499999986
+        "seconds": 1.030636480000001,
+        "import_s": 1.0198469250000017
       },
       "evidence": [],
       "notes": ""
@@ -3759,8 +3676,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.0334840609999991,
-        "import_s": 1.0202966849999993
+        "seconds": 1.0486947199999994,
+        "import_s": 1.0369850069999993
       },
       "evidence": [],
       "notes": ""
@@ -3863,8 +3780,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7751900269999987,
-        "import_s": 0.7661550430000007
+        "seconds": 1.026890238,
+        "import_s": 1.0176456470000013
       },
       "evidence": [],
       "notes": ""
@@ -3969,8 +3886,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.778870436000001,
-        "import_s": 0.7681889120000014
+        "seconds": 1.050403145999997,
+        "import_s": 1.041103740999999
       },
       "evidence": [],
       "notes": ""
@@ -4063,8 +3980,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7732295310000009,
-        "import_s": 0.7659752340000013
+        "seconds": 1.034396426000003,
+        "import_s": 1.0248387049999983
       },
       "evidence": [],
       "notes": ""
@@ -4183,8 +4100,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7733194159999984,
-        "import_s": 0.7648369019999991
+        "seconds": 1.0302790219999989,
+        "import_s": 1.020501304999998
       },
       "evidence": [],
       "notes": ""
@@ -4277,8 +4194,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7753982630000028,
-        "import_s": 0.7674545390000022
+        "seconds": 1.0285316509999975,
+        "import_s": 1.0202359039999973
       },
       "evidence": [],
       "notes": ""
@@ -4363,8 +4280,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7762167800000025,
-        "import_s": 0.7661410460000007
+        "seconds": 1.0327174259999992,
+        "import_s": 1.0229166640000003
       },
       "evidence": [],
       "notes": ""
@@ -4449,8 +4366,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7699608689999986,
-        "import_s": 0.7634993060000015
+        "seconds": 1.037234382999999,
+        "import_s": 1.020254490000003
       },
       "evidence": [],
       "notes": ""
@@ -4535,8 +4452,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7736941669999978,
-        "import_s": 0.7652385839999988
+        "seconds": 1.0290049240000008,
+        "import_s": 1.0204934560000039
       },
       "evidence": [],
       "notes": ""
@@ -4623,8 +4540,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7728650859999979,
-        "import_s": 0.7656775579999994
+        "seconds": 1.027330624999995,
+        "import_s": 1.0192626049999962
       },
       "evidence": [],
       "notes": ""
@@ -4668,8 +4585,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7734770179999978,
-        "import_s": 0.7658459880000009
+        "seconds": 1.0297222890000122,
+        "import_s": 1.020133446000007
       },
       "evidence": [],
       "notes": ""
@@ -4756,8 +4673,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.0289949669999987,
-        "import_s": 1.0194389999999984
+        "seconds": 1.0286340799999962,
+        "import_s": 1.018897189000003
       },
       "evidence": [],
       "notes": ""
@@ -4846,8 +4763,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.0287371999999997,
-        "import_s": 1.0203968229999956
+        "seconds": 1.029425181999999,
+        "import_s": 1.0203484700000045
       },
       "evidence": [],
       "notes": ""
@@ -4934,8 +4851,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.0343346959999982,
-        "import_s": 1.025982296999995
+        "seconds": 1.0285997009999992,
+        "import_s": 1.0183537269999943
       },
       "evidence": [],
       "notes": ""
@@ -5022,8 +4939,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.0296921380000057,
-        "import_s": 1.0209600940000019
+        "seconds": 1.0303651499999977,
+        "import_s": 1.021217091999999
       },
       "evidence": [],
       "notes": ""
@@ -5108,8 +5025,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7737899309999994,
-        "import_s": 0.7660762599999944
+        "seconds": 1.0323130339999989,
+        "import_s": 1.022744856999998
       },
       "evidence": [],
       "notes": ""
@@ -5200,8 +5117,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7754561130000002,
-        "import_s": 0.7665590940000038
+        "seconds": 1.0270103240000026,
+        "import_s": 1.0182375109999993
       },
       "evidence": [],
       "notes": ""
@@ -5286,8 +5203,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 20.434310004000007,
-        "import_s": 20.300086101
+        "seconds": 22.978874280000003,
+        "import_s": 22.828530290999996
       },
       "evidence": [],
       "notes": ""
@@ -5372,8 +5289,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7799635500000004,
-        "import_s": 0.7725525940000006
+        "seconds": 1.029519094000003,
+        "import_s": 1.0206455229999993
       },
       "evidence": [],
       "notes": ""
@@ -5433,8 +5350,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 2.8322627009999994,
-        "import_s": 2.791017971000001
+        "seconds": 4.114929374999992,
+        "import_s": 4.074473901000005
       },
       "evidence": [],
       "notes": ""
@@ -5476,8 +5393,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.2870133750000023,
-        "import_s": 1.2713474080000013
+        "seconds": 1.8012964030000003,
+        "import_s": 1.7828489340000087
       },
       "evidence": [],
       "notes": ""
@@ -5519,8 +5436,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7712329039999968,
-        "import_s": 0.7644641300000002
+        "seconds": 1.029949166999999,
+        "import_s": 1.0185594009999914
       },
       "evidence": [],
       "notes": ""
@@ -5562,8 +5479,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7722492050000074,
-        "import_s": 0.7646491210000022
+        "seconds": 1.0298678530000034,
+        "import_s": 1.0192656520000019
       },
       "evidence": [],
       "notes": ""
@@ -5605,8 +5522,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7790601049999968,
-        "import_s": 0.7703410040000017
+        "seconds": 1.0291843910000025,
+        "import_s": 1.0197647520000028
       },
       "evidence": [],
       "notes": ""
@@ -5648,8 +5565,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7797138200000044,
-        "import_s": 0.7705253449999873
+        "seconds": 1.0291370829999942,
+        "import_s": 1.0189611150000129
       },
       "evidence": [],
       "notes": ""
@@ -5691,8 +5608,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.027852040999991,
-        "import_s": 1.0191256799999975
+        "seconds": 1.0366840040000098,
+        "import_s": 1.0211348940000025
       },
       "evidence": [],
       "notes": ""
@@ -5734,8 +5651,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7794276069999906,
-        "import_s": 0.7706496419999894
+        "seconds": 1.0245201549999912,
+        "import_s": 1.016270869
       },
       "evidence": [],
       "notes": ""
@@ -5777,8 +5694,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.0445032800000045,
-        "import_s": 1.0368419619999913
+        "seconds": 1.028564102999997,
+        "import_s": 1.0203374699999985
       },
       "evidence": [],
       "notes": ""
@@ -5820,8 +5737,151 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 0.7755283480000071,
-        "import_s": 0.7665904670000018
+        "seconds": 1.0272246659999946,
+        "import_s": 1.0181428909999959
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/import.step/I01/server",
+      "feature": "import.step",
+      "geometry": "I01",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import I01 server\"",
+      "status": "pass",
+      "expected": {
+        "job": "succeeded"
+      },
+      "actual": {
+        "job": {
+          "status": "succeeded",
+          "error": null,
+          "message": "Geometry ready"
+        },
+        "topology": {
+          "bodies": 1,
+          "faces": 7,
+          "edges": 15,
+          "vertices": 10,
+          "volumes": [
+            197567999.8
+          ],
+          "area": 2732534.33117721,
+          "source_units": "mm",
+          "scale_applied": 1,
+          "units": "mm",
+          "warnings": [],
+          "small_features": 3,
+          "interfaces": [],
+          "gaps": [],
+          "operations": []
+        },
+        "page_errors": []
+      },
+      "metrics": {
+        "seconds": 1.0275742299999984,
+        "import_s": 1.0188938110000016
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/import.step/I02/server",
+      "feature": "import.step",
+      "geometry": "I02",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import I02 server\"",
+      "status": "pass",
+      "expected": {
+        "job": "succeeded"
+      },
+      "actual": {
+        "job": {
+          "status": "succeeded",
+          "error": null,
+          "message": "Geometry ready"
+        },
+        "topology": {
+          "bodies": 1,
+          "faces": 8,
+          "edges": 20,
+          "vertices": 16,
+          "volumes": [
+            6000
+          ],
+          "area": 2328,
+          "source_units": "mm",
+          "scale_applied": 1,
+          "units": "mm",
+          "warnings": [],
+          "small_features": 0,
+          "interfaces": [],
+          "gaps": [],
+          "operations": []
+        },
+        "page_errors": []
+      },
+      "metrics": {
+        "seconds": 1.0269308050000108,
+        "import_s": 1.0184983070000018
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/import.step_names/D01/pwa",
+      "feature": "import.step_names",
+      "geometry": "D01",
+      "mode": "pwa",
+      "command": "tests/agentic/run.sh import_healing --grep \"known gaps pwa\"",
+      "status": "known_gap",
+      "expected": null,
+      "actual": null,
+      "metrics": {},
+      "evidence": [],
+      "notes": "STEP body names are not read; known gap (brief): the OCCT/XDE stage waits on the server-vs-browser system-of-record decision"
+    },
+    {
+      "id": "import_healing/import.step_names/D06/server",
+      "feature": "import.step_names",
+      "geometry": "D06",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"cad names D06 server\"",
+      "status": "pass",
+      "expected": {
+        "bracket": "Bracket",
+        "pin": "Pin",
+        "support": "NS_fixed_support"
+      },
+      "actual": {
+        "bracket": "Bracket",
+        "pin": "Pin",
+        "support": "NS_fixed_support",
+        "report": {
+          "bodies": 3,
+          "faces": 16,
+          "edges": 30,
+          "vertices": 20,
+          "volumes": [
+            22869.02664,
+            2356.19449,
+            4000
+          ],
+          "area": 10250.353876128824,
+          "source_units": "mm",
+          "scale_applied": 1,
+          "units": "mm",
+          "warnings": [],
+          "small_features": 0,
+          "interfaces": [],
+          "gaps": [],
+          "operations": []
+        }
+      },
+      "metrics": {
+        "seconds": 1.0435785039999992,
+        "import_s": 1.0213883159999986
       },
       "evidence": [],
       "notes": ""
@@ -5928,8 +5988,8 @@
         "oracle": []
       },
       "metrics": {
-        "seconds": 1.361869329000001,
-        "import_s": 1.2790123220000023
+        "seconds": 1.6846753989999999,
+        "import_s": 1.5376934409999994
       },
       "evidence": [],
       "notes": ""
@@ -6012,8 +6072,8 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.037546464,
-        "import_s": 1.0251276939999998
+        "seconds": 1.2961063539999995,
+        "import_s": 1.2851948300000005
       },
       "evidence": [],
       "notes": ""
@@ -6102,8 +6162,53 @@
         "page_errors": []
       },
       "metrics": {
-        "seconds": 1.288600392999997,
-        "import_s": 1.2795226570000013
+        "seconds": 1.2845040109999972,
+        "import_s": 1.2741080240000011
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/import.stl/I03/server",
+      "feature": "import.stl",
+      "geometry": "I03",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import I03 server\"",
+      "status": "pass",
+      "expected": {
+        "job": "succeeded"
+      },
+      "actual": {
+        "job": {
+          "status": "succeeded",
+          "error": null,
+          "message": "Geometry ready"
+        },
+        "topology": {
+          "bodies": 0,
+          "faces": 19,
+          "edges": 59,
+          "vertices": 37,
+          "volumes": [],
+          "area": 0,
+          "source_units": null,
+          "scale_applied": 1,
+          "units": "mm",
+          "warnings": [
+            "Mesh source: ignored 0 degenerate and 77 duplicate triangles.",
+            "Surface mesh is not closed (41 free edges (holes)): no volume was created, so the part has no volume, mass or solid mesh. The surface can still be displayed and surface-meshed; close the holes in the source to get a solid.",
+            "STL files carry no length unit; numbers were read as millimetres."
+          ],
+          "small_features": 0,
+          "interfaces": [],
+          "gaps": [],
+          "operations": []
+        },
+        "page_errors": []
+      },
+      "metrics": {
+        "seconds": 0.809357644,
+        "import_s": 0.7877481559999999
       },
       "evidence": [],
       "notes": ""
@@ -6148,23 +6253,23 @@
         "inertia": [
           [
             1666666666.666665,
-            9.5367431640625e-7,
-            4.76837158203125e-7
+            9.5367431640625e-07,
+            4.76837158203125e-07
           ],
           [
-            9.5367431640625e-7,
+            9.5367431640625e-07,
             1666666666.666665,
-            4.76837158203125e-7
+            4.76837158203125e-07
           ],
           [
-            4.76837158203125e-7,
-            4.76837158203125e-7,
+            4.76837158203125e-07,
+            4.76837158203125e-07,
             1666666666.666665
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.00004409600001235958,
+        "seconds": 4.409600001235958e-05,
         "faces": 6,
         "bodies": 1
       },
@@ -6211,23 +6316,23 @@
         "inertia": [
           [
             1666666666.666665,
-            9.5367431640625e-7,
-            4.76837158203125e-7
+            9.5367431640625e-07,
+            4.76837158203125e-07
           ],
           [
-            9.5367431640625e-7,
+            9.5367431640625e-07,
             1666666666.666665,
-            4.76837158203125e-7
+            4.76837158203125e-07
           ],
           [
-            4.76837158203125e-7,
-            4.76837158203125e-7,
+            4.76837158203125e-07,
+            4.76837158203125e-07,
             1666666666.666665
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.00007309599999962302,
+        "seconds": 7.698500000014974e-05,
         "faces": 6,
         "bodies": 1
       },
@@ -6274,23 +6379,23 @@
         "inertia": [
           [
             194304233.13218164,
-            -6.402956440979871e-9,
-            -6.170012056827545e-9
+            -6.402956440979871e-09,
+            -6.170012056827545e-09
           ],
           [
-            -6.402956440979871e-9,
+            -6.402956440979871e-09,
             194304233.13218093,
             -7.143154683921767e-11
           ],
           [
-            -6.170012056827545e-9,
+            -6.170012056827545e-09,
             -7.143154683921767e-11,
             61359231.51542598
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.00003905400000803638,
+        "seconds": 3.905400000803638e-05,
         "faces": 3,
         "bodies": 1
       },
@@ -6337,23 +6442,23 @@
         "inertia": [
           [
             194304233.13218164,
-            -6.407956649258615e-9,
-            -6.170012056827545e-9
+            -6.407956649258615e-09,
+            -6.170012056827545e-09
           ],
           [
-            -6.407956649258615e-9,
+            -6.407956649258615e-09,
             194304233.13218093,
             -7.143154683922016e-11
           ],
           [
-            -6.170012056827545e-9,
+            -6.170012056827545e-09,
             -7.143154683922016e-11,
             61359231.51542598
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.00003708699999970122,
+        "seconds": 2.650400000038644e-05,
         "faces": 3,
         "bodies": 1
       },
@@ -6400,11 +6505,11 @@
         "inertia": [
           [
             523598775.59829885,
-            1.8071715365969588e-8,
+            1.8071715365969588e-08,
             3.897996803382745e-24
           ],
           [
-            1.8071715365969588e-8,
+            1.8071715365969588e-08,
             523598775.5982989,
             0
           ],
@@ -6416,7 +6521,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003791100000671577,
+        "seconds": 3.791100000671577e-05,
         "faces": 1,
         "bodies": 1
       },
@@ -6463,11 +6568,11 @@
         "inertia": [
           [
             523598775.5982989,
-            2.2681142713723188e-8,
+            2.2681142713723188e-08,
             3.248330669485621e-24
           ],
           [
-            2.2681142713723188e-8,
+            2.2681142713723188e-08,
             523598775.5982989,
             -1.6241653347428105e-25
           ],
@@ -6479,7 +6584,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000032154000000446106,
+        "seconds": 4.235800000060408e-05,
         "faces": 1,
         "bodies": 1
       },
@@ -6526,23 +6631,23 @@
         "inertia": [
           [
             507465388.3251827,
-            -1.074688738313941e-8,
-            1.0244548320771958e-8
+            -1.074688738313941e-08,
+            1.0244548320771958e-08
           ],
           [
-            -1.074688738313941e-8,
+            -1.074688738313941e-08,
             507465388.3251829,
             -6.071681481333874e-10
           ],
           [
-            1.0244548320771958e-8,
+            1.0244548320771958e-08,
             -6.071681481333874e-10,
             72452980.57341668
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.000039768000002368354,
+        "seconds": 3.9768000002368354e-05,
         "faces": 4,
         "bodies": 1
       },
@@ -6589,23 +6694,23 @@
         "inertia": [
           [
             507465388.3251827,
-            -1.0689384987933843e-8,
-            1.0244548320771958e-8
+            -1.0689384987933843e-08,
+            1.0244548320771958e-08
           ],
           [
-            -1.0689384987933843e-8,
+            -1.0689384987933843e-08,
             507465388.3251829,
             -6.071681481333874e-10
           ],
           [
-            1.0244548320771958e-8,
+            1.0244548320771958e-08,
             -6.071681481333874e-10,
             72452980.57341668
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.00002428200000031211,
+        "seconds": 2.8299000001425158e-05,
         "faces": 4,
         "bodies": 1
       },
@@ -6652,23 +6757,23 @@
         "inertia": [
           [
             220585658.3643473,
-            4.115657809874732e-9,
-            -6.400266596793607e-9
+            4.115657809874732e-09,
+            -6.400266596793607e-09
           ],
           [
-            4.115657809874732e-9,
+            4.115657809874732e-09,
             220585658.36436403,
             -8.078717620247313e-11
           ],
           [
-            -6.400266596793607e-9,
+            -6.400266596793607e-09,
             -8.078717620247313e-11,
             435249554.0880574
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.00004257700000016484,
+        "seconds": 4.257700000016484e-05,
         "faces": 1,
         "bodies": 1
       },
@@ -6715,23 +6820,23 @@
         "inertia": [
           [
             220585658.3643473,
-            4.115657809874732e-9,
-            -5.5316589872287855e-9
+            4.115657809874732e-09,
+            -5.5316589872287855e-09
           ],
           [
-            4.115657809874732e-9,
+            4.115657809874732e-09,
             220585658.36436403,
             -1.7055070531633497e-10
           ],
           [
-            -5.5316589872287855e-9,
+            -5.5316589872287855e-09,
             -1.7055070531633497e-10,
             435249554.0880574
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.00003162499999962165,
+        "seconds": 3.18409999999858e-05,
         "faces": 1,
         "bodies": 1
       },
@@ -6778,23 +6883,23 @@
         "inertia": [
           [
             5333333.333333336,
-            -1.4901161193847656e-8,
-            1.4901161193847656e-8
+            -1.4901161193847656e-08,
+            1.4901161193847656e-08
           ],
           [
-            -1.4901161193847656e-8,
+            -1.4901161193847656e-08,
             269333333.3333334,
             0
           ],
           [
-            1.4901161193847656e-8,
+            1.4901161193847656e-08,
             0,
             269333333.3333336
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.00008257199999934529,
+        "seconds": 8.257199999934529e-05,
         "faces": 6,
         "bodies": 1
       },
@@ -6841,23 +6946,23 @@
         "inertia": [
           [
             5333333.333333336,
-            -1.4901161193847656e-8,
-            1.4901161193847656e-8
+            -1.4901161193847656e-08,
+            1.4901161193847656e-08
           ],
           [
-            -1.4901161193847656e-8,
+            -1.4901161193847656e-08,
             269333333.3333334,
             0
           ],
           [
-            1.4901161193847656e-8,
+            1.4901161193847656e-08,
             0,
             269333333.3333336
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.0000220950000002631,
+        "seconds": 2.4703000000954488e-05,
         "faces": 6,
         "bodies": 1
       },
@@ -6880,11 +6985,11 @@
         "inertia": [
           [
             2159043.24928,
-            -1.86264514923e-9,
+            -1.86264514923e-09,
             0
           ],
           [
-            -1.86264514923e-9,
+            -1.86264514923e-09,
             8587553.10653,
             0
           ],
@@ -6904,11 +7009,11 @@
         "inertia": [
           [
             2159043.249279962,
-            1.862645149230957e-9,
+            1.862645149230957e-09,
             0
           ],
           [
-            1.862645149230957e-9,
+            1.862645149230957e-09,
             8587553.106530309,
             -1.4551915228366852e-11
           ],
@@ -6920,7 +7025,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000054333999985828995,
+        "seconds": 5.4333999985828995e-05,
         "faces": 11,
         "bodies": 1
       },
@@ -6943,11 +7048,11 @@
         "inertia": [
           [
             2159043.24928,
-            -1.86264514923e-9,
+            -1.86264514923e-09,
             0
           ],
           [
-            -1.86264514923e-9,
+            -1.86264514923e-09,
             8587553.10653,
             0
           ],
@@ -6967,11 +7072,11 @@
         "inertia": [
           [
             2159043.249279962,
-            1.862645149230957e-9,
+            1.862645149230957e-09,
             0
           ],
           [
-            1.862645149230957e-9,
+            1.862645149230957e-09,
             8587553.106530309,
             -1.4551915228366852e-11
           ],
@@ -6983,7 +7088,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00002209699999912118,
+        "seconds": 2.6718999999502557e-05,
         "faces": 11,
         "bodies": 1
       },
@@ -7030,23 +7135,23 @@
         "inertia": [
           [
             15784849.53809084,
-            -2.2351741790771484e-8,
-            -2.421438694000244e-8
+            -2.2351741790771484e-08,
+            -2.421438694000244e-08
           ],
           [
-            -2.2351741790771484e-8,
+            -2.2351741790771484e-08,
             22846764.53809087,
-            -3.166496753692627e-8
+            -3.166496753692627e-08
           ],
           [
-            -2.421438694000244e-8,
-            -3.166496753692627e-8,
+            -2.421438694000244e-08,
+            -3.166496753692627e-08,
             30761140.24999997
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.00008715000000665896,
+        "seconds": 8.715000000665896e-05,
         "faces": 11,
         "bodies": 1
       },
@@ -7093,23 +7198,23 @@
         "inertia": [
           [
             15784849.53809084,
-            -2.2351741790771484e-8,
-            -2.421438694000244e-8
+            -2.2351741790771484e-08,
+            -2.421438694000244e-08
           ],
           [
-            -2.2351741790771484e-8,
+            -2.2351741790771484e-08,
             22846764.53809087,
-            -3.166496753692627e-8
+            -3.166496753692627e-08
           ],
           [
-            -2.421438694000244e-8,
-            -3.166496753692627e-8,
+            -2.421438694000244e-08,
+            -3.166496753692627e-08,
             30761140.24999997
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.00002263399999901594,
+        "seconds": 2.5069999999686844e-05,
         "faces": 11,
         "bodies": 1
       },
@@ -7138,11 +7243,11 @@
           [
             0,
             52056680.0544,
-            1.49011611938e-8
+            1.49011611938e-08
           ],
           [
             -12601.3690188,
-            1.49011611938e-8,
+            1.49011611938e-08,
             52067350.0723
           ]
         ]
@@ -7156,23 +7261,23 @@
         "inertia": [
           [
             52061963.64729646,
-            1.4901161193847656e-8,
+            1.4901161193847656e-08,
             -12601.369018822908
           ],
           [
-            1.4901161193847656e-8,
+            1.4901161193847656e-08,
             52056680.05444977,
-            1.4901161193847656e-8
+            1.4901161193847656e-08
           ],
           [
             -12601.369018822908,
-            1.4901161193847656e-8,
+            1.4901161193847656e-08,
             52067350.07228941
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.00005113600000913721,
+        "seconds": 5.113600000913721e-05,
         "faces": 10,
         "bodies": 1
       },
@@ -7201,11 +7306,11 @@
           [
             0,
             52056680.0544,
-            1.49011611938e-8
+            1.49011611938e-08
           ],
           [
             -12601.3690188,
-            1.49011611938e-8,
+            1.49011611938e-08,
             52067350.0723
           ]
         ]
@@ -7219,23 +7324,23 @@
         "inertia": [
           [
             52061963.64729646,
-            1.4901161193847656e-8,
+            1.4901161193847656e-08,
             -12601.369018822908
           ],
           [
-            1.4901161193847656e-8,
+            1.4901161193847656e-08,
             52056680.05444977,
-            1.4901161193847656e-8
+            1.4901161193847656e-08
           ],
           [
             -12601.369018822908,
-            1.4901161193847656e-8,
+            1.4901161193847656e-08,
             52067350.07228941
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.00001814600000034261,
+        "seconds": 2.3477999999158782e-05,
         "faces": 10,
         "bodies": 1
       },
@@ -7298,7 +7403,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000048335000014049,
+        "seconds": 4.8335000014049e-05,
         "faces": 13,
         "bodies": 1
       },
@@ -7361,7 +7466,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000024111999999149703,
+        "seconds": 2.3214000000734813e-05,
         "faces": 13,
         "bodies": 1
       },
@@ -7384,16 +7489,16 @@
         "inertia": [
           [
             103621535.951,
-            -3.57627868652e-7,
-            -1.49011611938e-8
+            -3.57627868652e-07,
+            -1.49011611938e-08
           ],
           [
-            -3.57627868652e-7,
+            -3.57627868652e-07,
             222392928.582,
             0
           ],
           [
-            -1.49011611938e-8,
+            -1.49011611938e-08,
             0,
             312773558.49
           ]
@@ -7408,23 +7513,23 @@
         "inertia": [
           [
             103621535.95081729,
-            1.7881393432617188e-7,
-            4.470348358154297e-8
+            1.7881393432617188e-07,
+            4.470348358154297e-08
           ],
           [
-            1.7881393432617188e-7,
+            1.7881393432617188e-07,
             222392928.58247328,
             0
           ],
           [
-            4.470348358154297e-8,
+            4.470348358154297e-08,
             0,
             312773558.49019
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.000042796999987331217,
+        "seconds": 4.2796999987331217e-05,
         "faces": 31,
         "bodies": 1
       },
@@ -7447,16 +7552,16 @@
         "inertia": [
           [
             103621535.951,
-            -3.57627868652e-7,
-            -1.49011611938e-8
+            -3.57627868652e-07,
+            -1.49011611938e-08
           ],
           [
-            -3.57627868652e-7,
+            -3.57627868652e-07,
             222392928.582,
             0
           ],
           [
-            -1.49011611938e-8,
+            -1.49011611938e-08,
             0,
             312773558.49
           ]
@@ -7471,23 +7576,23 @@
         "inertia": [
           [
             103621535.95081729,
-            1.7881393432617188e-7,
-            4.470348358154297e-8
+            1.7881393432617188e-07,
+            4.470348358154297e-08
           ],
           [
-            1.7881393432617188e-7,
+            1.7881393432617188e-07,
             222392928.58247328,
             0
           ],
           [
-            4.470348358154297e-8,
+            4.470348358154297e-08,
             0,
             312773558.49019
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.000020185999999739578,
+        "seconds": 2.4768999999650988e-05,
         "faces": 31,
         "bodies": 1
       },
@@ -7534,23 +7639,23 @@
         "inertia": [
           [
             260416666.66666645,
-            5.960464477539063e-8,
-            7.450580596923828e-8
+            5.960464477539063e-08,
+            7.450580596923828e-08
           ],
           [
-            5.960464477539063e-8,
+            5.960464477539063e-08,
             260416666.66666645,
-            7.450580596923828e-8
+            7.450580596923828e-08
           ],
           [
-            7.450580596923828e-8,
-            7.450580596923828e-8,
+            7.450580596923828e-08,
+            7.450580596923828e-08,
             104166666.66666657
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.00003830000000016298,
+        "seconds": 3.830000000016298e-05,
         "faces": 11,
         "bodies": 2
       },
@@ -7597,23 +7702,23 @@
         "inertia": [
           [
             260416666.66666645,
-            5.960464477539063e-8,
-            7.450580596923828e-8
+            5.960464477539063e-08,
+            7.450580596923828e-08
           ],
           [
-            5.960464477539063e-8,
+            5.960464477539063e-08,
             260416666.66666645,
-            7.450580596923828e-8
+            7.450580596923828e-08
           ],
           [
-            7.450580596923828e-8,
-            7.450580596923828e-8,
+            7.450580596923828e-08,
+            7.450580596923828e-08,
             104166666.66666657
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.000023677999997744337,
+        "seconds": 2.2433999998611397e-05,
         "faces": 11,
         "bodies": 2
       },
@@ -7676,7 +7781,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00005506299999251496,
+        "seconds": 5.506299999251496e-05,
         "faces": 16,
         "bodies": 3
       },
@@ -7739,7 +7844,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000029935000002296873,
+        "seconds": 1.867399999900954e-05,
         "faces": 16,
         "bodies": 3
       },
@@ -7786,23 +7891,23 @@
         "inertia": [
           [
             12150000,
-            -7.450580596923828e-9,
-            -7.450580596923828e-9
+            -7.450580596923828e-09,
+            -7.450580596923828e-09
           ],
           [
-            -7.450580596923828e-9,
+            -7.450580596923828e-09,
             61645995.000000045,
             0
           ],
           [
-            -7.450580596923828e-9,
+            -7.450580596923828e-09,
             0,
             61645995.000000045
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.00003713699999207165,
+        "seconds": 3.713699999207165e-05,
         "faces": 18,
         "bodies": 3
       },
@@ -7849,23 +7954,23 @@
         "inertia": [
           [
             12150000,
-            -7.450580596923828e-9,
-            -7.450580596923828e-9
+            -7.450580596923828e-09,
+            -7.450580596923828e-09
           ],
           [
-            -7.450580596923828e-9,
+            -7.450580596923828e-09,
             61645995.000000045,
             0
           ],
           [
-            -7.450580596923828e-9,
+            -7.450580596923828e-09,
             0,
             61645995.000000045
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.000027895000002899905,
+        "seconds": 3.686200000083772e-05,
         "faces": 18,
         "bodies": 3
       },
@@ -7889,16 +7994,16 @@
           [
             22408771.9298,
             0,
-            -3.72529029846e-9
+            -3.72529029846e-09
           ],
           [
             0,
             68808771.9298,
-            -3.72529029846e-9
+            -3.72529029846e-09
           ],
           [
-            -3.72529029846e-9,
-            -3.72529029846e-9,
+            -3.72529029846e-09,
+            -3.72529029846e-09,
             83466666.6667
           ]
         ]
@@ -7913,22 +8018,22 @@
           [
             22408771.929824557,
             0,
-            -4.190951585769653e-9
+            -4.190951585769653e-09
           ],
           [
             0,
             68808771.92982456,
-            -1.862645149230957e-9
+            -1.862645149230957e-09
           ],
           [
-            -4.190951585769653e-9,
-            -1.862645149230957e-9,
+            -4.190951585769653e-09,
+            -1.862645149230957e-09,
             83466666.66666666
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.000041096000000834464,
+        "seconds": 4.1096000000834464e-05,
         "faces": 18,
         "bodies": 3
       },
@@ -7952,16 +8057,16 @@
           [
             22408771.9298,
             0,
-            -3.72529029846e-9
+            -3.72529029846e-09
           ],
           [
             0,
             68808771.9298,
-            -3.72529029846e-9
+            -3.72529029846e-09
           ],
           [
-            -3.72529029846e-9,
-            -3.72529029846e-9,
+            -3.72529029846e-09,
+            -3.72529029846e-09,
             83466666.6667
           ]
         ]
@@ -7976,22 +8081,22 @@
           [
             22408771.929824557,
             0,
-            -4.190951585769653e-9
+            -4.190951585769653e-09
           ],
           [
             0,
             68808771.92982456,
-            -1.862645149230957e-9
+            -1.862645149230957e-09
           ],
           [
-            -4.190951585769653e-9,
-            -1.862645149230957e-9,
+            -4.190951585769653e-09,
+            -1.862645149230957e-09,
             83466666.66666666
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.00002127699999982724,
+        "seconds": 2.043699999921955e-05,
         "faces": 18,
         "bodies": 3
       },
@@ -8015,16 +8120,16 @@
           [
             26245268.471,
             1558244.10483,
-            7.45058059692e-9
+            7.45058059692e-09
           ],
           [
             1558244.10483,
             51120893.3746,
-            1.11758708954e-8
+            1.11758708954e-08
           ],
           [
-            7.45058059692e-9,
-            1.11758708954e-8,
+            7.45058059692e-09,
+            1.11758708954e-08,
             69107404.2414
           ]
         ]
@@ -8039,22 +8144,22 @@
           [
             26245268.47098071,
             1558244.104833613,
-            -2.6128039528221698e-9
+            -2.6128039528221698e-09
           ],
           [
             1558244.104833613,
             51120893.37455097,
-            -6.38528165721777e-9
+            -6.38528165721777e-09
           ],
           [
-            -2.6128039528221698e-9,
-            -6.38528165721777e-9,
+            -2.6128039528221698e-09,
+            -6.38528165721777e-09,
             69107404.24143308
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.00003661100000317674,
+        "seconds": 3.661100000317674e-05,
         "faces": 16,
         "bodies": 3
       },
@@ -8078,16 +8183,16 @@
           [
             26245268.471,
             1558244.10483,
-            7.45058059692e-9
+            7.45058059692e-09
           ],
           [
             1558244.10483,
             51120893.3746,
-            1.11758708954e-8
+            1.11758708954e-08
           ],
           [
-            7.45058059692e-9,
-            1.11758708954e-8,
+            7.45058059692e-09,
+            1.11758708954e-08,
             69107404.2414
           ]
         ]
@@ -8102,22 +8207,22 @@
           [
             26245268.47098071,
             1558244.104833613,
-            -2.6128039528221698e-9
+            -2.6128039528221698e-09
           ],
           [
             1558244.104833613,
             51120893.37455097,
-            -6.38528165721777e-9
+            -6.38528165721777e-09
           ],
           [
-            -2.6128039528221698e-9,
-            -6.38528165721777e-9,
+            -2.6128039528221698e-09,
+            -6.38528165721777e-09,
             69107404.24143308
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.000039983999999094524,
+        "seconds": 2.2348000002239132e-05,
         "faces": 16,
         "bodies": 3
       },
@@ -8165,7 +8270,7 @@
           [
             5271155.978731032,
             0,
-            1.4901161193847656e-8
+            1.4901161193847656e-08
           ],
           [
             0,
@@ -8173,14 +8278,14 @@
             -9.313225746154785e-10
           ],
           [
-            1.4901161193847656e-8,
+            1.4901161193847656e-08,
             -9.313225746154785e-10,
             269271155.9787309
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.00003792599998996593,
+        "seconds": 3.792599998996593e-05,
         "faces": 7,
         "bodies": 1
       },
@@ -8228,7 +8333,7 @@
           [
             5271155.978731032,
             0,
-            1.4901161193847656e-8
+            1.4901161193847656e-08
           ],
           [
             0,
@@ -8236,14 +8341,14 @@
             -9.313225746154785e-10
           ],
           [
-            1.4901161193847656e-8,
+            1.4901161193847656e-08,
             -9.313225746154785e-10,
             269271155.9787309
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.00002372099999774946,
+        "seconds": 2.76640000010957e-05,
         "faces": 7,
         "bodies": 1
       },
@@ -8291,22 +8396,22 @@
           [
             1804335481.2142935,
             0,
-            -4.76837158203125e-7
+            -4.76837158203125e-07
           ],
           [
             0,
             1804335481.2142925,
-            -4.76837158203125e-7
+            -4.76837158203125e-07
           ],
           [
-            -4.76837158203125e-7,
-            -4.76837158203125e-7,
+            -4.76837158203125e-07,
+            -4.76837158203125e-07,
             1804335481.2142916
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.00004679599999508355,
+        "seconds": 4.679599999508355e-05,
         "faces": 6,
         "bodies": 1
       },
@@ -8354,22 +8459,22 @@
           [
             1804335481.2142935,
             0,
-            -4.76837158203125e-7
+            -4.76837158203125e-07
           ],
           [
             0,
             1804335481.2142925,
-            -4.76837158203125e-7
+            -4.76837158203125e-07
           ],
           [
-            -4.76837158203125e-7,
-            -4.76837158203125e-7,
+            -4.76837158203125e-07,
+            -4.76837158203125e-07,
             1804335481.2142916
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.000023586000002978836,
+        "seconds": 2.1702999998524318e-05,
         "faces": 6,
         "bodies": 1
       },
@@ -8416,23 +8521,23 @@
         "inertia": [
           [
             1666666666.666665,
-            9.5367431640625e-7,
-            4.76837158203125e-7
+            9.5367431640625e-07,
+            4.76837158203125e-07
           ],
           [
-            9.5367431640625e-7,
+            9.5367431640625e-07,
             1666666666.666665,
-            4.76837158203125e-7
+            4.76837158203125e-07
           ],
           [
-            4.76837158203125e-7,
-            4.76837158203125e-7,
+            4.76837158203125e-07,
+            4.76837158203125e-07,
             1666666666.666665
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.000041347999998833986,
+        "seconds": 4.1347999998833986e-05,
         "faces": 6,
         "bodies": 1
       },
@@ -8479,23 +8584,23 @@
         "inertia": [
           [
             1666666666.666665,
-            9.5367431640625e-7,
-            4.76837158203125e-7
+            9.5367431640625e-07,
+            4.76837158203125e-07
           ],
           [
-            9.5367431640625e-7,
+            9.5367431640625e-07,
             1666666666.666665,
-            4.76837158203125e-7
+            4.76837158203125e-07
           ],
           [
-            4.76837158203125e-7,
-            4.76837158203125e-7,
+            4.76837158203125e-07,
+            4.76837158203125e-07,
             1666666666.666665
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.00002088199999707285,
+        "seconds": 2.6058999996166677e-05,
         "faces": 6,
         "bodies": 1
       },
@@ -8518,11 +8623,11 @@
         "inertia": [
           [
             4367829.96812,
-            -3.72529029846e-9,
+            -3.72529029846e-09,
             -174931.926554
           ],
           [
-            -3.72529029846e-9,
+            -3.72529029846e-09,
             32899688.1514,
             0
           ],
@@ -8542,11 +8647,11 @@
         "inertia": [
           [
             4367829.968124929,
-            -1.682787137599689e-9,
+            -1.682787137599689e-09,
             -174931.9265543979
           ],
           [
-            -1.682787137599689e-9,
+            -1.682787137599689e-09,
             32899688.151394293,
             -3.7702665784445344e-11
           ],
@@ -8558,7 +8663,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00002095299999928102,
+        "seconds": 2.981300000101328e-05,
         "faces": 16,
         "bodies": 3
       },
@@ -8606,22 +8711,22 @@
           [
             35966943.84259294,
             8572439.816867597,
-            4.190951585769653e-9
+            4.190951585769653e-09
           ],
           [
             8572439.816867597,
             124769337.34573162,
-            -3.725290298461914e-9
+            -3.725290298461914e-09
           ],
           [
-            4.190951585769653e-9,
-            -3.725290298461914e-9,
+            4.190951585769653e-09,
+            -3.725290298461914e-09,
             159332969.97350526
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.000049863000007462686,
+        "seconds": 4.9863000007462686e-05,
         "faces": 16,
         "bodies": 2
       },
@@ -8669,22 +8774,22 @@
           [
             35966943.84259294,
             8572439.816867597,
-            4.190951585769653e-9
+            4.190951585769653e-09
           ],
           [
             8572439.816867597,
             124769337.34573162,
-            -3.725290298461914e-9
+            -3.725290298461914e-09
           ],
           [
-            4.190951585769653e-9,
-            -3.725290298461914e-9,
+            4.190951585769653e-09,
+            -3.725290298461914e-09,
             159332969.97350526
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.000035468999998556685,
+        "seconds": 2.3044000001391396e-05,
         "faces": 16,
         "bodies": 2
       },
@@ -8731,11 +8836,11 @@
         "inertia": [
           [
             6007621.724388624,
-            -1.4778882841325788e-9,
+            -1.4778882841325788e-09,
             3778911.164935159
           ],
           [
-            -1.4778882841325788e-9,
+            -1.4778882841325788e-09,
             47625315.29419228,
             -4.419839417632237e-10
           ],
@@ -8747,7 +8852,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00004356700000062119,
+        "seconds": 4.356700000062119e-05,
         "faces": 15,
         "bodies": 3
       },
@@ -8794,11 +8899,11 @@
         "inertia": [
           [
             6007621.724388624,
-            -1.4778882841325788e-9,
+            -1.4778882841325788e-09,
             3778911.164935159
           ],
           [
-            -1.4778882841325788e-9,
+            -1.4778882841325788e-09,
             47625315.29419228,
             -4.419839417632237e-10
           ],
@@ -8810,7 +8915,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000024560999998357147,
+        "seconds": 2.9218999996373895e-05,
         "faces": 15,
         "bodies": 3
       },
@@ -8858,22 +8963,22 @@
           [
             20141243.09599372,
             5989935.50303785,
-            -3.9912968709216066e-9
+            -3.9912968709216066e-09
           ],
           [
             5989935.50303785,
             73621753.52813888,
-            -1.7961435061160341e-9
+            -1.7961435061160341e-09
           ],
           [
-            -3.9912968709216066e-9,
-            -1.7961435061160341e-9,
+            -3.9912968709216066e-09,
+            -1.7961435061160341e-09,
             92722509.89624588
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.00004056500000297092,
+        "seconds": 4.056500000297092e-05,
         "faces": 14,
         "bodies": 2
       },
@@ -8921,22 +9026,22 @@
           [
             20141243.09599372,
             5989935.50303785,
-            -3.9912968709216066e-9
+            -3.9912968709216066e-09
           ],
           [
             5989935.50303785,
             73621753.52813888,
-            -1.7961435061160341e-9
+            -1.7961435061160341e-09
           ],
           [
-            -3.9912968709216066e-9,
-            -1.7961435061160341e-9,
+            -3.9912968709216066e-09,
+            -1.7961435061160341e-09,
             92722509.89624588
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.000026910000000498257,
+        "seconds": 3.275600000051782e-05,
         "faces": 14,
         "bodies": 2
       },
@@ -8999,7 +9104,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000045622999998158774,
+        "seconds": 4.5622999998158774e-05,
         "faces": 12,
         "bodies": 2
       },
@@ -9062,7 +9167,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000026315000002796298,
+        "seconds": 2.2344000004522968e-05,
         "faces": 12,
         "bodies": 2
       },
@@ -9110,22 +9215,22 @@
           [
             260416666.66666645,
             -156249999.99999988,
-            7.450580596923828e-8
+            7.450580596923828e-08
           ],
           [
             -156249999.99999988,
             260416666.66666645,
-            7.450580596923828e-8
+            7.450580596923828e-08
           ],
           [
-            7.450580596923828e-8,
-            7.450580596923828e-8,
+            7.450580596923828e-08,
+            7.450580596923828e-08,
             416666666.6666664
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.000039151999997557144,
+        "seconds": 3.9151999997557144e-05,
         "faces": 12,
         "bodies": 2
       },
@@ -9173,22 +9278,22 @@
           [
             260416666.66666645,
             -156249999.99999988,
-            7.450580596923828e-8
+            7.450580596923828e-08
           ],
           [
             -156249999.99999988,
             260416666.66666645,
-            7.450580596923828e-8
+            7.450580596923828e-08
           ],
           [
-            7.450580596923828e-8,
-            7.450580596923828e-8,
+            7.450580596923828e-08,
+            7.450580596923828e-08,
             416666666.6666664
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.00002767600000515813,
+        "seconds": 2.1796000000904315e-05,
         "faces": 12,
         "bodies": 2
       },
@@ -9211,17 +9316,17 @@
         "inertia": [
           [
             811234458.312,
-            0.00000715255737305,
-            -5.96046447754e-8
+            7.15255737305e-06,
+            -5.96046447754e-08
           ],
           [
-            0.00000715255737305,
+            7.15255737305e-06,
             811234458.312,
-            -5.96046447754e-8
+            -5.96046447754e-08
           ],
           [
-            -5.96046447754e-8,
-            -5.96046447754e-8,
+            -5.96046447754e-08,
+            -5.96046447754e-08,
             1594144432.71
           ]
         ]
@@ -9235,23 +9340,23 @@
         "inertia": [
           [
             811234458.3120122,
-            -0.00000286102294921875,
-            0.000002205371856689453
+            -2.86102294921875e-06,
+            2.205371856689453e-06
           ],
           [
-            -0.00000286102294921875,
+            -2.86102294921875e-06,
             811234458.3119979,
             0
           ],
           [
-            0.000002205371856689453,
+            2.205371856689453e-06,
             0,
             1594144432.7059278
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.00005661099997814745,
+        "seconds": 5.661099997814745e-05,
         "faces": 106,
         "bodies": 1
       },
@@ -9274,17 +9379,17 @@
         "inertia": [
           [
             811234458.312,
-            0.00000715255737305,
-            -5.96046447754e-8
+            7.15255737305e-06,
+            -5.96046447754e-08
           ],
           [
-            0.00000715255737305,
+            7.15255737305e-06,
             811234458.312,
-            -5.96046447754e-8
+            -5.96046447754e-08
           ],
           [
-            -5.96046447754e-8,
-            -5.96046447754e-8,
+            -5.96046447754e-08,
+            -5.96046447754e-08,
             1594144432.71
           ]
         ]
@@ -9298,23 +9403,23 @@
         "inertia": [
           [
             811234458.3120122,
-            -0.00000286102294921875,
-            0.000002205371856689453
+            -2.86102294921875e-06,
+            2.205371856689453e-06
           ],
           [
-            -0.00000286102294921875,
+            -2.86102294921875e-06,
             811234458.3119979,
             0
           ],
           [
-            0.000002205371856689453,
+            2.205371856689453e-06,
             0,
             1594144432.7059278
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.00002413900000101421,
+        "seconds": 2.280600000813138e-05,
         "faces": 106,
         "bodies": 1
       },
@@ -9377,7 +9482,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000032853999990038575,
+        "seconds": 3.2853999990038575e-05,
         "faces": 6,
         "bodies": 1
       },
@@ -9440,7 +9545,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00002127699999982724,
+        "seconds": 2.2001999997883102e-05,
         "faces": 6,
         "bodies": 1
       },
@@ -9503,7 +9608,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00002427000000170665,
+        "seconds": 2.2194999997736887e-05,
         "faces": 212,
         "bodies": 19
       },
@@ -9566,7 +9671,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000016094999999040736,
+        "seconds": 2.210799999011215e-05,
         "faces": 37,
         "bodies": 1
       },
@@ -9629,7 +9734,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000024404999996477272,
+        "seconds": 2.3992000002181157e-05,
         "faces": 11,
         "bodies": 1
       },
@@ -9677,22 +9782,22 @@
           [
             27213292.379485212,
             -1.4469378051196455e-10,
-            2.0254320754719736e-7
+            2.0254320754719736e-07
           ],
           [
             -1.4469378051196455e-10,
             220976183.37341464,
-            1.087751317393045e-9
+            1.087751317393045e-09
           ],
           [
-            2.0254320754719736e-7,
-            1.087751317393045e-9,
+            2.0254320754719736e-07,
+            1.087751317393045e-09,
             220976183.37341475
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.000024460000000544825,
+        "seconds": 2.7994999996735713e-05,
         "faces": 7,
         "bodies": 1
       },
@@ -9739,23 +9844,23 @@
         "inertia": [
           [
             74943536.03162654,
-            -1.0601758734680395e-8,
-            3.271997437237355e-7
+            -1.0601758734680395e-08,
+            3.271997437237355e-07
           ],
           [
-            -1.0601758734680395e-8,
+            -1.0601758734680395e-08,
             74943536.03163028,
-            -2.8371363164861328e-8
+            -2.8371363164861328e-08
           ],
           [
-            3.271997437237355e-7,
-            -2.8371363164861328e-8,
+            3.271997437237355e-07,
+            -2.8371363164861328e-08,
             122497232.07619224
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.000026366000005509703,
+        "seconds": 2.4808000001939946e-05,
         "faces": 12,
         "bodies": 1
       },
@@ -9784,11 +9889,11 @@
           [
             0,
             70518222.969,
-            -7.45058059692e-9
+            -7.45058059692e-09
           ],
           [
             20160444.0862,
-            -7.45058059692e-9,
+            -7.45058059692e-09,
             61297978.2477
           ]
         ]
@@ -9808,17 +9913,17 @@
           [
             0,
             70518222.96901995,
-            2.2351741790771484e-8
+            2.2351741790771484e-08
           ],
           [
             20160444.086234003,
-            2.2351741790771484e-8,
+            2.2351741790771484e-08,
             61297978.24771461
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.00001865699999325443,
+        "seconds": 2.8490999990026467e-05,
         "faces": 11,
         "bodies": 1
       },
@@ -9841,17 +9946,17 @@
         "inertia": [
           [
             39751224.4318,
-            -1.49011611938e-8,
-            -1.49011611938e-8
+            -1.49011611938e-08,
+            -1.49011611938e-08
           ],
           [
-            -1.49011611938e-8,
+            -1.49011611938e-08,
             57151568.5983,
-            -7.45058059692e-9
+            -7.45058059692e-09
           ],
           [
-            -1.49011611938e-8,
-            -7.45058059692e-9,
+            -1.49011611938e-08,
+            -7.45058059692e-09,
             60568350.187
           ]
         ]
@@ -9865,23 +9970,23 @@
         "inertia": [
           [
             39751224.431750864,
-            1.4901161193847656e-8,
-            -5.21540641784668e-8
+            1.4901161193847656e-08,
+            -5.21540641784668e-08
           ],
           [
-            1.4901161193847656e-8,
+            1.4901161193847656e-08,
             57151568.598300695,
-            3.725290298461914e-9
+            3.725290298461914e-09
           ],
           [
-            -5.21540641784668e-8,
-            3.725290298461914e-9,
+            -5.21540641784668e-08,
+            3.725290298461914e-09,
             60568350.186965555
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.000041475999998510815,
+        "seconds": 2.44410000013886e-05,
         "faces": 13,
         "bodies": 1
       },
@@ -9928,23 +10033,23 @@
         "inertia": [
           [
             11068416.129032247,
-            7.450580596923828e-9,
-            -1.862645149230957e-9
+            7.450580596923828e-09,
+            -1.862645149230957e-09
           ],
           [
-            7.450580596923828e-9,
+            7.450580596923828e-09,
             29341216.1290323,
             0
           ],
           [
-            -1.862645149230957e-9,
+            -1.862645149230957e-09,
             0,
             39272800.000000045
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.000031490000008489,
+        "seconds": 2.2791000010329298e-05,
         "faces": 21,
         "bodies": 1
       },
@@ -9991,23 +10096,23 @@
         "inertia": [
           [
             40487729.10360332,
-            3.807193634967271e-9,
-            -0.000001242677390536812
+            3.807193634967271e-09,
+            -1.242677390536812e-06
           ],
           [
-            3.807193634967271e-9,
+            3.807193634967271e-09,
             40487729.10360506,
             4.987770057383263e-10
           ],
           [
-            -0.000001242677390536812,
+            -1.242677390536812e-06,
             4.987770057383263e-10,
             68660638.41752274
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.000021680999998352492,
+        "seconds": 3.9049999992130326e-05,
         "faces": 4,
         "bodies": 1
       },
@@ -10030,17 +10135,17 @@
         "inertia": [
           [
             31948394.1047,
-            -2.98023223877e-8,
-            -7.45058059692e-9
+            -2.98023223877e-08,
+            -7.45058059692e-09
           ],
           [
-            -2.98023223877e-8,
+            -2.98023223877e-08,
             63329454.4571,
-            -1.11758708954e-8
+            -1.11758708954e-08
           ],
           [
-            -7.45058059692e-9,
-            -1.11758708954e-8,
+            -7.45058059692e-09,
+            -1.11758708954e-08,
             88999155.9261
           ]
         ]
@@ -10054,24 +10159,87 @@
         "inertia": [
           [
             31948394.104677007,
-            2.9802322387695312e-8,
-            -3.725290298461914e-8
+            2.9802322387695312e-08,
+            -3.725290298461914e-08
           ],
           [
-            2.9802322387695312e-8,
+            2.9802322387695312e-08,
             63329454.45712045,
-            1.1175870895385742e-8
+            1.1175870895385742e-08
           ],
           [
-            -3.725290298461914e-8,
-            1.1175870895385742e-8,
+            -3.725290298461914e-08,
+            1.1175870895385742e-08,
             88999155.92612803
           ]
         ]
       },
       "metrics": {
-        "seconds": 0.00003621600000769831,
+        "seconds": 2.8045999992173164e-05,
         "faces": 11,
+        "bodies": 1
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/inertia/I01/server",
+      "feature": "inertia",
+      "geometry": "I01",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import I01 server\"",
+      "status": "pass",
+      "expected": {
+        "centroid": [
+          847.777776918,
+          210,
+          132.222222324
+        ],
+        "inertia": [
+          [
+            4183075550640,
+            -0.00390625,
+            1278825933100
+          ],
+          [
+            -0.00390625,
+            50316422919500,
+            -0.0009765625
+          ],
+          [
+            1278825933100,
+            -0.0009765625,
+            51941846564400
+          ]
+        ]
+      },
+      "actual": {
+        "centroid": [
+          847.7777769180426,
+          210,
+          132.22222232441538
+        ],
+        "inertia": [
+          [
+            4183075550640.8574,
+            0.01171875,
+            1278825933099.914
+          ],
+          [
+            0.01171875,
+            50316422919532.78,
+            0.001953125
+          ],
+          [
+            1278825933099.914,
+            0.001953125,
+            51941846564401.78
+          ]
+        ]
+      },
+      "metrics": {
+        "seconds": 2.3858000000473113e-05,
+        "faces": 7,
         "bodies": 1
       },
       "evidence": [],
@@ -10214,7 +10382,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.00028033099999811385
+        "seconds": 0.00037404000000242375
       },
       "evidence": [],
       "notes": ""
@@ -10366,7 +10534,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.00007490899999902468
+        "seconds": 7.220199999937903e-05
       },
       "evidence": [],
       "notes": ""
@@ -10402,7 +10570,7 @@
       },
       "actual": [],
       "metrics": {
-        "seconds": 0.8519216070000002
+        "seconds": 1.110515800000001
       },
       "evidence": [],
       "notes": ""
@@ -10450,7 +10618,7 @@
         0.5
       ],
       "metrics": {
-        "seconds": 0.8404435480000029
+        "seconds": 1.1257972990000054
       },
       "evidence": [],
       "notes": ""
@@ -10576,7 +10744,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.00016278999999849475
+        "seconds": 0.0001656330000005255
       },
       "evidence": [],
       "notes": ""
@@ -10648,7 +10816,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 0.7678071199999976
+        "seconds": 1.032875678999997
       },
       "evidence": [],
       "notes": ""
@@ -10753,7 +10921,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.00009870399998908396
+        "seconds": 9.870399998908396e-05
       },
       "evidence": [],
       "notes": ""
@@ -10858,7 +11026,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.00006308100000023842
+        "seconds": 6.986300000062329e-05
       },
       "evidence": [],
       "notes": ""
@@ -10914,7 +11082,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.00008087499999965075
+        "seconds": 8.087499999965075e-05
       },
       "evidence": [],
       "notes": ""
@@ -10970,7 +11138,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.00005156699999861303
+        "seconds": 5.459300000075018e-05
       },
       "evidence": [],
       "notes": ""
@@ -11022,7 +11190,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.0001916540000020177
+        "seconds": 0.00013396300000022166
       },
       "evidence": [],
       "notes": "line contacts (manifest): a/b along 50 mm; reported interfaces: 0 (FINDINGS_LOG F-10: edge-only contact gives no interface; recorded, not graded)"
@@ -11043,7 +11211,7 @@
         "mass[aluminium]": 2.7
       },
       "metrics": {
-        "seconds": 0.00003761200000008102,
+        "seconds": 3.761200000008102e-05,
         "faces": 6,
         "bodies": 1
       },
@@ -11066,7 +11234,7 @@
         "mass[aluminium]": 2.7
       },
       "metrics": {
-        "seconds": 0.00006680400000004739,
+        "seconds": 6.516899999996895e-05,
         "faces": 6,
         "bodies": 1
       },
@@ -11089,7 +11257,7 @@
         "mass[aluminium]": 0.5301437602932777
       },
       "metrics": {
-        "seconds": 0.00004249300000083167,
+        "seconds": 4.249300000083167e-05,
         "faces": 3,
         "bodies": 1
       },
@@ -11112,7 +11280,7 @@
         "mass[aluminium]": 0.5301437602932777
       },
       "metrics": {
-        "seconds": 0.000040573999999651275,
+        "seconds": 3.14250000001266e-05,
         "faces": 3,
         "bodies": 1
       },
@@ -11135,7 +11303,7 @@
         "mass[aluminium]": 1.413716694115407
       },
       "metrics": {
-        "seconds": 0.00004331900000397581,
+        "seconds": 4.331900000397581e-05,
         "faces": 1,
         "bodies": 1
       },
@@ -11158,7 +11326,7 @@
         "mass[aluminium]": 1.413716694115407
       },
       "metrics": {
-        "seconds": 0.000031106999999792604,
+        "seconds": 3.1673999999839e-05,
         "faces": 1,
         "bodies": 1
       },
@@ -11181,7 +11349,7 @@
         "mass[aluminium]": 0.38170350741116826
       },
       "metrics": {
-        "seconds": 0.00003846399999747519,
+        "seconds": 3.846399999747519e-05,
         "faces": 4,
         "bodies": 1
       },
@@ -11204,7 +11372,7 @@
         "mass[aluminium]": 0.38170350741116826
       },
       "metrics": {
-        "seconds": 0.000023927000000185215,
+        "seconds": 2.439799999956449e-05,
         "faces": 4,
         "bodies": 1
       },
@@ -11227,7 +11395,7 @@
         "mass[aluminium]": 0.31977518259530796
       },
       "metrics": {
-        "seconds": 0.000048313000006601215,
+        "seconds": 4.8313000006601215e-05,
         "faces": 1,
         "bodies": 1
       },
@@ -11250,7 +11418,7 @@
         "mass[aluminium]": 0.31977518259530796
       },
       "metrics": {
-        "seconds": 0.000028870000000097205,
+        "seconds": 2.799600000071223e-05,
         "faces": 1,
         "bodies": 1
       },
@@ -11273,7 +11441,7 @@
         "mass[aluminium]": 0.21599999999999997
       },
       "metrics": {
-        "seconds": 0.00004303500000969507,
+        "seconds": 4.303500000969507e-05,
         "faces": 6,
         "bodies": 1
       },
@@ -11296,7 +11464,7 @@
         "mass[aluminium]": 0.21599999999999997
       },
       "metrics": {
-        "seconds": 0.000027847000001202105,
+        "seconds": 2.6515999999901397e-05,
         "faces": 6,
         "bodies": 1
       },
@@ -11319,7 +11487,7 @@
         "mass[aluminium]": 0.019255683197364967
       },
       "metrics": {
-        "seconds": 0.00004056500000297092,
+        "seconds": 4.056500000297092e-05,
         "faces": 11,
         "bodies": 1
       },
@@ -11342,7 +11510,7 @@
         "mass[aluminium]": 0.019255683197364967
       },
       "metrics": {
-        "seconds": 0.000029626999999891267,
+        "seconds": 2.8282000001127016e-05,
         "faces": 11,
         "bodies": 1
       },
@@ -11365,7 +11533,7 @@
         "mass[aluminium]": 0.062163449999999995
       },
       "metrics": {
-        "seconds": 0.00004615199999534525,
+        "seconds": 4.615199999534525e-05,
         "faces": 11,
         "bodies": 1
       },
@@ -11388,7 +11556,7 @@
         "mass[aluminium]": 0.062163449999999995
       },
       "metrics": {
-        "seconds": 0.00002454599999873608,
+        "seconds": 2.2737000001143314e-05,
         "faces": 11,
         "bodies": 1
       },
@@ -11411,7 +11579,7 @@
         "mass[aluminium]": 0.3374306661500824
       },
       "metrics": {
-        "seconds": 0.000047153999999864024,
+        "seconds": 4.7153999999864024e-05,
         "faces": 10,
         "bodies": 1
       },
@@ -11434,7 +11602,7 @@
         "mass[aluminium]": 0.3374306661500824
       },
       "metrics": {
-        "seconds": 0.000022392999999283346,
+        "seconds": 2.442200000041339e-05,
         "faces": 10,
         "bodies": 1
       },
@@ -11457,7 +11625,7 @@
         "mass[aluminium]": 0.04316934574123147
       },
       "metrics": {
-        "seconds": 0.000049279999991995284,
+        "seconds": 4.9279999991995284e-05,
         "faces": 13,
         "bodies": 1
       },
@@ -11480,7 +11648,7 @@
         "mass[aluminium]": 0.04316934574123147
       },
       "metrics": {
-        "seconds": 0.00002260999999998603,
+        "seconds": 2.286399999866262e-05,
         "faces": 13,
         "bodies": 1
       },
@@ -11503,7 +11671,7 @@
         "mass[aluminium]": 0.502858871940713
       },
       "metrics": {
-        "seconds": 0.00004588099999818951,
+        "seconds": 4.588099999818951e-05,
         "faces": 31,
         "bodies": 1
       },
@@ -11526,7 +11694,7 @@
         "mass[aluminium]": 0.502858871940713
       },
       "metrics": {
-        "seconds": 0.000019861999999193358,
+        "seconds": 2.394300000014482e-05,
         "faces": 31,
         "bodies": 1
       },
@@ -11549,7 +11717,7 @@
         "mass[aluminium]": 0.675
       },
       "metrics": {
-        "seconds": 0.000038897000005817975,
+        "seconds": 3.8897000005817975e-05,
         "faces": 11,
         "bodies": 2
       },
@@ -11572,7 +11740,7 @@
         "mass[aluminium]": 0.675
       },
       "metrics": {
-        "seconds": 0.000022261999998590908,
+        "seconds": 2.6097999998455635e-05,
         "faces": 11,
         "bodies": 2
       },
@@ -11595,7 +11763,7 @@
         "mass[aluminium]": 0.6615
       },
       "metrics": {
-        "seconds": 0.000057260000001406296,
+        "seconds": 5.7260000001406296e-05,
         "faces": 16,
         "bodies": 3
       },
@@ -11618,7 +11786,7 @@
         "mass[aluminium]": 0.6615
       },
       "metrics": {
-        "seconds": 0.000029245000001537848,
+        "seconds": 2.502000000094995e-05,
         "faces": 16,
         "bodies": 3
       },
@@ -11641,7 +11809,7 @@
         "mass[aluminium]": 0.2187
       },
       "metrics": {
-        "seconds": 0.00004267999999865424,
+        "seconds": 4.267999999865424e-05,
         "faces": 18,
         "bodies": 3
       },
@@ -11664,7 +11832,7 @@
         "mass[aluminium]": 0.2187
       },
       "metrics": {
-        "seconds": 0.000037014000001363454,
+        "seconds": 2.7781999997387174e-05,
         "faces": 18,
         "bodies": 3
       },
@@ -11687,7 +11855,7 @@
         "mass[aluminium]": 0.20520000000000002
       },
       "metrics": {
-        "seconds": 0.000045133000006899236,
+        "seconds": 4.5133000006899236e-05,
         "faces": 18,
         "bodies": 3
       },
@@ -11710,7 +11878,7 @@
         "mass[aluminium]": 0.20520000000000002
       },
       "metrics": {
-        "seconds": 0.000045763000001898034,
+        "seconds": 1.9013000000995815e-05,
         "faces": 18,
         "bodies": 3
       },
@@ -11733,7 +11901,7 @@
         "mass[aluminium]": 0.23269208098968405
       },
       "metrics": {
-        "seconds": 0.00004289700000663288,
+        "seconds": 4.289700000663288e-05,
         "faces": 16,
         "bodies": 3
       },
@@ -11756,7 +11924,7 @@
         "mass[aluminium]": 0.23269208098968405
       },
       "metrics": {
-        "seconds": 0.000027689999998983693,
+        "seconds": 2.4982000002637507e-05,
         "faces": 16,
         "bodies": 3
       },
@@ -11779,7 +11947,7 @@
         "mass[aluminium]": 0.21175884991765362
       },
       "metrics": {
-        "seconds": 0.000045119999995222316,
+        "seconds": 4.5119999995222316e-05,
         "faces": 7,
         "bodies": 1
       },
@@ -11802,7 +11970,7 @@
         "mass[aluminium]": 0.21175884991765362
       },
       "metrics": {
-        "seconds": 0.00002567500000077416,
+        "seconds": 2.7909999997064006e-05,
         "faces": 7,
         "bodies": 1
       },
@@ -11825,7 +11993,7 @@
         "mass[aluminium]": 2.8316846592
       },
       "metrics": {
-        "seconds": 0.00006945399999676737,
+        "seconds": 6.945399999676737e-05,
         "faces": 6,
         "bodies": 1
       },
@@ -11848,7 +12016,7 @@
         "mass[aluminium]": 2.8316846592
       },
       "metrics": {
-        "seconds": 0.00002976900000066962,
+        "seconds": 2.47319999980391e-05,
         "faces": 6,
         "bodies": 1
       },
@@ -11871,7 +12039,7 @@
         "mass[aluminium]": 2.7
       },
       "metrics": {
-        "seconds": 0.0000407240000058664,
+        "seconds": 4.07240000058664e-05,
         "faces": 6,
         "bodies": 1
       },
@@ -11894,7 +12062,7 @@
         "mass[aluminium]": 2.7
       },
       "metrics": {
-        "seconds": 0.000020975000003090828,
+        "seconds": 2.125099999830127e-05,
         "faces": 6,
         "bodies": 1
       },
@@ -11917,7 +12085,7 @@
         "mass[aluminium]": 0.07890809706422994
       },
       "metrics": {
-        "seconds": 0.00001886899999954039,
+        "seconds": 2.7541000003111548e-05,
         "faces": 16,
         "bodies": 3
       },
@@ -11940,7 +12108,7 @@
         "mass[aluminium]": 0.2273364168007219
       },
       "metrics": {
-        "seconds": 0.00005583500000648201,
+        "seconds": 5.583500000648201e-05,
         "faces": 16,
         "bodies": 2
       },
@@ -11963,7 +12131,7 @@
         "mass[aluminium]": 0.2273364168007219
       },
       "metrics": {
-        "seconds": 0.000030492000001686394,
+        "seconds": 2.695300000050338e-05,
         "faces": 16,
         "bodies": 2
       },
@@ -11986,7 +12154,7 @@
         "mass[aluminium]": 0.11454690049407734
       },
       "metrics": {
-        "seconds": 0.00004953000000386965,
+        "seconds": 4.953000000386965e-05,
         "faces": 15,
         "bodies": 3
       },
@@ -12009,7 +12177,7 @@
         "mass[aluminium]": 0.11454690049407734
       },
       "metrics": {
-        "seconds": 0.000025955000004614705,
+        "seconds": 4.8690000003261954e-05,
         "faces": 15,
         "bodies": 3
       },
@@ -12032,7 +12200,7 @@
         "mass[aluminium]": 0.16855884991765366
       },
       "metrics": {
-        "seconds": 0.00004987399998935871,
+        "seconds": 4.987399998935871e-05,
         "faces": 14,
         "bodies": 2
       },
@@ -12055,7 +12223,7 @@
         "mass[aluminium]": 0.16855884991765366
       },
       "metrics": {
-        "seconds": 0.000026075000001583247,
+        "seconds": 2.6357000002462882e-05,
         "faces": 14,
         "bodies": 2
       },
@@ -12078,7 +12246,7 @@
         "mass[aluminium]": 0.3402
       },
       "metrics": {
-        "seconds": 0.00004042999999364838,
+        "seconds": 4.042999999364838e-05,
         "faces": 12,
         "bodies": 2
       },
@@ -12101,7 +12269,7 @@
         "mass[aluminium]": 0.3402
       },
       "metrics": {
-        "seconds": 0.00003171300000394694,
+        "seconds": 2.0828000000619795e-05,
         "faces": 12,
         "bodies": 2
       },
@@ -12124,7 +12292,7 @@
         "mass[aluminium]": 0.675
       },
       "metrics": {
-        "seconds": 0.00003877299999294337,
+        "seconds": 3.877299999294337e-05,
         "faces": 12,
         "bodies": 2
       },
@@ -12147,7 +12315,7 @@
         "mass[aluminium]": 0.675
       },
       "metrics": {
-        "seconds": 0.000030341999998199752,
+        "seconds": 6.880200000159675e-05,
         "faces": 12,
         "bodies": 2
       },
@@ -12170,7 +12338,7 @@
         "mass[aluminium]": 1.1471415986824613
       },
       "metrics": {
-        "seconds": 0.00004946700000436977,
+        "seconds": 4.946700000436977e-05,
         "faces": 106,
         "bodies": 1
       },
@@ -12193,7 +12361,7 @@
         "mass[aluminium]": 1.1471415986824613
       },
       "metrics": {
-        "seconds": 0.00002348799999890616,
+        "seconds": 2.0862000004854052e-05,
         "faces": 106,
         "bodies": 1
       },
@@ -12216,7 +12384,7 @@
         "mass[aluminium]": 0.0026999999999999993
       },
       "metrics": {
-        "seconds": 0.000037191999988863244,
+        "seconds": 3.7191999988863244e-05,
         "faces": 6,
         "bodies": 1
       },
@@ -12239,7 +12407,7 @@
         "mass[aluminium]": 0.0026999999999999993
       },
       "metrics": {
-        "seconds": 0.000023586999996041415,
+        "seconds": 2.0782000006875023e-05,
         "faces": 6,
         "bodies": 1
       },
@@ -12262,7 +12430,7 @@
         "mass[aluminium]": 0.19206799825404897
       },
       "metrics": {
-        "seconds": 0.000024915000001783483,
+        "seconds": 2.487999999721069e-05,
         "faces": 212,
         "bodies": 19
       },
@@ -12285,7 +12453,7 @@
         "mass[aluminium]": 0.12342951805580306
       },
       "metrics": {
-        "seconds": 0.000016178999998373912,
+        "seconds": 2.805199999420438e-05,
         "faces": 37,
         "bodies": 1
       },
@@ -12308,7 +12476,7 @@
         "mass[aluminium]": 0.01576687747650953
       },
       "metrics": {
-        "seconds": 0.000024523000000044702,
+        "seconds": 2.333599999838043e-05,
         "faces": 11,
         "bodies": 1
       },
@@ -12331,7 +12499,7 @@
         "mass[aluminium]": 0.3959537716878445
       },
       "metrics": {
-        "seconds": 0.000026958999995258635,
+        "seconds": 3.192700000363402e-05,
         "faces": 7,
         "bodies": 1
       },
@@ -12354,7 +12522,7 @@
         "mass[aluminium]": 0.31655944214633375
       },
       "metrics": {
-        "seconds": 0.000023566999996546657,
+        "seconds": 2.355600000009872e-05,
         "faces": 12,
         "bodies": 1
       },
@@ -12377,7 +12545,7 @@
         "mass[aluminium]": 0.17819617748669042
       },
       "metrics": {
-        "seconds": 0.00002077800000552088,
+        "seconds": 2.8514000005088745e-05,
         "faces": 11,
         "bodies": 1
       },
@@ -12400,7 +12568,7 @@
         "mass[aluminium]": 0.1885641774866911
       },
       "metrics": {
-        "seconds": 0.000042028999989270234,
+        "seconds": 2.0613999993656763e-05,
         "faces": 13,
         "bodies": 1
       },
@@ -12423,7 +12591,7 @@
         "mass[aluminium]": 0.10043999999999999
       },
       "metrics": {
-        "seconds": 0.000025188999992678873,
+        "seconds": 2.4058000009972602e-05,
         "faces": 21,
         "bodies": 1
       },
@@ -12446,7 +12614,7 @@
         "mass[aluminium]": 0.23139714849272278
       },
       "metrics": {
-        "seconds": 0.000026371999992989004,
+        "seconds": 2.516200000536628e-05,
         "faces": 4,
         "bodies": 1
       },
@@ -12469,8 +12637,31 @@
         "mass[aluminium]": 0.2571642479604751
       },
       "metrics": {
-        "seconds": 0.00004110500001115725,
+        "seconds": 2.8180000008433126e-05,
         "faces": 11,
+        "bodies": 1
+      },
+      "evidence": [],
+      "notes": "API volume x density (the UI mass panel is lane 2D)"
+    },
+    {
+      "id": "import_healing/mass/I01/server",
+      "feature": "mass",
+      "geometry": "I01",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import I01 server\"",
+      "status": "pass",
+      "expected": {
+        "mass[steel]": 1550.9087988,
+        "mass[aluminium]": 533.433599588
+      },
+      "actual": {
+        "mass[steel]": 1550.908798801089,
+        "mass[aluminium]": 533.4335995876357
+      },
+      "metrics": {
+        "seconds": 3.505999999470077e-05,
+        "faces": 7,
         "bodies": 1
       },
       "evidence": [],
@@ -12512,7 +12703,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00007103500000084751
+        "seconds": 7.103500000084751e-05
       },
       "evidence": [],
       "notes": ""
@@ -12553,7 +12744,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00008044599999993807
+        "seconds": 7.373800000004848e-05
       },
       "evidence": [],
       "notes": ""
@@ -12580,7 +12771,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00006068799999775365
+        "seconds": 6.068799999775365e-05
       },
       "evidence": [],
       "notes": ""
@@ -12607,7 +12798,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00011092699999971956
+        "seconds": 9.926199999972595e-05
       },
       "evidence": [],
       "notes": ""
@@ -12634,7 +12825,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000044429999994463284
+        "seconds": 4.4429999994463284e-05
       },
       "evidence": [],
       "notes": ""
@@ -12661,7 +12852,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00006880200000068726
+        "seconds": 8.287699999891629e-05
       },
       "evidence": [],
       "notes": ""
@@ -12696,7 +12887,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00004421600000932813
+        "seconds": 4.421600000932813e-05
       },
       "evidence": [],
       "notes": ""
@@ -12731,7 +12922,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00006499199999962002
+        "seconds": 7.498800000030315e-05
       },
       "evidence": [],
       "notes": ""
@@ -12758,7 +12949,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00005405599999357946
+        "seconds": 5.405599999357946e-05
       },
       "evidence": [],
       "notes": ""
@@ -12785,7 +12976,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000031045999998241316
+        "seconds": 3.213899999900605e-05
       },
       "evidence": [],
       "notes": ""
@@ -12812,7 +13003,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00006253400001151021
+        "seconds": 6.253400001151021e-05
       },
       "evidence": [],
       "notes": ""
@@ -12839,7 +13030,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00002755599999909464
+        "seconds": 3.329000000121596e-05
       },
       "evidence": [],
       "notes": ""
@@ -12866,7 +13057,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00004664099999354221
+        "seconds": 4.664099999354221e-05
       },
       "evidence": [],
       "notes": ""
@@ -12893,7 +13084,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000022514000000228406
+        "seconds": 3.602699999828474e-05
       },
       "evidence": [],
       "notes": ""
@@ -12926,7 +13117,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00006600599999364932
+        "seconds": 6.600599999364932e-05
       },
       "evidence": [],
       "notes": ""
@@ -12959,7 +13150,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003780399999959627
+        "seconds": 3.6422000001039124e-05
       },
       "evidence": [],
       "notes": ""
@@ -12992,7 +13183,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00006321699998807162
+        "seconds": 6.321699998807162e-05
       },
       "evidence": [],
       "notes": ""
@@ -13025,7 +13216,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003448699999717064
+        "seconds": 4.192300000067917e-05
       },
       "evidence": [],
       "notes": ""
@@ -13052,7 +13243,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00008480599999893457
+        "seconds": 8.480599999893457e-05
       },
       "evidence": [],
       "notes": ""
@@ -13079,7 +13270,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00002702800000042771
+        "seconds": 3.727099999741768e-05
       },
       "evidence": [],
       "notes": ""
@@ -13106,7 +13297,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00004876900000090245
+        "seconds": 4.876900000090245e-05
       },
       "evidence": [],
       "notes": ""
@@ -13133,7 +13324,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000046290000002045414
+        "seconds": 2.871700000105193e-05
       },
       "evidence": [],
       "notes": ""
@@ -13160,7 +13351,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000044123999992734754
+        "seconds": 4.4123999992734754e-05
       },
       "evidence": [],
       "notes": ""
@@ -13187,7 +13378,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00002191099999981816
+        "seconds": 2.4752000004809815e-05
       },
       "evidence": [],
       "notes": ""
@@ -13214,7 +13405,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00006248400002368726
+        "seconds": 6.248400002368726e-05
       },
       "evidence": [],
       "notes": ""
@@ -13241,7 +13432,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003833399999712128
+        "seconds": 3.632100000686478e-05
       },
       "evidence": [],
       "notes": ""
@@ -13268,7 +13459,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003587800000968855
+        "seconds": 5.343899999570567e-05
       },
       "evidence": [],
       "notes": ""
@@ -13295,7 +13486,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000055070999995223244
+        "seconds": 2.2144999995362012e-05
       },
       "evidence": [],
       "notes": ""
@@ -13322,7 +13513,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000025855999992927537
+        "seconds": 3.081199999724049e-05
       },
       "evidence": [],
       "notes": ""
@@ -13349,7 +13540,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00003651000000536442
+        "seconds": 3.1862999996519646e-05
       },
       "evidence": [],
       "notes": ""
@@ -13376,7 +13567,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.00002807800000300631
+        "seconds": 2.7568000004976055e-05
       },
       "evidence": [],
       "notes": ""
@@ -13403,7 +13594,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000025531000006594694
+        "seconds": 2.5347999995574356e-05
       },
       "evidence": [],
       "notes": ""
@@ -13430,7 +13621,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.000036637000011978674
+        "seconds": 3.647399999317713e-05
       },
       "evidence": [],
       "notes": ""
@@ -13652,7 +13843,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.0007658400000000256
+        "seconds": 0.0005704180000011547
       },
       "evidence": [],
       "notes": ""
@@ -13878,7 +14069,7 @@
         ]
       },
       "metrics": {
-        "seconds": 0.0001226299999998446
+        "seconds": 0.00012557299999753013
       },
       "evidence": [],
       "notes": ""
@@ -13984,14 +14175,71 @@
             "kind": "sliver_face",
             "dim": 2,
             "tag": 8,
-            "value": 0.00006663112532880195,
+            "value": 6.663112532880195e-05,
             "threshold": 0.006,
             "hint": "Sliver face (very high aspect ratio). Expect poorly shaped elements unless it is merged or refined."
           }
         ]
       },
       "metrics": {
-        "seconds": 0.000317774000002828
+        "seconds": 0.0003352599999925587
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/small_features/I01/server",
+      "feature": "small_features",
+      "geometry": "I01",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import I01 server\"",
+      "status": "pass",
+      "expected": {
+        "counts": {
+          "short_edge": 2,
+          "small_face": 1
+        },
+        "threshold": 8.09568565769,
+        "items": [
+          "short_edge round_arc_y0 0.03",
+          "short_edge round_arc_yL 0.03",
+          "small_face round_strip 12.6"
+        ]
+      },
+      "actual": {
+        "counts": {
+          "small_features[short_edge]": 2,
+          "small_features[small_face]": 1
+        },
+        "reported": [
+          {
+            "kind": "short_edge",
+            "dim": 1,
+            "tag": 5,
+            "value": 0.029999999865599487,
+            "threshold": 8.095685658735816,
+            "hint": "Short edge forces tiny elements nearby. Consider merging adjacent faces (virtual topology) or a local minimum size."
+          },
+          {
+            "kind": "short_edge",
+            "dim": 1,
+            "tag": 7,
+            "value": 0.029999999865599487,
+            "threshold": 8.095685658735816,
+            "hint": "Short edge forces tiny elements nearby. Consider merging adjacent faces (virtual topology) or a local minimum size."
+          },
+          {
+            "kind": "small_face",
+            "dim": 2,
+            "tag": 2,
+            "value": 12.599999981190049,
+            "threshold": 65.54012628506077,
+            "hint": "Very small face. It will be captured by small elements; merge it into a neighbour if it is not structurally relevant."
+          }
+        ]
+      },
+      "metrics": {
+        "seconds": 0.00010414700000546872
       },
       "evidence": [],
       "notes": ""
@@ -14055,7 +14303,7 @@
         "shared_faces": 1
       },
       "metrics": {
-        "seconds": 1.8249034960000001
+        "seconds": 2.1028998309999998
       },
       "evidence": [],
       "notes": ""
@@ -14113,7 +14361,7 @@
         "shared_faces": 0
       },
       "metrics": {
-        "seconds": 1.55432564
+        "seconds": 2.071447486
       },
       "evidence": [],
       "notes": "analytic: 100 × 100 × 30"
@@ -14171,7 +14419,7 @@
         "shared_faces": 0
       },
       "metrics": {
-        "seconds": 2.0733960390000004
+        "seconds": 2.0764147029999998
       },
       "evidence": [],
       "notes": ""
@@ -14235,7 +14483,7 @@
         "shared_faces": 1
       },
       "metrics": {
-        "seconds": 1.5450075799999996
+        "seconds": 2.060821503000001
       },
       "evidence": [],
       "notes": "analytic: 20 × 20 section, 50 / 150 mm"
@@ -14293,7 +14541,7 @@
         "shared_faces": 0
       },
       "metrics": {
-        "seconds": 1.5448523539999988
+        "seconds": 2.0637841069999996
       },
       "evidence": [],
       "notes": "analytic: the 150 mm on the -x side"
@@ -14351,7 +14599,7 @@
         "shared_faces": 0
       },
       "metrics": {
-        "seconds": 1.8002532819999997
+        "seconds": 2.0642354699999994
       },
       "evidence": [],
       "notes": "analytic: an oblique plane through the centroid halves the bar (point symmetry)"
@@ -14415,7 +14663,7 @@
         "shared_faces": 1
       },
       "metrics": {
-        "seconds": 1.5516754049999981
+        "seconds": 2.152569380000001
       },
       "evidence": [],
       "notes": "inch cube, split at mid-height (50.8 mm)"
@@ -14475,7 +14723,7 @@
         "total_volume": 84198.67288915624
       },
       "metrics": {
-        "seconds": 1.8122377959999976
+        "seconds": 2.077915634000001
       },
       "evidence": [],
       "notes": ""
@@ -14537,7 +14785,7 @@
         "total_volume": 42424.77796076938
       },
       "metrics": {
-        "seconds": 2.0645748160000004
+        "seconds": 2.0638946419999993
       },
       "evidence": [],
       "notes": ""
@@ -14597,7 +14845,7 @@
         "total_volume": 62429.20367320505
       },
       "metrics": {
-        "seconds": 1.5496140219999979
+        "seconds": 2.0544450209999994
       },
       "evidence": [],
       "notes": ""
@@ -14675,7 +14923,7 @@
         "operation_items": []
       },
       "metrics": {
-        "seconds": 0.7781810540000006
+        "seconds": 1.0290459739999998
       },
       "evidence": [],
       "notes": "re-heal with healing off: the split is replayed unchanged"
@@ -14753,7 +15001,7 @@
         "operation_items": []
       },
       "metrics": {
-        "seconds": 1.0309852410000002
+        "seconds": 1.0329074289999998
       },
       "evidence": [],
       "notes": "re-heal with another tolerance: the split is replayed unchanged"
@@ -14831,7 +15079,7 @@
         "operation_items": []
       },
       "metrics": {
-        "seconds": 1.0281540310000001
+        "seconds": 1.0301593140000005
       },
       "evidence": [],
       "notes": "scale 2: the split point follows (z = 100), halves of 8e6 mm³"
@@ -14909,7 +15157,7 @@
         "operation_items": []
       },
       "metrics": {
-        "seconds": 1.0290055809999994
+        "seconds": 1.0324849630000008
       },
       "evidence": [],
       "notes": "model unit metre: the split point follows the scale (z = 0.05 m), halves of 1e-3 m³"
@@ -14975,7 +15223,7 @@
         "scale_applied": 2
       },
       "metrics": {
-        "seconds": 1.026170450999998
+        "seconds": 1.027359626999998
       },
       "evidence": [],
       "notes": "manifest override 1: the split point follows the unit change and still halves the cube"
@@ -15041,7 +15289,7 @@
         "scale_applied": 0.03937007874015748
       },
       "metrics": {
-        "seconds": 1.0345044589999999
+        "seconds": 1.034365915999999
       },
       "evidence": [],
       "notes": "manifest override 0: the split point follows the unit change and still halves the cube"
@@ -15209,7 +15457,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.0321743150000002
+        "seconds": 1.0273402810000007
       },
       "evidence": [],
       "notes": ""
@@ -15415,7 +15663,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.7709472520000018
+        "seconds": 1.027792003999999
       },
       "evidence": [],
       "notes": ""
@@ -15591,7 +15839,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.7710088199999992
+        "seconds": 1.0247639110000017
       },
       "evidence": [],
       "notes": ""
@@ -15637,9 +15885,9 @@
           50.00000000000001
         ],
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           100.0000001,
           100.0000001,
           100.0000001
@@ -15714,9 +15962,9 @@
           50.00000000000001
         ],
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           100.0000001,
           100.0000001,
           100.0000001
@@ -15743,7 +15991,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.08598027300000012,
+        "seconds": 0.12036005699999987,
         "faces": 6,
         "bodies": 1
       },
@@ -15791,9 +16039,9 @@
           50.00000000000001
         ],
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           100.0000001,
           100.0000001,
           100.0000001
@@ -15866,9 +16114,9 @@
           50.00000000000001
         ],
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           100.0000001,
           100.0000001,
           100.0000001
@@ -15893,7 +16141,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.07931083899999976,
+        "seconds": 0.08911584100000028,
         "faces": 6,
         "bodies": 1
       },
@@ -15943,7 +16191,7 @@
         "bbox": [
           -25.0000001,
           -25.0000001,
-          -1e-7,
+          -1e-07,
           25.0000001,
           25.0000001,
           100.0000001
@@ -16018,7 +16266,7 @@
         "bbox": [
           -25.0000001,
           -25.0000001,
-          -1e-7,
+          -1e-07,
           25.0000001,
           25.0000001,
           100.0000001
@@ -16043,7 +16291,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.08703467699999964,
+        "seconds": 0.08863813399999981,
         "faces": 3,
         "bodies": 1
       },
@@ -16185,7 +16433,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.07347943400000076,
+        "seconds": 0.09535582000000067,
         "faces": 1,
         "bodies": 1
       },
@@ -16235,7 +16483,7 @@
         "bbox": [
           -25.0000001,
           -25.0000001,
-          -1e-7,
+          -1e-07,
           25.0000001,
           25.0000001,
           200.0000001
@@ -16310,7 +16558,7 @@
         "bbox": [
           -25.0000001,
           -25.0000001,
-          -1e-7,
+          -1e-07,
           25.0000001,
           25.0000001,
           200.0000001
@@ -16335,7 +16583,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.08223722499999986,
+        "seconds": 0.09016052400000081,
         "faces": 4,
         "bodies": 1
       },
@@ -16473,7 +16721,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.08402988600000026,
+        "seconds": 0.1036746349999994,
         "faces": 1,
         "bodies": 1
       },
@@ -16521,9 +16769,9 @@
           10.000000000000002
         ],
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           200.0000001,
           20.0000001,
           20.0000001
@@ -16596,9 +16844,9 @@
           10.000000000000002
         ],
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           200.0000001,
           20.0000001,
           20.0000001
@@ -16623,7 +16871,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.08194120400000066,
+        "seconds": 0.10091159400000106,
         "faces": 6,
         "bodies": 1
       },
@@ -16665,9 +16913,9 @@
           0.49999999999999994
         ],
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           120.0000001,
           60.0000001,
           1.0000001
@@ -16734,9 +16982,9 @@
           0.49999999999999994
         ],
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           120.0000001,
           60.0000001,
           1.0000001
@@ -16761,7 +17009,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.08780055899999933,
+        "seconds": 0.12642353000000003,
         "faces": 11,
         "bodies": 1
       },
@@ -16809,9 +17057,9 @@
           14.495520880839114
         ],
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           80.0000001,
           60.0000001,
           40.0000001
@@ -16884,9 +17132,9 @@
           14.495520880839114
         ],
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           80.0000001,
           60.0000001,
           40.0000001
@@ -16911,7 +17159,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.07302845699999852,
+        "seconds": 0.09372883499999989,
         "faces": 11,
         "bodies": 1
       },
@@ -16959,9 +17207,9 @@
           24.995139622190376
         ],
         "bbox": [
-          -1.0000000000693889e-7,
-          -1e-7,
-          -1.0000000002775557e-7,
+          -1.0000000000693889e-07,
+          -1e-07,
+          -1.0000000002775557e-07,
           50.0000001,
           50.0000001,
           50.0000001
@@ -17034,9 +17282,9 @@
           24.995139622190376
         ],
         "bbox": [
-          -1.0000000000693889e-7,
-          -1e-7,
-          -1.0000000002775557e-7,
+          -1.0000000000693889e-07,
+          -1e-07,
+          -1.0000000002775557e-07,
           50.0000001,
           50.0000001,
           50.0000001
@@ -17061,7 +17309,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.07704432499999893,
+        "seconds": 0.09231693599999925,
         "faces": 10,
         "bodies": 1
       },
@@ -17103,9 +17351,9 @@
           2.498754115933969
         ],
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           80.0000001,
           40.0000001,
           5.0000001
@@ -17172,9 +17420,9 @@
           2.498754115933969
         ],
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           80.0000001,
           40.0000001,
           5.0000001
@@ -17199,7 +17447,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.07524391500000092,
+        "seconds": 0.09360578600000008,
         "faces": 13,
         "bodies": 1
       },
@@ -17241,9 +17489,9 @@
           10.226517331911435
         ],
         "bbox": [
-          -1.0000000177635683e-7,
-          -1.0000000177635683e-7,
-          -1e-7,
+          -1.0000000177635683e-07,
+          -1.0000000177635683e-07,
+          -1e-07,
           120.0000001,
           80.0000001,
           25.0000001
@@ -17310,9 +17558,9 @@
           10.226517331911435
         ],
         "bbox": [
-          -1.0000000177635683e-7,
-          -1.0000000177635683e-7,
-          -1e-7,
+          -1.0000000177635683e-07,
+          -1.0000000177635683e-07,
+          -1e-07,
           120.0000001,
           80.0000001,
           25.0000001
@@ -17337,7 +17585,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.08883239599999979,
+        "seconds": 0.10394322299999839,
         "faces": 31,
         "bodies": 1
       },
@@ -17385,9 +17633,9 @@
           50.00000000000001
         ],
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           50.0000001,
           50.0000001,
           100.0000001
@@ -17469,9 +17717,9 @@
           50.00000000000001
         ],
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           50.0000001,
           50.0000001,
           100.0000001
@@ -17505,7 +17753,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.0739735670000009,
+        "seconds": 0.09192317900000126,
         "faces": 11,
         "bodies": 2
       },
@@ -17553,9 +17801,9 @@
           49
         ],
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           50.0000001,
           50.0000001,
           98.0000001
@@ -17638,9 +17886,9 @@
           49
         ],
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           50.0000001,
           50.0000001,
           98.0000001
@@ -17675,7 +17923,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.10501428399999713,
+        "seconds": 0.08786789700000008,
         "faces": 16,
         "bodies": 3
       },
@@ -17723,9 +17971,9 @@
           15
         ],
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           90.55000009999999,
           30.0000001,
           30.0000001
@@ -17802,9 +18050,9 @@
           15
         ],
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           90.55000009999999,
           30.0000001,
           30.0000001
@@ -17833,7 +18081,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.08076221900000019,
+        "seconds": 0.08994648099999904,
         "faces": 18,
         "bodies": 3
       },
@@ -17875,9 +18123,9 @@
           8.157894736842104
         ],
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           100.0000001,
           60.0000001,
           30.0000001
@@ -17961,9 +18209,9 @@
           8.157894736842104
         ],
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           100.0000001,
           60.0000001,
           30.0000001
@@ -18005,7 +18253,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.07295115099999748,
+        "seconds": 0.10990923699999985,
         "faces": 18,
         "bodies": 3
       },
@@ -18119,7 +18367,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.10571216999999888,
+        "seconds": 0.1025440469999994,
         "faces": 16,
         "bodies": 3
       },
@@ -18167,9 +18415,9 @@
           10
         ],
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           200.0000001,
           20.0000001,
           20.0000001
@@ -18244,9 +18492,9 @@
           10
         ],
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           200.0000001,
           20.0000001,
           20.0000001
@@ -18273,7 +18521,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.08084936399999788,
+        "seconds": 0.08851273199999923,
         "faces": 7,
         "bodies": 1
       },
@@ -18321,9 +18569,9 @@
           9.999999999999169
         ],
         "bbox": [
-          -0.000009728013526886304,
-          -0.00000972801403248187,
-          -0.000009728013526886304,
+          -9.728013526886304e-06,
+          -9.72801403248187e-06,
+          -9.728013526886304e-06,
           200.00000972801354,
           20.000009728022615,
           20.000009728013527
@@ -18398,9 +18646,9 @@
           9.999999999999169
         ],
         "bbox": [
-          -1e-7,
-          -0.000009728013992480422,
-          -1e-7,
+          -1e-07,
+          -9.728013992480422e-06,
+          -1e-07,
           200.0000001,
           20.000009727653087,
           20.0000001
@@ -18427,7 +18675,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.07262291900000127,
+        "seconds": 0.10505595800000082,
         "faces": 7,
         "bodies": 1
       },
@@ -18475,9 +18723,9 @@
           9.999999999999998
         ],
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           200.0000001,
           20.0000001,
           20.0000001
@@ -18550,9 +18798,9 @@
           9.999999999999998
         ],
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           200.0000001,
           20.0000001,
           20.0000001
@@ -18577,7 +18825,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.08002955999999904,
+        "seconds": 0.10735293000000093,
         "faces": 7,
         "bodies": 1
       },
@@ -18667,7 +18915,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.07147321399999783,
+        "seconds": 0.09114479399999982,
         "faces": 24,
         "bodies": 1
       },
@@ -18715,9 +18963,9 @@
           50.79999999999998
         ],
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           101.60000009999999,
           101.60000009999999,
           101.60000009999999
@@ -18790,9 +19038,9 @@
           50.79999999999998
         ],
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           101.60000009999999,
           101.60000009999999,
           101.60000009999999
@@ -18817,7 +19065,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.07341234400000031,
+        "seconds": 0.08859209900000133,
         "faces": 6,
         "bodies": 1
       },
@@ -18865,9 +19113,9 @@
           50.00000000000001
         ],
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           100.0000001,
           100.0000001,
           100.0000001
@@ -18940,9 +19188,9 @@
           50.00000000000001
         ],
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           100.0000001,
           100.0000001,
           100.0000001
@@ -18967,7 +19215,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.13455970399999934,
+        "seconds": 0.09529892900000414,
         "faces": 6,
         "bodies": 1
       },
@@ -19047,7 +19295,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.12037995100000262,
+        "seconds": 0.09362631099999999,
         "faces": 5,
         "bodies": 0
       },
@@ -19137,7 +19385,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.09187473700000191,
+        "seconds": 0.11155683100000169,
         "faces": 8,
         "bodies": 1
       },
@@ -19185,9 +19433,9 @@
           5.464049351049329
         ],
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           120.0000001,
           40.0000001,
           30.0000001
@@ -19214,7 +19462,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.07822631900000124,
+        "seconds": 0.09520125800000097,
         "faces": 16,
         "bodies": 3
       },
@@ -19318,7 +19566,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.09472898199999691,
+        "seconds": 0.10912589900000604,
         "faces": 16,
         "bodies": 2
       },
@@ -19424,7 +19672,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.08862970700000006,
+        "seconds": 0.08658493999999337,
         "faces": 15,
         "bodies": 3
       },
@@ -19528,7 +19776,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.0933322180000032,
+        "seconds": 0.09824960500000453,
         "faces": 14,
         "bodies": 2
       },
@@ -19632,7 +19880,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.08390011399999639,
+        "seconds": 0.09903093100000114,
         "faces": 12,
         "bodies": 2
       },
@@ -19710,7 +19958,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.08483484299999691,
+        "seconds": 0.09010126599999785,
         "faces": 9,
         "bodies": 1
       },
@@ -19752,9 +20000,9 @@
           25.000000000000004
         ],
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           100.0000001,
           100.0000001,
           50.0000001
@@ -19824,9 +20072,9 @@
           25.000000000000004
         ],
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           100.0000001,
           100.0000001,
           50.0000001
@@ -19854,7 +20102,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.08323202399999718,
+        "seconds": 0.10616693800000213,
         "faces": 12,
         "bodies": 2
       },
@@ -19902,9 +20150,9 @@
           10.000000000000012
         ],
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           150.0000001,
           150.0000001,
           20.0000001
@@ -19977,9 +20225,9 @@
           10.000000000000012
         ],
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           150.0000001,
           150.0000001,
           20.0000001
@@ -20004,7 +20252,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.07928781500000331,
+        "seconds": 0.10932658599999559,
         "faces": 106,
         "bodies": 1
       },
@@ -20052,9 +20300,9 @@
           0.5000000000000001
         ],
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           1000.0000001,
           1.0000001,
           1.0000001
@@ -20127,9 +20375,9 @@
           0.5000000000000001
         ],
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           1000.0000001,
           1.0000001,
           1.0000001
@@ -20154,7 +20402,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.08368731200000185,
+        "seconds": 0.10668585999999777,
         "faces": 6,
         "bodies": 1
       },
@@ -20202,7 +20450,7 @@
           3.4639563534000524
         ],
         "bbox": [
-          -1e-7,
+          -1e-07,
           -40.0000001,
           -4.0000001,
           130.97271030094,
@@ -20247,7 +20495,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.10995992799999658,
+        "seconds": 0.13697663699999976,
         "faces": 212,
         "bodies": 19
       },
@@ -20295,9 +20543,9 @@
           9.99934789744533
         ],
         "bbox": [
-          -1.0000000002775557e-7,
-          -1.000000001110223e-7,
-          -1e-7,
+          -1.0000000002775557e-07,
+          -1.000000001110223e-07,
+          -1e-07,
           60.0000001,
           40.0000001,
           20.0000001
@@ -20322,7 +20570,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.09872607099999732,
+        "seconds": 0.10045083999999042,
         "faces": 37,
         "bodies": 1
       },
@@ -20371,8 +20619,8 @@
         ],
         "bbox": [
           -0.001000100000000334,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
           40.0000001,
           15.0000001,
           10.0020001
@@ -20397,7 +20645,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.07815163700000266,
+        "seconds": 0.09164531799999531,
         "faces": 11,
         "bodies": 1
       },
@@ -20445,7 +20693,7 @@
           9.674845797119037e-14
         ],
         "bbox": [
-          -1e-7,
+          -1e-07,
           -22.0000001,
           -22.0000001,
           160.0000001,
@@ -20472,7 +20720,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.08592381599999499,
+        "seconds": 0.09077941400000418,
         "faces": 7,
         "bodies": 1
       },
@@ -20522,7 +20770,7 @@
         "bbox": [
           -50.0000001,
           -50.0000001,
-          -1e-7,
+          -1e-07,
           50.0000001,
           50.0000001,
           42.0000001
@@ -20547,7 +20795,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.0898093019999942,
+        "seconds": 0.08873691599999438,
         "faces": 12,
         "bodies": 1
       },
@@ -20595,9 +20843,9 @@
           19.220085177516587
         ],
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           80.0000001,
           60.0000001,
           70.0000001
@@ -20622,7 +20870,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.07651006000000052,
+        "seconds": 0.10172774899999786,
         "faces": 11,
         "bodies": 1
       },
@@ -20670,9 +20918,9 @@
           13.564223959012063
         ],
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           100.0000001,
           60.0000001,
           58.0000001
@@ -20697,7 +20945,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.08662479499999608,
+        "seconds": 0.08681564299999445,
         "faces": 13,
         "bodies": 1
       },
@@ -20745,9 +20993,9 @@
           4.145161290322582
         ],
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           100.0000001,
           60.0000001,
           17.0000001
@@ -20772,7 +21020,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.08419381399999838,
+        "seconds": 0.09215072900000086,
         "faces": 21,
         "bodies": 1
       },
@@ -20822,7 +21070,7 @@
         "bbox": [
           -40.0000001,
           -40.0000001,
-          -1e-7,
+          -1e-07,
           40.0000001,
           40.0000001,
           30.000000100000005
@@ -20847,7 +21095,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.08401613699999871,
+        "seconds": 0.0894744059999939,
         "faces": 4,
         "bodies": 1
       },
@@ -20895,9 +21143,9 @@
           10.000000000000014
         ],
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           105.0000001,
           60.0000001,
           20.0000001
@@ -20922,9 +21170,180 @@
         }
       },
       "metrics": {
-        "seconds": 0.11947859099999186,
+        "seconds": 0.09417893999999796,
         "faces": 11,
         "bodies": 1
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/topology/I01/server",
+      "feature": "topology",
+      "geometry": "I01",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import I01 server\"",
+      "status": "pass",
+      "expected": {
+        "topology.bodies": 1,
+        "topology.faces": 7,
+        "topology.edges": 15,
+        "topology.vertices": 10,
+        "volume": 197567999.847,
+        "area": 2732534.33118,
+        "centroid": [
+          847.777776918,
+          210,
+          132.222222324
+        ],
+        "bbox": [
+          0,
+          0,
+          0,
+          1959.96374756,
+          420,
+          280
+        ]
+      },
+      "actual": {
+        "topology.bodies": 1,
+        "topology.faces": 7,
+        "topology.edges": 15,
+        "topology.vertices": 10,
+        "volume": 197567999.8472725,
+        "area": 2732534.33117721,
+        "centroid": [
+          847.7777769180426,
+          210,
+          132.22222232441538
+        ],
+        "bbox": [
+          -1e-07,
+          -1e-07,
+          -1e-07,
+          1959.963747660733,
+          420.0000001,
+          280.0000001
+        ],
+        "report": {
+          "bodies": 1,
+          "faces": 7,
+          "edges": 15,
+          "vertices": 10,
+          "volumes": [
+            197567999.8
+          ],
+          "area": 2732534.33117721,
+          "source_units": "mm",
+          "scale_applied": 1,
+          "units": "mm",
+          "warnings": [],
+          "small_features": 3,
+          "interfaces": [],
+          "gaps": [],
+          "operations": []
+        }
+      },
+      "metrics": {
+        "seconds": 0.09346649000000616,
+        "faces": 7,
+        "bodies": 1
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/topology/I02/server",
+      "feature": "topology",
+      "geometry": "I02",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import I02 server\"",
+      "status": "pass",
+      "expected": {
+        "topology.bodies": 1,
+        "bbox": [
+          0,
+          0,
+          0,
+          30,
+          20,
+          10
+        ]
+      },
+      "actual": {
+        "topology.bodies": 1,
+        "bbox": [
+          -1e-07,
+          -1e-07,
+          -1e-07,
+          30.0000001,
+          20.0000001,
+          10.0000001
+        ],
+        "report": {
+          "bodies": 1,
+          "faces": 8,
+          "edges": 20,
+          "vertices": 16,
+          "volumes": [
+            6000
+          ],
+          "area": 2328,
+          "source_units": "mm",
+          "scale_applied": 1,
+          "units": "mm",
+          "warnings": [],
+          "small_features": 0,
+          "interfaces": [],
+          "gaps": [],
+          "operations": []
+        }
+      },
+      "metrics": {
+        "seconds": 0.0918977179999929,
+        "faces": 8,
+        "bodies": 1
+      },
+      "evidence": [],
+      "notes": ""
+    },
+    {
+      "id": "import_healing/topology/I03/server",
+      "feature": "topology",
+      "geometry": "I03",
+      "mode": "server",
+      "command": "tests/agentic/run.sh import_healing --grep \"import I03 server\"",
+      "status": "pass",
+      "expected": {
+        "topology.bodies": 0
+      },
+      "actual": {
+        "topology.bodies": 0,
+        "report": {
+          "bodies": 0,
+          "faces": 19,
+          "edges": 59,
+          "vertices": 37,
+          "volumes": [],
+          "area": 0,
+          "source_units": null,
+          "scale_applied": 1,
+          "units": "mm",
+          "warnings": [
+            "Mesh source: ignored 0 degenerate and 77 duplicate triangles.",
+            "Surface mesh is not closed (41 free edges (holes)): no volume was created, so the part has no volume, mass or solid mesh. The surface can still be displayed and surface-meshed; close the holes in the source to get a solid.",
+            "STL files carry no length unit; numbers were read as millimetres."
+          ],
+          "small_features": 0,
+          "interfaces": [],
+          "gaps": [],
+          "operations": []
+        }
+      },
+      "metrics": {
+        "seconds": 0.1406324319999999,
+        "faces": 19,
+        "bodies": 0
       },
       "evidence": [],
       "notes": ""
@@ -20988,7 +21407,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 0.7748365660000017
+        "seconds": 1.0279742870000008
       },
       "evidence": [],
       "notes": ""
@@ -21004,13 +21423,13 @@
         "units": "m",
         "edge": 0.1,
         "volume": 0.001,
-        "inertia_xx": 0.0000016666666666700002
+        "inertia_xx": 1.6666666666700002e-06
       },
       "actual": {
         "units": "m",
         "edge": 0.10000020000000001,
         "volume": 0.001,
-        "inertia_xx": 0.0000016666666666666654,
+        "inertia_xx": 1.6666666666666654e-06,
         "scale_applied": 0.001
       },
       "metrics": {
@@ -21030,17 +21449,17 @@
         "units": "m",
         "edge": 0.1,
         "volume": 0.001,
-        "inertia_xx": 0.0000016666666666700002
+        "inertia_xx": 1.6666666666700002e-06
       },
       "actual": {
         "units": "m",
         "edge": 0.10000020000000001,
         "volume": 0.001,
-        "inertia_xx": 0.0000016666666666666654,
+        "inertia_xx": 1.6666666666666654e-06,
         "scale_applied": 0.001
       },
       "metrics": {
-        "seconds": 1.0233805850000026
+        "seconds": 1.0296014780000005
       },
       "evidence": [],
       "notes": "analytic: model unit metre → lengths ×1e-3, volume ×1e-9, unit-density inertia ×1e-15"
@@ -21090,7 +21509,7 @@
         "units": "mm"
       },
       "metrics": {
-        "seconds": 0.7685344499999992
+        "seconds": 1.0280091239999964
       },
       "evidence": [],
       "notes": "manifest override"
@@ -21140,7 +21559,7 @@
         "units": "mm"
       },
       "metrics": {
-        "seconds": 0.766712061000002
+        "seconds": 1.0289529729999995
       },
       "evidence": [],
       "notes": "manifest override"
@@ -21168,9 +21587,9 @@
       "actual": {
         "volume": 1048772.096,
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           101.60000009999999,
           101.60000009999999,
           101.60000009999999
@@ -21179,7 +21598,7 @@
         "scale_applied": 1
       },
       "metrics": {
-        "seconds": 0.000036682999998447484,
+        "seconds": 3.6682999998447484e-05,
         "faces": 6,
         "bodies": 1
       },
@@ -21209,9 +21628,9 @@
       "actual": {
         "volume": 1048772.096,
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           101.60000009999999,
           101.60000009999999,
           101.60000009999999
@@ -21220,7 +21639,7 @@
         "scale_applied": 1
       },
       "metrics": {
-        "seconds": 0.00010345500000039465,
+        "seconds": 9.731099999771686e-05,
         "faces": 6,
         "bodies": 1
       },
@@ -21272,7 +21691,7 @@
         "units": "mm"
       },
       "metrics": {
-        "seconds": 0.7695437949999978
+        "seconds": 1.2812275489999994
       },
       "evidence": [],
       "notes": "declaring the unit the file already declares (INCH) must change nothing (analytic: same as auto)"
@@ -21336,7 +21755,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 0.7755161909999988
+        "seconds": 1.0280263909999994
       },
       "evidence": [],
       "notes": ""
@@ -21364,9 +21783,9 @@
       "actual": {
         "volume": 999999.9999999999,
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           100.0000001,
           100.0000001,
           100.0000001
@@ -21375,7 +21794,7 @@
         "scale_applied": 1
       },
       "metrics": {
-        "seconds": 0.00004253500000049826,
+        "seconds": 4.253500000049826e-05,
         "faces": 6,
         "bodies": 1
       },
@@ -21427,7 +21846,7 @@
         "units": "mm"
       },
       "metrics": {
-        "seconds": 1.0253043770000003
+        "seconds": 1.028062149999998
       },
       "evidence": [],
       "notes": "analytic: scale 2 → edge ×2, volume ×8"
@@ -21455,9 +21874,9 @@
       "actual": {
         "volume": 999999.9999999999,
         "bbox": [
-          -1e-7,
-          -1e-7,
-          -1e-7,
+          -1e-07,
+          -1e-07,
+          -1e-07,
           100.0000001,
           100.0000001,
           100.0000001
@@ -21466,7 +21885,7 @@
         "scale_applied": 1
       },
       "metrics": {
-        "seconds": 0.00003221800000028452,
+        "seconds": 3.0809000003500844e-05,
         "faces": 6,
         "bodies": 1
       },
@@ -21518,7 +21937,7 @@
         "units": "mm"
       },
       "metrics": {
-        "seconds": 0.7726890469999999
+        "seconds": 1.0303157949999986
       },
       "evidence": [],
       "notes": "declaring the unit the file already declares (METRE) must change nothing"
@@ -21568,7 +21987,7 @@
         "units": "mm"
       },
       "metrics": {
-        "seconds": 1.0282151909999993
+        "seconds": 1.0301586310000022
       },
       "evidence": [],
       "notes": "numbers read as mm: the 0.1 (m) cube becomes a 0.1 mm cube, scale 1/1000 (same rule as the D02 manifest override)"
@@ -21632,7 +22051,7 @@
         "operations": []
       },
       "metrics": {
-        "seconds": 0.7717533670000012
+        "seconds": 1.0275804270000009
       },
       "evidence": [],
       "notes": ""
@@ -21653,7 +22072,7 @@
         "source_units": "mm"
       },
       "metrics": {
-        "seconds": 0.00006148799999209586,
+        "seconds": 6.148799999209586e-05,
         "faces": 16,
         "bodies": 2
       },
@@ -21676,7 +22095,7 @@
         "source_units": "mm"
       },
       "metrics": {
-        "seconds": 0.000038898999999219085,
+        "seconds": 2.8536000005260575e-05,
         "faces": 16,
         "bodies": 2
       },
@@ -21699,7 +22118,7 @@
         "source_units": "mm"
       },
       "metrics": {
-        "seconds": 0.000052509000001009556,
+        "seconds": 5.2509000001009556e-05,
         "faces": 15,
         "bodies": 3
       },
@@ -21722,7 +22141,7 @@
         "source_units": "mm"
       },
       "metrics": {
-        "seconds": 0.000021204999997280537,
+        "seconds": 2.4926999998569955e-05,
         "faces": 15,
         "bodies": 3
       },
@@ -21745,7 +22164,7 @@
         "source_units": "mm"
       },
       "metrics": {
-        "seconds": 0.00005155699999886565,
+        "seconds": 5.155699999886565e-05,
         "faces": 14,
         "bodies": 2
       },
@@ -21768,7 +22187,7 @@
         "source_units": "mm"
       },
       "metrics": {
-        "seconds": 0.000055273000005399805,
+        "seconds": 3.432499999325955e-05,
         "faces": 14,
         "bodies": 2
       },
@@ -21890,7 +22309,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.5390986740000008
+        "seconds": 2.0555964929999972
       },
       "evidence": [],
       "notes": ""
@@ -21911,7 +22330,7 @@
         "source_units": "mm"
       },
       "metrics": {
-        "seconds": 0.00003915500000584871,
+        "seconds": 3.915500000584871e-05,
         "faces": 12,
         "bodies": 2
       },
@@ -21934,7 +22353,7 @@
         "source_units": "mm"
       },
       "metrics": {
-        "seconds": 0.000025199000003340187,
+        "seconds": 2.3523000003478956e-05,
         "faces": 12,
         "bodies": 2
       },

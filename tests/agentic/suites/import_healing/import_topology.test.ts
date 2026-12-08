@@ -24,9 +24,12 @@ function formatsOf(e: CorpusEntry): string[] {
 }
 
 /** Truth as graded for a format: STL is graded on body count and volume (V within volume_rel_vs_truth), as the plan
- * says; IGES / BREP are graded on the full STEP truth (`same_as: step`). */
+ * says; IGES / BREP are graded on the full STEP truth (`same_as: step`). A damaged STL (I03: `truth.stl.defects`, holes
+ * in the surface) is not closed, so its import has no body, as its manifest says ("not closed: a clean error on a solid
+ * mesh"); its solid is the wrap's, graded by bench_wave_c.py wrap and test_wc4_wrap.py. */
 function truthFor(e: CorpusEntry, format: string): { truth: Truth; tolerances?: Record<string, number> } {
   const t = e.truth as Truth
+  if (format.startsWith('stl') && t.stl?.defects?.holes?.length) return { truth: { bodies: 0 } }
   if (format.startsWith('stl')) {
     const stl = t.stl?.closed ?? t.stl ?? {}
     const rel = Number(stl.volume_rel_vs_truth ?? t.formats?.stl?.volume_rel_vs_truth ?? 0.01)
