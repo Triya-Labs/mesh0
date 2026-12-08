@@ -50,6 +50,15 @@ def round_limit_up(v: float) -> float:
     return float(f"{math.ceil(v / p - 1e-9) * p:.3g}")
 
 
+def guard_cell(g: dict | None) -> str:
+    """The curve guard column of the table: elements that failed only when curved, straightened, largest node move."""
+    if g is None:
+        return "did not run"
+    if not g.get("curved_only"):
+        return "nothing to do"
+    return f"{g['straightened']} of {g['curved_only']} straightened, largest move {g['largest_move']:.3g}" + (f", {g['left']} left" if g.get("left") else "")
+
+
 class Service:
     """The FastAPI app in this process with a throwaway data directory."""
 
@@ -94,6 +103,10 @@ def mesh_run(svc: Service, pid: str, settings: dict, name: str, deterministic: b
                retries=s.get("retries", []), high_order=(s.get("high_order") or {}).get("mode"),
                virtual_topology={k: (s.get("virtual_topology") or {}).get(k) for k in ("strip_faces", "short_edges", "max_deviation", "volume_delta_percent")})
     row["worst_sicn"] = next((q.get("min") for q in s.get("quality") or [] if q.get("name") == "sicn"), None)
+    # Wave C PR-C3: what the curve guard did in this run (None: it did not run), and the repair report's outcome
+    guard = (s.get("high_order") or {}).get("curve_guard")
+    row["curve_guard"] = guard and {k: guard.get(k) for k in ("curved_only", "straightened", "left", "over_allowed_move", "straight_failing", "nodes_moved", "largest_move", "rounds")}
+    row["repair"] = s.get("repair") and {"mode": s["repair"].get("mode"), "status": s["repair"].get("status"), "changed": s["repair"].get("changed"), "curved_only": s["repair"].get("curved_only")}
     row["gate"] = row["verdict"] in ("pass", "warn") and not any(row["fail_rules"].values())
     return row
 
@@ -226,11 +239,11 @@ def main(argv: list[str] | None = None) -> int:
              *([f"Defeature step first: {res['defeature']['features_removed']} of {res['defeature']['features_found']} text features removed, faces "
                 f"{res['defeature']['faces_before']} to {res['defeature']['faces_after']}, volume {res['defeature']['volume_delta_percent']:+.4f} %, {res['defeature']['seconds']} s.", ""]
                if res.get("defeature") else []),
-             "| run | verdict | failing | warned | sicn_fail / inverted / jacobian_fail / non_finite | worst SICN | elements | job s | retries |", "|---|---|---|---|---|---|---|---|---|"]
+             "| run | verdict | failing | warned | sicn_fail / inverted / jacobian_fail / non_finite | worst SICN | elements | job s | retries | curve guard |", "|---|---|---|---|---|---|---|---|---|---|"]
     for r in ([res["baseline"]] if res.get("baseline") else []) + runs:
         fr = r.get("fail_rules") or {}
         lines.append(f"| {r['name']} | {str(r.get('verdict', r['status'])).upper()} | {r.get('failed_elements', '')} | {r.get('warned_elements', '')} | "
-                     f"{' / '.join(str(fr.get(k, '')) for k in FAIL_RULES)} | {(format(r['worst_sicn'], '.3g') if r.get('worst_sicn') is not None else '')} | {r.get('elements', '')} | {r.get('job_seconds', r['wall_seconds'])} | {'; '.join(r.get('retries') or []) or 'none'} |")
+                     f"{' / '.join(str(fr.get(k, '')) for k in FAIL_RULES)} | {(format(r['worst_sicn'], '.3g') if r.get('worst_sicn') is not None else '')} | {r.get('elements', '')} | {r.get('job_seconds', r['wall_seconds'])} | {'; '.join(r.get('retries') or []) or 'none'} | {guard_cell(r.get('curve_guard'))} |")
     lines += ["", "| gate | result |", "|---|---|"] + [f"| {k} | {'pass' if g['pass'] else 'FAIL'}: {json.dumps({x: y for x, y in g.items() if x != 'pass'})} |" for k, g in res["gate"].items()]
     (a.out / "bench_imp.md").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))
