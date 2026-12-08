@@ -1,6 +1,8 @@
 import { Download, Layers, Loader2, Ruler, Tag, Trash2, Crosshair, RefreshCw, Hexagon, AlertTriangle, Sparkles, Upload, Pencil, GitCompareArrows, Scissors, Eye, Plus, Boxes, Eraser } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, isLocal } from '../../lib/api'
+import { meshRepairLine } from '../../lib/repair'
+import { MeshToSpec } from './RepairReport'
 import { ENTITY_LABEL, ENTITY_PLURAL, fmtBytes, fmtCredits, fmtDuration, fmtInt, fmtNum, timeAgo } from '../../lib/format'
 import type { BodyGroup, EntityRef, GlobalMeshSettings, HexFormulation, GeometryTopology, HealingSettings, InflationControl, LengthUnit, NamedSelection, RefinementRegion, SizingControl, SplitOperation } from '../../lib/types'
 import { DEFAULT_HEALING, uid } from '../../lib/types'
@@ -783,6 +785,7 @@ function GlobalPanel() {
         )}
         {!isLocal && <Field label="Threads" hint={`CPU cores for the meshing job; billed per core-second. This server allows up to ${maxThreads}.`} inline><NumberField value={gs.threads} onChange={(v) => updateGlobal({ threads: Math.max(1, Math.min(maxThreads, Math.round(v))) })} step={1} min={1} max={maxThreads} width="w-28" /></Field>}
       </Collapsible>
+      <MeshToSpec />
       {!isLocal && gs.element_type === 'hexahedral' && (
         <Collapsible title={<span data-testid="advanced-section">Advanced</span>} defaultOpen={false}>
           <Field label="Hex method" hint="Swept: every body that can be swept gets hexahedra built layer by layer from a quad mesh of one end face or section; the others get tetrahedra. Subdivision (legacy): every tetrahedron of a tet mesh is cut into four hexahedra, on any body, at lower element quality.">
@@ -1148,6 +1151,7 @@ function MeshPanel({ id }: { id: string }) {
   const sicn = m.quality.find((q) => q.name === 'element_quality') ?? m.quality.find((q) => q.name === 'sicn')
   const instancing = meshInstancingLine(m, fmtInt)
   const hexLine = isLocal ? null : meshHexLine(m, fmtInt)
+  const repairLine = isLocal ? null : meshRepairLine(m, fmtInt)
   return (
     <div>
       <Header title={m.name} subtitle={isLocal ? `${timeAgo(m.created_at)} · ${fmtDuration(m.wall_seconds)} on this device` : `${timeAgo(m.created_at)} · ${fmtDuration(m.wall_seconds)} on ${m.cpu_cores} cores · ${fmtCredits(m.cost_credits)}`} icon={<Hexagon size={15} />}
@@ -1169,6 +1173,7 @@ function MeshPanel({ id }: { id: string }) {
           {m.gates && <Stat label="Quality gates" value={<Badge tone={VERDICT_TONE[m.gates.verdict]}>{VERDICT_LABEL[m.gates.verdict]}</Badge>} sub={m.gates.verdict === 'pass' ? (m.gates.warned_elements ? `${fmtInt(m.gates.warned_elements)} warn, below threshold` : 'spec 4.3 checks') : `${fmtInt(m.gates.failed_elements)} fail · ${fmtInt(m.gates.warned_elements)} warn`} />}
           {!!m.dof && <Stat label="Degrees of freedom" value={fmtInt(m.dof)} sub="3 per node" />}
           {hexLine && <div data-testid="mesh-hex" data-swept={m.hex?.swept_bodies} data-tets={m.hex?.tet_bodies} data-fraction={m.hex?.hex_fraction} title="Bodies that can be swept got swept hexahedra; the others got tetrahedra. The method, the source mesh and the scaled Jacobian of each body are under Statistics, per body."><Stat label="Hex meshing" value={hexLine.value} sub={hexLine.sub} /></div>}
+          {repairLine && <div data-testid="mesh-repair" data-status={m.repair?.status} title="Elements at or below the repair target before and after the repair loop. The operators, the largest node move and the volume change are in the quality report."><Stat label="Mesh repair" value={repairLine.value} sub={repairLine.sub} /></div>}
           {instancing && <div data-testid="mesh-instancing" data-meshed={m.instancing?.meshed_bodies} data-copied={m.instancing?.copied_bodies} title="Bodies with one shape were meshed once; the others carry that mesh moved to their place, with their own nodes, elements and element set."><Stat label="Instanced meshing" value={instancing.value} sub={instancing.sub} /></div>}
           {isLocal ? <Stat label="Runtime" value={fmtDuration(m.wall_seconds)} sub={`meshing ${fmtDuration(m.mesh_seconds ?? 0)} · free`} /> : <Stat label="Cost" value={fmtCredits(m.cost_credits)} sub={m.metered_credits != null && m.cost_credits > m.metered_credits ? `min. applied · metered ${fmtCredits(m.metered_credits)}` : `${m.wall_seconds.toFixed(1)} s × ${m.cpu_cores} cores`} />}
         </div>

@@ -127,8 +127,11 @@ def runs(tmp_path_factory) -> dict:
     base = tmp_path_factory.mktemp("wa5")
     twin = base / "g03_clean.step"
     clean_twin(twin)
-    out = {"dir": base, "before": mesh_job(base / "before", G03), "after": mesh_job(base / "after", G03, vt_ops()),
-           "clean": mesh_job(base / "clean", twin)}
+    # "before" is G03 as gmsh meshes it: since Wave C PR-C2 the repair loop rescues that mesh, so the unrepaired
+    # failure this file is about is pinned to repair "off"; "repaired" is the same job with the default settings
+    out = {"dir": base, "before": mesh_job(base / "before", G03, global_settings={"repair": "off"}),
+           "repaired": mesh_job(base / "repaired", G03),
+           "after": mesh_job(base / "after", G03, vt_ops()), "clean": mesh_job(base / "clean", twin)}
     out["topo_before"] = geometry_job(base / "geo_before", G03)
     out["topo_after"] = geometry_job(base / "geo_after", G03, vt_ops())
     out["mesh_before"] = read_msh(base / "before" / "out" / "mesh.msh")
@@ -145,7 +148,17 @@ def test_1_g03_as_imported_fails_the_default_mesh(runs):
     assert rule(s, "sicn_fail") + rule(s, "inverted") >= 1 and s["gates"]["failed_elements"] >= 1
     assert "virtual_topology" not in s          # no operation, no report
     # the corpus entry says the same, so the generic mesh sweeps do not grade this part
-    assert entry()["mesh_expect"]["should_mesh"] is False
+    assert entry()["mesh_expect"]["should_mesh"] is False and entry()["mesh_expect"]["repair"]["verdict_off"] == "fail"
+
+
+def test_1_g03_as_imported_with_the_default_repair_passes_the_gate(runs):
+    """The row beside the pinned one (Wave C PR-C2, graded in full by test_wc2_sliver_repair.py): with the default
+    settings the repair loop leaves no failing element, without any geometry operation."""
+    s, off = runs["repaired"], runs["before"]
+    assert s["gates"]["verdict"] in entry()["mesh_expect"]["repair"]["verdict_auto"] and s["gates"]["failed_elements"] == 0
+    assert s["repair"]["status"] == "repaired" and s["repair"]["after"]["failing"] == 0
+    assert s["repair"]["before"]["failing"] >= off["gates"]["failed_elements"] - 5 > 50      # normal runs differ by a few elements
+    assert "virtual_topology" not in s and off["repair"]["status"] == "off"
 
 
 def test_2_g03_after_the_automatic_operations_has_no_failing_element(runs):

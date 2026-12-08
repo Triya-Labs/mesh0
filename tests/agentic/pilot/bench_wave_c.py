@@ -9,7 +9,7 @@
 Every job goes through the product's job manager (the FastAPI application in this process, its workers in child
 processes, a data directory of its own under --out), as in bench_wave_b.py, whose helpers this file uses.
 
-`repair` (PR-C1 skeleton; the operators come with PR-C2 and PR-C3): every part is meshed with default settings
+`repair` (the operators: PR-C2 and PR-C3): every part is meshed with default settings
 `--runs` times normally and once deterministically, with `repair: "off"` and with `repair: "auto"`. Per run: the
 verdict, failing and warned elements, the repair report (status, failing elements before and after by cause,
 operators, largest node move, volume change, time of the stage) and the deck's hash. Rows of the C-REPAIR gate:
@@ -17,11 +17,17 @@ operators, largest node move, volume change, time of the stage) and the deck's h
   untouched     a run in which the repair stage changed nothing gives, deterministically, the deck of `repair: "off"`
                 bit for bit (gated from PR-C1)
   never_worse   failing and warned elements with repair are at most those without, deterministic pair (gated from PR-C1)
-  rescue        verdict FAIL without repair, PASS or WARN with it, in every run (gated once the repair API has
-                operators, REPAIR_API >= 2; reported before that: PR-C1 measures only)
-  contract, conformal, selections, deck: added by PR-C2 with the operators they check
+  never_worse_sum  the same pair: the failing count, and the failing and warned counts together, are at most those
+                without repair. This is the rule the loop itself keeps since PR-C2 (a rescued element is, as a rule, a
+                warned one afterwards, so the warned count alone can rise while no element got worse: PR-C3's finding)
+  rescue        verdict FAIL without repair, PASS or WARN with it, in every run (gated: REPAIR_API >= 2)
+  conformal     the deterministic repaired deck: no element face is used by more than two elements, and the faces
+                used once form closed surfaces (every edge of them is used an even number of times)
+  deck          the deterministic repaired deck passes inp_validate and the quick CalculiX check (run_pilot.ccx_quick)
+  contract, selections: graded in services/mesher/tests/test_wc2_sliver_repair.py (tests 4 and 7), where the
+                contract and the named selections are set; a default-settings run has neither
 
-Corpus rows: G03 as imported (the rescue part) and, as parts with nothing to repair, A06 and C04. Files given on the
+Corpus rows: G03 as imported and I01 (the rescue parts) and, as parts with nothing to repair, A06 and C04. Files given on the
 command line (the impeller as imported, pilot models) are run the same way and reported; `--gate-files` gates them too.
 
 The curve guard's rows (PR-C3; benchmark rows, not on the PR gate). The guard is the operator of the cause
@@ -51,7 +57,7 @@ import bench_wave_b as B  # noqa: E402  (Service, mesh_job, manifest, commit, No
 CORPUS = B.CORPUS
 ROOT = B.ROOT
 # C-REPAIR corpus rows: the part the loop must rescue, and parts it must leave alone (one body, three tied bodies)
-REPAIR_RESCUE = ["G03"]
+REPAIR_RESCUE = ["G03", "I01"]
 REPAIR_UNTOUCHED = ["A06", "C04"]
 # C-HEX rows carried from Wave B (findings B6-1 to B6-3); the krc_actuator row (B6-4) comes with PR-C7
 HEX_CARRIED = ["B03", "G03", "B04"]
@@ -80,6 +86,40 @@ def repair_facts(summary: dict[str, Any]) -> dict[str, Any]:
             "patches": r.get("patches"), "stage_seconds": r.get("seconds")}
 
 
+def conformal(inp: Path) -> dict[str, Any]:
+    """The corner skeleton of a deck's tetrahedra: how many faces are used more than twice (must be none) and how many
+    edges of the faces used once are used an odd number of times (must be none: the skin is closed)."""
+    import numpy as np
+
+    from tests.agentic.oracles import inp_parse
+    deck = inp_parse.parse(inp)
+    index = deck.node_index()
+    tets = [np.vectorize(index.__getitem__)(b.conn[:, :4]) for b in deck.blocks if b.type.upper().startswith("C3D4") or b.type.upper().startswith("C3D10")]
+    if not tets:
+        return {"tetrahedra": 0, "ok": True}
+    t = np.concatenate(tets)
+    faces = np.sort(np.concatenate([t[:, list(f)] for f in ((0, 1, 2), (0, 1, 3), (0, 2, 3), (1, 2, 3))]), axis=1)
+    uniq, count = np.unique(faces, axis=0, return_counts=True)
+    skin = uniq[count == 1]
+    edges = np.concatenate([skin[:, [0, 1]], skin[:, [1, 2]], skin[:, [0, 2]]])
+    _, edge_count = np.unique(edges, axis=0, return_counts=True)
+    over, odd = int((count > 2).sum()), int((edge_count % 2 == 1).sum())
+    return {"tetrahedra": len(t), "faces_used_more_than_twice": over, "skin_faces": len(skin), "skin_edges_used_odd_times": odd, "ok": over == 0 and odd == 0}
+
+
+def deck_checks(inp: Path, summary: dict[str, Any], out: Path, timeout: float) -> dict[str, Any]:
+    """inp_validate and the pilot's quick CalculiX run on one deck."""
+    import run_pilot as RP
+
+    from tests.agentic.oracles import inp_validate
+    rep = inp_validate.validate({"inp": str(inp), "summary": summary, "expect": {"order": summary.get("order", 2)}})
+    failed = [c["name"] for c in rep.checks if c["status"] == "fail"]
+    row = {"id": hashlib.sha256(str(inp).encode()).hexdigest()[:12], "mesh": {"deck": str(inp), "nodes": summary.get("num_nodes")}}
+    ccx = RP.ccx_quick(row, out, min(timeout, 600.0), 2_000_000) or {"status": "skip", "reason": "no deck"}
+    solved = ccx.get("status") in ("pass", "warn")          # "warn" = CalculiX answered and printed a *WARNING
+    return {"inp_validate_failed": failed, "ccx": ccx, "ok": not failed and solved}
+
+
 def repair_run(svc: B.Service, pid: str, out: Path, mode: str, deterministic: bool, timeout: float) -> dict[str, Any]:
     res = B.mesh_job(svc, pid, {"repair": mode, "deterministic": deterministic}, out, timeout=timeout, keep_project_settings=True)
     row: dict[str, Any] = {"repair": mode, "deterministic": deterministic, "job": res["status"], "seconds": round(res["seconds"], 2)}
@@ -89,6 +129,9 @@ def repair_run(svc: B.Service, pid: str, out: Path, mode: str, deterministic: bo
     s = res["summary"]
     row.update(elements=s["num_elements"], nodes=s["num_nodes"], **gate_counts(s), report=repair_facts(s),
                deck_sha256=hashlib.sha256(res["inp"].read_bytes()).hexdigest())
+    if mode == "auto" and deterministic and row["report"].get("changed"):      # the rows of a repaired deck (PR-C2)
+        row["conformal"] = conformal(res["inp"])
+        row["deck"] = deck_checks(res["inp"], s, out, timeout)
     return row
 
 
@@ -123,6 +166,11 @@ def repair_part(svc: B.Service, path: Path, label: str, out: Path, runs: int, ti
         # the warned count alone can rise while no element got worse; the sum of both says whether one did
         part["never_worse_counts"] = {k: {"off": det["off"][k], "auto": det["auto"][k]} for k in ("failed", "warned")}
         part["never_worse_counts"]["failed_or_warned"] = {m: det[m]["failed"] + det[m]["warned"] for m in ("off", "auto")}
+        gates["never_worse_sum"] = (det["auto"]["failed"] <= det["off"]["failed"]
+                                    and det["auto"]["failed"] + det["auto"]["warned"] <= det["off"]["failed"] + det["off"]["warned"])
+        for key in ("conformal", "deck"):
+            if key in det["auto"]:
+                gates[key] = bool(det["auto"][key]["ok"])
     fails_without = bool(off) and all(r["verdict"] == "fail" for r in off)
     rescued = bool(auto) and all(r["verdict"] in ("pass", "warn") for r in auto)
     api = max((r["report"].get("api") or 0 for r in auto), default=0)
@@ -174,11 +222,12 @@ def repair_bench(argv: list[str]) -> int:
     not_gated_yet = [p["part"] for p in parts if p["expect"] == "rescue" and not p.get("rescue", {}).get("gated")]
     out = {"benchmark": "wave-c repair", "commit": B.commit(),
            "gate": {"parts": len(gated), "failed": failed, "rescue_reported_not_gated": not_gated_yet,
-                    "rows_built": ["untouched", "never_worse"], "rows_not_built": ["contract", "conformal", "selections", "deck"]},
+                    "rows_built": ["untouched", "never_worse", "never_worse_sum", "rescue", "conformal", "deck"],
+                    "rows_in_pytest": ["contract", "selections"]},
            "parts": parts}
     (a.out / "bench_wave_c_repair.json").write_text(json.dumps(out, indent=1, default=str) + "\n")
     print(f"repair: {len(gated) - len(failed)} of {len(gated)} gated parts pass the rows built so far"
-          + (f"; rescue reported, not gated (the repair API has no operator yet): {', '.join(not_gated_yet)}" if not_gated_yet else "")
+          + (f"; rescue reported, not gated: {', '.join(not_gated_yet)}" if not_gated_yet else "")
           + f"; {a.out / 'bench_wave_c_repair.json'}")
     return 1 if failed else 0
 

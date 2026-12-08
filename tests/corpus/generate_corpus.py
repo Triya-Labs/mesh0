@@ -1424,9 +1424,12 @@ def G03(w: Writer) -> dict:
     return entry("G03", "block_strip_faces", files, bodies=[B(m, loc["body"], area, "block")], area=area,
                  topology=topo(1, 11, 27, 18), bbox=[5 - R, 0, 0, 40, L, zt], locators=loc, small_features=sf,
                  mesh_expect={"should_mesh": False,
-                              "why": "by design the default mesh has near-degenerate elements at the three strip faces (verdict FAIL); "
-                                     "with the merge_faces operation at the automatic limit it must mesh with none. Graded by "
-                                     "services/mesher/tests/test_wa5_virtual_topology.py, not by the generic mesh sweeps.",
+                              "why": "by design the mesh as gmsh makes it (`repair: \"off\"`) has near-degenerate elements at the "
+                                     "three strip faces (verdict FAIL); with the merge_faces operation at the automatic limit it "
+                                     "must mesh with none, and so must the default `repair: \"auto\"` without any operation "
+                                     "(Wave C). Graded by services/mesher/tests/test_wa5_virtual_topology.py and "
+                                     "test_wc2_sliver_repair.py, not by the generic mesh sweeps.",
+                              "repair": {"verdict_off": "fail", "verdict_auto": ["pass", "warn"], "largest_node_move_max": 0.0044},
                               "virtual_topology": {"limit_fraction": 1e-4, "strip_faces": 3, "widths": [h, cw, sl],
                                                    "after": topo(1, 8, 18, 12)}},
                  features=["import.step", "small_features", "virtual_topology"])
