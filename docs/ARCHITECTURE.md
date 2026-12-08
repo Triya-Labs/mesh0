@@ -216,7 +216,8 @@ data crosses the package boundary.
 
 The third engine works on the finished mesh: plain arrays in, plain arrays and a report out. `REPAIR_API = 1`
 (PR-C1): the package, the contract, the report and a stage that **only measures**. No mesh is changed yet; the
-operators come with PR-C2 (short-edge collapse, MMG where it helps, a local size change) and PR-C3 (curve guard).
+operators come with PR-C2 (short-edge collapse, MMG where it helps, a local size change). PR-C3 added the first
+operator, the curve guard, which works at the end of the quadratic step (below).
 
 | module | what it does | imports |
 | --- | --- | --- |
@@ -237,6 +238,28 @@ operators come with PR-C2 (short-edge collapse, MMG where it helps, a local size
   short edge: features under the element size), `interior` (at most two boundary nodes), `other`. After the quadratic
   step the stage counts `curved_only`: quadratic tetrahedra at or below the target whose straight-sided SICN is above it.
   G03 as imported: 108 failing in a deterministic run (106 to 107 in normal runs), 77 + 31 on short boundary edges.
+* **Curve guard (PR-C3), the operator of the cause `curved_only`.** It cannot run in the stage (the mesh is linear
+  there): `high_order.curve_guard` runs at the end of `make_quadratic`, after the Jacobian check, when the job's
+  repair is `"auto"`. It reads tet10 elements of volume entities only (swept hexahedra are written later, a mesh
+  with inflation layers has no quadratic step). An element whose `minSICN` is at or below `contract.min_sicn` while
+  its corner tetrahedron is above it gets its six mid-side nodes on the edge midpoints; the elements around a moved
+  node are measured again, the Jacobian check runs on the result, and the two take turns until nothing moves. An
+  element that fails with straight sides too is left to the verdict; one whose straightening would move a boundary
+  mid-side node farther than `contract.allowed_move(edge length, body diagonal)` keeps its curved edges and is
+  counted (`over_allowed_move`, `left`). The result is `summary.high_order.curve_guard` (complete count, the worst 100
+  elements with both SICN values, node moves, the volume of the curved tetrahedra before and after), a warning, two
+  comment lines at the head of the deck, and one operator row in `summary.repair` (`repair_stage.add_curve_guard`:
+  name `curve_guard`, `changed` true when an element was straightened). A part with no such element gives the deck
+  of `repair: "off"` bit for bit. ODRI foot structure: 24 failing elements to 0 (largest move 0.002 mm).
+* **Mid-side nodes of repaired edges (PR-C3).** An operator that writes elements into the model calls
+  `repair_stage.note_repaired_nodes(tags)` with the corner nodes of what it wrote. `make_quadratic` reads their
+  coordinates before `setOrder(2)` (gmsh gives the corner nodes of a hand-edited mesh new tags when it raises the
+  order; the coordinates stay bit for bit) and `high_order.recurve_repaired` then checks the mid-side node of every
+  boundary edge between two such nodes against the curve of its line element, else the face of its triangle, and
+  moves it to the closest point of that entity when gmsh left it off. The Jacobian check and the curve guard run
+  afterwards, so these nodes pass both. Measured on a simulated collapse across a 0.05 strip: gmsh placed all of
+  them itself, and `setOrder(2)` refuses the mesh ("Mesh edges from different curves share nodes") as long as two
+  line elements on different curves share both nodes: the write-back must drop one of them.
 * **Interfaces are locked.** A CAD face between two volumes (shared topology) is in `TetMesh.locked_faces`; PR-C2 adds
   tied faces and the boundaries of instance prototypes. Their triangles are required in every patch.
 * **Cost.** The stage takes 1 ms on A06 (2,086 tetrahedra), 6 ms on C04, 20 ms on G03 with its 3 patches and
@@ -295,7 +318,7 @@ threads, in boundary recovery, in the Netgen optimiser). A signal never ends a m
 | Growth rate | `Mesh.SmoothRatio` + Threshold-field blend distance `(H−h)/(g−1)` |
 | Capture curvature, normal angle θ | `Mesh.MeshSizeFromCurvature = 360/θ`, `MinimumElementsPerTwoPi` |
 | Element shape | tets (Algorithm3D HXT/Delaunay/Frontal); hex = `SubdivisionAlgorithm 2` on Delaunay tets; quads = `RecombineAll` + Blossom |
-| Element order | Server: linear mesh, then `setOrder(2)` with `SecondOrderIncomplete` (serendipity) and curved mid-side nodes; the elements whose curved shape is invalid (minSJ < 0.1 or a mid-side node off its edge by > 0.5 x edge) are straightened (`worker/high_order.py`). gmsh's `HighOrder` optimiser only when chosen, bounded (5 passes, 120 s budget, crash guard) and followed by the same straightening (PR-P2) |
+| Element order | Server: linear mesh, then `setOrder(2)` with `SecondOrderIncomplete` (serendipity) and curved mid-side nodes; the elements whose curved shape is invalid (minSJ < 0.1 or a mid-side node off its edge by > 0.5 x edge) are straightened (`worker/high_order.py`). gmsh's `HighOrder` optimiser only when chosen, bounded (5 passes, 120 s budget, crash guard) and followed by the same straightening (PR-P2). With `repair: "auto"` a volume mesh then passes the curve guard (PR-C3): a tetrahedron whose curved SICN is at or below the repair contract's target while its straight-sided SICN is above it gets straight edges, so no element is curved below the fail line |
 | Body / face / edge / vertex sizing | `Constant` (bodies) + `Distance`→`Threshold` fields, `setTransfiniteCurve` for edge divisions, `setSize` for vertices; all combined with a `Min` field |
 | Region of influence | `Ball` / `Box` field with transition thickness |
 | Inflation (prism layers) | surface mesh → `geo.extrudeBoundaryLayer` with **negative surface tags** (inward along the normal; positive tags would grow the layers outside the part) on the whole body surface → rebuild the core from the layer tops → volume mesh. Face subsets, interface faces of assemblies and stacks thicker than 8 % of the body fall back to graded refinement; quadratic meshes with layers keep straight mid-side nodes |

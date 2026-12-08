@@ -15,6 +15,16 @@ Here the steps are run one by one so each can be bounded and replaced:
    the gmsh optimiser the user chose (bounded passes), and always ends with ``straighten_invalid``: the mid-side nodes of
    every element whose curved shape is invalid are reset to the straight-sided position, repeated until no curved
    element is invalid. Every other element keeps its curved, geometry-following mid-side nodes.
+
+Wave C (PR-C3) adds two steps to ``make_quadratic``, both only when the job's repair is "auto":
+
+4. ``recurve_repaired``: the mid-side nodes of the boundary edges a repair operator wrote are checked against the CAD
+   entity their edge lies on and put on it where gmsh left them off it (before the guards, so they pass both);
+5. ``curve_guard``: a tetrahedron is never curved to or below the quality gate's fail line. An element whose curved
+   SICN (gmsh minSICN, the number the gate reads) is at or below the repair contract's target while its
+   straight-sided SICN is above it gets straight edges, repeated until none is left. An element that fails with
+   straight sides too is left to the verdict, and so is one whose straightening would move a boundary node farther
+   than the contract allows. Swept hexahedra and inflation layers never reach this step.
 """
 from __future__ import annotations
 
@@ -45,6 +55,21 @@ OPTIMISER_METHODS = {
 # its quads "Quadrilateral 8" / "Quadrilateral 9" but getElementType() only knows the family "Quadrangle" and answers 0
 # for any other word ("Unknown element MSH type 0": every curved quadratic quad surface mesh failed)
 LINEAR_TYPE = {(1, 2): 1, (2, 3): 2, (2, 4): 3, (3, 4): 4, (3, 8): 5, (3, 6): 6, (3, 5): 7}
+
+# curve guard (Wave C, PR-C3): quadratic tetrahedra only. gmsh tet10 mid-side nodes 4..9 sit on these corner pairs
+TET10 = 11
+TET10_EDGES = ((0, 1), (1, 2), (2, 0), (3, 0), (3, 2), (3, 1))
+# the guard and the Jacobian check take turns until neither moves a node: at most this many turns
+GUARD_PASSES = 4
+# the summary lists at most this many straightened elements (the worst first); the count is always complete
+GUARD_ROWS = 100
+# a mid-side node counts as on the CAD (or as straight) within this fraction of its edge
+ON_CAD_RTOL = 1e-8
+CURVE_GUARD_WARNING = ("{n:,} quadratic element{s} would fall to or below the quality fail line (SICN {line:g}) only "
+                       "because of curved mid-side nodes and use straight edges instead ({pct:.2g}% of {total:,}); the "
+                       "largest mid-side node move is {move:.3g}.")
+CURVE_GUARD_LEFT_WARNING = ("{n:,} quadratic element{s} still fall{v} to or below SICN {line:g} only because of curved "
+                            "mid-side nodes: {why}.")
 
 STRAIGHTENED_WARNING = ("{n:,} quadratic element{s} would be invalid with curved mid-side nodes and use straight edges "
                         "instead ({pct:.2g}% of {total:,}); all other elements follow the curved geometry.")
@@ -322,11 +347,290 @@ def straighten_invalid(dim: int, log: Callable[[str], None] | None = None, min_s
 
 
 # ----------------------------------------------------------------------------------------------
+# curve guard and the mid-side nodes of repaired edges (Wave C, PR-C3)
+# ----------------------------------------------------------------------------------------------
+def _nodes() -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """(tags, lookup tag -> row, coordinates) of every node of the model."""
+    import gmsh
+
+    ntags, coords, _ = gmsh.model.mesh.getNodes()
+    ntags = np.asarray(ntags, dtype=np.int64)
+    lut = np.full(int(ntags.max()) + 1 if len(ntags) else 1, -1, dtype=np.int64)
+    lut[ntags] = np.arange(len(ntags))
+    return ntags, lut, np.asarray(coords, dtype=np.float64).reshape(-1, 3).copy()
+
+
+def tet10_volume(xyz: np.ndarray, conn: np.ndarray) -> np.ndarray:
+    """Volume of quadratic tetrahedra with their curved edges: the Jacobian determinant integrated with a rule that
+    is exact for it (gmsh's own "volume" measure reads the corners only). conn: (E, 10) rows into xyz, gmsh order."""
+    import gmsh
+
+    uvw, weights = gmsh.model.mesh.getIntegrationPoints(TET10, "Gauss3")
+    _, grad, _ = gmsh.model.mesh.getBasisFunctions(TET10, uvw, "GradLagrange")
+    grad = np.asarray(grad, dtype=np.float64).reshape(len(weights), 10, 3)       # (point, node, d/d(u, v, w))
+    jac = np.einsum("enx,gnk->egxk", xyz[conn], grad)
+    return np.einsum("eg,g->e", np.linalg.det(jac), np.asarray(weights, dtype=np.float64))
+
+
+def empty_guard(line: float) -> dict[str, Any]:
+    """The curve guard's entry in the summary (``high_order.curve_guard``) before anything is found."""
+    return {"line": float(line), "checked": 0, "curved": 0, "curved_only": 0, "straightened": 0, "rounds": 0,
+            "nodes_moved": 0, "largest_move": 0.0, "largest_boundary_move": 0.0, "over_allowed_move": 0, "left": 0,
+            "straight_failing": 0, "jacobian_after": 0, "volume_before": None, "volume_after": None, "by_body": {},
+            "elements": [], "truncated": False, "seconds": 0.0}
+
+
+def curve_guard(line: float, allowed_move: Callable[[float, float], float] | None = None,
+                log: Callable[[str], None] | None = None, max_rounds: int = MAX_ROUNDS) -> dict[str, Any]:
+    """Give straight edges to every quadratic tetrahedron (tet10) whose curved SICN is at or below ``line`` while its
+    straight-sided SICN is above it. A straightened mid-side node is shared, so the elements around it are measured
+    again, and after every turn the Jacobian check (``straighten_invalid``) runs on what the guard moved; this
+    repeats until nothing moves. The curved SICN is gmsh's minSICN (what worker/quality.py reads), the straight-sided
+    one the same number of the corner tetrahedron (repair/metrics.tet_sicn).
+
+    line: the repair contract's target minimum SICN (the gate's fail line by default).
+    allowed_move(edge length, body diagonal): the farthest a boundary mid-side node may move (the contract's allowed
+    deviation from the CAD); an element that needs more keeps its curved edges and is counted in "over_allowed_move".
+
+    Nothing but tet10 elements of volume entities is read or moved. Returns the summary entry (``empty_guard``):
+    "curved_only" elements found, "straightened" (complete count; "elements" lists the worst GUARD_ROWS with body,
+    centroid, both SICN values and their largest node move), "left" (still failing only when curved),
+    "straight_failing" (fail with straight sides too: left to the verdict), node moves and the curved volume of the
+    tetrahedra before and after."""
+    import gmsh
+
+    from ..repair import metrics
+
+    t0 = time.time()
+    res = empty_guard(line)
+    tags_l, conn_l, body_l, diag = [], [], [], {}
+    for _, v in gmsh.model.getEntities(3):
+        tg, nd = gmsh.model.mesh.getElementsByType(TET10, v)
+        if len(tg):
+            tags_l.append(np.asarray(tg, dtype=np.int64))
+            conn_l.append(np.asarray(nd, dtype=np.int64).reshape(-1, 10))
+            body_l.append(np.full(len(tg), int(v), dtype=np.int64))
+            box = gmsh.model.getBoundingBox(3, v)
+            diag[int(v)] = float(np.linalg.norm(np.subtract(box[3:], box[:3])))
+    if not tags_l:
+        return res
+    ntags, lut, xyz = _nodes()
+    tags, conn, body = np.concatenate(tags_l), lut[np.concatenate(conn_l)], np.concatenate(body_l)
+    total = len(tags)
+    ea = np.array([e[0] for e in TET10_EDGES])
+    eb = np.array([e[1] for e in TET10_EDGES])
+    # mid-side nodes on the boundary: those of the surface triangles
+    boundary = np.zeros(len(xyz), dtype=bool)
+    _, tri_nodes = gmsh.model.mesh.getElementsByType(9)
+    if len(tri_nodes):
+        boundary[lut[np.asarray(tri_nodes, dtype=np.int64)]] = True
+
+    def offsets(rows: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """(straight position, distance from it, edge length) of the six mid-side nodes of rows."""
+        pa, pb = xyz[conn[rows][:, ea]], xyz[conn[rows][:, eb]]
+        mid = 0.5 * (pa + pb)
+        return mid, np.linalg.norm(xyz[conn[rows, 4:]] - mid, axis=2), np.linalg.norm(pa - pb, axis=2)
+
+    def curved_rows() -> np.ndarray:
+        _, d, length = offsets(np.arange(total))
+        return np.nonzero((d > ON_CAD_RTOL * length).any(axis=1))[0]
+
+    def measure(rows: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        q = np.asarray(gmsh.model.mesh.getElementQualities(tags[rows].tolist(), "minSICN"), dtype=np.float64)
+        return q, metrics.tet_sicn(xyz, conn[rows, :4])
+
+    def volume() -> float:
+        return float(sum(tet10_volume(xyz, conn[i: i + 200000]).sum() for i in range(0, total, 200000)))
+
+    res["checked"] = total
+    rows = curved_rows()
+    res["curved"] = int(len(rows))
+    origin: dict[int, np.ndarray] = {}           # node row -> where it was before the guard
+    blocked = np.zeros(total, dtype=bool)        # over the allowed move: never tried again
+    found: dict[int, dict[str, Any]] = {}        # element row -> its report row
+    first = True
+    for _ in range(GUARD_PASSES):
+        moved_in_pass = False
+        while len(rows) and res["rounds"] < max_rounds:
+            q, qs = measure(rows)
+            low = ~(q > line) & (qs > line)
+            if first:
+                res["curved_only"] = int(low.sum())
+                first = False
+            pick = low & ~blocked[rows]
+            cand, q, qs = rows[pick], q[pick], qs[pick]
+            if not len(cand):
+                break
+            mid, d, length = offsets(cand)
+            needs = (d > ON_CAD_RTOL * length).any(axis=1)      # an element that is straight already has nothing to give
+            if allowed_move is not None:
+                limit = np.array([[allowed_move(float(L), diag[int(b)]) for L in row] for row, b in zip(length, body[cand])])
+                over = (boundary[conn[cand, 4:]] & (d > limit)).any(axis=1) & needs
+                blocked[cand[over]] = True
+                needs &= ~over
+            if not needs.any():
+                break
+            if res["volume_before"] is None:
+                res["volume_before"] = volume()
+            moved: dict[int, np.ndarray] = {}
+            for k in np.nonzero(needs)[0]:
+                r = int(cand[k])
+                found.setdefault(r, {"body": int(body[r]), "centroid": xyz[conn[r, :4]].mean(axis=0).tolist(),
+                                     "curved_sicn": float(q[k]), "straight_sicn": float(qs[k])})
+                for j in range(6):
+                    if d[k, j] > 0:
+                        moved[int(conn[r, 4 + j])] = mid[k, j]
+            for n, p in moved.items():
+                origin.setdefault(n, xyz[n].copy())
+                xyz[n] = p
+                gmsh.model.mesh.setNode(int(ntags[n]), p.tolist(), [])
+            res["rounds"] += 1
+            moved_in_pass = True
+            mark = np.zeros(len(xyz), dtype=bool)
+            mark[np.fromiter(moved.keys(), dtype=np.int64)] = True
+            rows = np.nonzero(mark[conn].any(axis=1))[0]
+        if not moved_in_pass:
+            break
+        # a neighbour that keeps some curved edges can turn invalid for the solver: the Jacobian check decides, and
+        # what it straightens is measured by the guard once more
+        again = straighten_invalid(3)
+        if not again["straightened"]:
+            break
+        res["jacobian_after"] += int(again["straightened"])
+        _, _, xyz = _nodes()
+        rows = curved_rows()
+    rows = curved_rows()
+    if len(rows):
+        q, qs = measure(rows)
+        res["left"] = int((~(q > line) & (qs > line)).sum())
+    res["straight_failing"] = int((~(metrics.tet_sicn(xyz, conn[:, :4]) > line)).sum())
+    if origin:
+        idx = np.fromiter(origin.keys(), dtype=np.int64)
+        dist = np.linalg.norm(xyz[idx] - np.array([origin[int(i)] for i in idx]), axis=1)
+        far = np.zeros(len(xyz))
+        far[idx] = dist
+        res.update(nodes_moved=int((dist > 0).sum()), largest_move=float(dist.max()),
+                   largest_boundary_move=float(dist[boundary[idx]].max()) if boundary[idx].any() else 0.0,
+                   volume_after=volume())
+        for r, row in found.items():
+            row["largest_move"] = float(far[conn[r, 4:]].max())
+            res["by_body"][str(row["body"])] = res["by_body"].get(str(row["body"]), 0) + 1
+    res["straightened"] = len(found)
+    res["over_allowed_move"] = int(blocked.sum())
+    ordered = sorted(found.values(), key=lambda row: row["curved_sicn"] if np.isfinite(row["curved_sicn"]) else -np.inf)
+    res["elements"], res["truncated"] = ordered[:GUARD_ROWS], len(ordered) > GUARD_ROWS
+    res["seconds"] = round(time.time() - t0, 3)
+    if log and (res["curved_only"] or res["left"]):
+        log(f"Curve guard: {res['curved_only']:,} of {total:,} quadratic tetrahedra were at or below SICN {line:g} only "
+            f"with curved edges; {res['straightened']:,} use straight edges now ({res['nodes_moved']:,} mid-side nodes "
+            f"moved, at most {res['largest_move']:.4g}, {res['rounds']} round(s), {res['seconds']:.2f} s)"
+            + (f"; {res['over_allowed_move']:,} kept curved: over the allowed node move" if res["over_allowed_move"] else "")
+            + (f"; {res['left']:,} still fail only when curved" if res["left"] else ""))
+    return res
+
+
+def guard_warnings(guard: dict[str, Any] | None, straightened: int | None = None) -> list[str]:
+    """The warnings of a curve guard result. straightened: the count to show when the meshed bodies have copies
+    (instanced meshing); default the guard's own."""
+    if not guard:
+        return []
+    out = []
+    n = guard["straightened"] if straightened is None else int(straightened)
+    if n:
+        total = max(int(guard["checked"]), 1)
+        out.append(CURVE_GUARD_WARNING.format(n=n, s="" if n == 1 else "s", line=guard["line"], total=total,
+                                              pct=100.0 * guard["straightened"] / total, move=guard["largest_move"]))
+    if guard["left"]:
+        k = guard["left"]
+        why = ("straightening would move a boundary node farther than the repair contract allows"
+               if guard["over_allowed_move"] else "the guard ran out of rounds")
+        out.append(CURVE_GUARD_LEFT_WARNING.format(n=k, s="" if k == 1 else "s", v="s" if k == 1 else "", line=guard["line"], why=why))
+    return out
+
+
+def same_points(xyz: np.ndarray, points: np.ndarray) -> np.ndarray:
+    """Mask over xyz: the rows that are, bit for bit, one of points. gmsh renumbers the nodes when it raises the order
+    of a mesh that was edited by hand, so a corner node is found again by its coordinates, which setOrder keeps."""
+    key = np.dtype((np.void, 24))
+    a = np.ascontiguousarray(xyz, dtype=np.float64).view(key).ravel()
+    b = np.ascontiguousarray(np.asarray(points, dtype=np.float64).reshape(-1, 3)).view(key).ravel()
+    return np.isin(a, b)
+
+
+def recurve_repaired(repaired_points: Any, log: Callable[[str], None] | None = None) -> dict[str, Any]:
+    """Mid-side nodes of the boundary edges a repair wrote, back on the CAD. Call it on the quadratic mesh, before the
+    guards. An edge counts as repaired when both its corner nodes are among ``repaired_points`` ((N, 3) coordinates of
+    every corner node of the elements a repair operator wrote or moved; `make_quadratic` reads them from the node
+    tags it is given before it raises the order). Its mid-side node belongs on the curve of its line element, else on
+    the face of its triangle. gmsh's setOrder(2) places it there for elements it did not make itself as long as it
+    can read the corners' parameters; where the node is off its entity it is moved to the closest point of the entity,
+    unless that point is farther than MAX_OFFSET x the edge from the edge's midpoint (the edge then stays as it is:
+    the Jacobian check and the curve guard see it like every other edge).
+    Returns {"nodes", "edges", "on_cad", "projected", "kept", "largest_distance", "seconds"}."""
+    import gmsh
+
+    t0 = time.time()
+    points = np.asarray(repaired_points if repaired_points is not None else [], dtype=np.float64).reshape(-1, 3)
+    res = {"nodes": 0, "edges": 0, "on_cad": 0, "projected": 0, "kept": 0, "largest_distance": 0.0, "seconds": 0.0}
+    if not len(points):
+        return res
+    ntags, lut, xyz = _nodes()
+    mark = same_points(xyz, points)
+    res["nodes"] = int(mark.sum())
+    seen: set[int] = set()
+    # curves before faces: the mid-side node of an edge on a curve belongs to the curve
+    for dim, etype, per, edges in ((1, 8, 3, ((0, 1, 2),)), (2, 9, 6, ((0, 1, 3), (1, 2, 4), (2, 0, 5)))):
+        for _, ent in gmsh.model.getEntities(dim):
+            _, nd = gmsh.model.mesh.getElementsByType(etype, ent)
+            if not len(nd):
+                continue
+            c = lut[np.asarray(nd, dtype=np.int64).reshape(-1, per)]
+            for a, b, m in edges:
+                for row in c[mark[c[:, a]] & mark[c[:, b]]]:
+                    n = int(row[m])
+                    if n in seen:
+                        continue
+                    seen.add(n)
+                    res["edges"] += 1
+                    pa, pb = xyz[row[a]], xyz[row[b]]
+                    length = float(np.linalg.norm(pa - pb))
+                    try:
+                        cp, par = gmsh.model.getClosestPoint(dim, ent, xyz[n].tolist())
+                    except Exception:  # noqa: BLE001 - no projection on this entity: the edge stays as it is
+                        res["kept"] += 1
+                        continue
+                    cp = np.asarray(cp, dtype=np.float64)
+                    dist = float(np.linalg.norm(cp - xyz[n]))
+                    res["largest_distance"] = max(res["largest_distance"], dist)
+                    if dist <= ON_CAD_RTOL * length:
+                        res["on_cad"] += 1
+                    elif np.linalg.norm(cp - 0.5 * (pa + pb)) <= MAX_OFFSET * length:
+                        xyz[n] = cp
+                        gmsh.model.mesh.setNode(int(ntags[n]), cp.tolist(), list(par))
+                        res["projected"] += 1
+                    else:
+                        res["kept"] += 1
+    res["seconds"] = round(time.time() - t0, 3)
+    if log:
+        log(f"Repaired edges: {res['edges']:,} boundary edges between {res['nodes']:,} repaired nodes; mid-side nodes on "
+            f"the CAD {res['on_cad']:,}, put back on it {res['projected']:,} (largest distance {res['largest_distance']:.4g}), "
+            f"left as they are {res['kept']:,} ({res['seconds']:.2f} s)")
+    return res
+
+
+# ----------------------------------------------------------------------------------------------
 # the quadratic step
 # ----------------------------------------------------------------------------------------------
 def make_quadratic(dim: int, optimiser: str, straight: bool, log: Callable[[str], None], warnings: list[str],
-                   announce: Callable[[str, str, float | None], None] | None = None, budget_s: float | None = None) -> dict[str, Any]:
+                   announce: Callable[[str, str, float | None], None] | None = None, budget_s: float | None = None,
+                   contract: Any = None, repaired_nodes: Any = None) -> dict[str, Any]:
     """setOrder(2), then the chosen gmsh optimiser (bounded; "none" skips it), then straighten the invalid elements.
+
+    contract: the job's repair contract (repair/spec.RepairSpec) when its repair is "auto", else None. With it and a
+    volume mesh the curve guard runs after the Jacobian check (``curve_guard``; result in "curve_guard", its warnings
+    are the caller's to write: ``guard_warnings``), and the mid-side nodes of the edges between ``repaired_nodes``
+    (gmsh tags, as they are now, of the corner nodes a repair wrote) are checked against the CAD first
+    (``recurve_repaired``; result in "repaired_edges"). Without it the step is the one of PR-P2.
 
     straight: ``Mesh.SecondOrderLinear`` is set (virtual topology, mesh sources, inflation layers, hex subdivision,
     or the crash fallback): mid-side nodes are straight already and nothing is curved or optimised.
@@ -337,6 +641,14 @@ def make_quadratic(dim: int, optimiser: str, straight: bool, log: Callable[[str]
     if announce:
         announce("high_order", "straight" if optimiser == "none" else "straighten", budget_s if optimiser != "none" else None)
     t0 = time.time()
+    guarded = contract is not None and dim == 3
+    repaired_points = None
+    if guarded and not straight and repaired_nodes is not None and len(repaired_nodes):
+        # node tags do not survive setOrder(2) on a mesh that was edited by hand: keep the coordinates
+        _, lut, xyz = _nodes()
+        wanted = np.unique(np.asarray(repaired_nodes, dtype=np.int64))
+        wanted = wanted[(wanted >= 0) & (wanted < len(lut))]
+        repaired_points = xyz[lut[wanted][lut[wanted] >= 0]]
     gmsh.model.mesh.setOrder(2)
     log(f"Quadratic elements: setOrder(2) in {time.time() - t0:.2f} s ({'straight' if straight else 'curved'} mid-side nodes)")
     if straight:
@@ -349,11 +661,19 @@ def make_quadratic(dim: int, optimiser: str, straight: bool, log: Callable[[str]
             t1 = time.time()
             gmsh.model.mesh.optimize(method)
             log(f"High-order optimiser {method}: {time.time() - t1:.1f} s")
+    repaired = recurve_repaired(repaired_points, log) if repaired_points is not None else None
     res = straighten_invalid(dim, log)
-    n = res["straightened"]
+    guard = curve_guard(float(contract.min_sicn), contract.allowed_move, log) if guarded else None
+    # what the Jacobian check straightened after the guard moved nodes is part of its count
+    n = res["straightened"] + (guard["jacobian_after"] if guard else 0)
     if n:
         total = res["elements"]
         warnings.append(STRAIGHTENED_WARNING.format(n=n, s="" if n == 1 else "s", pct=100.0 * n / max(total, 1), total=total))
     mode = ("optimized" if used else "curved") + ("_straightened" if n else "")
-    return {"mode": mode, "straightened": n, "optimiser": used, "rounds": res["rounds"],
-            "invalid_left": res["invalid_left"], "seconds": round(time.time() - t0, 3)}
+    out = {"mode": mode, "straightened": n, "optimiser": used, "rounds": res["rounds"],
+           "invalid_left": res["invalid_left"], "seconds": round(time.time() - t0, 3)}
+    if guarded:
+        out["curve_guard"] = guard
+    if repaired is not None:
+        out["repaired_edges"] = repaired
+    return out

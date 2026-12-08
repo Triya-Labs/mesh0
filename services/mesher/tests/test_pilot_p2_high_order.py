@@ -266,13 +266,13 @@ inp = json.loads((Path(sys.argv[1]) / "input.json").read_text())
 with open(Path(sys.argv[1]) / "attempts.txt", "a") as f:
     f.write(json.dumps(inp.get("stage_fallback")) + "\\n")
 real = ho.make_quadratic
-def fake(dim, optimiser, straight, log, warnings, announce=None, budget_s=None):
+def fake(dim, optimiser, straight, log, warnings, announce=None, budget_s=None, **guard):  # PR-C3: contract, repaired_nodes
     if MODE == "always" or not inp.get("stage_fallback"):
         announce("high_order", "straight" if optimiser == "none" else "straighten", 1.0 if MODE == "stall" else None)
         if MODE == "stall":
             time.sleep(120)  # a native call that never returns
         os.kill(os.getpid(), signal.SIGABRT)
-    return real(dim, optimiser, straight, log, warnings, announce=announce, budget_s=budget_s)
+    return real(dim, optimiser, straight, log, warnings, announce=announce, budget_s=budget_s, **guard)
 ho.make_quadratic = fake
 mw.main(sys.argv[1])
 '''

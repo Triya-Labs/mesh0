@@ -506,6 +506,35 @@ export interface RepairCounts {
   by_cause: Record<RepairCause, number>
 }
 
+/** The curve guard of the quadratic step (server, worker/high_order.py curve_guard). `straightened` is complete;
+ * `elements` lists the worst 100 at most. Its operator row in the repair report has the name "curve_guard". */
+export interface CurveGuardReport {
+  line: number
+  checked: number
+  curved: number
+  curved_only: number
+  straightened: number
+  /** with the copies of instanced bodies (set when something was straightened or left) */
+  straightened_with_copies?: number
+  rounds: number
+  nodes_moved: number
+  largest_move: number
+  largest_boundary_move: number
+  /** kept curved: straightening would move a boundary node farther than the repair contract allows */
+  over_allowed_move: number
+  /** still failing only when curved after the guard */
+  left: number
+  /** fail with straight sides too: left to the verdict */
+  straight_failing: number
+  jacobian_after: number
+  volume_before: number | null
+  volume_after: number | null
+  by_body: Record<string, number>
+  elements: { body: number; centroid: [number, number, number]; curved_sicn: number; straight_sicn: number; largest_move: number }[]
+  truncated: boolean
+  seconds: number
+}
+
 export interface RepairOperatorRow {
   name: string
   cause: string
@@ -521,7 +550,8 @@ export interface RepairOperatorRow {
 }
 
 /** What the repair stage of a mesh job measured and did (server, repair/report.py). PR-C1 measures only: status is
- * never beyond "measured", operators is empty and before equals after. */
+ * never beyond "measured" and before equals after. PR-C3: the curve guard of the quadratic step adds its operator
+ * row (name "curve_guard", cause "curved_only") and sets `changed` when it straightened an element. */
 export interface RepairReport {
   api: number
   mode: RepairMode
@@ -745,7 +775,13 @@ export interface MeshSummary {
   /** reason of the (at most one) automatic retry */
   retries?: string[]
   /** how quadratic elements were made (server, PR-P2): curved mid-side nodes, the invalid elements straightened */
-  high_order?: { mode: 'curved' | 'curved_straightened' | 'optimized' | 'optimized_straightened' | 'straight'; straightened: number; optimiser: string | null } | null
+  high_order?: {
+    mode: 'curved' | 'curved_straightened' | 'optimized' | 'optimized_straightened' | 'straight'; straightened: number; optimiser: string | null
+    /** only with repair "auto" on a volume mesh (PR-C3): the tetrahedra that would fall to or below the contract's SICN target only with curved edges */
+    curve_guard?: CurveGuardReport | null
+    /** only when a repair operator wrote elements (PR-C3): their boundary mid-side nodes checked against the CAD */
+    repaired_edges?: { nodes: number; edges: number; on_cad: number; projected: number; kept: number; largest_distance: number; seconds: number } | null
+  } | null
   /** strip faces / short edges suppressed in the geometry this mesh was made from (server); absent when no such operation ran */
   virtual_topology?: VirtualTopologyReport | null
   /** instanced meshing: how many bodies were meshed and how many carry a copy (server, instanced imports) */
