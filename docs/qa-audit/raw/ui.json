@@ -1,8 +1,8 @@
 {
   "lane": "ui",
-  "commit": "8e9033264458763f4d9cec29178f00fe8e10311b",
-  "started": "2026-12-07T14:02:32.357Z",
-  "finished": "2026-12-07T14:05:06.411Z",
+  "commit": "802315138769c503bf2f31c2cadf8905a3333b8e",
+  "started": "2026-12-08T13:02:50.381Z",
+  "finished": "2026-12-08T13:03:05.924Z",
   "env": {
     "gmsh_py": "4.15.2",
     "gmsh_wasm": "5.0.0 (WebAssembly)",
@@ -51,7 +51,7 @@
         "localStorage": "{\"material\":\"aluminium\",\"kgm3\":2700}"
       },
       "metrics": {
-        "seconds": 3.8195233880000012,
+        "seconds": 4.166049087999999,
         "ui_backend": "server"
       },
       "evidence": [
@@ -96,7 +96,7 @@
         "localStorage": "{\"material\":\"aluminium\",\"kgm3\":2700}"
       },
       "metrics": {
-        "seconds": 2.9170639190000074,
+        "seconds": 3.27659164899998,
         "ui_backend": "server"
       },
       "evidence": [
@@ -141,7 +141,7 @@
         "localStorage": "{\"material\":\"aluminium\",\"kgm3\":2700}"
       },
       "metrics": {
-        "seconds": 2.663247811999987,
+        "seconds": 3.074273925000016,
         "ui_backend": "server"
       },
       "evidence": [
@@ -186,7 +186,7 @@
         "localStorage": "{\"material\":\"steel\",\"kgm3\":7850}"
       },
       "metrics": {
-        "seconds": 3.8772169780000114,
+        "seconds": 4.3911861389999975,
         "ui_backend": "server"
       },
       "evidence": [
@@ -231,7 +231,7 @@
         "localStorage": "{\"material\":\"steel\",\"kgm3\":7850}"
       },
       "metrics": {
-        "seconds": 3.187777151999995,
+        "seconds": 3.3306845859999883,
         "ui_backend": "server"
       },
       "evidence": [
@@ -276,7 +276,7 @@
         "localStorage": "{\"material\":\"steel\",\"kgm3\":7850}"
       },
       "metrics": {
-        "seconds": 2.7789611959999894,
+        "seconds": 3.0529363460000023,
         "ui_backend": "server"
       },
       "evidence": [
@@ -323,7 +323,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.8130259789999983,
+        "seconds": 2.013246214999992,
         "ui_backend": "server"
       },
       "evidence": [
@@ -370,7 +370,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.9173649499999883,
+        "seconds": 1.9448353739999875,
         "ui_backend": "server"
       },
       "evidence": [
@@ -417,7 +417,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.8486247279999952,
+        "seconds": 1.9530237180000112,
         "ui_backend": "server"
       },
       "evidence": [
@@ -447,15 +447,11 @@
         "mesh": "failed",
         "error": "Volume meshing failed: PLC Error:  A segment and a facet intersect at point",
         "card": 1,
-        "card_text": "The surface mesh intersects itself, so the volume between the faces cannot be filled. Failing entities: surface 8, surface 1, surface 9.\nUsually a thin region or a near-overlapping face is meshed too coarsely, or the face itself is self-intersecting. Try another 3D algorithm, a local size on the faces, a higher defeature threshold, or healing.\nSurface 8\nSurface 1\nSurface 9\nLocate\nRetry",
+        "card_text": "The surface mesh intersects itself, so the volume between the faces cannot be filled. Failing entities: surface 1, surface 9, surface 8.\nUsually a thin region or a near-overlapping face is meshed too coarsely, or the face itself is self-intersecting. Try another 3D algorithm, a local size on the faces, a higher defeature threshold, or healing.\nSurface 1\nSurface 9\nSurface 8\nWrap and mesh: mesh a watertight wrap of this geometry instead of the geometry itself. It closes holes and overlaps, rounds sharp edges at about the element size, and reports how far the wrap is from the source (volume delta",
         "diagnostics": {
-          "message": "The surface mesh intersects itself, so the volume between the faces cannot be filled. Failing entities: surface 8, surface 1, surface 9.",
+          "message": "The surface mesh intersects itself, so the volume between the faces cannot be filled. Failing entities: surface 1, surface 9, surface 8.",
           "category": "intersection",
           "entities": [
-            {
-              "dim": 2,
-              "tag": 8
-            },
             {
               "dim": 2,
               "tag": 1
@@ -463,21 +459,30 @@
             {
               "dim": 2,
               "tag": 9
+            },
+            {
+              "dim": 2,
+              "tag": 8
             }
           ],
           "point": [
-            6.38539,
+            6.25,
             6.25,
             0
           ],
-          "hint": "Usually a thin region or a near-overlapping face is meshed too coarsely, or the face itself is self-intersecting. Try another 3D algorithm, a local size on the faces, a higher defeature threshold, or healing."
+          "hint": "Usually a thin region or a near-overlapping face is meshed too coarsely, or the face itself is self-intersecting. Try another 3D algorithm, a local size on the faces, a higher defeature threshold, or healing.",
+          "wrap": {
+            "offered": true,
+            "reason": "volume_mesh_failed",
+            "text": "Wrap and mesh: mesh a watertight wrap of this geometry instead of the geometry itself. It closes holes and overlaps, rounds sharp edges at about the element size, and reports how far the wrap is from the source (volume delta, largest distance)."
+          }
         },
         "locate": {
           "mode": "face",
           "selected": [
-            8,
             1,
-            9
+            9,
+            8
           ]
         },
         "retry_options": [
@@ -489,7 +494,7 @@
         ]
       },
       "metrics": {
-        "seconds": 5.734917184999999,
+        "seconds": 6.906806490000003,
         "ui_backend": "server"
       },
       "evidence": [
@@ -510,67 +515,67 @@
         "metrics": [
           {
             "metric": "element_quality",
-            "bin_sum": 28610,
-            "defined_values": 28610,
+            "bin_sum": 28433,
+            "defined_values": 28433,
             "pass": true
           },
           {
             "metric": "sicn",
-            "bin_sum": 28610,
-            "defined_values": 28610,
+            "bin_sum": 28433,
+            "defined_values": 28433,
             "pass": true
           },
           {
             "metric": "gamma",
-            "bin_sum": 28610,
-            "defined_values": 28610,
+            "bin_sum": 28433,
+            "defined_values": 28433,
             "pass": true
           },
           {
             "metric": "aspect",
-            "bin_sum": 28610,
-            "defined_values": 28610,
+            "bin_sum": 28433,
+            "defined_values": 28433,
             "pass": true
           },
           {
             "metric": "skewness",
-            "bin_sum": 28610,
-            "defined_values": 28610,
+            "bin_sum": 28433,
+            "defined_values": 28433,
             "pass": true
           },
           {
             "metric": "jacobian",
-            "bin_sum": 28610,
-            "defined_values": 28610,
+            "bin_sum": 28433,
+            "defined_values": 28433,
             "pass": true
           },
           {
             "metric": "min_angle",
-            "bin_sum": 28610,
-            "defined_values": 28610,
+            "bin_sum": 28433,
+            "defined_values": 28433,
             "pass": true
           },
           {
             "metric": "max_angle",
-            "bin_sum": 28610,
-            "defined_values": 28610,
+            "bin_sum": 28433,
+            "defined_values": 28433,
             "pass": true
           },
           {
             "metric": "shape_factor",
-            "bin_sum": 28610,
-            "defined_values": 28610,
+            "bin_sum": 28433,
+            "defined_values": 28433,
             "pass": true
           }
         ],
-        "bins_clicked": 109,
+        "bins_clicked": 111,
         "mismatches": []
       },
       "metrics": {
-        "seconds": 88.573910502,
+        "seconds": 128.56975635999999,
         "ui_backend": "server",
         "metrics_checked": 9,
-        "bins_clicked": 109
+        "bins_clicked": 111
       },
       "evidence": [],
       "notes": ""
@@ -588,267 +593,267 @@
           {
             "metric": "element_quality",
             "bin": 15,
-            "bin_count": 4485,
-            "dom_count": 4485,
-            "recount_in_range": 4485,
-            "label_count": 4485,
+            "bin_count": 4527,
+            "dom_count": 4527,
+            "recount_in_range": 4527,
+            "label_count": 4527,
             "range": [
               0.75,
               0.8
             ],
-            "chip": "Element quality (Ansys) 0.75–0.8 · 4,485 elements",
+            "chip": "Element quality (Ansys) 0.75–0.8 · 4,527 elements",
             "pass": true
           },
           {
             "metric": "element_quality",
             "bin": 5,
-            "bin_count": 8,
-            "dom_count": 8,
-            "recount_in_range": 8,
-            "label_count": 8,
+            "bin_count": 1,
+            "dom_count": 1,
+            "recount_in_range": 1,
+            "label_count": 1,
             "range": [
               0.25,
               0.30000000000000004
             ],
-            "chip": "Element quality (Ansys) 0.25–0.3 · 8 elements",
+            "chip": "Element quality (Ansys) 0.25–0.3 · 1 elements",
             "pass": true
           },
           {
             "metric": "element_quality",
             "bin": 19,
-            "bin_count": 616,
-            "dom_count": 616,
-            "recount_in_range": 616,
-            "label_count": 616,
+            "bin_count": 554,
+            "dom_count": 554,
+            "recount_in_range": 554,
+            "label_count": 554,
             "range": [
               0.9500000000000001,
               "Infinity"
             ],
-            "chip": "Element quality (Ansys) ≥ 0.95 · 616 elements",
+            "chip": "Element quality (Ansys) ≥ 0.95 · 554 elements",
             "pass": true
           },
           {
             "metric": "sicn",
             "bin": 17,
-            "bin_count": 6085,
-            "dom_count": 6085,
-            "recount_in_range": 6085,
-            "label_count": 6085,
+            "bin_count": 6059,
+            "dom_count": 6059,
+            "recount_in_range": 6059,
+            "label_count": 6059,
             "range": [
               0.8500000000000001,
               0.9
             ],
-            "chip": "SICN (gmsh) 0.85–0.9 · 6,085 elements",
+            "chip": "SICN (gmsh) 0.85–0.9 · 6,059 elements",
             "pass": true
           },
           {
             "metric": "sicn",
             "bin": 7,
-            "bin_count": 204,
-            "dom_count": 204,
-            "recount_in_range": 204,
-            "label_count": 204,
+            "bin_count": 209,
+            "dom_count": 209,
+            "recount_in_range": 209,
+            "label_count": 209,
             "range": [
               0.35000000000000003,
               0.4
             ],
-            "chip": "SICN (gmsh) 0.35–0.4 · 204 elements",
+            "chip": "SICN (gmsh) 0.35–0.4 · 209 elements",
             "pass": true
           },
           {
             "metric": "sicn",
             "bin": 19,
-            "bin_count": 1503,
-            "dom_count": 1503,
-            "recount_in_range": 1503,
-            "label_count": 1503,
+            "bin_count": 1469,
+            "dom_count": 1469,
+            "recount_in_range": 1469,
+            "label_count": 1469,
             "range": [
               0.9500000000000001,
               "Infinity"
             ],
-            "chip": "SICN (gmsh) ≥ 0.95 · 1,503 elements",
+            "chip": "SICN (gmsh) ≥ 0.95 · 1,469 elements",
             "pass": true
           },
           {
             "metric": "gamma",
             "bin": 16,
-            "bin_count": 5218,
-            "dom_count": 5218,
-            "recount_in_range": 5218,
-            "label_count": 5218,
+            "bin_count": 5209,
+            "dom_count": 5209,
+            "recount_in_range": 5209,
+            "label_count": 5209,
             "range": [
               0.8,
               0.8500000000000001
             ],
-            "chip": "Gamma (radius ratio) 0.8–0.85 · 5,218 elements",
+            "chip": "Gamma (radius ratio) 0.8–0.85 · 5,209 elements",
             "pass": true
           },
           {
             "metric": "gamma",
-            "bin": 5,
-            "bin_count": 4,
-            "dom_count": 4,
-            "recount_in_range": 4,
-            "label_count": 4,
+            "bin": 6,
+            "bin_count": 18,
+            "dom_count": 18,
+            "recount_in_range": 18,
+            "label_count": 18,
             "range": [
-              0.25,
-              0.30000000000000004
+              0.30000000000000004,
+              0.35000000000000003
             ],
-            "chip": "Gamma (radius ratio) 0.25–0.3 · 4 elements",
+            "chip": "Gamma (radius ratio) 0.3–0.35 · 18 elements",
             "pass": true
           },
           {
             "metric": "gamma",
             "bin": 19,
-            "bin_count": 1005,
-            "dom_count": 1005,
-            "recount_in_range": 1005,
-            "label_count": 1005,
+            "bin_count": 976,
+            "dom_count": 976,
+            "recount_in_range": 976,
+            "label_count": 976,
             "range": [
               0.9500000000000001,
               "Infinity"
             ],
-            "chip": "Gamma (radius ratio) ≥ 0.95 · 1,005 elements",
+            "chip": "Gamma (radius ratio) ≥ 0.95 · 976 elements",
             "pass": true
           },
           {
             "metric": "aspect",
             "bin": 0,
-            "bin_count": 28576,
-            "dom_count": 28576,
-            "recount_in_range": 28576,
-            "label_count": 28576,
+            "bin_count": 28299,
+            "dom_count": 28299,
+            "recount_in_range": 28299,
+            "label_count": 28299,
             "range": [
               "-Infinity",
               2.45
             ],
-            "chip": "Edge ratio (max/min edge) < 2.5 · 28,576 elements",
+            "chip": "Edge ratio (max/min edge) < 2.5 · 28,299 elements",
             "pass": true
           },
           {
             "metric": "aspect",
             "bin": 1,
-            "bin_count": 20,
-            "dom_count": 20,
-            "recount_in_range": 20,
-            "label_count": 20,
+            "bin_count": 11,
+            "dom_count": 11,
+            "recount_in_range": 11,
+            "label_count": 11,
             "range": [
               2.45,
               3.9
             ],
-            "chip": "Edge ratio (max/min edge) 2.5–3.9 · 20 elements",
+            "chip": "Edge ratio (max/min edge) 2.5–3.9 · 11 elements",
             "pass": true
           },
           {
             "metric": "skewness",
-            "bin": 6,
-            "bin_count": 3426,
-            "dom_count": 3426,
-            "recount_in_range": 3426,
-            "label_count": 3426,
+            "bin": 5,
+            "bin_count": 3320,
+            "dom_count": 3320,
+            "recount_in_range": 3320,
+            "label_count": 3320,
             "range": [
-              0.30000000000000004,
-              0.35000000000000003
+              0.25,
+              0.30000000000000004
             ],
-            "chip": "Skewness 0.3–0.35 · 3,426 elements",
+            "chip": "Skewness 0.25–0.3 · 3,320 elements",
             "pass": true
           },
           {
             "metric": "skewness",
             "bin": 0,
-            "bin_count": 239,
-            "dom_count": 239,
-            "recount_in_range": 239,
-            "label_count": 239,
+            "bin_count": 227,
+            "dom_count": 227,
+            "recount_in_range": 227,
+            "label_count": 227,
             "range": [
               "-Infinity",
               0.05
             ],
-            "chip": "Skewness < 0.05 · 239 elements",
+            "chip": "Skewness < 0.05 · 227 elements",
             "pass": true
           },
           {
             "metric": "skewness",
             "bin": 18,
-            "bin_count": 2,
-            "dom_count": 2,
-            "recount_in_range": 2,
-            "label_count": 2,
+            "bin_count": 1,
+            "dom_count": 1,
+            "recount_in_range": 1,
+            "label_count": 1,
             "range": [
               0.9,
               0.9500000000000001
             ],
-            "chip": "Skewness 0.9–0.95 · 2 elements",
+            "chip": "Skewness 0.9–0.95 · 1 elements",
             "pass": true
           },
           {
             "metric": "jacobian",
             "bin": 19,
-            "bin_count": 28596,
-            "dom_count": 28596,
-            "recount_in_range": 28596,
-            "label_count": 28596,
+            "bin_count": 28310,
+            "dom_count": 28310,
+            "recount_in_range": 28310,
+            "label_count": 28310,
             "range": [
               0.9500000000000001,
               "Infinity"
             ],
-            "chip": "Jacobian (min/max det J) ≥ 0.95 · 28,596 elements",
+            "chip": "Jacobian (min/max det J) ≥ 0.95 · 28,310 elements",
             "pass": true
           },
           {
             "metric": "min_angle",
             "bin": 10,
-            "bin_count": 4666,
-            "dom_count": 4666,
-            "recount_in_range": 4666,
-            "label_count": 4666,
+            "bin_count": 4623,
+            "dom_count": 4623,
+            "recount_in_range": 4623,
+            "label_count": 4623,
             "range": [
               45,
               49.5
             ],
-            "chip": "Min angle (dihedral / corner) 45–50 · 4,666 elements",
+            "chip": "Min angle (dihedral / corner) 45–50 · 4,623 elements",
             "pass": true
           },
           {
             "metric": "min_angle",
             "bin": 3,
-            "bin_count": 46,
-            "dom_count": 46,
-            "recount_in_range": 46,
-            "label_count": 46,
+            "bin_count": 53,
+            "dom_count": 53,
+            "recount_in_range": 53,
+            "label_count": 53,
             "range": [
               13.5,
               18
             ],
-            "chip": "Min angle (dihedral / corner) 14–18 · 46 elements",
+            "chip": "Min angle (dihedral / corner) 14–18 · 53 elements",
             "pass": true
           },
           {
             "metric": "min_angle",
             "bin": 15,
-            "bin_count": 21,
-            "dom_count": 21,
-            "recount_in_range": 21,
-            "label_count": 21,
+            "bin_count": 25,
+            "dom_count": 25,
+            "recount_in_range": 25,
+            "label_count": 25,
             "range": [
               67.5,
               72
             ],
-            "chip": "Min angle (dihedral / corner) 68–72 · 21 elements",
+            "chip": "Min angle (dihedral / corner) 68–72 · 25 elements",
             "pass": true
           },
           {
             "metric": "max_angle",
             "bin": 5,
-            "bin_count": 5125,
-            "dom_count": 5125,
-            "recount_in_range": 5125,
-            "label_count": 5125,
+            "bin_count": 5281,
+            "dom_count": 5281,
+            "recount_in_range": 5281,
+            "label_count": 5281,
             "range": [
               90,
               96
             ],
-            "chip": "Max angle (dihedral / corner) 90–96 · 5,125 elements",
+            "chip": "Max angle (dihedral / corner) 90–96 · 5,281 elements",
             "pass": true
           },
           {
@@ -868,64 +873,64 @@
           {
             "metric": "max_angle",
             "bin": 15,
-            "bin_count": 40,
-            "dom_count": 40,
-            "recount_in_range": 40,
-            "label_count": 40,
+            "bin_count": 43,
+            "dom_count": 43,
+            "recount_in_range": 43,
+            "label_count": 43,
             "range": [
               150,
               156
             ],
-            "chip": "Max angle (dihedral / corner) 150–156 · 40 elements",
+            "chip": "Max angle (dihedral / corner) 150–156 · 43 elements",
             "pass": true
           },
           {
             "metric": "shape_factor",
-            "bin": 13,
-            "bin_count": 3426,
-            "dom_count": 3426,
-            "recount_in_range": 3426,
-            "label_count": 3426,
+            "bin": 14,
+            "bin_count": 3320,
+            "dom_count": 3320,
+            "recount_in_range": 3320,
+            "label_count": 3320,
             "range": [
-              0.65,
-              0.7000000000000001
+              0.7000000000000001,
+              0.75
             ],
-            "chip": "Tet shape factor (Abaqus) 0.65–0.7 · 3,426 elements",
+            "chip": "Tet shape factor (Abaqus) 0.7–0.75 · 3,320 elements",
             "pass": true
           },
           {
             "metric": "shape_factor",
             "bin": 1,
-            "bin_count": 2,
-            "dom_count": 2,
-            "recount_in_range": 2,
-            "label_count": 2,
+            "bin_count": 1,
+            "dom_count": 1,
+            "recount_in_range": 1,
+            "label_count": 1,
             "range": [
               0.05,
               0.1
             ],
-            "chip": "Tet shape factor (Abaqus) 0.05–0.1 · 2 elements",
+            "chip": "Tet shape factor (Abaqus) 0.05–0.1 · 1 elements",
             "pass": true
           },
           {
             "metric": "shape_factor",
             "bin": 19,
-            "bin_count": 239,
-            "dom_count": 239,
-            "recount_in_range": 239,
-            "label_count": 239,
+            "bin_count": 227,
+            "dom_count": 227,
+            "recount_in_range": 227,
+            "label_count": 227,
             "range": [
               0.9500000000000001,
               "Infinity"
             ],
-            "chip": "Tet shape factor (Abaqus) ≥ 0.95 · 239 elements",
+            "chip": "Tet shape factor (Abaqus) ≥ 0.95 · 227 elements",
             "pass": true
           }
         ],
         "isolate_after_second_click": null
       },
       "metrics": {
-        "seconds": 31.370806495000004,
+        "seconds": 36.441132319,
         "ui_backend": "server",
         "metrics_checked": 9
       },
@@ -934,11 +939,11 @@
         "docs/qa-audit/evidence/ui/A01-histogram-sicn-bin17.png",
         "docs/qa-audit/evidence/ui/A01-histogram-gamma-bin16.png",
         "docs/qa-audit/evidence/ui/A01-histogram-aspect-bin0.png",
-        "docs/qa-audit/evidence/ui/A01-histogram-skewness-bin6.png",
+        "docs/qa-audit/evidence/ui/A01-histogram-skewness-bin5.png",
         "docs/qa-audit/evidence/ui/A01-histogram-jacobian-bin19.png",
         "docs/qa-audit/evidence/ui/A01-histogram-min_angle-bin10.png",
         "docs/qa-audit/evidence/ui/A01-histogram-max_angle-bin5.png",
-        "docs/qa-audit/evidence/ui/A01-histogram-shape_factor-bin13.png"
+        "docs/qa-audit/evidence/ui/A01-histogram-shape_factor-bin14.png"
       ],
       "notes": ""
     },
@@ -965,7 +970,7 @@
           "small_feature_fraction": 0.004,
           "healing": {
             "enabled": true,
-            "tolerance": 1e-8,
+            "tolerance": 1e-08,
             "fix_degenerated": true,
             "fix_small_edges": true,
             "fix_small_faces": true,
@@ -1002,69 +1007,17 @@
         "retried_mesh": {
           "status": "failed",
           "error": "Volume meshing failed: PLC Error:  A segment and a facet intersect at point",
-          "seconds": 2.059
+          "seconds": 2.595
         }
       },
       "metrics": {
-        "seconds": 6.18809836399999,
+        "seconds": 7.678067278000002,
         "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/F01-retry-coarsen-the-failing-faces.png"
       ],
       "notes": "retried mesh failed: Volume meshing failed: PLC Error:  A segment and a facet intersect at point"
-    },
-    {
-      "mode": "ui",
-      "id": "ui/quality/retry-raise-the-defeature-threshold/F01",
-      "feature": "mesh.failure_retry",
-      "geometry": "F01",
-      "command": "tests/agentic/run.sh ui --grep \"ui/quality/retry-raise-the-defeature-threshold/F01\"",
-      "status": "pass",
-      "expected": {
-        "setting": {
-          "small_feature_fraction": 0.01
-        },
-        "new_job": true
-      },
-      "actual": {
-        "setting_after": {
-          "algorithm_3d": "hxt",
-          "small_feature_fraction": 0.01,
-          "healing": {
-            "enabled": true,
-            "tolerance": 1e-8,
-            "fix_degenerated": true,
-            "fix_small_edges": true,
-            "fix_small_faces": true,
-            "sew_faces": true,
-            "make_solids": true,
-            "remove_duplicates": true,
-            "conformal_assembly": true,
-            "body_groups": [],
-            "small_feature_fraction": 0.01,
-            "source_unit": "auto",
-            "target_unit": "mm",
-            "scale_factor": 1,
-            "gap_tolerance": 0.1
-          },
-          "sizing": []
-        },
-        "jobs_before": 2,
-        "jobs_after": 4,
-        "retried_mesh": {
-          "status": "failed",
-          "error": "Volume meshing failed: gmshModelMeshGenerate: PLC Error:  A segment and a facet intersect at point",
-          "seconds": 4.721
-        }
-      },
-      "metrics": {
-        "seconds": 8.578047737999993
-      },
-      "evidence": [
-        "docs/qa-audit/evidence/ui/F01-retry-raise-the-defeature-threshold.png"
-      ],
-      "notes": "retried mesh failed: Volume meshing failed: gmshModelMeshGenerate: PLC Error:  A segment and a facet intersect at point"
     },
     {
       "mode": "ui",
@@ -1092,7 +1045,7 @@
           "small_feature_fraction": 0.004,
           "healing": {
             "enabled": true,
-            "tolerance": 1e-8,
+            "tolerance": 1e-08,
             "fix_degenerated": true,
             "fix_small_edges": true,
             "fix_small_faces": true,
@@ -1125,15 +1078,15 @@
           ]
         },
         "jobs_before": 3,
-        "jobs_after": 4,
+        "jobs_after": 5,
         "retried_mesh": {
           "status": "failed",
           "error": "Volume meshing failed: PLC Error:  A segment and a facet intersect at point",
-          "seconds": 16.285
+          "seconds": 21.169
         }
       },
       "metrics": {
-        "seconds": 21.19599192300001,
+        "seconds": 27.155259968999992,
         "ui_backend": "server"
       },
       "evidence": [
@@ -1160,7 +1113,7 @@
           "small_feature_fraction": 0.004,
           "healing": {
             "enabled": true,
-            "tolerance": 1e-8,
+            "tolerance": 1e-08,
             "fix_degenerated": true,
             "fix_small_edges": true,
             "fix_small_faces": true,
@@ -1183,15 +1136,15 @@
           "sizing": []
         },
         "jobs_before": 3,
-        "jobs_after": 5,
+        "jobs_after": 4,
         "retried_mesh": {
           "status": "failed",
           "error": "Volume meshing failed: PLC Error:  A segment and a facet intersect at point",
-          "seconds": 1.878
+          "seconds": 1.751
         }
       },
       "metrics": {
-        "seconds": 6.04208641199999,
+        "seconds": 6.4046400379999975,
         "ui_backend": "server"
       },
       "evidence": [
@@ -1218,7 +1171,7 @@
           "small_feature_fraction": 0.004,
           "healing": {
             "enabled": true,
-            "tolerance": 1e-8,
+            "tolerance": 1e-08,
             "fix_degenerated": true,
             "fix_small_edges": true,
             "fix_small_faces": true,
@@ -1245,11 +1198,11 @@
         "retried_mesh": {
           "status": "failed",
           "error": "Volume meshing failed: Volume 1 produced no elements (open shell or failed boundary recovery); check the geometry for gaps.",
-          "seconds": 1.893
+          "seconds": 2.373
         }
       },
       "metrics": {
-        "seconds": 6.896756404,
+        "seconds": 7.816985618000006,
         "ui_backend": "server"
       },
       "evidence": [
@@ -1276,7 +1229,7 @@
           "small_feature_fraction": 0.004,
           "healing": {
             "enabled": true,
-            "tolerance": 1e-7,
+            "tolerance": 1e-07,
             "fix_degenerated": true,
             "fix_small_edges": true,
             "fix_small_faces": true,
@@ -1303,11 +1256,11 @@
         "retried_mesh": {
           "status": "failed",
           "error": "Volume meshing failed: PLC Error:  A segment and a facet intersect at point",
-          "seconds": 3.126
+          "seconds": 3.65
         }
       },
       "metrics": {
-        "seconds": 7.681387849000006,
+        "seconds": 8.145944981000008,
         "ui_backend": "server"
       },
       "evidence": [
@@ -1342,7 +1295,7 @@
         "old_mesh": null
       },
       "metrics": {
-        "seconds": 9.511706626999999,
+        "seconds": 10.366964034000004,
         "ui_backend": "server"
       },
       "evidence": [
@@ -1375,7 +1328,7 @@
         "remesh": "succeeded"
       },
       "metrics": {
-        "seconds": 6.8148358560000055,
+        "seconds": 8.743045309000001,
         "ui_backend": "server"
       },
       "evidence": [
@@ -1439,7 +1392,7 @@
         "toasts_after_menu": []
       },
       "metrics": {
-        "seconds": 8.754439539,
+        "seconds": 11.008063102,
         "ui_backend": "server"
       },
       "evidence": [
@@ -1472,7 +1425,7 @@
         ]
       },
       "metrics": {
-        "seconds": 12.655810376000009,
+        "seconds": 14.879377914000012,
         "ui_backend": "server"
       },
       "evidence": [
@@ -1498,13 +1451,48 @@
         ]
       },
       "metrics": {
-        "seconds": 12.888653561,
+        "seconds": 15.211270910000007,
         "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/B05-box-window.png"
       ],
       "notes": "ortho top view, rectangle = hole10_0 bbox ± 2 mm, drawn left to right with Shift held"
+    },
+    {
+      "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/select/invert-bodies/C04\"",
+      "id": "ui/select/invert-bodies/C04",
+      "feature": "ui.select.invert",
+      "geometry": "C04",
+      "status": "pass",
+      "expected": {
+        "picked": 2,
+        "inverted": [
+          1,
+          3
+        ]
+      },
+      "actual": {
+        "picked": [
+          {
+            "dim": 3,
+            "tag": 2
+          }
+        ],
+        "inverted": [
+          1,
+          3
+        ]
+      },
+      "metrics": {
+        "seconds": 3.8679368419999953,
+        "ui_backend": "server"
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/C04-invert-bodies.png"
+      ],
+      "notes": ""
     },
     {
       "mode": "ui",
@@ -1555,47 +1543,12 @@
         ]
       },
       "metrics": {
-        "seconds": 41.92266505799999,
+        "seconds": 54.118179694,
         "ui_backend": "server",
         "faces": 31
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/B05-invert_of_holes10.png"
-      ],
-      "notes": ""
-    },
-    {
-      "mode": "ui",
-      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/select/invert-bodies/C04\"",
-      "id": "ui/select/invert-bodies/C04",
-      "feature": "ui.select.invert",
-      "geometry": "C04",
-      "status": "pass",
-      "expected": {
-        "picked": 2,
-        "inverted": [
-          1,
-          3
-        ]
-      },
-      "actual": {
-        "picked": [
-          {
-            "dim": 3,
-            "tag": 2
-          }
-        ],
-        "inverted": [
-          1,
-          3
-        ]
-      },
-      "metrics": {
-        "seconds": 3.0989095459999954,
-        "ui_backend": "server"
-      },
-      "evidence": [
-        "docs/qa-audit/evidence/ui/C04-invert-bodies.png"
       ],
       "notes": ""
     },
@@ -1629,7 +1582,7 @@
         ]
       },
       "metrics": {
-        "seconds": 8.71082704,
+        "seconds": 9.781471651,
         "ui_backend": "server"
       },
       "evidence": [
@@ -1667,7 +1620,7 @@
         ]
       },
       "metrics": {
-        "seconds": 10.161632909,
+        "seconds": 11.587403716,
         "ui_backend": "server"
       },
       "evidence": [
@@ -1699,7 +1652,7 @@
         ]
       },
       "metrics": {
-        "seconds": 9.092073105999999,
+        "seconds": 9.292079968999998,
         "ui_backend": "server"
       },
       "evidence": [
@@ -1734,7 +1687,7 @@
         ]
       },
       "metrics": {
-        "seconds": 5.654370517000003,
+        "seconds": 7.269602330999994,
         "ui_backend": "server"
       },
       "evidence": [
@@ -1772,7 +1725,7 @@
           28
         ],
         "saved": {
-          "named_selection": "sel_zr42xpzz",
+          "named_selection": "sel_2pct96fo",
           "entities": [
             11,
             12,
@@ -1792,7 +1745,7 @@
         ],
         "control_kind": "face",
         "bound": {
-          "named_selection": "sel_zr42xpzz",
+          "named_selection": "sel_2pct96fo",
           "entities": [
             11,
             13,
@@ -1809,7 +1762,7 @@
           28
         ],
         "saved": {
-          "named_selection": "sel_zr42xpzz",
+          "named_selection": "sel_2pct96fo",
           "entities": [
             11,
             12,
@@ -1821,7 +1774,7 @@
         }
       },
       "metrics": {
-        "seconds": 58.945461370000004,
+        "seconds": 76.65684825800001,
         "ui_backend": "server"
       },
       "evidence": [
@@ -1872,7 +1825,7 @@
         ]
       },
       "metrics": {
-        "seconds": 5.6583136210000005,
+        "seconds": 6.889431945000001,
         "ui_backend": "server"
       },
       "evidence": [
@@ -1895,7 +1848,7 @@
         "isLocal": false
       },
       "metrics": {
-        "seconds": 0.012107871000000159,
+        "seconds": 0.012936185999999907,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -1928,7 +1881,7 @@
         "mapping_removed_notice": 0
       },
       "metrics": {
-        "seconds": 5.830481688,
+        "seconds": 7.269823508000001,
         "ui_backend": "server"
       },
       "evidence": [
@@ -1970,7 +1923,7 @@
         "faces": 37
       },
       "metrics": {
-        "seconds": 9.383750259000001,
+        "seconds": 11.298603112,
         "ui_backend": "server"
       },
       "evidence": [
@@ -1994,7 +1947,7 @@
         "saved": []
       },
       "metrics": {
-        "seconds": 0.8236003529999998,
+        "seconds": 1.0474374580000003,
         "ui_backend": "server"
       },
       "evidence": [
@@ -2105,7 +2058,7 @@
         }
       },
       "metrics": {
-        "seconds": 2.489557755,
+        "seconds": 3.0022011569999996,
         "ui_backend": "server"
       },
       "evidence": [
@@ -2189,7 +2142,7 @@
       "actual": {
         "summary": {
           "element_counts": {
-            "C3D10": 1131,
+            "C3D10": 1162,
             "C3D20R": 1340
           },
           "hex": {
@@ -2200,13 +2153,13 @@
             "swept_elements": 1340,
             "swept_nodes": 7204,
             "seconds": {
-              "sources": 0.072,
-              "write": 0.008,
-              "guard": 0.066
+              "sources": 0.09,
+              "write": 0.015,
+              "guard": 0.092
             },
             "chosen_tet_bodies": 1,
             "ties": 1,
-            "hex_fraction": 0.5422905706191825,
+            "hex_fraction": 0.5355715427657873,
             "source_rungs": [
               "grid"
             ]
@@ -2239,7 +2192,7 @@
         "mesh_panel": {
           "swept": 2,
           "tets": 1,
-          "text": "Hex meshing2 of 3 bodies swept54.2% hexahedra · 1 with tetrahedra as chosen · 1 tie to neighbours"
+          "text": "Hex meshing2 of 3 bodies swept53.5% hexahedra · 1 with tetrahedra as chosen · 1 tie to neighbours"
         },
         "statistics": {
           "base": {
@@ -2263,9 +2216,9 @@
         }
       },
       "metrics": {
-        "seconds": 3.9069968709999996,
+        "seconds": 4.441397015000001,
         "ui_backend": "server",
-        "elements": 2471
+        "elements": 2502
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/server-C04-hex-assembly-mesh.png",
@@ -2397,9 +2350,9 @@
                 ],
                 "size": 65998.58425432978,
                 "bbox": [
-                  -1e-7,
-                  -1e-7,
-                  -1e-7,
+                  -1e-07,
+                  -1e-07,
+                  -1e-07,
                   80.0000001,
                   60.0000001,
                   70.0000001
@@ -2430,7 +2383,7 @@
                   "size": 60,
                   "bbox": [
                     7.9999999,
-                    -1e-7,
+                    -1e-07,
                     7.9999999,
                     8.0000001,
                     60.0000001,
@@ -2462,9 +2415,9 @@
               ],
               "normal": null,
               "bbox": [
-                -1e-7,
-                -1e-7,
-                -1e-7,
+                -1e-07,
+                -1e-07,
+                -1e-07,
                 80.0000001,
                 60.0000001,
                 70.0000001
@@ -2496,7 +2449,7 @@
                 "normal": null,
                 "bbox": [
                   7.9999999,
-                  -1e-7,
+                  -1e-07,
                   7.9999999,
                   8.0000001,
                   60.0000001,
@@ -2516,7 +2469,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.3209871500000008,
+        "seconds": 1.9956253819999983,
         "ui_backend": "server"
       },
       "evidence": [
@@ -2557,7 +2510,7 @@
                 30,
                 8
               ],
-              "volume_change_at_most": 1e-9
+              "volume_change_at_most": 1e-09
             },
             "conformal": {
               "free_faces_inside": 0,
@@ -2599,9 +2552,9 @@
             "swept_elements": 1336,
             "swept_nodes": 8114,
             "seconds": {
-              "sources": 0.086,
-              "write": 0.009,
-              "guard": 0.121
+              "sources": 0.13,
+              "write": 0.006,
+              "guard": 0.146
             },
             "hex_fraction": 1,
             "source_rungs": [
@@ -2667,7 +2620,7 @@
         }
       },
       "metrics": {
-        "seconds": 5.5743852390000015,
+        "seconds": 6.974058754000001,
         "ui_backend": "server",
         "elements": 1336
       },
@@ -2703,7 +2656,7 @@
             "Block 2",
             "one-to-one along Z"
           ],
-          "volume_change_at_most": 1e-9,
+          "volume_change_at_most": 1e-09,
           "one_sweep_rows": 0
         },
         "cut_edges": [
@@ -2742,7 +2695,7 @@
         }
       },
       "metrics": {
-        "seconds": 6.027304014,
+        "seconds": 7.476183884999999,
         "ui_backend": "server"
       },
       "evidence": [
@@ -2761,13 +2714,13 @@
       "expected": {
         "metric": "element_quality",
         "bin": 15,
-        "count": 4444
+        "count": 4415
       },
       "actual": {
-        "recount": 4444
+        "recount": 4415
       },
       "metrics": {
-        "seconds": 1.2770251370000005,
+        "seconds": 1.7300768640000024,
         "ui_backend": "server"
       },
       "evidence": [
@@ -2806,7 +2759,7 @@
         }
       },
       "metrics": {
-        "seconds": 2.1613180300000003,
+        "seconds": 3.0223860079999976,
         "ui_backend": "server"
       },
       "evidence": [
@@ -2864,8 +2817,8 @@
         "unique_ok": true,
         "bodies_with_elements": 19,
         "elements": {
-          "sum_per_body": 22598,
-          "total": 22598
+          "sum_per_body": 22540,
+          "total": 22540
         },
         "detached": [
           {
@@ -2875,7 +2828,7 @@
         ]
       },
       "metrics": {
-        "seconds": 7.2988042559999995,
+        "seconds": 7.868108441000004,
         "ui_backend": "server"
       },
       "evidence": [
@@ -2917,7 +2870,7 @@
         "after": "done"
       },
       "metrics": {
-        "seconds": 5.118332313999999,
+        "seconds": 6.658477116999999,
         "ui_backend": "server",
         "checking_seen_during_the_real_job": "yes"
       },
@@ -3046,7 +2999,7 @@
         ]
       },
       "metrics": {
-        "seconds": 1.991688866999999,
+        "seconds": 2.341871180000002,
         "ui_backend": "server"
       },
       "evidence": [
@@ -3077,7 +3030,7 @@
       "actual": {
         "picked": [
           {
-            "id": 4029,
+            "id": 4010,
             "xyz": [
               36.18760299682617,
               0,
@@ -3088,11 +3041,267 @@
         "distance_to_click": 2.3057528025718725
       },
       "metrics": {
-        "seconds": 3.1600892660000026,
+        "seconds": 3.734918269000002,
         "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/server-A01-node-mode.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/server/repair_report/G03/contract\"",
+      "id": "ui/server/repair_report/G03/contract",
+      "feature": "ui.repair_contract",
+      "geometry": "G03",
+      "status": "pass",
+      "expected": {
+        "closed_by_default": 0,
+        "mode": "auto",
+        "min_sicn": 0.01,
+        "edge_ratio": "",
+        "cap": "",
+        "deviation": 20,
+        "remesh": "on"
+      },
+      "actual": {
+        "closed_by_default": 0,
+        "mode": "auto",
+        "min_sicn": "0.01",
+        "edge_ratio": "",
+        "cap": "",
+        "deviation": "20",
+        "remesh": "on",
+        "saved": {
+          "repair": "auto",
+          "repair_contract": {
+            "min_sicn": 0.01,
+            "max_edge_ratio": null,
+            "max_elements": null,
+            "max_move_size_fraction": 0.2,
+            "max_move_diagonal_fraction": 0.005,
+            "max_volume_change_percent": 0.5,
+            "local_remesh": true
+          }
+        }
+      },
+      "metrics": {
+        "seconds": 1.9717454479999996,
+        "ui_backend": "server"
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/server-G03-mesh-to-spec.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/server/repair_report/G03/mesh\"",
+      "id": "ui/server/repair_report/G03/mesh",
+      "feature": "ui.repair_report",
+      "geometry": "G03",
+      "status": "pass",
+      "expected": {
+        "summary": {
+          "status": "repaired",
+          "failing_after": 0,
+          "verdict": "pass or warn",
+          "largest_node_move": "<= 0.004 (the widest strip)",
+          "volume_change_percent": "|x| < 0.001",
+          "absorbed_faces": 3
+        },
+        "mesh_panel": {
+          "status": "repaired",
+          "text": "106 → 0"
+        },
+        "report_card": {
+          "status": "repaired",
+          "before": 106,
+          "after": 0,
+          "absorbed": 3,
+          "operators_kept": 3,
+          "causes": "short boundary edge",
+          "message": "were repaired"
+        }
+      },
+      "actual": {
+        "summary": {
+          "status": "repaired",
+          "before": {
+            "tetrahedra": 12545,
+            "failing": 106,
+            "min_sicn": 0.0020468567403661643,
+            "by_cause": {
+              "short_boundary_edge": 77,
+              "short_boundary_edge_apex_inside": 29,
+              "overlapping_boundary_edges": 0,
+              "boundary_feature": 0,
+              "interior": 0,
+              "other": 0
+            }
+          },
+          "after": {
+            "tetrahedra": 12439,
+            "failing": 0,
+            "min_sicn": 0.3211707268393647,
+            "by_cause": {
+              "short_boundary_edge": 0,
+              "short_boundary_edge_apex_inside": 0,
+              "overlapping_boundary_edges": 0,
+              "boundary_feature": 0,
+              "interior": 0,
+              "other": 0
+            }
+          },
+          "verdict": "pass",
+          "largest_node_move": 0.003999999893999906,
+          "volume_change_percent": 1.464374606166658e-05,
+          "absorbed": {
+            "faces": [
+              3,
+              5,
+              8
+            ],
+            "curves": [
+              8,
+              10,
+              14,
+              16,
+              23,
+              25
+            ],
+            "selections": []
+          },
+          "operators": [
+            [
+              "collapse",
+              true,
+              39
+            ],
+            [
+              "snap",
+              true,
+              10
+            ],
+            [
+              "peel",
+              true,
+              5
+            ]
+          ]
+        },
+        "mesh_panel": {
+          "status": "repaired",
+          "text": "Mesh repair106 → 0failing elements · 3 operators"
+        },
+        "report_card": {
+          "status": "repaired",
+          "before": 106,
+          "after": 0,
+          "absorbed": 3,
+          "regions": 3,
+          "counts": "106 → 0",
+          "move": "0.004",
+          "volume": "1.5e-5 %",
+          "causes": "Before: short boundary edge 77 · short boundary edge, one node inside 29",
+          "operators_kept": 3,
+          "absorbed_text": "Absorbed: 3 CAD faces (3, 5, 8)",
+          "message": "106 element(s) at or below the target were repaired: collapse of short boundary edges (39), snap of nodes onto the opposite edge (10), removal of flat elements on a face (5). Largest node move 0.004, volume change +1.5e-05 %."
+        }
+      },
+      "metrics": {
+        "seconds": 5.2380321080000005,
+        "ui_backend": "server",
+        "failing_before": 106,
+        "elements": 12439
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/server-G03-repair-mesh.png",
+        "docs/qa-audit/evidence/ui/server-G03-repair-report.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/server/repair_report/G03/off\"",
+      "id": "ui/server/repair_report/G03/off",
+      "feature": "ui.repair_contract",
+      "geometry": "G03",
+      "status": "pass",
+      "expected": {
+        "contract_fields_hidden": 0,
+        "summary": {
+          "repair_status": "off",
+          "verdict": "fail",
+          "failed_elements": "106 (about what the repair counted)"
+        },
+        "report_card": 0,
+        "mesh_line": 0
+      },
+      "actual": {
+        "contract_fields_hidden": 0,
+        "summary": {
+          "repair_status": "off",
+          "verdict": "fail",
+          "failed_elements": 106
+        },
+        "report_card": 0,
+        "mesh_line": 0
+      },
+      "metrics": {
+        "seconds": 5.226805667999999,
+        "ui_backend": "server"
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/server-G03-repair-off.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/server/repair_report/G03/region\"",
+      "id": "ui/server/repair_report/G03/region",
+      "feature": "ui.repair_report",
+      "geometry": "G03",
+      "status": "pass",
+      "expected": {
+        "before": {
+          "pressed": "false",
+          "show": false
+        },
+        "on": {
+          "pressed": "true",
+          "text": "Hide repaired region",
+          "mode": "mesh"
+        },
+        "off": {
+          "pressed": "false"
+        },
+        "boxes": ">= 1, one per repaired patch"
+      },
+      "actual": {
+        "before": {
+          "pressed": "false",
+          "show": false
+        },
+        "on": {
+          "pressed": "true",
+          "text": "Hide repaired region",
+          "mode": "mesh"
+        },
+        "off": {
+          "pressed": "false",
+          "text": "Show repaired regions"
+        },
+        "boxes": 3
+      },
+      "metrics": {
+        "seconds": 2.0497411040000006,
+        "ui_backend": "server"
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/server-G03-repair-region.png"
       ],
       "notes": ""
     },
@@ -3124,7 +3333,7 @@
         10
       ],
       "metrics": {
-        "seconds": 5.443403869999999,
+        "seconds": 6.883700621999999,
         "ui_backend": "server"
       },
       "evidence": [
@@ -3189,7 +3398,7 @@
         "summary": "Hex sweep1 of 1 body sweepable (1 one-to-one)"
       },
       "metrics": {
-        "seconds": 3.1933113050000004,
+        "seconds": 4.005713639,
         "ui_backend": "server"
       },
       "evidence": [
@@ -3256,7 +3465,7 @@
         "summary": "Hex sweep1 of 1 body sweepable (1 stacked)"
       },
       "metrics": {
-        "seconds": 4.424844569999999,
+        "seconds": 5.659462405000002,
         "ui_backend": "server"
       },
       "evidence": [
@@ -3316,7 +3525,7 @@
         "summary": "Hex sweep0 of 1 body sweepable"
       },
       "metrics": {
-        "seconds": 3.875429441,
+        "seconds": 5.178232341000003,
         "ui_backend": "server"
       },
       "evidence": [
@@ -3357,7 +3566,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.943041463999999,
+        "seconds": 1.0925290270000005,
         "ui_backend": "server"
       },
       "evidence": [
@@ -3421,9 +3630,9 @@
             "swept_elements": 288,
             "swept_nodes": 1832,
             "seconds": {
-              "sources": 0.018,
-              "write": 0.004,
-              "guard": 0.092
+              "sources": 0.024,
+              "write": 0.003,
+              "guard": 0.105
             },
             "hex_fraction": 1,
             "source_rungs": [
@@ -3453,7 +3662,7 @@
                 "quads": 9,
                 "sj_min": 1,
                 "sj_median": 1,
-                "seconds": 0.008,
+                "seconds": 0.009,
                 "status": "used"
               }
             ],
@@ -3471,8 +3680,14 @@
             "controls_not_applied": [],
             "cad_deviation": 0,
             "cad_deviation_relative": 0,
+            "cad_tolerance": 2.0199009900487698e-05,
             "volume": 80000,
             "volume_error": 1.8189894035458568e-16,
+            "tet_estimate": {
+              "elements": 1295,
+              "size": 6.258434316357406,
+              "times": 0.22
+            },
             "straightened": 0,
             "invalid_left": 0,
             "scaled_jacobian": {
@@ -3494,7 +3709,7 @@
         }
       },
       "metrics": {
-        "seconds": 2.58029918,
+        "seconds": 3.811989530000001,
         "ui_backend": "server",
         "elements": 288,
         "layers": 32
@@ -3557,7 +3772,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.1833733739999999,
+        "seconds": 1.6123592919999992,
         "ui_backend": "server"
       },
       "evidence": [
@@ -3593,7 +3808,7 @@
         ]
       },
       "metrics": {
-        "seconds": 3.6027573619999984,
+        "seconds": 4.056480602,
         "ui_backend": "server"
       },
       "evidence": [
@@ -3633,7 +3848,7 @@
         "volume_delta_percent": -0.0022959294229280727
       },
       "metrics": {
-        "seconds": 2.267248007000002,
+        "seconds": 3.4009522609999987,
         "ui_backend": "server"
       },
       "evidence": [
@@ -3656,11 +3871,11 @@
       "actual": {
         "verdict": "pass",
         "failed": 0,
-        "elements": 12182,
+        "elements": 12135,
         "strips": 3
       },
       "metrics": {
-        "seconds": 3.848413435000002,
+        "seconds": 6.000991694999997,
         "ui_backend": "server"
       },
       "evidence": [
@@ -3715,11 +3930,446 @@
         "text": "3 strip faces (narrowest 0.002 mm) under 0.00439 mm (1/10,000 of the part size). Features this small usually give near-degenerate elements that fail the quality check. Suppress them and rebuild geometry No surface is changed: each strip is taken out of the topology and its neighbours meet at one edge. The report states the largest deviation and the volume before and after."
       },
       "metrics": {
-        "seconds": 0.7395070209999977,
+        "seconds": 0.8307103980000029,
         "ui_backend": "server"
       },
       "evidence": [
         "docs/qa-audit/evidence/ui/server-G03-vt-suggestion.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/server/wrap/F01/banner\"",
+      "id": "ui/server/wrap/F01/banner",
+      "feature": "ui.wrap_banner",
+      "geometry": "F01",
+      "status": "pass",
+      "expected": {
+        "summary": {
+          "elements": "C3D10 only",
+          "verdict": "pass or warn",
+          "first_warning": "the banner sentence",
+          "wrap_setting": true,
+          "delta_is": "(volume - reference) / reference"
+        },
+        "banner": {
+          "mesh": "msh_168b7afedc",
+          "volume_delta": 3.4780699040668703,
+          "distance_max": 0.3073215901307281,
+          "title_starts": "Wrapped geometry",
+          "volume": "Volume +3.48 % against the volume of the CAD bodies",
+          "distance": "Largest distance from the source 0.307 mm (mean 0.0153)"
+        },
+        "generate_card_says_wrap_is_on": 1,
+        "failure_card_gone": 0,
+        "mesh_panel": {
+          "volume_delta": 3.4780699040668703,
+          "distance_max": 0.3073215901307281,
+          "text": [
+            "Wrapped geometry",
+            "+3.48 %",
+            "0.307"
+          ]
+        }
+      },
+      "actual": {
+        "summary": {
+          "element_counts": {
+            "C3D10": 15173
+          },
+          "gates": {
+            "verdict": "warn",
+            "failed_elements": 0,
+            "warned_elements": 108,
+            "rules": [
+              {
+                "id": "inverted",
+                "label": "Inverted or degenerate (SICN <= 0)",
+                "level": "fail",
+                "count": 0,
+                "unit": "elements"
+              },
+              {
+                "id": "sicn_fail",
+                "label": "Near-degenerate (0 < SICN <= 0.01)",
+                "level": "fail",
+                "count": 0,
+                "unit": "elements"
+              },
+              {
+                "id": "non_finite",
+                "label": "Volume element with undefined SICN or Jacobian (null)",
+                "level": "fail",
+                "count": 0,
+                "unit": "elements"
+              },
+              {
+                "id": "jacobian_fail",
+                "label": "Jacobian < 0.025",
+                "level": "fail",
+                "count": 0,
+                "unit": "elements"
+              },
+              {
+                "id": "jacobian_warn",
+                "label": "Jacobian < 0.1",
+                "level": "warn",
+                "count": 0,
+                "unit": "elements"
+              },
+              {
+                "id": "aspect_warn",
+                "label": "Edge ratio > 10 (> 100 for inflation-layer wedges)",
+                "level": "warn",
+                "count": 0,
+                "unit": "elements"
+              },
+              {
+                "id": "aspect_hard",
+                "label": "Edge ratio > 30 (hard warning; not for inflation-layer wedges)",
+                "level": "warn",
+                "count": 0,
+                "unit": "elements"
+              },
+              {
+                "id": "min_angle_warn",
+                "label": "Min angle < 5 deg (tet, tri) / 10 deg (hex, wedge, quad)",
+                "level": "warn",
+                "count": 0,
+                "unit": "elements"
+              },
+              {
+                "id": "max_angle_warn",
+                "label": "Max angle > 170 deg (tet, tri) / 160 deg (hex, wedge, quad)",
+                "level": "warn",
+                "count": 0,
+                "unit": "elements"
+              },
+              {
+                "id": "shape_factor_warn",
+                "label": "Tet shape factor < 0.0001",
+                "level": "warn",
+                "count": 0,
+                "unit": "elements"
+              },
+              {
+                "id": "skewness_warn",
+                "label": "Skewness > 0.9",
+                "level": "warn",
+                "count": 108,
+                "unit": "elements"
+              },
+              {
+                "id": "free_nodes",
+                "label": "Free nodes (not used by any element)",
+                "level": "fail",
+                "count": 0,
+                "unit": "nodes"
+              },
+              {
+                "id": "duplicate_nodes",
+                "label": "Coincident unmerged nodes",
+                "level": "fail",
+                "count": 0,
+                "unit": "nodes"
+              },
+              {
+                "id": "tie_nodes",
+                "label": "Coincident nodes on tied surfaces (joined by *TIE)",
+                "level": "info",
+                "count": 0,
+                "unit": "nodes"
+              }
+            ],
+            "warn_fraction": 0.0005,
+            "warnings_below_threshold": false
+          },
+          "first_warning": "WRAPPED GEOMETRY: this mesh follows a watertight wrap of the source, not the source itself. Volume +3.48 % against the volume of the CAD bodies; largest distance from the source 0.307 mm (mean 0.0153). Sharp edges are rounded at about the element size.",
+          "wrap": {
+            "api": 1,
+            "size": 0.7064915946227954,
+            "min_size": 0.08831144932784943,
+            "background_cell": 0.7064915946227954,
+            "background_coarsened": false,
+            "background_tetrahedra": 16815,
+            "winding_evaluations": 4595,
+            "source": {
+              "triangles": 272,
+              "open_edges": 0,
+              "nonmanifold_edges": 0,
+              "flipped_edges": 0,
+              "closed": true,
+              "signed_volume": 233.33333333322034,
+              "area": 370.56248474869324,
+              "duplicates_dropped": 0,
+              "triangles_turned": 0,
+              "components": 1,
+              "components_turned": 0,
+              "oriented_volume": 233.33333333322034,
+              "oriented_closed": true
+            },
+            "tetrahedra": 15173,
+            "nodes": 3403,
+            "skin_triangles": 2886,
+            "bodies": 1,
+            "dropped_components": {
+              "count": 0,
+              "volume": 0
+            },
+            "closed": true,
+            "skin_edges_not_used_twice": 0,
+            "volume": 241.44882977619554,
+            "body_volumes": [
+              241.23514497445512
+            ],
+            "distance": {
+              "max": 0.3073215901307281,
+              "mean": 0.01533995325910777,
+              "max_over_diagonal": 0.01891433636966535
+            },
+            "diagonal": 16.24807680927192,
+            "min_sicn": 0.15192337546622,
+            "snap": {
+              "skin_nodes": 1445,
+              "moved": 1440,
+              "within_reach": 1445,
+              "largest_move": 0.41056567289567397
+            },
+            "labels": {
+              "source": 9,
+              "on_wrap": 7,
+              "lost": [
+                4,
+                5
+              ]
+            },
+            "thin_walls": [
+              {
+                "label": 1,
+                "thickness": 0.10469668221647,
+                "share": 0.2324
+              },
+              {
+                "label": 8,
+                "thickness": 0.1097819986408316,
+                "share": 0.4471
+              },
+              {
+                "label": 9,
+                "thickness": 0.13147183800358364,
+                "share": 0.4675
+              },
+              {
+                "label": 7,
+                "thickness": 0.15072640646672048,
+                "share": 0.2848
+              },
+              {
+                "label": 2,
+                "thickness": 0.28942893820736026,
+                "share": 0.1944
+              },
+              {
+                "label": 5,
+                "thickness": 0.5761040475748145,
+                "share": 0.1667
+              }
+            ],
+            "thin_limit": 1.4129831892455909,
+            "seconds": {
+              "tree": 0.225,
+              "thin_walls": 0.046,
+              "signed_distance": 0.144,
+              "mmg": 3.63,
+              "finish": 0.132,
+              "measure": 0.032,
+              "total": 4.209
+            },
+            "mmg": {
+              "seconds": 3.629,
+              "versions": {
+                "mmgpy": "0.18.0",
+                "mmg": "5.8.0"
+              }
+            },
+            "asked": true,
+            "reference_volume": 233.3333333333715,
+            "reference": "volume of the CAD bodies",
+            "reference_exact": true,
+            "volume_delta_percent": 3.4780699040668703,
+            "units": "mm",
+            "source_kind": "cad",
+            "faces": {
+              "source": 9,
+              "on_wrap": 7,
+              "missing_from_source": [],
+              "between_bodies": [],
+              "not_on_wrap": [
+                4,
+                5
+              ]
+            },
+            "bodies_rows": [
+              {
+                "tag": 1,
+                "name": "Body 1",
+                "source_bodies": [
+                  1
+                ]
+              }
+            ],
+            "not_applied": [],
+            "seconds_stage": 4.595,
+            "volume_straight": 241.23514497445584,
+            "midside": {
+              "moved": 2144,
+              "largest_move": 0.08511885732701074,
+              "straightened_again": 23,
+              "restored_by_guard": 0
+            },
+            "banner": "WRAPPED GEOMETRY: this mesh follows a watertight wrap of the source, not the source itself. Volume +3.48 % against the volume of the CAD bodies; largest distance from the source 0.307 mm (mean 0.0153). Sharp edges are rounded at about the element size."
+          },
+          "computed_delta": 3.4780699040668703
+        },
+        "banner": {
+          "mesh": "msh_168b7afedc",
+          "volume_delta": 3.4780699040668703,
+          "distance_max": 0.3073215901307281,
+          "title": "Wrapped geometry: the mesh follows a wrap of the source, not the source itself",
+          "volume": "Volume +3.48 % against the volume of the CAD bodies",
+          "distance": "Largest distance from the source 0.307 mm (mean 0.0153)",
+          "on_note": 1,
+          "card": 0
+        },
+        "mesh_panel": {
+          "volume_delta": 3.4780699040668703,
+          "distance_max": 0.3073215901307281,
+          "text": "Wrapped geometryVolume +3.48 % against the volume of the CAD bodies.Largest distance from the source 0.307 mm (mean 0.0153).6 faces are on walls thinner than two elements (thinnest 0.105 mm): the wrap fills or drops such walls.2 source faces are not on the wrap (inside it, or smaller than an element).Turn the wrap off"
+        }
+      },
+      "metrics": {
+        "seconds": 9.287657091000002,
+        "ui_backend": "server",
+        "elements": 15173,
+        "volume_delta_percent": 3.4780699040668703,
+        "distance_max": 0.3073215901307281
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/server-F01-wrap-banner.png",
+        "docs/qa-audit/evidence/ui/server-F01-wrap-mesh-panel.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/server/wrap/F01/off\"",
+      "id": "ui/server/wrap/F01/off",
+      "feature": "ui.wrap_banner",
+      "geometry": "F01",
+      "status": "pass",
+      "expected": {
+        "after": {
+          "wrap_setting": false,
+          "on_note": 0,
+          "banner": 1,
+          "banner_mesh": "msh_168b7afedc",
+          "out_of_date": 1
+        },
+        "again": {
+          "job": "failed",
+          "offer": 1,
+          "wrapped_meshes": 1
+        }
+      },
+      "actual": {
+        "after": {
+          "wrap_setting": false,
+          "on_note": 0,
+          "banner": 1,
+          "banner_mesh": "msh_168b7afedc",
+          "out_of_date": 1
+        },
+        "again": {
+          "job": "failed",
+          "offer": 1,
+          "wrapped_meshes": 1
+        }
+      },
+      "metrics": {
+        "seconds": 2.9041436060000017,
+        "ui_backend": "server"
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/server-F01-wrap-off.png",
+        "docs/qa-audit/evidence/ui/server-F01-wrap-off-fails-again.png"
+      ],
+      "notes": ""
+    },
+    {
+      "mode": "ui",
+      "command": "MESH0_QA_MODES=server tests/agentic/run.sh ui --grep \"ui/server/wrap/F01/offer\"",
+      "id": "ui/server/wrap/F01/offer",
+      "feature": "ui.wrap_offer",
+      "geometry": "F01",
+      "status": "pass",
+      "expected": {
+        "before": {
+          "banner": 0,
+          "on_note": 0,
+          "wrap_setting": false
+        },
+        "job": "failed",
+        "served_offer": {
+          "offered": true,
+          "reason": "volume_mesh_failed"
+        },
+        "card": {
+          "card": 1,
+          "offer": 1,
+          "reason": "volume_mesh_failed",
+          "text": "the text the server sent",
+          "button": "Wrap and mesh",
+          "banner": 0,
+          "on_note": 0,
+          "wrap_setting": false,
+          "meshes": 0
+        }
+      },
+      "actual": {
+        "before": {
+          "banner": 0,
+          "on_note": 0,
+          "wrap_setting": false
+        },
+        "job": {
+          "status": "failed",
+          "error": "Volume meshing failed: PLC Error:  A segment and a facet intersect at point",
+          "category": "intersection",
+          "wrap": {
+            "offered": true,
+            "reason": "volume_mesh_failed",
+            "text": "Wrap and mesh: mesh a watertight wrap of this geometry instead of the geometry itself. It closes holes and overlaps, rounds sharp edges at about the element size, and reports how far the wrap is from the source (volume delta, largest distance)."
+          }
+        },
+        "card": {
+          "card": 1,
+          "offer": 1,
+          "reason": "volume_mesh_failed",
+          "text": "Wrap and mesh: mesh a watertight wrap of this geometry instead of the geometry itself. It closes holes and overlaps, rounds sharp edges at about the element size, and reports how far the wrap is from the source (volume delta, largest distance).",
+          "button": "Wrap and mesh",
+          "banner": 0,
+          "on_note": 0,
+          "wrap_setting": false,
+          "meshes": 0
+        }
+      },
+      "metrics": {
+        "seconds": 2.8231070629999993,
+        "ui_backend": "server"
+      },
+      "evidence": [
+        "docs/qa-audit/evidence/ui/server-F01-wrap-offer.png"
       ],
       "notes": ""
     },
@@ -3773,7 +4423,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.6548626079999958,
+        "seconds": 0.9794715700000088,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -3831,7 +4481,7 @@
         }
       },
       "metrics": {
-        "seconds": 4.170256024000002,
+        "seconds": 5.551425665999996,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -3926,7 +4576,7 @@
         }
       },
       "metrics": {
-        "seconds": 1.1497080079999868,
+        "seconds": 1.4527501800000027,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -3982,7 +4632,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.6303439260000013,
+        "seconds": 0.7769457149999944,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -4038,7 +4688,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.5673856469999883,
+        "seconds": 0.7923184410000104,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -4094,7 +4744,7 @@
         }
       },
       "metrics": {
-        "seconds": 3.6032677059999987,
+        "seconds": 4.086689066000006,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -4150,7 +4800,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.5313285990000004,
+        "seconds": 0.614119967999999,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -4208,7 +4858,7 @@
         }
       },
       "metrics": {
-        "seconds": 5.455319706000009,
+        "seconds": 5.659953645000002,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -4268,7 +4918,7 @@
         }
       },
       "metrics": {
-        "seconds": 3.8694432850000013,
+        "seconds": 4.8481971459999915,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -4324,7 +4974,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.3531331540000101,
+        "seconds": 0.4927831470000092,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -4380,7 +5030,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.3957103180000122,
+        "seconds": 0.5719184410000017,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -4436,7 +5086,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.40344207999999343,
+        "seconds": 0.44252880000000006,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -4492,7 +5142,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.35921829199999045,
+        "seconds": 0.3678130679999886,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -4548,7 +5198,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.3943996639999968,
+        "seconds": 0.4387129819999973,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -4608,7 +5258,7 @@
         }
       },
       "metrics": {
-        "seconds": 4.167203269000005,
+        "seconds": 5.787949357999998,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -4668,7 +5318,7 @@
         }
       },
       "metrics": {
-        "seconds": 4.084406616000008,
+        "seconds": 4.748502877999999,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -4724,7 +5374,7 @@
         }
       },
       "metrics": {
-        "seconds": 4.076322309999989,
+        "seconds": 5.21787638500001,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -4780,7 +5430,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.41265969400000174,
+        "seconds": 0.6121892729999964,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -4836,7 +5486,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.48252127499999187,
+        "seconds": 0.5109942150000134,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -4892,7 +5542,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.5074460149999941,
+        "seconds": 0.6111654490000074,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -4948,7 +5598,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.4407070679999888,
+        "seconds": 0.5331145300000062,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -5004,7 +5654,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.5178967980000015,
+        "seconds": 0.641066095000002,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -5060,7 +5710,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.5428659950000001,
+        "seconds": 0.7708902430000016,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -5116,7 +5766,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.5285417600000073,
+        "seconds": 0.6961071379999921,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -5211,7 +5861,7 @@
         }
       },
       "metrics": {
-        "seconds": 6.336816447000005,
+        "seconds": 7.145419688999987,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -5267,7 +5917,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.5610162509999936,
+        "seconds": 0.8161713810000074,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -5323,7 +5973,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.544705672000011,
+        "seconds": 0.7867150419999962,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -5379,7 +6029,7 @@
         }
       },
       "metrics": {
-        "seconds": 0.49106563599999936,
+        "seconds": 0.6668734429999895,
         "ui_backend": "server"
       },
       "evidence": [],
@@ -5432,7 +6082,7 @@
         }
       },
       "metrics": {
-        "seconds": 14.637469216000001,
+        "seconds": 18.041001218,
         "ui_backend": "server"
       },
       "evidence": [
@@ -5506,7 +6156,7 @@
         }
       },
       "metrics": {
-        "seconds": 9.710197153000001,
+        "seconds": 12.011860522,
         "ui_backend": "server"
       },
       "evidence": [
@@ -5526,38 +6176,38 @@
         "deck_node_lines_match": true,
         "first_on_front_face_near_cursor": true,
         "panel_lists_ids": true,
-        "distance_matches_deck": 50.75605663212418
+        "distance_matches_deck": 50.75609034924308
       },
       "actual": {
         "picked": [
           {
-            "id": 4005,
+            "id": 3753,
             "picked": [
-              36.18760299682617,
+              36.46421432495117,
               0,
-              63.157894134521484
+              63.157928466796875
             ],
             "deck": [
-              36.18760183,
+              36.46421352,
               0,
-              63.15789474
+              63.15792677
             ],
             "clicked_world_point": [
               37,
               0,
               61
             ],
-            "distance_to_click": 2.3057528025718725
+            "distance_to_click": 2.2234481233884997
           },
           {
-            "id": 3817,
+            "id": 3893,
             "picked": [
-              68.09380340576172,
+              68.37042999267578,
               0,
               23.6842098236084
             ],
             "deck": [
-              68.09380091,
+              68.37042661,
               0,
               23.68421053
             ],
@@ -5566,14 +6216,14 @@
               0,
               22
             ],
-            "distance_to_click": 2.543648597158156
+            "distance_to_click": 2.3435146977797445
           }
         ],
-        "panel_text": "Nodes\n4005\n36.1876, 0.0000, 63.1579\n3817\n68.0938, 0.0000, 23.6842\ndistance 50.7561 mm\nNode ids match the exported .inp deck; coordinates in mm.",
+        "panel_text": "Nodes\n3753\n36.4642, 0.0000, 63.1579\n3893\n68.3704, 0.0000, 23.6842\ndistance 50.7561 mm\nNode ids match the exported .inp deck; coordinates in mm.",
         "distance_shown": "50.7561"
       },
       "metrics": {
-        "seconds": 7.221269178999996,
+        "seconds": 8.234653315000003,
         "ui_backend": "server"
       },
       "evidence": [
@@ -5592,38 +6242,38 @@
         "deck_node_lines_match": true,
         "first_on_front_face_near_cursor": true,
         "panel_lists_ids": true,
-        "distance_matches_deck": 50.75605663212418
+        "distance_matches_deck": 50.75609034924308
       },
       "actual": {
         "picked": [
           {
-            "id": 4005,
+            "id": 3753,
             "picked": [
-              36.18760299682617,
+              36.46421432495117,
               0,
-              63.157894134521484
+              63.157928466796875
             ],
             "deck": [
-              36.18760183,
+              36.46421352,
               0,
-              63.15789474
+              63.15792677
             ],
             "clicked_world_point": [
               37,
               0,
               61
             ],
-            "distance_to_click": 2.3057528025718725
+            "distance_to_click": 2.2234481233884997
           },
           {
-            "id": 3817,
+            "id": 3893,
             "picked": [
-              68.09380340576172,
+              68.37042999267578,
               0,
               23.6842098236084
             ],
             "deck": [
-              68.09380091,
+              68.37042661,
               0,
               23.68421053
             ],
@@ -5632,14 +6282,14 @@
               0,
               22
             ],
-            "distance_to_click": 2.543648597158156
+            "distance_to_click": 2.3435146977797445
           }
         ],
-        "panel_text": "Nodes\n4005\n36.1876, 0.0000, 63.1579\n3817\n68.0938, 0.0000, 23.6842\ndistance 50.7561 mm\nNode ids match the exported .inp deck; coordinates in mm.",
+        "panel_text": "Nodes\n3753\n36.4642, 0.0000, 63.1579\n3893\n68.3704, 0.0000, 23.6842\ndistance 50.7561 mm\nNode ids match the exported .inp deck; coordinates in mm.",
         "distance_shown": "50.7561"
       },
       "metrics": {
-        "seconds": 35.94801416299998,
+        "seconds": 37.513716721999984,
         "ui_backend": "server"
       },
       "evidence": [
@@ -5686,7 +6336,7 @@
         "apparent_size_ratio": 0.9288014677567222
       },
       "metrics": {
-        "seconds": 7.576650495999995,
+        "seconds": 9.70446254,
         "ui_backend": "server"
       },
       "evidence": [
@@ -5745,7 +6395,7 @@
         ]
       },
       "metrics": {
-        "seconds": 9.155301949000007,
+        "seconds": 11.921784371999994,
         "ui_backend": "server"
       },
       "evidence": [
@@ -5790,7 +6440,7 @@
         "ortho": false
       },
       "metrics": {
-        "seconds": 3.0282909789999977,
+        "seconds": 3.3228979059999983,
         "ui_backend": "server"
       },
       "evidence": [
@@ -5820,18 +6470,18 @@
       "actual": {
         "forward": [
           0,
-          0.0000999999995713268,
+          9.99999995713268e-05,
           0.999999995
         ],
         "up": [
           0,
           -0.999999995,
-          0.0000999999995713268
+          9.99999995713268e-05
         ],
         "ortho": false
       },
       "metrics": {
-        "seconds": 2.7983859819999997,
+        "seconds": 3.2552026500000064,
         "ui_backend": "server"
       },
       "evidence": [
@@ -5872,7 +6522,7 @@
         "ortho": false
       },
       "metrics": {
-        "seconds": 2.858284513999999,
+        "seconds": 3.3451505430000035,
         "ui_backend": "server"
       },
       "evidence": [
@@ -5909,7 +6559,7 @@
         "ortho": false
       },
       "metrics": {
-        "seconds": 1.9821060880000005,
+        "seconds": 2.3285395909999935,
         "ui_backend": "server"
       },
       "evidence": [
@@ -5950,7 +6600,7 @@
         "ortho": false
       },
       "metrics": {
-        "seconds": 2.9651517810000003,
+        "seconds": 3.3434230450000033,
         "ui_backend": "server"
       },
       "evidence": [
@@ -5991,7 +6641,7 @@
         "ortho": false
       },
       "metrics": {
-        "seconds": 3.056078904999995,
+        "seconds": 3.528324009999997,
         "ui_backend": "server"
       },
       "evidence": [
@@ -6021,18 +6671,18 @@
       "actual": {
         "forward": [
           0,
-          0.0000999999995709613,
+          9.99999995709613e-05,
           -0.999999995
         ],
         "up": [
           0,
           0.999999995,
-          0.0000999999995709613
+          9.99999995709613e-05
         ],
         "ortho": false
       },
       "metrics": {
-        "seconds": 2.8564709870000007,
+        "seconds": 3.3237546370000053,
         "ui_backend": "server"
       },
       "evidence": [
