@@ -7,6 +7,7 @@ import { estimateHexLine, isSwept, sweptSolverType } from '../../lib/hexMesh'
 import { fmtCredits, fmtDuration, fmtInt, fmtUsd } from '../../lib/format'
 import { activeJob, operationsPending, useWorkspace } from '../../store/workspace'
 import { ProgressBar, Tooltip } from '../ui'
+import { WrapOnNote } from './WrapBanner'
 import { useReducer, useState } from 'react'
 
 /** Transparent-cost "Generate" card: estimate before you pay, live meter while it runs (local mode: free, on this device). */
@@ -58,6 +59,7 @@ export function GenerateCard() {
           <AlertTriangle size={12} className="shrink-0 mt-0.5" /><span>The mesh shown ({activeMesh?.name}) is out of date: {stale.reasons.map((r) => r.charAt(0).toLowerCase() + r.slice(1)).join('; ')}. Generate again to update it.</span>
         </div>
       )}
+      <WrapOnNote />
       {!isLocal && estimateHexLine(estimate, fmtInt) && <div className="text-[11px] text-fg-3" data-testid="estimate-hex" data-swept={estimate?.hex?.swept_bodies ?? 0} data-tets={estimate?.hex?.tet_bodies ?? 0}>Hex: {estimateHexLine(estimate, fmtInt)}</div>}
       {estimate?.warnings.map((w, i) => <div key={i} className="text-[11px] text-warning">{w}</div>)}
       {overBalance && <div className="text-[11px] text-danger">Estimated cost exceeds your balance of {fmtCredits(balance)}.</div>}

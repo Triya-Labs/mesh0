@@ -219,8 +219,10 @@ function QualityAndFailures() {
       <UL>
         <li><B>Locate</B> selects and frames the failing faces or the point where meshing stopped.</li>
         <li><B>Retry</B> opens the fixes mesh0 can apply for you: another volume algorithm, coarsen or refine the failing faces with a local sizing control, or re-import with (stronger) geometry healing. Each option says what it changes, then starts a new job.</li>
+        <li><B>Wrap and mesh</B> is offered on the server when the volume mesher failed on the part (faces that cross or overlap) or an STL surface does not close. It meshes a watertight wrap of the geometry instead of the geometry itself: holes and overlaps are closed and sharp edges are rounded at about the element size. A wrap is sized by the global element size only (local controls are set aside and listed), and walls thinner than two elements are named in a warning before it runs. It never runs unless you ask for it, and it stays on for the next meshes until you turn it off on the Generate card.</li>
         <li>The <B>Log</B> tab has the full gmsh output for anything the card does not explain.</li>
       </UL>
+      <P>A wrapped mesh keeps a banner over the viewport for as long as it is shown: the <B>volume delta</B> against the source and the <B>largest distance</B> of the wrap from the source surface. The same sentence is the first warning of the mesh and is written into the header of the exported deck. Named selections on faces follow the wrap by the nearest source face; a face that is not on the wrap is reported. Use a smaller element size to bring the wrap closer to the source.</P>
       <Figure img="failure" caption="A self-intersecting part that cannot be meshed: Locate selected the failing faces (highlighted), and the Retry menu lists the fixes." />
     </>
   )

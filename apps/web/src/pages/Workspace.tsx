@@ -15,6 +15,7 @@ import { StatusBar } from '../components/workspace/StatusBar'
 import { Toasts } from '../components/workspace/Toasts'
 import { TopBar } from '../components/workspace/TopBar'
 import { ViewportToolbar } from '../components/workspace/ViewportToolbar'
+import { WrapBanner } from '../components/workspace/WrapBanner'
 import { Viewport } from '../components/viewport/Viewport'
 import { useWorkspace } from '../store/workspace'
 import { Dialog, Kbd, Spinner } from '../components/ui'
@@ -43,6 +44,7 @@ export function Workspace() {
           <div className="relative flex-1 min-h-0">
             <Viewport />
             {project && <ViewportToolbar />}
+            {project && <WrapBanner />}
             {project && (!project.geometry || project.geometry.status === 'failed') && <UploadOverlay failed={project.geometry?.error ?? null} />}
             {!project && <div className="absolute inset-0 flex items-center justify-center text-fg-3 gap-2"><Spinner /> Loading project…</div>}
           </div>

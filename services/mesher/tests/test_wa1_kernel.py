@@ -543,7 +543,7 @@ def test_8_recipe_round_trip_and_rejections(gm):
     rejected({"version": 0}, "version 0 cannot be read")
     rejected({"version": "1"}, "version '1' cannot be read")
     rejected({"schema": "something.else"}, "Not a Prep Recipe")
-    rejected({"steps": [{"kind": "wrap", "id": "w_1"}]}, "unknown kind 'wrap'")
+    rejected({"steps": [{"kind": "rewrap", "id": "w_1"}]}, "unknown kind 'rewrap'")
     rejected({"steps": [{"id": "x"}]}, "unknown kind None")
     rejected({"steps": [{"kind": "defeature", "id": "d", "radius": 1.0}]}, "steps.0.defeature.radius")
     rejected({"steps": [data["steps"][1], data["steps"][1]]}, "used twice")

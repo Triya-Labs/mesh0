@@ -17,7 +17,7 @@ from typing import Any
 import numpy as np
 
 from ..models import GlobalMeshSettings, MeshSettings
-from . import hex_sweep, high_order, instancing, intersect, ipc, part_cap, repair_stage
+from . import hex_sweep, high_order, instancing, intersect, ipc, part_cap, repair_stage, wrap_stage
 from .binary import pack
 from .elements import CCX_SUPPORTED, FAMILY, GMSH_TYPES, PYRAMID_TYPES, WEDGE_QUADS, bilinear_centre_equation, diagonal_rotation, face_centre_equation, face_keys, hash_keys, hex_formulation_warning, solver_type, split_pyramids_centre, split_pyramids_quadratic, to_abaqus, unsupported_types
 from .geometry_io import init_gmsh, load_geometry, model_bbox
@@ -1186,6 +1186,18 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     warnings += notes.get("warnings", [])
     bbox, diag = model_bbox()
 
+    # watertight wrap (Wave C PR-C4): only when the job asks for it. The model as imported is replaced by a wrapped
+    # body made by the repair engine; gmsh meshes nothing, and everything below reads the wrapped body like any mesh
+    wrapped: wrap_stage.Wrapped | None = None
+    if gs.wrap and mode == "estimate":
+        est = wrap_stage.estimate(settings, notes, diag, warnings, ipc.log)
+        ipc.progress(100, "done", "Estimate ready")
+        ipc.result(estimate=est, seconds=round(time.time() - t_start, 3), warnings=warnings)
+        return
+    if gs.wrap:
+        settings, wrapped = wrap_stage.run(settings, notes, inp, body_names, diag, warnings, ipc.log, ipc.progress, out_dir)
+        gs = settings.global_settings
+
     solid = gs.element_type in ("tetrahedral", "hexahedral")
     if solid and notes.get("source_kind") == "mesh" and not gmsh.model.getEntities(3):
         # D05 (D3): a triangle-mesh import without a closed volume cannot give a solid deck; CAD surface models keep
@@ -1325,7 +1337,7 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
             warnings.append(str(err).replace(" No mesh was written.", " Meshing with these settings will stop before the mesh is built."))
         sweep.hide()
     # what gmsh does not mesh: the copies of instanced meshing and the swept bodies
-    skip: Any = _Skip(inst, sweep) if inst is not None or (sweep is not None and sweep.hidden) else None
+    skip: Any = _Skip(inst, sweep) if inst is not None or (sweep is not None and sweep.hidden) else wrapped
 
     if mode == "estimate":
         notes_f = build_fields(settings, sizes["hmax"], sizes["hmin"], face_tags, edge_tags, vol_tags, vertex_tags, proximity=proximity,
@@ -1480,10 +1492,14 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         high_order.guard_zero_volume(ipc.log, warnings, repair=order == 1 or quad_steps)
     # repair stage (Wave C): on the linear mesh, before the quadratic step. PR-C1: it measures only (failing
     # tetrahedra by cause) and changes nothing in the model; the report goes into the summary
+    if wrapped is not None:
+        wrapped.show()   # the quadratic step and everything after it take the wrapped body like a meshed one
     repair_report = repair_stage.run(gs.repair, gs.repair_contract, ipc.log) if want_volume else None
     ho_summary = None
     if order == 2:
         ho_summary = _quadratic_step(sizes, stage_fb, 3 if want_volume else 2, quad_steps, warnings, retries)
+    if wrapped is not None:
+        wrapped.finish(order, ho_summary, warnings, ipc.log)   # mid-side nodes on the source, then the banner with what was measured
     if compounds:
         _dissolve_internal_edges(compounds)
     dropped = _purge_unused_gmsh_nodes()
@@ -1597,7 +1613,7 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     # a swept body keeps its own nodes where it touches a neighbour (hex_sweep: Plan.ties): an entity the two share
     # then carries two meshes, and the nodes of a body, face or edge are those of the elements on it, not the nodes
     # of its boundary entities (which hold the neighbour's nodes too)
-    by_element = sweep is not None and bool(sweep.ties)
+    by_element = (sweep is not None and bool(sweep.ties)) or wrapped is not None   # a wrap's faces have no edges of their own
     for s in groups["selections"]:
         nodes_in = []
         for t in s["tags"]:
@@ -1646,7 +1662,8 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     surfaces = {k: [(e, l) for e, l in v if written[e]] for k, v in surfaces.items()}
     info = write_inp(str(out_dir / EXPORTS["inp"]), heading=f"mesh0 - {inp.get('mesh_name', 'mesh')} - {inp['filename']}",
                      nodes=coords, blocks=inp_blocks, node_sets=node_sets, element_sets=elsets, surfaces=surfaces,
-                     units=settings.healing.target_unit, ties=ties, comments=_deck_comments(inst),
+                     units=settings.healing.target_unit, ties=ties,
+                     comments=_deck_comments(inst) + (wrapped.deck_comments() if wrapped is not None else []),
                      equations=[[(int(_ids(lut, n)) + 1, c) for n, c in eq] for eq in pyramid_equations])
     exports.append("inp")
     warnings += solver_name_warnings(info["names"], groups)
@@ -1699,6 +1716,9 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         "algorithm_3d_used": algorithm_3d_for(gs) if dim == 3 and not (sweep is not None and hex_summary and not hex_summary["tet_bodies"]) else None,
         "gmsh_version": gmsh.__version__, "retries": list(retries or []), "high_order": ho_summary,
     }
+    if wrapped is not None:             # only when the job asked for a wrap (PR-C4): volume delta, distance, thin walls
+        summary["wrap"] = wrapped.report
+        summary["algorithm_3d_used"] = "mmg_levelset"
     if repair_report is not None:       # volume meshes (Wave C): what the repair stage measured and did
         summary["repair"] = repair_report
     if hex_summary is not None:         # hexahedral jobs only (PR-B2)
@@ -1883,7 +1903,7 @@ def main(job_dir: str) -> None:
             else:
                 ipc.error(f"Volume meshing failed: {e}", traceback=traceback.format_exc(), warnings=warnings)
                 sys.exit(2)
-        except (NoVolumeError, CrossingBodiesError) as e:
+        except (NoVolumeError, CrossingBodiesError, wrap_stage.WrapFailed) as e:
             ipc.error(str(e), warnings=warnings)
             sys.exit(2)
         except high_order.ZeroVolumeError as e:

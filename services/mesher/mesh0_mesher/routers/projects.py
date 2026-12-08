@@ -472,6 +472,11 @@ def prep_recipe(pid: str) -> dict[str, Any]:
         steps.append(R.PartitionStep(id=c.id, name=c.name or "Cut into blocks", enabled=c.enabled, scale=float(topo.get("scale_applied") or 1.0),
                                      body=body, point=list(c.point), normal=list(c.normal),
                                      edges=[s for s in (signature(e, "edge") for e in c.edges if e.dim == 1) if s is not None]))
+    # the watertight wrap (PR-C4), only when the settings ask for it, with the numbers of the latest wrapped mesh
+    if p.mesh_settings.global_settings.wrap:
+        wrapped = [m for m in store.list_mesh_summaries(pid) if m.wrap]
+        latest = max(wrapped, key=lambda m: m.created_at).wrap if wrapped else None
+        steps.append(R.wrap_step(p.mesh_settings.global_settings.model_dump(), latest, float(topo.get("scale_applied") or 1.0)))
     return R.dump_recipe(R.PrepRecipe(units=p.mesh_settings.healing.target_unit, steps=steps))
 
 
