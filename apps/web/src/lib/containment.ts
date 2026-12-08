@@ -10,6 +10,7 @@ const PATH: Record<string, string> = {
   other_surface_algorithm: 'meshed with the MeshAdapt surface algorithm',
   no_optimisation: 'meshed without optimisation of the volume mesh',
   without_layers: 'meshed without inflation layers',
+  without_local_remesh: 'meshed as asked, repaired without the finer re-mesh',
   straighten: 'curved elements without the optimiser, invalid ones straightened',
   straight: 'straight mid-side nodes',
 }

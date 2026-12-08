@@ -11,6 +11,7 @@ import { InterferenceIssues } from './Interfaces'
 import { binRange, metricFor, VERDICT_LABEL, VERDICT_TONE, verdictText } from '../../lib/gates'
 import type { MeshGates, QualityMetric } from '../../lib/types'
 import { DiagnosticsCard } from './Diagnostics'
+import { RepairReportCard } from './RepairReport'
 import { bodyHexLine, bodyHexWhy, tetByChoice } from '../../lib/hexMesh'
 
 export function Dock() {
@@ -174,6 +175,7 @@ function QualityTab() {
         })}
       </div>
       <div className="w-64 shrink-0 flex flex-col gap-2">
+        <RepairReportCard m={m} />
         {m.gates && <GatesCard gates={m.gates} active={metric === 'gate'} onShow={() => setDisplay({ qualityMetric: metric === 'gate' ? null : 'gate' })}
           isolated={isolate?.metric === 'gate'} onIsolate={() => setDisplay(isolate?.metric === 'gate' ? { isolate: null } : { qualityMetric: 'gate', mode: 'mesh', isolate: { metric: 'gate', lo: -Infinity, hi: 0.75, label: `Elements failing or warning a gate · ${fmtInt(m.gates!.failed_elements + m.gates!.warned_elements)}` } })} />}
         {metric && (

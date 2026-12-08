@@ -6,9 +6,15 @@ status:
   "off"            the job ran with repair "off": nothing was measured
   "no_tetrahedra"  the stage saw no tetrahedra (a surface mesh, swept or legacy hexahedra)
   "clean"          no element at or below the contract's target: nothing to do, the mesh is untouched
-  "measured"       elements at or below the target were counted by cause; no operator ran (API 1 has none)
-Later versions add the statuses of a repair that ran; `operators` then holds one row per operator tried, in order,
-each built with `operator_row`.
+  "measured"       elements at or below the target were counted by cause; no operator could run (a mesh with
+                   inflation layers is quadratic at this stage: the loop works on linear tetrahedra)
+  "repaired"       operators ran and no element at or below the target is left
+  "improved"       operators ran and fewer elements at or below the target are left (`after` says which)
+  "unchanged"      operators were tried and nothing was kept: the mesh is the mesh of repair "off"
+`operators` holds one row per operator tried, in order, each built with `operator_row` (plus "steps": how many
+single steps of it were kept). `absorbed` names the CAD faces and curves that lost every element to the repair, with
+the named selections that pointed at them; `regions` says where elements were rewritten (centre and radius), for the
+viewer; `left` says why the remaining targets were refused.
 """
 from __future__ import annotations
 
@@ -18,7 +24,7 @@ from . import REPAIR_API
 from .patch import CAUSES
 from .spec import RepairSpec
 
-STATUSES = ("off", "no_tetrahedra", "clean", "measured")
+STATUSES = ("off", "no_tetrahedra", "clean", "measured", "repaired", "improved", "unchanged")
 _COUNT_KEYS = ("tetrahedra", "failing", "min_sicn", "by_cause")
 _OPERATOR_KEYS = ("name", "cause", "elements_touched", "failing_before", "failing_after", "largest_node_move",
                   "volume_before", "volume_after", "kept", "seconds", "note")
@@ -45,7 +51,8 @@ def operator_row(name: str, cause: str, elements_touched: int, failing_before: i
 def build(mode: str, spec: RepairSpec, status: str, before: dict[str, Any] | None = None, after: dict[str, Any] | None = None,
           operators: list[dict[str, Any]] | None = None, volume_before: float | None = None, volume_after: float | None = None,
           largest_node_move: float = 0.0, patches: dict[str, int] | None = None, bodies: list[dict[str, Any]] | None = None,
-          seconds: float = 0.0, message: str = "") -> dict[str, Any]:
+          seconds: float = 0.0, message: str = "", absorbed: dict[str, Any] | None = None,
+          regions: list[dict[str, Any]] | None = None, left: dict[str, int] | None = None) -> dict[str, Any]:
     report = {
         "api": REPAIR_API, "mode": mode, "status": status, "contract": spec.model_dump(mode="json"),
         "changed": False,                     # True once an operator's result was kept
@@ -56,6 +63,8 @@ def build(mode: str, spec: RepairSpec, status: str, before: dict[str, Any] | Non
         # elements of the finished mesh that fail only once their edges are curved (None for a linear mesh)
         "curved_only": None,
         "patches": patches, "bodies": list(bodies or []),
+        "absorbed": absorbed or {"faces": [], "curves": [], "selections": []},
+        "regions": list(regions or []), "left": dict(left or {}),
         "seconds": round(float(seconds), 3), "message": message,
     }
     report["changed"] = any(o.get("kept") for o in report["operators"])
@@ -65,7 +74,8 @@ def build(mode: str, spec: RepairSpec, status: str, before: dict[str, Any] | Non
 def validate(report: dict[str, Any]) -> dict[str, Any]:
     """Raise ValueError when the report is not in the format above; returns the report."""
     need = ("api", "mode", "status", "contract", "changed", "before", "after", "operators", "largest_node_move",
-            "volume_before", "volume_after", "curved_only", "patches", "bodies", "seconds", "message")
+            "volume_before", "volume_after", "curved_only", "patches", "bodies", "absorbed", "regions", "left", "seconds",
+            "message")
     missing = [k for k in need if k not in report]
     if missing:
         raise ValueError(f"repair report without {', '.join(missing)}")
@@ -75,7 +85,7 @@ def validate(report: dict[str, Any]) -> dict[str, Any]:
     for key in ("before", "after"):
         block = report[key]
         if block is None:
-            if report["status"] in ("clean", "measured"):
+            if report["status"] not in ("off", "no_tetrahedra"):
                 raise ValueError(f"repair report with status {report['status']} needs '{key}'")
             continue
         if any(k not in block for k in _COUNT_KEYS) or set(block["by_cause"]) != set(CAUSES):
@@ -88,4 +98,14 @@ def validate(report: dict[str, Any]) -> dict[str, Any]:
     if not report["operators"] and (report["changed"] or report["largest_node_move"] != 0
                                     or report["after"] != report["before"] or report["volume_after"] != report["volume_before"]):
         raise ValueError("repair report: a change without an operator")
+    status, before, after = report["status"], report["before"], report["after"]
+    if status in ("repaired", "improved"):
+        if not report["changed"] or not before["failing"] > after["failing"] or (status == "repaired") != (after["failing"] == 0):
+            raise ValueError(f"repair report: status {status} does not fit its counts")
+    if status == "clean" and before["failing"]:
+        raise ValueError("repair report: status clean with elements at or below the target")
+    if status in ("measured", "unchanged") and (after != before or report["volume_after"] != report["volume_before"]):
+        raise ValueError(f"repair report: status {status} with a changed mesh")
+    if set(report["absorbed"]) != {"faces", "curves", "selections"}:
+        raise ValueError("repair report: 'absorbed' needs faces, curves and selections")
     return report

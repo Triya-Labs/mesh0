@@ -6,7 +6,7 @@ import { useWorkspace } from '../../store/workspace'
 import { distanceForZoom, orthoZoomFor, viewDirection } from '../../lib/views'
 import { CadModel } from './CadModel'
 import { MeshSkin } from './MeshSkin'
-import { BlockPreview, ClipPlaneGizmo, RegionGizmos, WorstElements } from './Overlays'
+import { BlockPreview, ClipPlaneGizmo, RegionGizmos, RepairRegions, WorstElements } from './Overlays'
 import { SelectionMenu } from './SelectionMenu'
 import { BoxOverlay, useBoxSelect, ViewBridge } from './BoxSelect'
 
@@ -137,6 +137,7 @@ function Scene() {
       {meshBuffers && <MeshSkin mesh={meshBuffers} />}
       <RegionGizmos />
       <WorstElements />
+      <RepairRegions />
       <ClipPlaneGizmo />
       <BlockPreview />
       <GizmoHelper alignment="bottom-right" margin={[64, 64]}>

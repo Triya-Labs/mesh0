@@ -1424,9 +1424,12 @@ def G03(w: Writer) -> dict:
     return entry("G03", "block_strip_faces", files, bodies=[B(m, loc["body"], area, "block")], area=area,
                  topology=topo(1, 11, 27, 18), bbox=[5 - R, 0, 0, 40, L, zt], locators=loc, small_features=sf,
                  mesh_expect={"should_mesh": False,
-                              "why": "by design the default mesh has near-degenerate elements at the three strip faces (verdict FAIL); "
-                                     "with the merge_faces operation at the automatic limit it must mesh with none. Graded by "
-                                     "services/mesher/tests/test_wa5_virtual_topology.py, not by the generic mesh sweeps.",
+                              "why": "by design the mesh as gmsh makes it (`repair: \"off\"`) has near-degenerate elements at the "
+                                     "three strip faces (verdict FAIL); with the merge_faces operation at the automatic limit it "
+                                     "must mesh with none, and so must the default `repair: \"auto\"` without any operation "
+                                     "(Wave C). Graded by services/mesher/tests/test_wa5_virtual_topology.py and "
+                                     "test_wc2_sliver_repair.py, not by the generic mesh sweeps.",
+                              "repair": {"verdict_off": "fail", "verdict_auto": ["pass", "warn"], "largest_node_move_max": 0.0044},
                               "virtual_topology": {"limit_fraction": 1e-4, "strip_faces": 3, "widths": [h, cw, sl],
                                                    "after": topo(1, 8, 18, 12)}},
                  features=["import.step", "small_features", "virtual_topology"])
@@ -1912,6 +1915,61 @@ def H07(w: Writer) -> dict:
                  features=H_FEATURES)
 
 
+# ================================================================================================
+# Tier I: repair and wrap fixtures (Wave C)
+# ================================================================================================
+def I01(w: Writer) -> dict:
+    """Block whose wedge runs out to a knife edge rounded at 0.011 mm, so the round is a strip face 0.03 mm wide and
+    420 mm long: the impeller pilot's blade-edge strip in a part that meshes in a second (Wave C PR-C2). One profile in
+    the xz plane, extruded along y. At the default size the strip carries one row of triangles 0.03 mm wide beside
+    elements of about 100 mm, and every tetrahedron on it fails the quality gate; the repair loop collapses the
+    0.03 mm edges, which absorbs the strip face into its neighbours."""
+    X, L, Z, W, width = 1400.0, 420.0, 280.0, 560.0, 0.03
+    a = math.atan2(Z, W)                                  # knife angle between the bottom and the slope
+    r = width / (PI - a)                                  # the round's arc is `width` long
+    t = r / math.tan(a / 2)                               # from the sharp tip to both tangent points
+    hyp = math.hypot(W, Z)
+    cx = X + W - t                                        # centre of the round (cx, r): tangent to z = 0 and to the slope
+    pb, ps, tip = (cx, 0.0), (cx + r * math.sin(a), r + r * math.cos(a)), (X + W, 0.0)
+    occ = model("I01")
+    P = [occ.addPoint(x, 0, z) for x, z in [(0, 0), pb, ps, (X, Z), (0, Z)]]
+    cen = occ.addPoint(cx, 0, r)
+    curves = [occ.addLine(P[0], P[1]), occ.addCircleArc(P[1], cen, P[2]), occ.addLine(P[2], P[3]), occ.addLine(P[3], P[4]),
+              occ.addLine(P[4], P[0])]
+    face = occ.addPlaneSurface([occ.addCurveLoop(curves)])
+    occ.extrude([(2, face)], 0, L, 0)
+    occ.remove([(0, cen)])
+    sync()
+    files = {"step": w.step("I/I01_block_knife_edge.step")}
+    done()
+    # the sharp wedge, minus what the round removes at the tip: the kite of the two tangents minus the sector
+    cut = mp.polygon([pb, tip, ps, (cx, r)]) - mp.sector(cx, r, r, -PI / 2, PI / 2 - a)
+    sec = mp.rect(0, 0, X, Z) + mp.right_triangle(X, 0, W, Z, 1, 1) - cut
+    m = mp.prism(sec, "y", 0, L)
+    perim = cx + width + (hyp - t) + X + Z
+    area = perim * L + 2 * sec.A
+    diag = math.sqrt((cx + r) ** 2 + L ** 2 + Z ** 2)
+    mid = (cx + r * math.cos(a / 2), r - r * math.sin(a / 2))     # middle of the arc
+    sf = _rule_small_features(diag, [
+        ("round_arc_y0", width, F(1, [mid[0], 0, mid[1]])), ("round_arc_yL", width, F(1, [mid[0], L, mid[1]])),
+    ], [
+        ("round_strip", width * L, 2 * (L + width), F(2, [mid[0], L / 2, mid[1]], [math.cos(a / 2), 0, -math.sin(a / 2)])),
+    ])
+    n = [Z / hyp, 0, W / hyp]                             # outward normal of the slope
+    loc = {"body": F(3, [X / 2, L / 2, Z / 2]), "bottom": F(2, [X / 2, L / 2, 0], [0, 0, -1]), "top": F(2, [X / 2, L / 2, Z], [0, 0, 1]),
+           "back": F(2, [0, L / 2, Z / 2], [-1, 0, 0]), "slope": F(2, [X + W / 2, L / 2, Z / 2], n),
+           "end_y0": F(2, [X / 2, 0, Z / 2], [0, -1, 0]), "end_yL": F(2, [X / 2, L, Z / 2], [0, 1, 0])}
+    return entry("I01", "block_knife_edge", files, bodies=[B(m, loc["body"], area, "block")], area=area,
+                 topology=topo(1, 7, 15, 10), bbox=[0, 0, 0, cx + r, L, Z], locators=loc, small_features=sf,
+                 mesh_expect={"why": "with `repair: \"off\"` the default mesh fails the quality gate on every element of the "
+                                     "0.03 mm strip (verdict FAIL); with the default `repair: \"auto\"` the loop collapses the "
+                                     "short boundary edges and the mesh passes with the strip face absorbed. Graded by "
+                                     "services/mesher/tests/test_wc2_sliver_repair.py.",
+                              "repair": {"strip_width": width, "strip_face": "round_strip", "cause": "short_boundary_edge",
+                                         "verdict_off": "fail", "verdict_auto": ["pass", "warn"]}},
+                 features=["import.step", "mass", "small_features", "mesh.repair"])
+
+
 # Sweep class of every body of every STEP / BREP file as written, in file order (Wave B PR-B1): one_to_one (a prism:
 # caps at two levels), stacked (a stack of prisms: caps at three or more levels), revolve (a solid of revolution whose
 # section stays off the axis), blocks (no single sweep, but plane cuts at its concave edges divide it into blocks that
@@ -1953,6 +2011,7 @@ SWEEP_CLASS: dict[str, dict[str, list[str]]] = {
     "H01": {"step": [_STK]}, "H02": {"step": [_STK]},
     "H03": {"step": ["blocks"]}, "H04": {"step": ["blocks"]},   # sweepable after a partition into two blocks (PR-B4)
     "H05": {"step": [_STK]}, "H06": {"step": ["revolve"]}, "H07": {"step": ["none"]},
+    "I01": {"step": [_BOX]},                          # the rounded knife edge runs along the extrusion
 }
 PRIMARY_KEYS = ("step", "brep", "step_v1")
 
@@ -1970,7 +2029,8 @@ GEOMETRIES: dict[str, Callable[[Writer], dict]] = {f.__name__: f for f in (
     G03,   # tier G (Wave A) is appended in order of arrival for the same reason
     G01,   # G01's assembly file is written by the OCP kernel
     G02,
-    H01, H02, H03, H04, H05, H06, H07)}   # tier H (Wave B): hex sweep fixtures
+    H01, H02, H03, H04, H05, H06, H07,    # tier H (Wave B): hex sweep fixtures
+    I01)}                                 # tier I (Wave C): repair and wrap fixtures, generated last
 
 
 # ================================================================================================
@@ -2421,7 +2481,7 @@ def main() -> int:
         return 0
     out = args.out.resolve()
     if out == HERE and not only:
-        for tier in "ABCDEFGH":
+        for tier in "ABCDEFGHI":
             shutil.rmtree(out / tier, ignore_errors=True)
     m = generate(out, only, verify=not args.no_verify)
     if not only:

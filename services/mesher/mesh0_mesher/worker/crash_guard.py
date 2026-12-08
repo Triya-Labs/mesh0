@@ -45,6 +45,7 @@ ISOLATE = "isolate"
 OTHER_SURFACE = "other_surface_algorithm"
 NO_OPTIMISATION = "no_optimisation"
 WITHOUT_LAYERS = "without_layers"
+WITHOUT_LOCAL_REMESH = "without_local_remesh"   # stage "repair_remesh": the repair loop's last operator (PR-C2)
 
 BATCH = 16                 # bodies per fork in isolated meshing
 CHILD_BUDGET_S = 900.0     # one fork of isolated meshing; MESH0_ISOLATE_BUDGET_S overrides

@@ -199,7 +199,7 @@ class HexMethodStep(_Step):
 
 
 class RepairStep(_Step):
-    """The repair stage of the mesh job (schema only in PR-C1; PR-C2 runs it and records the outcome). Unlike the
+    """The repair stage of the mesh job, with the outcome of the project's latest mesh (`repair_outcome`). Unlike the
     steps above it works on the finished mesh, not on the geometry: it is in the recipe so that a replay on revised
     CAD repairs to the same contract. "auto": whenever the mesh has elements at or below the contract's target;
     "off": never. The contract is validated as in the mesh settings: a target below the quality gate's fail line is
@@ -299,6 +299,35 @@ def defeature_step(op: dict[str, Any], outcome: dict[str, Any] | None = None) ->
     return DefeatureStep(id=str(op["id"]), name=str(op.get("name") or ""), enabled=bool(op.get("enabled", True)), scale=float(op.get("scale") or 1.0),
                          feature=op.get("feature", "faces"), max_size=op.get("max_size") or None, faces=faces, engine=op.get("engine", "auto"),
                          max_volume_change_percent=float(op.get("max_volume_change_percent", 0.5)), outcome=done)
+
+
+# status of the repair report (repair/report.py) -> status of the step's outcome
+_REPAIR_OUTCOME = {"repaired": "applied", "improved": "partly_applied", "unchanged": "failed", "clean": "skipped",
+                   "measured": "skipped", "off": "skipped", "no_tetrahedra": "skipped"}
+
+
+def repair_outcome(report: dict[str, Any]) -> StepOutcome:
+    """The outcome of a `repair` step from the repair report of a mesh job: applied when no element at or below the
+    target is left, partly applied when fewer are, failed when no step was kept, skipped when there was nothing to
+    repair. The numbers are the report's."""
+    before, after = report.get("before") or {}, report.get("after") or {}
+    kept = [o for o in report.get("operators") or [] if o.get("kept")]
+    numbers: dict[str, float] = {"operators_kept": float(len(kept)), "largest_node_move": float(report.get("largest_node_move") or 0.0)}
+    for key, block in (("before", before), ("after", after)):
+        if block:
+            numbers[f"failing_{key}"] = float(block["failing"])
+            numbers[f"tetrahedra_{key}"] = float(block["tetrahedra"])
+    v0, v1 = report.get("volume_before"), report.get("volume_after")
+    if v0 is not None and v1 is not None:
+        numbers.update(volume_before=float(v0), volume_after=float(v1))
+        if v0:
+            numbers["volume_delta_percent"] = 100.0 * (float(v1) - float(v0)) / float(v0)
+    if report.get("curved_only") is not None:
+        numbers["curved_only"] = float(report["curved_only"])
+    absorbed = report.get("absorbed") or {}
+    numbers["faces_absorbed"] = float(len(absorbed.get("faces") or []))
+    return StepOutcome(status=_REPAIR_OUTCOME.get(report.get("status", ""), "skipped"), message=report.get("message") or "",
+                       engine="mmg" if any(o.get("name") == "mmg" for o in kept) else "mesh0" if kept else "", numbers=numbers)
 
 
 def recipe_json_schema() -> dict[str, Any]:

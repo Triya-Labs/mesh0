@@ -4,7 +4,8 @@ The tests of docs/qa-audit/WAVE_C_PLAN.md section 5 (PR-C7) that fit the PR gate
 (10 impeller recipe jobs, two at a time) and the SO-ARM moving jaw need pilot files and live in
 tests/agentic/pilot/bench_wave_c.py (`hex`, `stress`):
   1. A planted crash in each mesher stage is relaunched once with that stage's fallback and the summary says which path
-     produced the mesh (mesh_2d and mesh_3d of a deterministic run, mesh_3d twice, the inflation layers).
+     produced the mesh (mesh_2d and mesh_3d of a deterministic run, mesh_3d twice, the inflation layers, the repair
+     loop's re-mesh with a finer local size).
   2. A planted crash in one prototype of G01 leaves the other bodies meshed and names the body with its reason: the
      job takes the ladder to "isolate", the body ends alone in a fork, the verdict is FAIL. A second body whose flat
      tetrahedra make the repair pass crash is meshed again on its own in a fork: left out the same way when that
@@ -172,6 +173,17 @@ def fake(stage, fallback=None, budget_s=None):
     if stage == plan["stage"] and len(fbs) < plan["crashes"]:
         os.kill(os.getpid(), signal.SIGSEGV)
 mw.announce = fake
+if plan["stage"] == "repair_remesh":
+    # the repair loop asks for its last operator (the re-mesh with a finer local size) whenever the job offers it
+    from mesh0_mesher.worker import repair_stage as rs
+    run = rs.run
+    def fake_run(*a, **k):
+        if k.get("remesh") is not None:
+            settle = k["remesh"]([([0.0, 0.0, 0.0], 1.0, 1.0)])
+            if settle is not None:
+                settle(False)
+        return run(*a, **k)
+    rs.run = fake_run
 mw.main(sys.argv[1])
 '''
 LAYERS = {"inflation_controls": [{"id": "inf_1", "name": "layers", "scope": "body", "entities": [{"dim": 3, "tag": 1}],
@@ -182,6 +194,7 @@ STAGE_CASES = {
     "volume_det": (SAMPLES / "bracket.step", None, {"deterministic": True}, "mesh_3d", 1, [cg.NO_OPTIMISATION]),
     "volume_twice": (SAMPLES / "bracket.step", None, {}, "mesh_3d", 2, [cg.DETERMINISTIC, cg.NO_OPTIMISATION]),
     "layers": (A06, LAYERS, {}, "inflation", 1, [cg.WITHOUT_LAYERS]),
+    "repair_remesh": (SAMPLES / "bracket.step", None, {}, "repair_remesh", 1, [cg.WITHOUT_LOCAL_REMESH]),
 }
 
 
@@ -189,7 +202,7 @@ def test_a_planted_crash_in_each_stage_is_relaunched_and_the_summary_says_so(tmp
     _fakes(tmp_path, monkeypatch, fake_stage=FAKE_STAGE)
     mgr = JobManager()
     running = {}
-    for name, (src, settings, gs, stage, crashes, _) in STAGE_CASES.items():     # the four jobs run side by side
+    for name, (src, settings, gs, stage, crashes, _) in STAGE_CASES.items():     # the five jobs run side by side
         job = mgr.create(Job(project_id="p", kind="mesh"))
         payload = _payload(tmp_path / name, src, settings, element_order=1, fineness=0.2, **gs)
         mgr.start(job, "fake_stage", tmp_path / name / "job", {**payload, "plant": {"stage": stage, "crashes": crashes}})
@@ -216,6 +229,10 @@ def test_a_planted_crash_in_each_stage_is_relaunched_and_the_summary_says_so(tmp
     assert any("again; remeshed without optimisation" in w for w in s["volume_twice"]["warnings"])
     assert not any(t in ("C3D6", "C3D15") for t in s["layers"]["element_counts"])
     assert any("without inflation layers on any body" in w for w in s["layers"]["warnings"])
+    # the repair loop's re-mesh (PR-C2) is a second meshing pass inside the job: the relaunch is the job as asked
+    assert s["repair_remesh"]["deterministic"] is False and s["repair_remesh"]["retries"] == [
+        f"repair_remesh_crash: repaired without the finer re-mesh (signal {SEGV})"]
+    assert any("the repair loop ran without that operator" in w for w in s["repair_remesh"]["warnings"])
 
 
 # ---------------------------------------------------------------------------------------------------------------

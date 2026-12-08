@@ -71,13 +71,15 @@ def blossom_failed_message(rc: int) -> str:
 # launch, oldest first ("stage_fallback" stays the newest). At most MAX_RELAUNCHES relaunches: never a loop.
 MAX_RELAUNCHES = 3
 STAGE_LABELS = {"mesh_2d": "surface meshing", "mesh_3d": "volume meshing", "high_order": "quadratic element curving",
-                "display_tessellation": "the display tessellation", "inflation": "the inflation layers"}
+                "display_tessellation": "the display tessellation", "inflation": "the inflation layers",
+                "repair_remesh": "the repair loop's re-mesh with a finer local size"}
 FALLBACK_LABELS = {"straighten": "curved mid-side nodes and the invalid elements straightened (no optimiser)",
                    "straight": "straight mid-side nodes", "deterministic": "deterministic meshing (one thread, Delaunay)",
                    "single_thread": "surface meshing on one thread",
                    "isolate": "every body meshed on its own in a child process (a body that still fails is left out by name)",
                    "other_surface_algorithm": "another surface algorithm (MeshAdapt)",
-                   "no_optimisation": "no optimisation of the volume mesh", "without_layers": "no inflation layers"}
+                   "no_optimisation": "no optimisation of the volume mesh", "without_layers": "no inflation layers",
+                   "without_local_remesh": "the repair loop without its re-mesh"}
 STAGE_RETRY_LOG = "The meshing engine {what} during {stage}; retrying once with {fallback}."
 
 

@@ -64,7 +64,9 @@ PLAN: dict[str, tuple] = {
     "G03_recipe": ("G03", {"element_order": 2}, {"operations": g03_recipe()}, "mesh"),
     "G03_recipe_det": ("G03", {"element_order": 2, "deterministic": True}, {"operations": g03_recipe()}, "mesh"),
     "G03_recipe_det_again": ("G03", {"element_order": 2, "deterministic": True}, {"operations": g03_recipe()}, "mesh"),
-    "G03_det": ("G03", {"element_order": 2, "deterministic": True}, {}, "mesh"),
+    # G03 as imported: the unrepaired failure is pinned to repair "off" (plan decision D1), the default is the row beside it
+    "G03_det": ("G03", {"element_order": 2, "deterministic": True, "repair": "off"}, {}, "mesh"),
+    "G03_det_repaired": ("G03", {"element_order": 2, "deterministic": True}, {}, "mesh"),
     # the count of a swept body is exact before anything is built: the estimate of the job is its row
     "B04_recipe": ("B04", {"element_order": 2, "deterministic": True}, {"defeature_steps": b04_recipe()}, "estimate"),
 }
@@ -182,7 +184,8 @@ def test_2_g03_after_its_recipe_is_all_hexahedra_within_the_stated_deviation(run
 def test_2_g03_as_imported_keeps_tetrahedra_and_says_why(runs):
     """No recipe step, no tolerance. The graded rung does give a source that clears the bar on the 2 to 4 micron
     strips, but the elements on them would be 600 times longer than wide: the body is not swept, the reason says so
-    and points at the remedy, and the mesh is what it was before this PR (tetrahedra, verdict FAIL by design)."""
+    and points at the remedy, and with repair "off" the mesh is what it was before this PR (tetrahedra, verdict FAIL
+    by design)."""
     res = runs["G03_det"]
     row = body(res)
     assert "recipe_deviation" not in row and not any("stated deviation" in w for w in said_by(res))
@@ -191,6 +194,17 @@ def test_2_g03_as_imported_keeps_tetrahedra_and_says_why(runs):
     assert rung(row, "graded_quad")["status"] == "used" and rung(row, "graded_quad")["sj_min"] >= quad_source.SOURCE_MIN_SJ
     assert set(res["summary"]["element_counts"]) == {"C3D10"} and res["summary"]["gates"]["verdict"] == "fail"
     assert any("meshed with tetrahedra, not swept hexahedra" in w and "fail the quality check" in w for w in said_by(res))
+
+
+def test_2_g03_as_imported_with_the_default_repair_keeps_tetrahedra_that_pass(runs):
+    """The row beside it (PR-C2): the same refusal and the same reason, and the tetrahedra it keeps are repaired."""
+    res = runs["G03_det_repaired"]
+    row = body(res)
+    assert row["method"] == "tet" and row["reason"]["code"] == "thin_quads"
+    assert set(res["summary"]["element_counts"]) == {"C3D10"}
+    rep = res["summary"]["repair"]
+    assert rep["status"] == "repaired" and rep["before"]["failing"] > 0 and rep["after"]["failing"] == 0
+    assert res["summary"]["gates"]["verdict"] in ("pass", "warn")
 
 
 def test_2_the_layer_rule_of_a_graded_source():
