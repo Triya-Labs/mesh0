@@ -45,10 +45,11 @@ HEX_PARTS = ["A01", "A02", "A04", "A05", "A06", "B01", "B02", "B03", "B05", "D01
 HEX_PARTS_AFTER_RECIPE = ["B04", "G02", "G03"]
 # their recipes replayed by a mesh job (PR-B3): the defeature steps of the manifest for G02, the automatic hole rule for
 # B04 (its pinhole). G03's recipe is the virtual-topology suggestion of its import (PR-A5: merge_faces and
-# collapse_edges at the suggested limit), accepted as the workspace does. Measured in PR-B5 and again by the gate run
-# (PR-B6): a hex job with it keeps tetrahedra, because the kernel leaves tolerant edges up to 0.004 mm off the surfaces
-# and the sweep rules take a wall edge only when it is straight along the sweep (`wall_split`). The row is run and
-# gated like the other two (decision D1), so the miss is a failing row, not a skipped one.
+# collapse_edges at the suggested limit), accepted as the workspace does. The kernel leaves tolerant edges up to
+# 0.004 mm off the surfaces: since Wave C PR-C6 the mesh job carries that deviation, measured by the recipe step, to
+# the sweep's rules and to its check against the CAD (Wave C decision D4 a), and the row's `on_cad` gate asks the same
+# (grade_run). B04 after its recipe is a 227,180 node quadratic deck: its solver check runs with the solver the oracle
+# chooses by deck size (decision D4 b, ccx_check.solver_for), never the direct one.
 HEX_RECIPES_NOT_BUILT: dict[str, str] = {}
 
 
@@ -308,6 +309,19 @@ def sweep_load_case(truth: dict[str, Any], axis: list[float], band: float = 0.0)
     return {"fixed": {"plane": {"point": lo, "normal": n, "tol": tol}}, "load": {"on": {"plane": {"point": hi, "normal": n, "tol": tol}}, "force": force}, "timeout_s": 600}
 
 
+def on_cad(body: dict[str, Any]) -> bool:
+    """The boundary nodes of one swept body against the CAD: within NODE_RTOL of the diagonal, or, for a body whose
+    recipe moved its edges (virtual topology: the row carries `recipe_deviation`, what the recipe step measured),
+    within that deviation on top of it (Wave C decision D4 a). The row states both numbers; a body with no recipe
+    deviation is held to the exact rule as before."""
+    stated = float(body.get("recipe_deviation") or 0.0)
+    if stated <= 0.0:
+        return (body.get("cad_deviation_relative") or 0.0) <= NODE_RTOL
+    dev, rel = float(body.get("cad_deviation") or 0.0), float(body.get("cad_deviation_relative") or 0.0)
+    diag = dev / rel if rel > 0.0 else 0.0
+    return dev <= NODE_RTOL * diag + stated
+
+
 def grade_run(res: dict[str, Any], order: int, truth: dict[str, Any], axis: list[float] | None, cache: dict[str, Any]) -> dict[str, Any]:
     """One run against the B-HEX gates. `cache`: results of the deck checks by deck hash (structured sources give the
     same deck every run)."""
@@ -324,7 +338,8 @@ def grade_run(res: dict[str, Any], order: int, truth: dict[str, Any], axis: list
     row.update(elements=s["num_elements"], nodes=s["num_nodes"], element_counts=s.get("element_counts"), verdict=(s.get("gates") or {}).get("verdict"),
                hex_fraction=hexb.get("hex_fraction"), stage_seconds=hexb.get("seconds"), seconds_mesh=(s.get("stats") or {}).get("seconds"),
                bodies=[{k: b.get(k) for k in ("tag", "method", "class", "source_rung", "source_quads", "layers", "scaled_jacobian", "source_scaled_jacobian", "straightened",
-                                               "cad_deviation_relative", "volume_error", "reason", "blocks", "partition", "conformal", "conformal_with") if b.get(k) is not None} for b in bodies])
+                                               "cad_deviation", "cad_deviation_relative", "cad_tolerance", "recipe_deviation", "thin_levels", "volume_error", "reason", "blocks",
+                                               "partition", "conformal", "conformal_with") if b.get(k) is not None} for b in bodies])
     sha = hashlib.sha256(res["inp"].read_bytes()).hexdigest()
     row["deck_sha256"] = sha[:16]
     if sha not in cache:
@@ -346,7 +361,9 @@ def grade_run(res: dict[str, Any], order: int, truth: dict[str, Any], axis: list
                 if any(x["name"] in ("fixed_selection", "load_selection") and x["status"] == "fail" for x in c.to_json()["checks"]):
                     band = 0.15       # no flat end across the axis (a torus): hold and pull the faces near each end
                     c = ccx_check.run({"inp": str(res["inp"]), **sweep_load_case(truth, axis, band)})
-                checks["ccx"] = {"status": c.status, "failed": [x["name"] for x in c.to_json()["checks"] if x["status"] == "fail"], "band": band, "solver": "default (SPOOLES)"}
+                # the oracle chooses the solver by the deck's node count (Wave C decision D4 b) and says which rule
+                checks["ccx"] = {"status": c.status, "failed": [x["name"] for x in c.to_json()["checks"] if x["status"] == "fail"], "band": band,
+                                 "solver": c.extra.get("solver") or "default (SPOOLES)", "solver_rule": c.extra.get("solver_rule"), "nodes": c.extra.get("nodes")}
                 crash = next((x for x in c.to_json()["checks"] if x["name"] == "solver_accepted" and x["status"] == "fail" and SPOOLES_ABORT in str(x.get("detail"))), None)
                 if crash:
                     # the direct solver aborted while ordering the equations, before it looked at an element: that is
@@ -354,7 +371,7 @@ def grade_run(res: dict[str, Any], order: int, truth: dict[str, Any], axis: list
                     # the row keeps both results
                     c = ccx_check.run({"inp": str(res["inp"]), **sweep_load_case(truth, axis, band), "solver": "ITERATIVE CHOLESKY"})
                     checks["ccx"] = {"status": c.status, "failed": [x["name"] for x in c.to_json()["checks"] if x["status"] == "fail"], "band": band,
-                                     "solver": "ITERATIVE CHOLESKY", "direct_solver": f"SPOOLES aborted ({SPOOLES_ABORT})"}
+                                     "solver": "ITERATIVE CHOLESKY", "direct_solver": f"SPOOLES aborted ({SPOOLES_ABORT})", "nodes": c.extra.get("nodes")}
         cache[sha] = checks
     checks = cache[sha]
     facts = checks["facts"]
@@ -367,7 +384,7 @@ def grade_run(res: dict[str, Any], order: int, truth: dict[str, Any], axis: list
         "quadratic_validity": (s.get("gates") or {}).get("failed_elements") == 0,
         # the mesher measures every boundary node against the CAD entity it lies on (hex_sweep.cad_deviation) before
         # it keeps a swept body; the volume is the deck's, integrated by the audit oracle (inside inp_validate)
-        "on_cad": bool(swept) and all((b.get("cad_deviation_relative") or 0.0) <= NODE_RTOL for b in swept)
+        "on_cad": bool(swept) and all(on_cad(b) for b in swept)
                   and (order != 2 or all(abs(b.get("volume_error") or 0.0) <= VOLUME_RTOL_QUADRATIC for b in swept)),
         # no face is used by three elements, and the faces used once are the skin of the part: a crack inside the
         # body would add its two sides to them (area from the corner nodes, so within 2 % on curved parts)
@@ -386,7 +403,7 @@ def hex_bench(argv: list[str]) -> int:
     merged PR sweeps yet is run once per order and reported. The parts of HEX_PARTS_AFTER_RECIPE are gated with their
     Wave A recipe replayed by the mesh job (rows "B04+recipe", "G02+recipe"; recipe_of) and run once per order as
     imported, reported with their minimum. G03's recipe is the virtual-topology suggestion of its import, accepted
-    (row "G03+recipe", suggested_operations): no PR sweeps it yet, so the row fails as measured."""
+    (row "G03+recipe", suggested_operations); its nodes are checked within the deviation that step measured (on_cad)."""
     ap = argparse.ArgumentParser(prog="bench_wave_b.py hex")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--only", default="", help="comma-separated corpus ids")

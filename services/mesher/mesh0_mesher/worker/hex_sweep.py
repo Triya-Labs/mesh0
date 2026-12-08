@@ -69,6 +69,10 @@ from . import quad_source
 MATCH_RTOL = 1e-7        # a target vertex / edge is the moved source vertex / edge: fraction of the model diagonal
 NODE_RTOL = 1e-7         # a swept boundary node is on its CAD entity: above this the body is not swept
 MAX_LAYER_GROWTH = 4      # the most the layer count is multiplied by to keep the shortest source edge inside MAX_ASPECT
+MANY_TIMES = 4.0          # a swept body with this many times the hexahedra of its tetrahedral estimate is reported
+DENSE_NOTE = ("{name}: the swept mesh has {hexes:,} hexahedra, about {times:.0f} times the {tets:,} tetrahedra estimated for "
+              "this body at size {size:.3g}. {cause} Remove that feature in Prepare, give the body a larger size, or "
+              "choose tetrahedra for this body.")
 MAX_ASPECT = 8.0         # layer height over source element size, and the reverse: sizes are limited to stay inside
 HEX20_MIN_DETJ = 0.0     # a quadratic hex is valid when det J > 0 at all 27 lattice points
 NODES_PER_HEX = {1: 1.0, 2: 4.0}   # swept meshes: one corner node, and three mid-side nodes, per hex (large meshes)
@@ -1139,6 +1143,7 @@ def _mesh_sources(plan: Plan, cands: list[Any], settings: Any, diag: float, hmax
         # thin bodies: the source is not coarser than MAX_ASPECT layer heights
         n0, _ = layer_count(topo.length, rule, 0.0)
         limited = None
+        asked_h = float(sizes.h)
         if sizes.h > MAX_ASPECT * topo.length / n0:
             sizes.h = MAX_ASPECT * topo.length / n0
             limited = "source size limited to keep the element aspect ratio under " + f"{MAX_ASPECT:g}"
@@ -1206,12 +1211,50 @@ def _mesh_sources(plan: Plan, cands: list[Any], settings: Any, diag: float, hmax
         plan.swept[topo.body] = sw
         plan.rows[topo.body] = sw.report
         plan.warnings += notes
+        shortest = float(src.min_edge())
+        if limited:
+            cause = (f"The body is only {topo.length:.3g} long along the sweep, so the source size is held to {sizes.h:.3g} "
+                     f"to keep the element aspect ratio under {MAX_ASPECT:g}.")
+        elif shortest < asked_h / MAX_ASPECT:
+            cause = (f"Its source faces carry a feature that needs quads down to {shortest:.3g} across, and every layer "
+                     "repeats them.")
+        else:
+            cause = "Its sizing controls ask for it."
+        dense = dense_note(sw.report, (labels or {}).get(topo.body, f"Body {topo.body}"), topo.body, asked_h, cause)
+        if dense:
+            plan.warnings.append(dense)
         if topo.deviation > 0 and sw.report.get("cad_deviation") is not None:
             plan.warnings.append(TOLERANT_NOTE.format(name=(labels or {}).get(topo.body, f"Body {topo.body}"), dev=topo.deviation,
                                                       got=sw.report["cad_deviation"]))
         log(f"Sweep: body {topo.body} along {_axis_words(topo.axis)}, {quad_source.RUNG_WORDS[src.rung]} source of {len(src.quads):,} quads "
             f"(corner scaled Jacobian min {src.sj_min:.3f}, median {src.sj_median:.3f}) x {layers} layers = {sw.elements:,} hexahedra")
     return spent[0]
+
+
+def tet_estimate(body: int, size: float) -> int:
+    """About the tetrahedra a mesh of this body at one size has: the part cap's formula (part_cap.estimate_tets) on a
+    surface of equilateral triangles of that size. No surface mesh is made for it, so refinement round small features
+    is not in it: it is the count the body's bulk needs."""
+    import gmsh
+
+    from . import part_cap
+
+    volume = float(gmsh.model.occ.getMass(3, body))
+    area = float(sum(gmsh.model.occ.getMass(2, t) for _, t in gmsh.model.getBoundary([(3, body)], oriented=False)))
+    triangles = int(math.ceil(4.0 * area / (math.sqrt(3.0) * size * size)))
+    return max(1, part_cap.estimate_tets(volume, area, triangles))
+
+
+def dense_note(report: dict[str, Any], name: str, body: int, size: float, cause: str) -> str | None:
+    """Adds `tet_estimate` {elements, size, times} to a swept body's row and returns the warning when the body has
+    MANY_TIMES the hexahedra of that estimate (Wave C PR-C6: B04 after its recipe is 50,842 hexahedra where about
+    3,000 tetrahedra fill the plate, because of one level 0.05 thick). cause: one sentence on what makes it so."""
+    tets = tet_estimate(body, size)
+    times = report["elements"] / tets
+    report["tet_estimate"] = {"elements": tets, "size": float(size), "times": round(times, 2)}
+    if times < MANY_TIMES:
+        return None
+    return DENSE_NOTE.format(name=name, hexes=report["elements"], times=times, tets=tets, size=size, cause=cause)
 
 
 def _axis_words(axis: np.ndarray) -> str:

@@ -142,7 +142,7 @@ def ccx_quick(row: dict, out: Path, timeout_s: float, max_nodes: int) -> dict | 
     deck = mesh.get("deck")
     if not deck or not Path(deck).exists():
         return None
-    from tests.agentic.oracles.ccx_check import find_ccx, parse_frd_disp
+    from tests.agentic.oracles.ccx_check import find_ccx, parse_frd_disp, solver_for
     from tests.agentic.oracles.common import ELEMENTS
     from tests.agentic.oracles.inp_parse import parse
     ccx = find_ccx()
@@ -161,16 +161,21 @@ def ccx_quick(row: dict, out: Path, timeout_s: float, max_nodes: int) -> dict | 
     rows = [", ".join(str(int(v)) for v in fixed[i:i + 16]) for i in range(0, len(fixed), 16)]
     text = Path(deck).read_text().rstrip() + "\n** ---- appended by tests/agentic/pilot/run_pilot.py (ccx_quick) ----\n"
     text += "*NSET, NSET=PILOT_FIX\n" + "\n".join(rows) + "\n"
+    # the solver by deck size, the oracle's rule (Wave C decision D4 b): the direct solver's memory grows much faster
+    # than the deck, and a large swept deck took 13.5 GB with it
+    solver, solver_rule = solver_for(len(d.node_ids))
+    static = f"*STATIC, SOLVER={solver}" if solver else "*STATIC"
     text += ("*MATERIAL, NAME=PILOT_STEEL\n*ELASTIC\n210000., 0.3\n*DENSITY\n7.85e-9\n"
              "*SOLID SECTION, ELSET=EALL, MATERIAL=PILOT_STEEL\n*BOUNDARY\nPILOT_FIX, 1, 3, 0.\n"
-             "*STEP\n*STATIC\n*DLOAD\nEALL, GRAV, 9810., 0., 0., -1.\n*NODE FILE\nU\n*END STEP\n")
+             f"*STEP\n{static}\n*DLOAD\nEALL, GRAV, 9810., 0., 0., -1.\n*NODE FILE\nU\n*END STEP\n")
     (work / "job.inp").write_text(text)
     env = {**os.environ, "OMP_NUM_THREADS": "2", "CCX_NPROC_EQUATION_SOLVER": "2"}
     t0 = time.time()
     try:
         p = subprocess.run([ccx, "-i", "job"], cwd=work, capture_output=True, text=True, timeout=timeout_s, env=env)
     except subprocess.TimeoutExpired:
-        return {"status": "timeout", "seconds": round(time.time() - t0, 2), "reason": f"ccx did not finish in {timeout_s:.0f} s", "fixed_nodes": int(len(fixed))}
+        return {"status": "timeout", "seconds": round(time.time() - t0, 2), "reason": f"ccx did not finish in {timeout_s:.0f} s", "fixed_nodes": int(len(fixed)),
+                "solver": solver or "default", "solver_rule": solver_rule}
     log = p.stdout + p.stderr
     (work / "ccx.log").write_text(log)
     errors = sorted({ln.strip() for ln in log.splitlines() if "*ERROR" in ln})
@@ -190,7 +195,8 @@ def ccx_quick(row: dict, out: Path, timeout_s: float, max_nodes: int) -> dict | 
                 findings.append("non-finite displacement")
     status = "fail" if (p.returncode or errors or findings) else ("warn" if warnings else "pass")
     return {"status": status, "seconds": round(time.time() - t0, 2), "exit": p.returncode, "errors": errors[:8], "warnings": warnings[:8],
-            "findings": findings, "max_displacement": umax, "fixed_nodes": int(len(fixed)), "workdir": str(work.relative_to(out))}
+            "findings": findings, "max_displacement": umax, "fixed_nodes": int(len(fixed)), "workdir": str(work.relative_to(out)),
+            "solver": solver or "default", "solver_rule": solver_rule}
 
 
 # ---- main --------------------------------------------------------------------------------------------------------

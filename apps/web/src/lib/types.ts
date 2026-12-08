@@ -708,6 +708,15 @@ export interface MeshBodyRow {
   straightened?: number
   size_limits?: string[]
   controls_not_applied?: string[]
+  /** how far the swept boundary nodes are from the CAD entities they lie on, and what was allowed (Wave C PR-C6) */
+  cad_deviation?: number
+  cad_tolerance?: number
+  /** the deviation a virtual-topology recipe step measured on this body: the sweep was matched and checked within it */
+  recipe_deviation?: number
+  /** about the tetrahedra this body has at the job's size, and the swept hexahedra over that count */
+  tet_estimate?: { elements: number; size: number; times: number }
+  /** stacked / revolve, when `tet_estimate.times` is many: the thin levels that hold the source size down */
+  thin_levels?: { interval: number; of: number; thickness: number; layers: number; from?: number; to?: number }[]
   reason?: { code: string; text: string }
   /** the method was chosen for this body (settings.hex_methods), PR-B5 */
   method_chosen?: 'auto' | 'tet'
