@@ -500,7 +500,9 @@ def run(mode: str, spec: RepairSpec, log: Callable[..., None] | None = None, *, 
     notes = list(result.notes) + ([note] if note else [])
 
     # the last operator: one re-mesh with a finer size around what is left, kept only when fewer elements fail
-    if after["failing"] > 0 and remesh is not None:
+    if after["failing"] > 0 and remesh is not None and not spec.local_remesh:
+        notes.append("The contract allows no new mesh with a finer local size, so that operator did not run")
+    if after["failing"] > 0 and remesh is not None and spec.local_remesh:
         t1 = time.monotonic()
         now = read(locked_faces) if kept else model
         _, left_rows, _ = _measure(now.mesh, spec)
@@ -558,8 +560,8 @@ def run(mode: str, spec: RepairSpec, log: Callable[..., None] | None = None, *, 
                    f"{largest:.3g}, volume change {_percent(volume, volume_after)}.")
     elif status == "improved":
         message = (f"{before['failing'] - after['failing']:,} of {before['failing']:,} element(s) at or below the target were "
-                   f"repaired ({used}); {after['failing']:,} are left"
-                   + (": " + ", ".join(f"{k} ({v})" for k, v in sorted(left.items())) if left else "") + ".")
+                   f"repaired ({used}); {after['failing']:,} are left ("
+                   + ", ".join(f"{CAUSE_LABELS[c]} {n:,}" for c, n in after["by_cause"].items() if n) + ").")
     else:
         message = ("No repair step was kept: the mesh is the mesh of repair \"off\""
                    + (" (" + ", ".join(f"{k}: {v}" for k, v in sorted(left.items())) + ")" if left else "") + ".")

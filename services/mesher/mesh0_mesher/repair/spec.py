@@ -41,6 +41,10 @@ class RepairSpec(BaseModel):
     max_move_diagonal_fraction: float = Field(default=DEFAULT_MOVE_DIAGONAL_FRACTION, ge=0.0, le=0.05)
     # a repair that changes a body's volume by more than this is not kept
     max_volume_change_percent: float = Field(default=DEFAULT_VOLUME_CHANGE_PERCENT, ge=0.0, le=5.0)
+    # the last operator, when elements are still at or below the target: one new mesh of the job with a finer size
+    # around them, kept only if fewer are left. False: the mesh away from the repaired patches stays the mesh of
+    # repair "off", node for node
+    local_remesh: bool = True
 
     @field_validator("min_sicn")
     @classmethod
