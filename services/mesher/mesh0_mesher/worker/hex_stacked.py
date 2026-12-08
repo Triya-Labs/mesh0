@@ -214,13 +214,14 @@ def sizes_for(settings: Any, cand: Candidate, hmax: float, hmin: float) -> tuple
     return quad_source.Sizes(h, face, edge, divisions, per_turn), rules, notes
 
 
-def layer_counts(cand: Candidate, rules: list[dict[str, Any]], per_turn: int, source_size: float, source_min: float = 0.0) -> tuple[list[int], bool]:
+def layer_counts(cand: Candidate, rules: list[dict[str, Any]], per_turn: int, source_size: float, source_min: float = 0.0,
+                 min_aspect: float = hex_sweep.MAX_ASPECT) -> tuple[list[int], bool]:
     """(layers of every interval, whether a count was changed to keep the element aspect ratio)."""
     out, changed = [], False
     for k, rule in enumerate(rules):
         span = float(cand.spans[k])
         length = span if cand.kind == "stacked" else span * cand.radius
-        n, why = hex_sweep.layer_count(length, rule, source_size, source_min)
+        n, why = hex_sweep.layer_count(length, rule, source_size, source_min, min_aspect)
         changed = changed or bool(why)
         if cand.kind == "revolve" and not rule["divisions"]:
             n = max(n, int(math.ceil(span / MAX_TURN_PER_LAYER - 1e-9)))
@@ -547,7 +548,7 @@ def mesh_source(plan: Any, cand: Candidate, settings: Any, diag: float, hmax: fl
 
     def over(source: quad_source.Source) -> bool:
         try:
-            n1, _ = layer_counts(cand, rules, sizes.per_turn, source.mean_size(), source.min_edge())
+            n1, _ = layer_counts(cand, rules, sizes.per_turn, source.mean_size(), source.min_edge(), hex_sweep.min_aspect_of(source))
             counted[id(source)] = Sweep(cand, source, n1, plan.order)
             return hex_sweep.over_cap(counted[id(source)], cap_tets)
         except hex_sweep.Refused:
@@ -576,9 +577,17 @@ def mesh_source(plan: Any, cand: Candidate, settings: Any, diag: float, hmax: fl
     if src is None:
         r = hex_sweep.no_source(tried)
         return refuse(r.code, r.detail)
-    layers, changed = layer_counts(cand, rules, sizes.per_turn, src.mean_size(), src.min_edge())
-    if changed:
+    layers, changed = layer_counts(cand, rules, sizes.per_turn, src.mean_size(), src.min_edge(), hex_sweep.min_aspect_of(src))
+    if changed and src.rung != "graded_quad":
         limits.append(f"layer height limited to keep the element aspect ratio under {hex_sweep.MAX_ASPECT:g}")
+    tallest = max((float(cand.spans[k]) * (cand.radius if cand.kind == "revolve" else 1.0)) / layers[k] for k in range(cand.intervals))
+    try:
+        hex_sweep.check_needles(src, tallest)
+    except hex_sweep.Refused as r:
+        return refuse(r.code, r.detail)
+    graded = hex_sweep.graded_note(src, tallest)
+    if graded:
+        limits.append(graded)
     try:
         sw = counted.get(id(src))
         if sw is None or sw.per_interval != [int(n) for n in layers]:

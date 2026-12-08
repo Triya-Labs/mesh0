@@ -306,7 +306,7 @@ def sweep_load_case(truth: dict[str, Any], axis: list[float], band: float = 0.0)
     force = [0.0, 0.0, 0.0]
     force[k] = 1000.0
     tol = max(1e-6, band * (b[k + 3] - b[k]))
-    return {"fixed": {"plane": {"point": lo, "normal": n, "tol": tol}}, "load": {"on": {"plane": {"point": hi, "normal": n, "tol": tol}}, "force": force}, "timeout_s": 600}
+    return {"fixed": {"plane": {"point": lo, "normal": n, "tol": tol}}, "load": {"on": {"plane": {"point": hi, "normal": n, "tol": tol}}, "force": force}, "timeout_s": 1800}
 
 
 def on_cad(body: dict[str, Any]) -> bool:

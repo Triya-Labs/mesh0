@@ -73,6 +73,13 @@ MANY_TIMES = 4.0          # a swept body with this many times the hexahedra of i
 DENSE_NOTE = ("{name}: the swept mesh has {hexes:,} hexahedra, about {times:.0f} times the {tets:,} tetrahedra estimated for "
               "this body at size {size:.3g}. {cause} Remove that feature in Prepare, give the body a larger size, or "
               "choose tetrahedra for this body.")
+# A graded source (quad_source rung graded_quad) has its smallest quads at edges far shorter than the element size, by
+# construction: the layers are held to GRADED_ASPECT times those quads (as far as MAX_LAYER_GROWTH allows), not to
+# MAX_ASPECT, and a body whose elements there would still be longer than GRADED_REFUSE_ASPECT times their width is
+# not swept. worker/quality.py fails an element under SICN 0.01, which a hexahedron a x a x L reaches near L / a = 210
+# (measured: 105 gives 0.02): 100 keeps a factor of two from it, 150 is the last ratio taken.
+GRADED_ASPECT = 100.0
+GRADED_REFUSE_ASPECT = 150.0
 MAX_ASPECT = 8.0         # layer height over source element size, and the reverse: sizes are limited to stay inside
 HEX20_MIN_DETJ = 0.0     # a quadratic hex is valid when det J > 0 at all 27 lattice points
 NODES_PER_HEX = {1: 1.0, 2: 4.0}   # swept meshes: one corner node, and three mid-side nodes, per hex (large meshes)
@@ -94,6 +101,7 @@ REASON_TEXT = {
     "edge_contact": "It touches another body along an edge or at a point outside their common faces, where a tie cannot join them",
     "source_gone": "The body its mesh is copied from was not swept",
     "no_source": "No quad mesh of its source face clears the quality bar",
+    "thin_quads": "Its source face has edges so short that the swept elements at them would fail the quality check",
     "source_budget": "The job's time for quad meshes of source faces by gmsh was used up before its turn",
     "off_cad": "The swept nodes do not lie on its CAD faces",
     "invalid": "The swept mesh has inverted elements",
@@ -523,7 +531,8 @@ def unsupported_notes(settings: Any, body: int, body_faces: set[int], hmax: floa
     return notes
 
 
-def layer_count(length: float, rule: dict[str, Any], source_size: float, source_min: float = 0.0) -> tuple[int, str | None]:
+def layer_count(length: float, rule: dict[str, Any], source_size: float, source_min: float = 0.0,
+                min_aspect: float = MAX_ASPECT) -> tuple[int, str | None]:
     """(layers, why the count differs from length / size, or None). source_size is the mean quad edge of the source and
     source_min its shortest: the layer height stays under MAX_ASPECT times the mean without limit, and under MAX_ASPECT
     times the shortest edge as far as MAX_LAYER_GROWTH times the layers allows (a source refined round a small hole must
@@ -533,9 +542,25 @@ def layer_count(length: float, rule: dict[str, Any], source_size: float, source_
     n = base = max(1, int(round(length / rule["h"])))
     if source_size > 0 and length / n > MAX_ASPECT * source_size:
         n = int(math.ceil(length / (MAX_ASPECT * source_size) - 1e-9))
-    if source_min > 0 and length / n > MAX_ASPECT * source_min:
-        n = min(int(math.ceil(length / (MAX_ASPECT * source_min) - 1e-9)), MAX_LAYER_GROWTH * n)
+    if source_min > 0 and length / n > min_aspect * source_min:
+        n = min(int(math.ceil(length / (min_aspect * source_min) - 1e-9)), MAX_LAYER_GROWTH * n)
     return n, ("aspect" if n != base else None)
+
+
+def min_aspect_of(source: Any) -> float:
+    """The ratio of layer height to the source's shortest quad edge the layer rule aims under (layer_count)."""
+    return GRADED_ASPECT if source.rung == "graded_quad" else MAX_ASPECT
+
+
+def check_needles(source: Any, layer_height: float) -> None:
+    """Refuse (`thin_quads`) a graded source whose smallest quads would give elements longer than
+    GRADED_REFUSE_ASPECT times their width: they fail the quality check, where tetrahedra may pass."""
+    if source.rung != "graded_quad":
+        return
+    shortest = float(source.min_edge())
+    if shortest > 0 and layer_height > GRADED_REFUSE_ASPECT * shortest:
+        raise Refused("thin_quads", f"quads {shortest:.3g} across under layers {layer_height:.3g} high, {layer_height / shortest:.0f} times "
+                                    f"longer than wide (at most {GRADED_REFUSE_ASPECT:g} is taken); removing the small feature first would let it be swept")
 
 
 # ----------------------------------------------------------------------------------------------
@@ -1154,7 +1179,7 @@ def _mesh_sources(plan: Plan, cands: list[Any], settings: Any, diag: float, hmax
         geo_args = (topo.source_faces, topo.axis, diag, topo.deviation)
 
         def over(source: quad_source.Source, topo: Topology = topo, rule: dict[str, Any] = rule) -> bool:
-            n1, _ = layer_count(topo.length, rule, source.mean_size(), source.min_edge())
+            n1, _ = layer_count(topo.length, rule, source.mean_size(), source.min_edge(), min_aspect_of(source))
             return over_cap(Swept(topo, source, n1, plan.order), cap_tets)
 
         # a body that may be over the cap is counted with the quick rung first (finding B6-5)
@@ -1173,7 +1198,12 @@ def _mesh_sources(plan: Plan, cands: list[Any], settings: Any, diag: float, hmax
             r = no_source(tried)
             plan.refuse(topo.body, r.code, r.text(), **base)
             continue
-        layers, why = layer_count(topo.length, rule, src.mean_size(), src.min_edge())
+        layers, why = layer_count(topo.length, rule, src.mean_size(), src.min_edge(), min_aspect_of(src))
+        try:
+            check_needles(src, topo.length / layers)
+        except Refused as r:
+            plan.refuse(topo.body, r.code, r.text(), **base)
+            continue
         sw = Swept(topo, src, layers, plan.order)
         notes += [f"Body {topo.body}: {n}." for n in src.notes]
         # what was asked of the source edges and what they got
@@ -1185,7 +1215,8 @@ def _mesh_sources(plan: Plan, cands: list[Any], settings: Any, diag: float, hmax
         sw.report = {**base, "method": "sweep", "hex_fraction": 1.0, "layers": layers, "source_rung": src.rung,
                      "source_quads": int(len(src.quads)), "source_scaled_jacobian": {"min": round(src.sj_min, 4), "median": round(src.sj_median, 4)},
                      "elements": sw.elements, "nodes": sw.nodes, "size_limits": [x for x in (limited, "layer height limited to keep the element aspect ratio under "
-                                                                                              f"{MAX_ASPECT:g}" if why else None) if x],
+                                                                                              f"{MAX_ASPECT:g}" if why and src.rung != "graded_quad" else None,
+                                                                                              graded_note(src, topo.length / layers)) if x],
                      "controls_not_applied": notes}
         if build and not over_cap(sw, cap_tets):
             # built now, while the body can still fall back to tetrahedra: every boundary node is measured against
@@ -1229,6 +1260,19 @@ def _mesh_sources(plan: Plan, cands: list[Any], settings: Any, diag: float, hmax
         log(f"Sweep: body {topo.body} along {_axis_words(topo.axis)}, {quad_source.RUNG_WORDS[src.rung]} source of {len(src.quads):,} quads "
             f"(corner scaled Jacobian min {src.sj_min:.3f}, median {src.sj_median:.3f}) x {layers} layers = {sw.elements:,} hexahedra")
     return spent[0]
+
+
+def graded_note(source: Any, layer_height: float) -> str | None:
+    """What is said of a graded source whose smallest quads are far thinner than a layer: the layer rule does not
+    follow them down to MAX_ASPECT (min_aspect_of), so those elements are long along the sweep."""
+    if source.rung != "graded_quad":
+        return None
+    shortest = float(source.min_edge())
+    if shortest <= 0 or layer_height <= MAX_ASPECT * shortest:
+        return None
+    return (f"the smallest quads of the graded source ({shortest:.3g} across, at the short edges) hold the layer height to "
+            f"{GRADED_ASPECT:g} times their size only: the elements there are up to {layer_height / shortest:.0f} times longer along "
+            "the sweep than across")
 
 
 def tet_estimate(body: int, size: float) -> int:

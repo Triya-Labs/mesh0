@@ -5,12 +5,16 @@ B6-5 and B6-8 of docs/qa-audit/WAVE_B_RESULTS.md).
      gate in a normal and in a deterministic run. The source is the new rung `graded_quad` (worker/quad_source.py):
      triangles graded away from the short edges, paired into quads by the mesher's own rule, never into a quad with
      two edges on a smooth piece of the boundary. The older rungs still measure under the bar on this face (0.26 and
-     0.21) and say so in the row.
+     0.21) and say so in the row. The layers are held to 100 times the smallest quads of such a source, not to 8 (at 8,
+     limited to four times the layers, B03 had 83,904 elements and 360,701 nodes, and CalculiX's iterative solver left
+     0.31 % of the load unbalanced on that deck); the row says how long the elements at the short edges are, and the
+     deck stays under the size where the oracle changes to the iterative solver.
   2. G03 after its recipe (the virtual-topology suggestion of its import) is all hexahedra. The recipe step measured
      0.004 mm between the collapsed edges and the surfaces; the job carries that number to the sweep's matching rules
      and to its check on the CAD (decision D4 a), the row and a warning state it, and every free node of the deck is
      within it of the part AS BUILT by tests/corpus/generate_corpus.py (not of the model the mesher worked on). The
-     volume is within 0.05 %. A body with no such step is held to the exact rule, as before.
+     volume is within 0.05 %. A body with no such step is held to the exact rule, as before: G03 as imported keeps
+     tetrahedra, now with the reason that its 2 micron strips would give elements 600 times longer than wide.
   3. B04 after its recipe: the swept mesh is what it was (50,842 hexahedra), the
      solver for its 227,180 nodes is CalculiX's iterative one by the oracle's rule (decision D4 b), and the row names
      the level 0.02 thick that makes the mesh 17 times its tetrahedral estimate. The deck and its solver run (some
@@ -112,6 +116,13 @@ def test_1_b03_is_all_hexahedra_inside_the_gate(runs, name, order):
     assert graded["graded"]["short_edges"] >= 3 and graded["graded"]["triangles_left"] >= 0
     # the short edges keep their own size: the 0.05 step is two quads wide at most
     assert graded["graded"]["smallest_size"] == pytest.approx(0.025, rel=1e-6)
+    # the layers: held to GRADED_ASPECT times the smallest quads, said in the row; about as many elements as tetrahedra
+    # at this size, and a deck CalculiX's direct solver takes (the oracle's rule)
+    (note,) = row["size_limits"]
+    assert "smallest quads of the graded source" in note and "hold the layer height to 100 times their size" in note
+    assert 19 < row["layers"] <= 4 * 19 and row["elements"] < 30_000 and row["tet_estimate"]["times"] < 1.5
+    ccx_check, _, _, _ = oracles()
+    assert ccx_check.solver_for(res["summary"]["num_nodes"])[0] is None
 
 
 def test_1_the_graded_source_repeats(runs):
@@ -168,15 +179,42 @@ def test_2_g03_after_its_recipe_is_all_hexahedra_within_the_stated_deviation(run
     assert res["summary"]["gates"]["verdict"] == "pass"
 
 
-def test_2_g03_as_imported_keeps_the_exact_rule(runs):
-    """No recipe step, no tolerance: the body is not marked, and whatever the job gives was held to the exact rule."""
+def test_2_g03_as_imported_keeps_tetrahedra_and_says_why(runs):
+    """No recipe step, no tolerance. The graded rung does give a source that clears the bar on the 2 to 4 micron
+    strips, but the elements on them would be 600 times longer than wide: the body is not swept, the reason says so
+    and points at the remedy, and the mesh is what it was before this PR (tetrahedra, verdict FAIL by design)."""
     res = runs["G03_det"]
     row = body(res)
-    assert "recipe_deviation" not in row
-    assert not any("stated deviation" in w for w in said_by(res))
-    if row["method"] == "sweep":
-        truth = GEOMS["G03"]["truth"]
-        assert row["cad_deviation"] <= hex_sweep.NODE_RTOL * math.dist(truth["bbox"][:3], truth["bbox"][3:])
+    assert "recipe_deviation" not in row and not any("stated deviation" in w for w in said_by(res))
+    assert row["method"] == "tet" and row["reason"]["code"] == "thin_quads"
+    assert "times longer than wide (at most 150 is taken)" in row["reason"]["text"] and "removing the small feature first" in row["reason"]["text"]
+    assert rung(row, "graded_quad")["status"] == "used" and rung(row, "graded_quad")["sj_min"] >= quad_source.SOURCE_MIN_SJ
+    assert set(res["summary"]["element_counts"]) == {"C3D10"} and res["summary"]["gates"]["verdict"] == "fail"
+    assert any("meshed with tetrahedra, not swept hexahedra" in w and "fail the quality check" in w for w in said_by(res))
+
+
+def test_2_the_layer_rule_of_a_graded_source():
+    class Src:
+        def __init__(self, rung: str, shortest: float):
+            self.rung, self.shortest = rung, shortest
+
+        def min_edge(self) -> float:
+            return self.shortest
+
+    rule = {"h": 2.68, "divisions": None}
+    assert hex_sweep.min_aspect_of(Src("graded_quad", 0.02)) == hex_sweep.GRADED_ASPECT == 100.0
+    assert hex_sweep.min_aspect_of(Src("full_quad", 0.02)) == hex_sweep.MAX_ASPECT
+    # B03: 50 long, quads of 2.4 on average and 0.0219 at the step: 23 layers, not the 76 the rule for other sources gives
+    assert hex_sweep.layer_count(50.0, rule, 2.4, 0.0219, hex_sweep.GRADED_ASPECT) == (23, "aspect")
+    assert hex_sweep.layer_count(50.0, rule, 2.4, 0.0219) == (76, "aspect")
+    assert hex_sweep.layer_count(50.0, rule, 2.4, 0.5, hex_sweep.GRADED_ASPECT) == (19, None)
+    # elements longer than 150 times their width are not taken; other rungs are not asked
+    hex_sweep.check_needles(Src("graded_quad", 0.0219), 50.0 / 23)
+    hex_sweep.check_needles(Src("full_quad", 0.000568), 15.0 / 44)
+    with pytest.raises(hex_sweep.Refused) as e:
+        hex_sweep.check_needles(Src("graded_quad", 0.000568), 15.0 / 44)
+    assert e.value.code == "thin_quads" and "thin_quads" in hex_sweep.REASON_TEXT
+    assert hex_sweep.GRADED_REFUSE_ASPECT == 150.0 > hex_sweep.GRADED_ASPECT
 
 
 def test_2_only_bodies_with_an_applied_step_are_tolerant():
