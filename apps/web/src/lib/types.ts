@@ -476,6 +476,9 @@ export interface GlobalMeshSettings {
   repair?: RepairMode
   /** the Mesh-to-Spec contract of the repair stage (server, Wave C); absent = the gate's own limits */
   repair_contract?: RepairContract
+  /** Wrap and mesh (server, Wave C PR-C4): mesh a watertight wrap of the geometry instead of the geometry. Only ever
+   * set by the user (the failure card's button, or this switch); absent = false */
+  wrap?: boolean
 }
 
 export type RepairMode = 'auto' | 'off'
@@ -724,6 +727,44 @@ export interface JobDiagnostics {
   /** where gmsh found the intersection, when it says */
   point: number[] | null
   hint: string
+  /** the server offers "Wrap and mesh" for this failure (jobs.wrap_offer, PR-C4); absent = not offered */
+  wrap?: WrapOffer
+}
+
+export interface WrapOffer {
+  offered: boolean
+  /** open_surface: a mesh file whose surface does not close; volume_mesh_failed: the volume mesher failed on the bodies */
+  reason: 'open_surface' | 'volume_mesh_failed'
+  text: string
+}
+
+/** What a wrapped mesh is, against its source (server, worker/wrap_stage.py, PR-C4); on `MeshSummary.wrap`. */
+export interface WrapReport {
+  /** the sentence the mesh carries everywhere: first warning, job log, deck header */
+  banner: string
+  /** element size of the wrap, in model units */
+  size: number
+  units: string
+  volume: number
+  reference_volume: number
+  /** what the reference volume is ("volume of the CAD bodies", "volume enclosed by the source triangles") */
+  reference: string
+  /** false: the source does not close, so its volume is approximate */
+  reference_exact: boolean
+  /** (volume - reference_volume) / reference_volume in percent; null when the source encloses no volume */
+  volume_delta_percent: number | null
+  /** distance of the wrap's surface from the source triangles */
+  distance: { max: number; mean: number; max_over_diagonal?: number }
+  tetrahedra: number
+  bodies?: number
+  /** source faces thinner than two elements, named before the wrap ran */
+  thin_walls?: { label: number; thickness: number; share: number }[]
+  thin_limit?: number
+  faces?: { source: number; on_wrap: number; not_on_wrap: number[]; missing_from_source?: number[] }
+  /** settings the wrap could not honour (local sizes, inflation, hex methods ...) */
+  not_applied?: string[]
+  source_kind?: 'cad' | 'mesh'
+  seconds_stage?: number
 }
 
 export interface QualityMetric {
@@ -803,6 +844,8 @@ export interface MeshSummary {
   hex?: MeshHex | null
   /** repair stage (server, Wave C): failing elements by cause, and what was done about them; absent on surface meshes and older summaries */
   repair?: RepairReport | null
+  /** the mesh is of a watertight wrap of the geometry (server, PR-C4): volume delta and distance from the source; absent on every other mesh */
+  wrap?: WrapReport | null
 }
 
 /** One body of a mesh summary. mesh_of: the body whose mesh this body carries a copy of (instanced meshing). The
@@ -984,6 +1027,8 @@ export interface Estimate {
   hmin?: number
   /** hex jobs that sweep (server, PR-B2): the counts of the swept bodies are exact */
   hex?: MeshHex | null
+  /** the estimate is of a wrapped mesh (server, PR-C4): a rough count */
+  wrap?: boolean
 }
 
 export interface Sample { id: string; name: string; file: string; description: string; difficulty: string; size_bytes: number }

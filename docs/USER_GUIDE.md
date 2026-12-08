@@ -134,6 +134,15 @@ intersection point, when gmsh gives one). **Retry** offers, most likely fix firs
 maximum size), a higher defeature threshold, or geometry healing (turns every healing step on, or raises the
 healing tolerance tenfold when it is already on). The last two rebuild the geometry and then mesh again on their own.
 
+**Wrap and mesh.** When the volume mesher refuses the surface (faces that cross or overlap, an STL with holes or
+flipped triangles), the card also offers **Wrap and mesh** (server mesher only). It builds a watertight wrap of the
+part at the global element size and meshes that with tetrahedra. Nothing wraps unless you press it. A wrapped mesh
+keeps a banner in the viewport, "Wrapped geometry", with the volume change against the source and the largest
+distance of the wrap from it; the same lines head the exported deck. Sharp edges come out rounded at about the
+element size, and a wall thinner than two elements is named in a warning before the wrap runs (use a smaller size).
+Local size controls, inflation layers and hex methods are not applied to a wrapped part. Turn the wrap off again in
+the Generate card.
+
 ## 6. Check quality
 After meshing the viewport switches to the mesh (toggle CAD/Mesh in the toolbar). The **Quality** dock shows
 histograms for Element Quality (Ansys definition), SICN (gmsh), gamma, aspect ratio, skewness (with the Ansys

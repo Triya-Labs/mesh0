@@ -82,6 +82,29 @@ def stage_failed_message(stage: str, rc: int) -> str:
             "automatic retry. Try linear elements, another fineness, or simplify the geometry around the failing region.")
 
 
+# Wave C PR-C4: a failed volume mesh may be offered the watertight wrap ("Wrap and mesh"). The offer is made here, on
+# the failure diagnostics, and nowhere else: a wrap never runs unless a later job asks for it (global_settings.wrap).
+WRAP_OFFER_CATEGORIES = ("intersection", "boundary_recovery", "empty_volume", "slivers", "volume")
+WRAP_OFFER_TEXT = ("Wrap and mesh: mesh a watertight wrap of this geometry instead of the geometry itself. It closes "
+                   "holes and overlaps, rounds sharp edges at about the element size, and reports how far the wrap is "
+                   "from the source (volume delta, largest distance).")
+NO_VOLUME_MARK = "has no volume to fill"   # worker/mesh_worker.no_volume_message
+
+
+def wrap_offer(error: str | None, diagnostics: dict[str, Any], payload: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The offer for a failed mesh job, or None: a solid mesh was asked, the job did not wrap already, and either the
+    volume mesher failed (crossing or overlapping faces, boundary recovery, an open volume) or a mesh file has no
+    closed surface. Not for a part over its cap, and not for failures of the surface or curve mesh."""
+    gs = ((payload or {}).get("settings") or {}).get("global_settings") or {}
+    if (payload or {}).get("mode", "mesh") != "mesh" or gs.get("wrap") or gs.get("element_type", "tetrahedral") not in ("tetrahedral", "hexahedral"):
+        return None
+    if error and NO_VOLUME_MARK in error:
+        return {"offered": True, "reason": "open_surface", "text": WRAP_OFFER_TEXT}
+    if diagnostics.get("category") in WRAP_OFFER_CATEGORIES:
+        return {"offered": True, "reason": "volume_mesh_failed", "text": WRAP_OFFER_TEXT}
+    return None
+
+
 class JobManager:
     def __init__(self) -> None:
         self.jobs: dict[str, Job] = {}
@@ -385,7 +408,7 @@ class JobManager:
             failed_stage = self.relaunched.pop(job.id, None)
             self.overrun.pop(job.id, None)
             self._clear_stage(job.id)
-            self.launches.pop(job.id, None)
+            launch = self.launches.pop(job.id, None)
             wd = self.watchdogs.pop(job.id, None)
             if wd:
                 wd.cancel()
@@ -415,6 +438,9 @@ class JobManager:
                     # a failed mesh: say which entities failed and what to try, from gmsh's log
                     diag = part_cap.diagnostics(job.error) if part_cap.is_cap_error(job.error) else \
                         diagnose(job.error, [(l.level, l.text) for l in job.log])
+                    offer = wrap_offer(job.error, diag, launch[2] if launch else None)
+                    if offer:
+                        diag = {**diag, "wrap": offer}
                     job.result = {**(job.result or {}), "diagnostics": diag}
             else:
                 job.status = "succeeded"

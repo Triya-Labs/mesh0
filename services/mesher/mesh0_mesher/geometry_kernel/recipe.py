@@ -20,6 +20,7 @@ rejects a recipe that has them by naming the unknown kind, never by half-underst
   hex_method      how bodies are hex-meshed: the method, the source faces, the sweep axis, the layers (PR-B2, PR-B5)
 Added in Wave C (still version 1, by the same rule):
   repair          the Mesh-to-Spec contract of the repair loop and what the loop did (schema in PR-C1, run by PR-C2)
+  wrap            mesh a watertight wrap of the geometry instead of the geometry (the fallback the user asks for, PR-C4)
 """
 from __future__ import annotations
 
@@ -31,7 +32,7 @@ from ..repair.spec import RepairMode, RepairSpec
 
 RECIPE_SCHEMA = "mesh0.prep-recipe"
 RECIPE_VERSION = 1
-STEP_KINDS = ("split", "defeature", "merge_faces", "collapse_edges", "instancing", "partition", "hex_method", "repair")
+STEP_KINDS = ("split", "defeature", "merge_faces", "collapse_edges", "instancing", "partition", "hex_method", "repair", "wrap")
 HEX_METHODS = ("auto", "sweep", "stacked", "revolve", "blocks", "subdivision", "tet")
 
 
@@ -218,8 +219,44 @@ class RepairStep(_Step):
         return v
 
 
+class WrapStep(_Step):
+    """The watertight wrap of the mesh job (worker/wrap_stage.py, PR-C4): the mesh is made of a wrap of the geometry
+    as imported, never of the geometry itself, so the step is in the recipe only when the user asked for it, and a
+    replay on revised CAD wraps again at the same size. size: the element size of the wrap in recipe units (None:
+    the job's automatic size at `fineness`). The outcome's numbers are those of the wrap report: volume,
+    reference_volume, volume_delta_percent, distance_max, distance_mean, tetrahedra, thin_walls, faces_not_on_wrap."""
+    kind: Literal["wrap"] = "wrap"
+    size: float | None = Field(default=None, gt=0)
+    fineness: float | None = Field(default=None, ge=0, le=1)
+    bodies: list[Signature] = []          # the bodies it applies to (empty: every body)
+
+    @field_validator("bodies")
+    @classmethod
+    def _bodies(cls, v: list[Signature]) -> list[Signature]:
+        if any(b.kind != "body" for b in v):
+            raise ValueError("every entry must be the signature of a body")
+        return v
+
+
+def wrap_step(gs: dict[str, Any], report: dict[str, Any] | None = None, scale: float = 1.0) -> WrapStep:
+    """The recipe step of a project whose mesh settings ask for a wrap (global_settings as a dict). report: the
+    "wrap" block of the project's latest wrapped mesh, recorded as the outcome when given."""
+    manual = gs.get("size_mode") == "manual" and gs.get("max_size")
+    done = None
+    if report:
+        numbers = {"volume": report.get("volume"), "reference_volume": report.get("reference_volume"),
+                   "volume_delta_percent": report.get("volume_delta_percent"),
+                   "distance_max": (report.get("distance") or {}).get("max"), "distance_mean": (report.get("distance") or {}).get("mean"),
+                   "tetrahedra": report.get("tetrahedra"), "thin_walls": len(report.get("thin_walls") or []),
+                   "faces_not_on_wrap": len((report.get("faces") or {}).get("not_on_wrap") or [])}
+        done = StepOutcome(status="applied", message=str(report.get("banner") or ""), engine="mmg",
+                           numbers={k: float(v) for k, v in numbers.items() if isinstance(v, (int, float))})
+    return WrapStep(id="wrap", name="Wrap and mesh", scale=scale, size=float(gs["max_size"]) if manual else None,
+                    fineness=None if manual else float(gs.get("fineness", 0.5)), outcome=done)
+
+
 Step = Annotated[Union[SplitStep, DefeatureStep, MergeFacesStep, CollapseEdgesStep, InstancingStep, PartitionStep,
-                       HexMethodStep, RepairStep],
+                       HexMethodStep, RepairStep, WrapStep],
                  Field(discriminator="kind")]
 
 

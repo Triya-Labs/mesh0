@@ -485,6 +485,11 @@ def prep_recipe(pid: str) -> dict[str, Any]:
         steps.append(R.RepairStep(id="repair", name="Mesh repair", enabled=gs.repair == "auto", scale=float(topo.get("scale_applied") or 1.0),
                                   mode=gs.repair, contract=gs.repair_contract,
                                   outcome=R.repair_outcome(report) if report is not None else None))
+    # the watertight wrap (PR-C4), only when the settings ask for it, with the numbers of the latest wrapped mesh
+    if p.mesh_settings.global_settings.wrap:
+        wrapped = [m for m in store.list_mesh_summaries(pid) if m.wrap]
+        latest = max(wrapped, key=lambda m: m.created_at).wrap if wrapped else None
+        steps.append(R.wrap_step(p.mesh_settings.global_settings.model_dump(), latest, float(topo.get("scale_applied") or 1.0)))
     return R.dump_recipe(R.PrepRecipe(units=p.mesh_settings.healing.target_unit, steps=steps))
 
 

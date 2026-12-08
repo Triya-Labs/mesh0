@@ -314,6 +314,10 @@ class GlobalMeshSettings(BaseModel):
     # the Mesh-to-Spec contract of the loop (repair/spec.py): target minimum SICN (never below the gate's fail line),
     # optional maximum edge ratio, element cap, and how far a boundary node may move off the CAD
     repair_contract: RepairSpec = RepairSpec()
+    # watertight wrap (Wave C PR-C4), the fallback for an STL that does not close and for a B-Rep whose volume mesh
+    # fails: off unless the user asks ("Wrap and mesh"). On: the mesh is made of a wrap of the source (worker/
+    # wrap_stage.py), never of the source itself, and the summary's "wrap" says how far the two are apart
+    wrap: bool = False
 
     @model_validator(mode="before")
     @classmethod
@@ -686,6 +690,12 @@ class MeshSummary(BaseModel):
     # "bbox"}], "left", "seconds", "message"};
     # None for surface meshes and for summaries written before Wave C
     repair: dict[str, Any] | None = None
+    # watertight wrap (Wave C PR-C4, worker/wrap_stage.py), only for a mesh the user asked to wrap: {"asked", "banner",
+    # "volume", "reference_volume", "reference", "reference_exact", "volume_delta_percent", "distance": {"max",
+    # "mean", "max_over_diagonal"}, "size", "background_cell", "tetrahedra", "bodies", "closed", "min_sicn",
+    # "thin_walls": [{"label", "thickness", "share"}], "faces": {"source", "on_wrap", "not_on_wrap",
+    # "missing_from_source"}, "source": {...}, "not_applied", "seconds"}. None for every other mesh
+    wrap: dict[str, Any] | None = None
 
 
 # --------------------------------------------------------------------------------------
