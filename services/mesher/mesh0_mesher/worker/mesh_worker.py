@@ -942,10 +942,16 @@ def _dissolve_internal_edges(compounds: list[tuple[int, list[int]]]) -> int:
     return len(inner)
 
 
-def _purge_unused_gmsh_nodes() -> int:
+PURGE_BY_FILE_ABOVE = 2000   # node and element blocks: above this the mesh is put back through one MSH file
+
+
+def _purge_unused_gmsh_nodes(scratch: str | None = None, by_file: bool | None = None) -> int:
     """Rebuild the gmsh mesh without the nodes no element (of any dimension) uses, so the .msh (and the vtk/unv/bdf
     derived from it) carries no orphans either. Tags of the kept nodes and of every element are unchanged, so tags
-    held elsewhere (pyramid *EQUATION nodes, element-to-body maps) stay valid. Returns the number of nodes dropped."""
+    held elsewhere (pyramid *EQUATION nodes, element-to-body maps) stay valid. Returns the number of nodes dropped.
+    by_file (PR-C7; None: above PURGE_BY_FILE_ABOVE blocks): the mesh goes back as one binary MSH 4.1 file with the
+    same tags. gmsh rebuilds its node index on every addNodes / addElementsByType call, which is one call per
+    vertex, edge, face and volume: over half an hour on krc_actuator once the repair loop leaves unused nodes."""
     import gmsh
 
     all_nodes = np.asarray(gmsh.model.mesh.getNodes()[0], dtype=np.int64)
@@ -969,6 +975,12 @@ def _purge_unused_gmsh_nodes() -> int:
         par = par.reshape(len(nt), -1)[keep] if d in (1, 2) and len(nt) and len(par) == len(nt) * d else np.zeros((0, 0))
         nodes.append((d, t, nt[keep], xyz, par))
         elements.append((d, t, gmsh.model.mesh.getElements(d, t)))
+    blocks = sum(1 for n in nodes if len(n[2])) + sum(1 for _, _, (_, etags, _) in elements for tg in etags if len(tg))
+    if by_file is None:
+        by_file = blocks > PURGE_BY_FILE_ABOVE
+    if by_file:
+        _mesh_from_file(nodes, elements, scratch)
+        return int(len(unused))
     gmsh.model.mesh.clear()
     for d, t, nt, xyz, par in nodes:
         if len(nt):
@@ -978,6 +990,65 @@ def _purge_unused_gmsh_nodes() -> int:
             if len(tg):
                 gmsh.model.mesh.addElementsByType(t, int(et), list(tg), list(nd))
     return int(len(unused))
+
+
+def _mesh_from_file(nodes: list[tuple[int, int, np.ndarray, np.ndarray, np.ndarray]],
+                    elements: list[tuple[int, int, tuple[Any, Any, Any]]], scratch: str | None = None) -> None:
+    """Replace the model's mesh by these nodes (entity, tags, xyz, parametric coordinates) and elements (entity, what
+    getElements returned) through one binary MSH 4.1 file, tags as given. Raises RuntimeError when the model does not
+    hold exactly them afterwards."""
+    import os
+    import tempfile
+
+    import gmsh
+
+    node_blocks, elem_blocks = [], []
+    n_nodes = n_elems = 0
+    node_lo = elem_lo = None
+    node_hi = elem_hi = 0
+    for d, t, nt, xyz, par in nodes:
+        if not len(nt):
+            continue
+        with_par = d in (1, 2) and par.shape == (len(nt), d)
+        node_blocks.append(instancing._msh_block((d, t, 1 if with_par else 0), len(nt), nt.astype(np.uint64),
+                                                 np.ascontiguousarray(np.hstack([xyz, par]) if with_par else xyz, dtype=np.float64)))
+        n_nodes += len(nt)
+        node_lo, node_hi = min(int(nt.min()), node_lo if node_lo is not None else int(nt.min())), max(node_hi, int(nt.max()))
+    for d, t, (etypes, etags, enodes) in elements:
+        for et, tg, nd in zip(etypes, etags, enodes):
+            if not len(tg):
+                continue
+            tg = np.asarray(tg, dtype=np.uint64)
+            rows = np.empty((len(tg), len(nd) // len(tg) + 1), dtype=np.uint64)
+            rows[:, 0] = tg
+            rows[:, 1:] = np.asarray(nd, dtype=np.uint64).reshape(len(tg), -1)
+            elem_blocks.append(instancing._msh_block((d, t, int(et)), len(tg), rows))
+            n_elems += len(tg)
+            elem_lo, elem_hi = min(int(tg.min()), elem_lo if elem_lo is not None else int(tg.min())), max(elem_hi, int(tg.max()))
+    fd, path = tempfile.mkstemp(suffix=".msh", prefix="mesh0_purge_", dir=scratch)
+    os.close(fd)
+    try:
+        with open(path, "wb") as f:
+            f.write(b"$MeshFormat\n4.1 1 8\n" + np.array([1], dtype=np.int32).tobytes() + b"\n$EndMeshFormat\n$Nodes\n")
+            f.write(np.array([len(node_blocks), n_nodes, node_lo or 0, node_hi], dtype=np.uint64).tobytes())
+            f.writelines(node_blocks)
+            f.write(b"\n$EndNodes\n$Elements\n")
+            f.write(np.array([len(elem_blocks), n_elems, elem_lo or 0, elem_hi], dtype=np.uint64).tobytes())
+            f.writelines(elem_blocks)
+            f.write(b"\n$EndElements\n")
+        gmsh.model.mesh.clear()
+        gmsh.merge(path)
+        gmsh.model.mesh.rebuildNodeCache(False)
+        gmsh.model.mesh.rebuildElementCache(False)
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+    got = (len(gmsh.model.mesh.getNodes()[0]), sum(len(t) for t in gmsh.model.mesh.getElements()[1]))
+    if got != (n_nodes, n_elems):
+        raise RuntimeError(f"Putting the mesh back without its unused nodes: the model holds {got[0]:,} nodes and "
+                           f"{got[1]:,} elements, not the {n_nodes:,} and {n_elems:,} written.")
 
 
 def _mesh_snapshot() -> list[tuple[int, int, Any, Any, Any, Any]]:
@@ -1731,7 +1802,7 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         warnings += repair_stage.finish(ipc.log)
     if compounds:
         _dissolve_internal_edges(compounds)
-    dropped = _purge_unused_gmsh_nodes()
+    dropped = _purge_unused_gmsh_nodes(scratch=str(out_dir))
     if dropped:
         ipc.log(f"Removed {dropped:,} node(s) no element uses (virtual topology / inflation leftovers)")
     if sweep is not None and sweep.swept:

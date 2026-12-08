@@ -446,6 +446,48 @@ def test_the_repair_pass_touches_one_body_and_a_fork_that_dies_costs_only_that_p
         gmsh.finalize()
 
 
+def _mesh_state(gmsh) -> list:
+    out = []
+    for d, t in gmsh.model.getEntities():
+        nt, xyz, par = gmsh.model.mesh.getNodes(d, t, includeBoundary=False, returnParametricCoord=True)
+        et, tg, nd = gmsh.model.mesh.getElements(d, t)
+        order = np.argsort(nt)
+        out.append((d, t, np.asarray(nt)[order].tolist(), np.asarray(xyz).reshape(-1, 3)[order].tolist(),
+                    np.asarray(par).reshape(len(nt), -1)[order].tolist() if len(nt) and d in (1, 2) else [],
+                    [(int(e), np.asarray(a).tolist(), np.asarray(b).tolist()) for e, a, b in zip(et, tg, nd)]))
+    return out
+
+
+def test_unused_nodes_leave_through_one_file_with_the_mesh_of_the_slow_path(tmp_path):
+    """What the repair loop leaves behind on a large assembly: nodes no element uses. Above a few thousand blocks the
+    mesh is put back through one MSH file (one gmsh call per vertex, edge and face took over half an hour on
+    krc_actuator); the result is the mesh of the call-by-call path, same tags, same parametric coordinates."""
+    import gmsh
+
+    from mesh0_mesher.worker import mesh_worker as mw
+
+    states = {}
+    for name, by_file in (("calls", False), ("file", True)):
+        gmsh.initialize()
+        try:
+            _two_boxes(gmsh)
+            gmsh.model.mesh.setOrder(2)
+            top = int(gmsh.model.mesh.getMaxNodeTag())
+            gmsh.model.mesh.addNodes(3, 1, [top + 1, top + 5], [0.5, 0.5, 0.5, 0.2, 0.2, 0.2])
+            gmsh.model.mesh.addNodes(2, 3, [top + 9], [0.1, 0.1, 0.1], [0.1, 0.1])
+            assert mw._purge_unused_gmsh_nodes(scratch=str(tmp_path), by_file=by_file) == 3
+            assert mw._purge_unused_gmsh_nodes(scratch=str(tmp_path), by_file=by_file) == 0
+            states[name] = _mesh_state(gmsh)
+            # the model still works as a mesh: gmsh finds its elements by tag and writes it
+            el = states[name][-1][5][0][1][0]
+            assert gmsh.model.mesh.getElement(el)[0] == 11 and len(gmsh.model.mesh.getNodes()[0]) == sum(len(e[2]) for e in states[name])
+        finally:
+            gmsh.finalize()
+    assert states["calls"] == states["file"]
+    assert list(tmp_path.iterdir()) == []          # the file is removed
+    assert mw.PURGE_BY_FILE_ABOVE == 2000
+
+
 def test_a_body_left_without_a_mesh_makes_the_verdict_fail():
     status = np.zeros(10, dtype=np.uint8)
     assert gate_summary(status, [])["verdict"] == "pass"
