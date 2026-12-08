@@ -10,8 +10,11 @@ Input (stdin JSON):
       "analytic": {"kind": "cantilever", "length": 200, "width": 20, "height": 20, "axis": 2},   # optional
       "expect": {"tip_rel": 0.05, "balance_rel": 1e-3, "max_displacement": 1.0, "tie_continuity_rel": 0.05},
       "timeout_s": 300, "workdir": "optional/dir/to/keep/files",
-      "solver": "ITERATIVE CHOLESKY"      # optional: the equation solver of the *STATIC step (default: CalculiX's own
-                                          # default, the direct solver SPOOLES); the report's extra names it
+      "solver": "ITERATIVE CHOLESKY"      # optional: the equation solver of the *STATIC step. Default: chosen by the
+                                          # size of the deck (solver_for: CalculiX's own default, the direct solver
+                                          # SPOOLES, up to ITERATIVE_ABOVE_NODES nodes and the iterative solver above;
+                                          # decision D4 (b) of WAVE_C_PLAN.md). "DIRECT" asks for CalculiX's default
+                                          # whatever the size. The report's extra names the solver and the rule.
     }
 <selector>: {"plane": {"point": [x,y,z], "normal": [nx,ny,nz], "tol": 1e-6}, "elset": "BODY_BASE"?}
             | {"surface": "NAME"} | {"locator": {"dim": 2, "point": [...], "normal": [...]}}   (a planar-face locator)
@@ -36,6 +39,56 @@ from .common import ELEMENTS, FACE_MIDS, FACES, Report, cli
 from .inp_parse import Deck, parse
 
 STEEL = {"E": 210000.0, "nu": 0.3, "density": 7.85e-9}
+# Decision D4 (b) of docs/qa-audit/WAVE_C_PLAN.md: above this many nodes the solver check uses CalculiX's iterative
+# solver. Measured: the direct solver (SPOOLES) was killed at 13.5 GB on a 227,180-node C3D20R deck (B04 after its
+# recipe) and did not finish a 103,518-element C3D10 part in 300 s; the iterative solver passes both.
+ITERATIVE_ABOVE_NODES = 150_000
+ITERATIVE_SOLVER = "ITERATIVE CHOLESKY"
+
+
+def solver_for(nodes: int, asked: str | None = None) -> tuple[str | None, str]:
+    """(the SOLVER parameter of *STATIC, or None for CalculiX's default; why). asked: the caller's own choice."""
+    if asked and asked.strip().upper() == "DIRECT":
+        return None, "CalculiX's default direct solver, as asked"
+    if asked:
+        return asked, "as asked"
+    if int(nodes) > ITERATIVE_ABOVE_NODES:
+        return ITERATIVE_SOLVER, f"{int(nodes):,} nodes: the iterative solver is used above {ITERATIVE_ABOVE_NODES:,} nodes"
+    return None, f"{int(nodes):,} nodes: CalculiX's default direct solver is used up to {ITERATIVE_ABOVE_NODES:,} nodes"
+
+
+def interpolate_on_faces(points: np.ndarray, faces_xyz: list[np.ndarray], faces_u: list[np.ndarray],
+                         nearest: int = 6) -> tuple[np.ndarray, np.ndarray]:
+    """The field u, given at the nodes of faces (tri3 / tri6 / quad4 / quad8, each (n, 3)), at the closest point of
+    those faces to each of `points` (P, 3). Returns (u at the closest points (P, 3), the distances to them (P,)).
+    The closest point is looked for on the `nearest` faces whose centres are closest."""
+    centres = np.array([f.mean(axis=0) for f in faces_xyz])
+    out_u = np.zeros((len(points), 3))
+    out_d = np.full(len(points), np.inf)
+    for i, p in enumerate(np.asarray(points, dtype=float)):
+        for j in np.argsort(((centres - p) ** 2).sum(axis=1))[:nearest]:
+            xyz = faces_xyz[j]
+            n = len(xyz)
+            tri = n in (3, 6)
+            xi, eta = (1.0 / 3.0, 1.0 / 3.0) if tri else (0.0, 0.0)
+            for _ in range(12):
+                N, dN = _shape(n, xi, eta)
+                J = dN.T @ xyz                       # (2, 3): the two tangents
+                step = np.linalg.lstsq(J @ J.T, J @ (p - N @ xyz), rcond=None)[0]
+                xi, eta = xi + float(step[0]), eta + float(step[1])
+                if tri:                              # back into the reference triangle
+                    xi, eta = max(xi, 0.0), max(eta, 0.0)
+                    if xi + eta > 1.0:
+                        xi, eta = xi / (xi + eta), eta / (xi + eta)
+                else:
+                    xi, eta = min(max(xi, -1.0), 1.0), min(max(eta, -1.0), 1.0)
+                if float(np.abs(step).max()) < 1e-12:
+                    break
+            N, _ = _shape(n, xi, eta)
+            dist = float(np.linalg.norm(N @ xyz - p))
+            if dist < out_d[i]:
+                out_d[i], out_u[i] = dist, N @ faces_u[j]
+    return out_u, out_d
 
 
 def find_ccx() -> str | None:
@@ -269,15 +322,19 @@ def run(args: dict[str, Any]) -> Report:
         return f"*NSET, NSET={name}\n" + "\n".join(rows) + "\n"
 
     tie_sets = []
+    master_faces: dict[int, list[np.ndarray]] = {}     # tie -> the node indices of every face of its master surface
     lookup = d.element_lookup()
     extra = []
     for k, tie in enumerate(d.ties):
         for role in ("slave", "master"):
             s = d.surfaces.get(tie[role])
             if s:
-                nodes = np.unique(np.concatenate([face_nodes(d, t, lookup, e, f) for e, f in s["faces"] if e in lookup]))
+                faces = [face_nodes(d, t, lookup, e, f) for e, f in s["faces"] if e in lookup]
+                nodes = np.unique(np.concatenate(faces))
                 extra.append(nset(f"ORACLE_T{k}{role[0].upper()}", nodes))
                 tie_sets.append((k, role, nodes))
+                if role == "master":
+                    master_faces[k] = faces
     solid_ids = t.ids
     eall = [", ".join(str(int(v)) for v in solid_ids[i:i + 16]) for i in range(0, len(solid_ids), 16)]
     cl = []
@@ -286,13 +343,14 @@ def run(args: dict[str, Any]) -> Report:
             v = traction[dof] * weights[n]
             if v != 0.0:
                 cl.append(f"{int(nid[n])}, {dof + 1}, {v:.12g}")
+    solver, solver_rule = solver_for(len(d.node_ids), args.get("solver"))
     deck = src.read_text()
     deck = deck.rstrip() + "\n** ---- appended by tests/agentic/oracles/ccx_check.py ----\n"
     deck += "*ELSET, ELSET=ORACLE_SOLID\n" + "\n".join(eall) + "\n"
     deck += nset("ORACLE_FIX", fixed_nodes) + nset("ORACLE_LOAD", load_nodes) + "".join(extra)
     deck += (f"*MATERIAL, NAME=ORACLE_STEEL\n*ELASTIC\n{mat['E']:.12g}, {mat['nu']:.12g}\n*DENSITY\n{mat['density']:.12g}\n"
              "*SOLID SECTION, ELSET=ORACLE_SOLID, MATERIAL=ORACLE_STEEL\n"
-             "*BOUNDARY\nORACLE_FIX, 1, 3, 0.\n*STEP\n*STATIC" + (f", SOLVER={args['solver']}" if args.get("solver") else "") + "\n*CLOAD\n" + "\n".join(cl) + "\n"
+             "*BOUNDARY\nORACLE_FIX, 1, 3, 0.\n*STEP\n*STATIC" + (f", SOLVER={solver}" if solver else "") + "\n*CLOAD\n" + "\n".join(cl) + "\n"
              "*NODE PRINT, NSET=ORACLE_LOAD\nU\n*NODE PRINT, NSET=ORACLE_FIX, TOTALS=ONLY\nRF\n")
     deck += "".join(f"*NODE PRINT, NSET=ORACLE_T{k}{role[0].upper()}\nU\n" for k, role, _ in tie_sets)
     deck += "*NODE FILE\nU\n*END STEP\n"
@@ -306,6 +364,8 @@ def run(args: dict[str, Any]) -> Report:
     except subprocess.TimeoutExpired:
         r.check("ccx_finished", False, f"<= {timeout} s", "timeout")
         r.extra["workdir"] = str(work)
+        r.extra["solver"] = str(solver or "default")
+        r.extra["solver_rule"] = solver_rule
         return r
     (work / "ccx.log").write_text(log)
     errors = [ln.strip() for ln in log.splitlines() if "*ERROR" in ln]
@@ -313,7 +373,9 @@ def run(args: dict[str, Any]) -> Report:
     ok = r.check("solver_accepted", rc == 0 and not errors and dat.exists(), "exit 0, no *ERROR", {"exit": rc, "errors": errors[:10]},
                  log[-1500:] if (rc or errors) else "")
     r.extra["workdir"] = str(work)
-    r.extra["solver"] = str(args.get("solver") or "default")
+    r.extra["solver"] = str(solver or "default")
+    r.extra["solver_rule"] = solver_rule
+    r.extra["nodes"] = int(len(d.node_ids))
     r.extra["applied_force"] = force.tolist()
     r.extra["load_area"] = area
     if not ok:
@@ -346,25 +408,30 @@ def run(args: dict[str, Any]) -> Report:
         r.extra["cantilever"] = {**ref, "fe": tip, "ratio": tip / ref["total"] if ref["total"] else None}
         r.close(float(expect.get("tip_rel", 0.05)), ref["total"], tip, "cantilever_tip_deflection",
                 f"PL^3/3EI = {ref['bending']:.5g}, shear term {ref['shear']:.5g}")
-    # tie continuity: each slave node moves like the nearest master node
+    # tie continuity: each slave node moves like the point of the master surface it is tied to. The master's
+    # displacement there is interpolated on the master face with the face's own shape functions (finding B6-8:
+    # comparing with the nearest master node read 0.072 on a tie of two hex meshes whose real jump is 1e-6, because
+    # the nearest node of a mesh that does not match is somewhere else)
     rel = float(expect.get("tie_continuity_rel", 0.05))
+    index = {int(v): i for i, v in enumerate(d.node_ids)}
     for k, tie in enumerate(d.ties):
         sd = res["displacements"].get(f"ORACLE_T{k}S", {})
         md = res["displacements"].get(f"ORACLE_T{k}M", {})
-        if not sd or not md:
+        faces = [f for f in master_faces.get(k, []) if all(int(d.node_ids[i]) in md for i in f)]
+        if not sd or not md or not faces:
             r.check(f"tie[{tie['name']}].continuity", False, "slave and master displacements", None)
             continue
-        mid = np.array(sorted(md))
-        index = {int(v): i for i, v in enumerate(d.node_ids)}
-        mxyz = d.coords[[index[i] for i in mid]]
-        mu = np.array([md[i] for i in mid])
-        diffs = []
-        for sid, u in sd.items():
-            j = int(np.argmin(((mxyz - d.coords[index[sid]]) ** 2).sum(axis=1)))
-            diffs.append(np.linalg.norm(np.asarray(u) - mu[j]))
-        scale = max(float(np.abs(mu).max()), float(np.abs(np.array(list(sd.values()))).max()), 1e-30)
+        sid = sorted(sd)
+        su = np.array([sd[i] for i in sid])
+        um, dist = interpolate_on_faces(d.coords[[index[i] for i in sid]], [d.coords[f] for f in faces],
+                                        [np.array([md[int(d.node_ids[i])] for i in f]) for f in faces])
+        diffs = np.linalg.norm(su - um, axis=1)
+        scale = max(float(np.abs(np.array(list(md.values()))).max()), float(np.abs(su).max()), 1e-30)
         r.check(f"tie[{tie['name']}].continuity", float(np.mean(diffs)) <= rel * scale, f"mean |u_s - u_m| <= {rel} x max|u|",
-                float(np.mean(diffs)) / scale, f"max {float(np.max(diffs)) / scale:.3g} x max|u|")
+                float(np.mean(diffs)) / scale, f"max {float(np.max(diffs)) / scale:.3g} x max|u|; master displacement interpolated on the "
+                                               f"master face (slave nodes up to {float(dist.max()):.3g} from it)")
+        r.extra.setdefault("tie_jump", {})[tie["name"]] = {"mean": float(np.mean(diffs)) / scale, "max": float(np.max(diffs)) / scale,
+                                                           "largest_distance": float(dist.max())}
     return r
 
 

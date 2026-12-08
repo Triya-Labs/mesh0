@@ -533,7 +533,16 @@ def mesh_source(plan: Any, cand: Candidate, settings: Any, diag: float, hmax: fl
     def child(rung: str) -> dict[str, Any]:
         return section(quad_source.section_request(cand.geo, sizes, hmin), rung)
 
-    src, tried = quad_source.build(cand.geo, sizes, child, deterministic, None)
+    def over(source: quad_source.Source) -> bool:
+        try:
+            n1, _ = layer_counts(cand, rules, sizes.per_turn, source.mean_size(), source.min_edge())
+            return hex_sweep.over_cap(Sweep(cand, source, n1, plan.order), cap_tets)
+        except hex_sweep.Refused:
+            return False
+
+    # a body that may be over the cap is counted with the quick rung first (finding B6-5)
+    first = quad_source.count_first(float(sum(cand.geo.area.values())), sizes.h, int(sum(n0)), plan.order, cap_tets)
+    src, tried = quad_source.build(cand.geo, sizes, child, deterministic, None, over_cap=over if first else None)
     entry = cand.entry
     base = {"tag": cand.body, "class": cand.kind, "axis": [float(x) for x in cand.axis], "rungs": tried,
             "source_faces": list(entry.get("source_faces") or []), "target_faces": list(entry.get("target_faces") or []),

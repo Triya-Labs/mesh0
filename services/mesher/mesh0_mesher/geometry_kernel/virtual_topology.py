@@ -88,6 +88,24 @@ class _Index:
         self.vertex_edges = K.ancestor_map()
         K.TopExp.MapShapesAndAncestors_s(shape, K.TopAbs_VERTEX, K.TopAbs_EDGE, self.vertex_edges)
         self._len: dict[int, float] = {}
+        self._face_bodies: dict[int, list[int]] | None = None
+
+    def face_bodies(self, face_index: int) -> list[int]:
+        """Kernel indices (from 1) of the bodies that use a face."""
+        if self._face_bodies is None:
+            self._face_bodies = {}
+            for bi, body in enumerate(shapes.subshapes(self.shape, "body"), start=1):
+                for f in shapes.subshapes(body, "face"):
+                    fi = self.f(f)
+                    if fi and bi not in self._face_bodies.setdefault(fi, []):
+                        self._face_bodies[fi].append(bi)
+        return self._face_bodies.get(int(face_index), [])
+
+    def edge_bodies(self, edge: Any) -> list[int]:
+        """Kernel indices of the bodies that use an edge."""
+        if not self.edge_faces.Contains(edge):
+            return []
+        return sorted({b for g in self.edge_faces.FindFromKey(edge) for b in self.face_bodies(self.f(g))})
 
     def f(self, face: Any) -> int:
         return self.fmap.FindIndex(face)
@@ -563,7 +581,9 @@ def collapse(shape: Any, max_width: float | None = None, max_length: float | Non
 
     report: {"engine": "ocp", "max_width", "max_length", "collapsed": [entries of find_candidates plus "pass"],
     "skipped": [entries with "reason"], "max_deviation": the largest width / length / vertex gap bridged (the mesh
-    leaves the original CAD by at most this, in the elements at a collapse), "counts_before", "counts_after",
+    leaves the original CAD by at most this, in the elements at a collapse), "body_deviation": {kernel index of a
+    body something was collapsed on: the largest width / length bridged on it, or the largest vertex gap of its
+    pass if that is more}, "counts_before", "counts_after",
     "volume_before", "volume_after", "volume_delta_percent", "area_before", "area_after", "passes", "seconds"}.
     Kernel indices in an entry are those of the shape of its pass (pass 1: the input shape).
 
@@ -578,6 +598,7 @@ def collapse(shape: Any, max_width: float | None = None, max_length: float | Non
     skipped: dict[tuple[str, tuple[float, ...]], dict[str, Any]] = {}
     current = shape
     deviation = 0.0
+    body_deviation: dict[int, float] = {}
     passes = 0
 
     def skip(entry: dict[str, Any], reason: str, n: int) -> None:
@@ -679,6 +700,11 @@ def collapse(shape: Any, max_width: float | None = None, max_length: float | Non
             break
         collapsed += [s.data(ix, **{"pass": n}) for s in done_s] + [{**e, "pass": n} for e in done_e]
         deviation = max([deviation, gap] + [s.width for s in done_s] + [e["length"] for e in done_e])
+        # the bodies of this pass's collapses (body indices do not change: no body is added or removed)
+        for bodies, size in ([(ix.face_bodies(s.index), s.width) for s in done_s]
+                             + [(ix.edge_bodies(ix.edge(e["edge"])), e["length"]) for e in done_e]):
+            for b in bodies:
+                body_deviation[b] = max(body_deviation.get(b, 0.0), float(size), float(gap))
         current = result
     for c in collapsed:   # an entry skipped in one pass and collapsed in a later one is not a skip
         skipped.pop((c["kind"], tuple(round(x, 9) for x in c["centroid"])), None)
@@ -687,6 +713,7 @@ def collapse(shape: Any, max_width: float | None = None, max_length: float | Non
     report = {
         "engine": "ocp", "max_width": max_width or 0.0, "max_length": max_length or 0.0,
         "collapsed": collapsed, "skipped": list(skipped.values()), "max_deviation": deviation,
+        "body_deviation": {int(b): float(d) for b, d in sorted(body_deviation.items())},
         "counts_before": counts_before, "counts_after": shapes.counts(current),
         "volume_before": volume_before, "volume_after": volume_after,
         "volume_delta_percent": (volume_after - volume_before) / volume_before * 100.0 if volume_before > 0 else 0.0,

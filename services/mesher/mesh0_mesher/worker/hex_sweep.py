@@ -45,6 +45,13 @@ linking edges for the layers (an edge-division control on a linking edge sets th
 cannot honour (refinement regions, inflation, vertex sizing, proximity) is reported per control, never dropped
 silently.
 
+Tolerant bodies (Wave C PR-C6, decision D4 a): a body that a virtual-topology recipe step changed (merge_faces,
+collapse_edges: worker/virtual_topology.py) has edges and vertices that are, by that step's own statement, up to its
+deviation away from the surfaces they bound. Such a one-to-one body is matched end to end, sourced, swept and checked
+on the CAD within that stated deviation and not within the exact tolerances below; its row and a job warning say so,
+with the distance its nodes really have. Every other body keeps the exact rules, and so do stacked, revolved and
+block bodies with such a step (they are refused as before, with the reason).
+
 gmsh is imported inside the functions.
 """
 from __future__ import annotations
@@ -88,6 +95,10 @@ REASON_TEXT = {
     "invalid": "The swept mesh has inverted elements",
 }
 
+TOLERANT_NOTE = ("{name} carries a virtual-topology recipe step with a stated deviation of {dev:.3g}: it was matched, sourced, "
+                 "swept and checked on the CAD within that distance instead of the exact tolerance. Its swept nodes lie up "
+                 "to {got:.3g} from the faces, edges and vertices they are on.")
+
 STRAIGHTENED_WARNING = ("{n:,} swept quadratic {what} would be invalid with curved mid-side nodes and use straight edges "
                         "instead ({pct:.2g}% of {total:,} swept); all other elements follow the curved geometry.")
 
@@ -118,6 +129,15 @@ class Refused(Exception):
     def text(self) -> str:
         detail = self.detail.strip().rstrip(".")
         return REASON_TEXT.get(self.code, self.code) + (f": {detail[0].lower()}{detail[1:]}" if detail else "") + "."
+
+
+def tolerant_bodies(notes: dict[str, Any]) -> dict[int, float]:
+    """{body tag: stated deviation} of the bodies a virtual-topology recipe step changed in this import (the report of
+    worker/virtual_topology.py: notes["virtual_topology"]["bodies"]). Empty when no such step was applied."""
+    vt = notes.get("virtual_topology") or {}
+    if not vt.get("applied"):
+        return {}
+    return {int(b["tag"]): float(b["deviation"]) for b in vt.get("bodies") or [] if float(b.get("deviation") or 0.0) > 0.0}
 
 
 # ----------------------------------------------------------------------------------------------
@@ -202,6 +222,7 @@ class Topology:
     side_of_edge: dict[int, int]   # source edge -> the wall it sweeps, 0 for an edge between two source faces
     link_of_vertex: dict[int, tuple[int, int]]   # source vertex -> (1, linking edge) | (2, wall) | (3, body)
     linking_edges: list[int]
+    deviation: float = 0.0         # the stated deviation of a tolerant recipe step on the body (0: exact rules)
 
 
 def _faces_of(body: int) -> list[int]:
@@ -298,12 +319,15 @@ class Owners:
         return None
 
 
-def topology(body: int, entry: dict[str, Any], diag: float) -> Topology:
-    """The correspondence of a one_to_one body's entities along its sweep, or Refused with the reason."""
+def topology(body: int, entry: dict[str, Any], diag: float, deviation: float = 0.0) -> Topology:
+    """The correspondence of a one_to_one body's entities along its sweep, or Refused with the reason.
+    deviation: the stated deviation of a tolerant recipe step on this body (tolerant_bodies): two entities are the
+    moved copy of each other within it."""
     import gmsh
 
     t = Topology()
     t.body = int(body)
+    t.deviation = float(deviation)
     t.axis = np.asarray(entry["axis"], dtype=float)
     t.axis /= np.linalg.norm(t.axis)
     t.length = float(entry["length"])
@@ -315,7 +339,7 @@ def topology(body: int, entry: dict[str, Any], diag: float) -> Topology:
     t.side_faces = [f for f in faces if f not in t.source_faces and f not in t.target_faces]
     if not set(t.source_faces) | set(t.target_faces) <= set(faces):
         raise Refused("not_analysed", "its end faces are not faces of this body")
-    tol = MATCH_RTOL * diag
+    tol = MATCH_RTOL * diag + t.deviation
     for f in t.source_faces:
         if gmsh.model.getType(2, f) != "Plane":
             raise Refused("source_not_plane", f"face {f}")
@@ -904,6 +928,7 @@ def decide(entries: dict[int, dict[str, Any]], notes: dict[str, Any], settings: 
     # bodies of an instanced import share nothing (each is placed on its own); any other import may be conformal
     if not notes.get("instances") and len(bodies) > 1:
         plan.owners = Owners(bodies)
+    tolerant = tolerant_bodies(notes)
     cands: list[Any] = []
     single: dict[int, Any] = {}        # body -> its candidate, or the Refused that says why it is not swept on its own
     bases: dict[int, dict[str, Any]] = {}
@@ -939,8 +964,10 @@ def decide(entries: dict[int, dict[str, Any]], notes: dict[str, Any], settings: 
             continue
         bases[body] = base
         try:
+            if body in tolerant:
+                base["recipe_deviation"] = tolerant[body]
             if entry["class"] == "one_to_one":
-                single[body] = topology(body, entry, diag)
+                single[body] = topology(body, entry, diag, tolerant.get(body, 0.0))
             elif entry["class"] == "blocks":   # cut into sweepable blocks by the kernel (worker/hex_blocks.py)
                 from . import hex_blocks
 
@@ -1119,9 +1146,20 @@ def _mesh_sources(plan: Plan, cands: list[Any], settings: Any, diag: float, hmax
         def child(rung: str, topo: Topology = topo) -> dict[str, Any]:
             return gmsh_rung(rung, lambda budget: children.ask(topo.source_faces, rung, budget))
 
-        src, tried = quad_source.build((topo.source_faces, topo.axis, diag), sizes, child, deterministic, None)
+        geo_args = (topo.source_faces, topo.axis, diag, topo.deviation)
+
+        def over(source: quad_source.Source, topo: Topology = topo, rule: dict[str, Any] = rule) -> bool:
+            n1, _ = layer_count(topo.length, rule, source.mean_size(), source.min_edge())
+            return over_cap(Swept(topo, source, n1, plan.order), cap_tets)
+
+        # a body that may be over the cap is counted with the quick rung first (finding B6-5)
+        area = float(sum(gmsh.model.occ.getMass(2, f) for f in topo.source_faces))
+        first = quad_source.count_first(area, sizes.h, n0, plan.order, cap_tets)
+        src, tried = quad_source.build(geo_args, sizes, child, deterministic, None, over_cap=over if first else None)
         base = {"tag": topo.body, "class": "one_to_one", "axis": [float(x) for x in topo.axis], "length": topo.length,
                 "source_faces": list(topo.source_faces), "target_faces": list(topo.target_faces), "rungs": tried}
+        if topo.deviation > 0:
+            base["recipe_deviation"] = topo.deviation
         for row in tried:
             if row.get("timeout"):
                 plan.warnings.append(f"Body {topo.body}: {quad_source.RUNG_WORDS[row['rung']]} gave no source mesh within its time budget; "
@@ -1151,8 +1189,10 @@ def _mesh_sources(plan: Plan, cands: list[Any], settings: Any, diag: float, hmax
             dev = sw.cad_deviation()
             sw.report["cad_deviation"] = dev
             sw.report["cad_deviation_relative"] = dev / diag
-            if dev > NODE_RTOL * diag:
-                r = Refused("off_cad", f"up to {dev:.3g} away")
+            allowed = NODE_RTOL * diag + topo.deviation    # the exact tolerance, widened by the step's statement
+            sw.report["cad_tolerance"] = allowed
+            if dev > allowed:
+                r = Refused("off_cad", f"up to {dev:.3g} away" + (f" (allowed: the recipe step's {topo.deviation:.3g})" if topo.deviation > 0 else ""))
                 plan.refuse(topo.body, r.code, r.text(), **base)
                 continue
             vol = sw.volume()
@@ -1166,6 +1206,9 @@ def _mesh_sources(plan: Plan, cands: list[Any], settings: Any, diag: float, hmax
         plan.swept[topo.body] = sw
         plan.rows[topo.body] = sw.report
         plan.warnings += notes
+        if topo.deviation > 0 and sw.report.get("cad_deviation") is not None:
+            plan.warnings.append(TOLERANT_NOTE.format(name=(labels or {}).get(topo.body, f"Body {topo.body}"), dev=topo.deviation,
+                                                      got=sw.report["cad_deviation"]))
         log(f"Sweep: body {topo.body} along {_axis_words(topo.axis)}, {quad_source.RUNG_WORDS[src.rung]} source of {len(src.quads):,} quads "
             f"(corner scaled Jacobian min {src.sj_min:.3f}, median {src.sj_median:.3f}) x {layers} layers = {sw.elements:,} hexahedra")
     return spent[0]
