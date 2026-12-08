@@ -69,11 +69,12 @@ def cube_tets() -> tuple[np.ndarray, list[list[int]]]:
     return c, out
 
 
-def two_blocks_tied(etype: str = "C3D8I", n: int = 2) -> str:
+def two_blocks_tied(etype: str = "C3D8I", n: int = 2, n_top: int | None = None) -> str:
     """Two unit-ish bricks stacked in z with separate nodes on the interface, a *TIE between them, and BODY_ sets.
-    Returns the deck text (lower block = BODY_BASE, upper = BODY_TOP)."""
+    Returns the deck text (lower block = BODY_BASE, upper = BODY_TOP). n_top: the divisions of the upper block (the
+    slave side) when its mesh is not to match the lower one on the interface."""
     c1, r1 = brick(10, 10, 10, n, n, n, etype)
-    c2, r2 = brick(10, 10, 10, n, n, n, etype)
+    c2, r2 = brick(10, 10, 10, n_top or n, n_top or n, n_top or n, etype)
     c2 = c2 + np.array([0, 0, 10.0])
     off = len(c1)
     r2 = [[v + off for v in row] for row in r2]

@@ -214,13 +214,14 @@ def sizes_for(settings: Any, cand: Candidate, hmax: float, hmin: float) -> tuple
     return quad_source.Sizes(h, face, edge, divisions, per_turn), rules, notes
 
 
-def layer_counts(cand: Candidate, rules: list[dict[str, Any]], per_turn: int, source_size: float, source_min: float = 0.0) -> tuple[list[int], bool]:
+def layer_counts(cand: Candidate, rules: list[dict[str, Any]], per_turn: int, source_size: float, source_min: float = 0.0,
+                 min_aspect: float = hex_sweep.MAX_ASPECT) -> tuple[list[int], bool]:
     """(layers of every interval, whether a count was changed to keep the element aspect ratio)."""
     out, changed = [], False
     for k, rule in enumerate(rules):
         span = float(cand.spans[k])
         length = span if cand.kind == "stacked" else span * cand.radius
-        n, why = hex_sweep.layer_count(length, rule, source_size, source_min)
+        n, why = hex_sweep.layer_count(length, rule, source_size, source_min, min_aspect)
         changed = changed or bool(why)
         if cand.kind == "revolve" and not rule["divisions"]:
             n = max(n, int(math.ceil(span / MAX_TURN_PER_LAYER - 1e-9)))
@@ -526,6 +527,16 @@ def mesh_source(plan: Any, cand: Candidate, settings: Any, diag: float, hmax: fl
     n0, _ = layer_counts(cand, rules, sizes.per_turn, 0.0)
     thinnest = min((float(cand.spans[k]) * (cand.radius if cand.kind == "revolve" else 1.0)) / n0[k] for k in range(cand.intervals))
     limits: list[str] = []
+    asked_h = float(sizes.h)
+    # the levels thin enough to hold the source size down (reported when the body comes out many times a tet mesh)
+    thin = []
+    for k in range(cand.intervals):
+        length = float(cand.spans[k]) * (cand.radius if cand.kind == "revolve" else 1.0)
+        if asked_h > hex_sweep.MAX_ASPECT * length / n0[k]:
+            row = {"interval": k + 1, "of": cand.intervals, "thickness": length, "layers": int(n0[k])}
+            if cand.kind == "stacked":
+                row.update({"from": float(cand.levels[k] - cand.levels[0]), "to": float(cand.levels[k + 1] - cand.levels[0])})
+            thin.append(row)
     if sizes.h > hex_sweep.MAX_ASPECT * thinnest:
         sizes.h = max(hex_sweep.MAX_ASPECT * thinnest, sizes.h / hex_sweep.MAX_LAYER_GROWTH)
         limits.append(f"source size limited to keep the element aspect ratio under {hex_sweep.MAX_ASPECT:g}")
@@ -533,7 +544,19 @@ def mesh_source(plan: Any, cand: Candidate, settings: Any, diag: float, hmax: fl
     def child(rung: str) -> dict[str, Any]:
         return section(quad_source.section_request(cand.geo, sizes, hmin), rung)
 
-    src, tried = quad_source.build(cand.geo, sizes, child, deterministic, None)
+    counted: dict[int, Sweep] = {}     # the sweeps made to count a source, by id(source): not made twice
+
+    def over(source: quad_source.Source) -> bool:
+        try:
+            n1, _ = layer_counts(cand, rules, sizes.per_turn, source.mean_size(), source.min_edge(), hex_sweep.min_aspect_of(source))
+            counted[id(source)] = Sweep(cand, source, n1, plan.order)
+            return hex_sweep.over_cap(counted[id(source)], cap_tets)
+        except hex_sweep.Refused:
+            return False
+
+    # a body that may be over the cap is counted with the quick rung first (finding B6-5)
+    first = quad_source.count_first(float(sum(cand.geo.area.values())), sizes.h, int(sum(n0)), plan.order, cap_tets)
+    src, tried = quad_source.build(cand.geo, sizes, child, deterministic, None, over_cap=over if first else None)
     entry = cand.entry
     base = {"tag": cand.body, "class": cand.kind, "axis": [float(x) for x in cand.axis], "rungs": tried,
             "source_faces": list(entry.get("source_faces") or []), "target_faces": list(entry.get("target_faces") or []),
@@ -554,11 +577,21 @@ def mesh_source(plan: Any, cand: Candidate, settings: Any, diag: float, hmax: fl
     if src is None:
         r = hex_sweep.no_source(tried)
         return refuse(r.code, r.detail)
-    layers, changed = layer_counts(cand, rules, sizes.per_turn, src.mean_size(), src.min_edge())
-    if changed:
+    layers, changed = layer_counts(cand, rules, sizes.per_turn, src.mean_size(), src.min_edge(), hex_sweep.min_aspect_of(src))
+    if changed and src.rung != "graded_quad":
         limits.append(f"layer height limited to keep the element aspect ratio under {hex_sweep.MAX_ASPECT:g}")
+    tallest = max((float(cand.spans[k]) * (cand.radius if cand.kind == "revolve" else 1.0)) / layers[k] for k in range(cand.intervals))
     try:
-        sw = Sweep(cand, src, layers, plan.order)
+        hex_sweep.check_needles(src, tallest)
+    except hex_sweep.Refused as r:
+        return refuse(r.code, r.detail)
+    graded = hex_sweep.graded_note(src, tallest)
+    if graded:
+        limits.append(graded)
+    try:
+        sw = counted.get(id(src))
+        if sw is None or sw.per_interval != [int(n) for n in layers]:
+            sw = Sweep(cand, src, layers, plan.order)
     except hex_sweep.Refused as r:
         return refuse(r.code, r.detail)
     notes += [f"Body {cand.body}: {n}." for n in src.notes]
@@ -593,6 +626,23 @@ def mesh_source(plan: Any, cand: Candidate, settings: Any, diag: float, hmax: fl
     plan.swept[cand.body] = sw
     plan.rows[cand.body] = sw.report
     plan.warnings += notes
+    along = hex_sweep._axis_words(cand.axis)
+    if thin:
+        def words(t: dict[str, Any]) -> str:
+            where = f", from {t['from']:.4g} to {t['to']:.4g} along {along}" if "from" in t else f" of arc about {along}"
+            return f"level {t['interval']} of {t['of']} ({t['thickness']:.3g} thick{where})"
+
+        cause = (f"The thin {'levels' if len(thin) > 1 else 'level'} that {'cause' if len(thin) > 1 else 'causes'} it: "
+                 f"{'; '.join(words(t) for t in thin[:4])}{' and more' if len(thin) > 4 else ''}. The source size is held to "
+                 f"{sizes.h:.3g} to keep the element aspect ratio under {hex_sweep.MAX_ASPECT:g}.")
+    elif float(src.min_edge()) < asked_h / hex_sweep.MAX_ASPECT:
+        cause = f"Its section carries a feature that needs quads down to {float(src.min_edge()):.3g} across, and every layer repeats them."
+    else:
+        cause = "Its sizing controls ask for it."
+    dense = hex_sweep.dense_note(sw.report, f"Body {cand.body}", cand.body, asked_h, cause)
+    if dense:
+        sw.report["thin_levels"] = thin
+        plan.warnings.append(dense)
     what = (f"stacked along {hex_sweep._axis_words(cand.axis)}, {len(cand.levels)} cap levels" if cand.kind == "stacked"
             else f"revolved about {hex_sweep._axis_words(cand.axis)}" + ("" if cand.full else f" through {math.degrees(cand.turn):.4g} degrees"))
     log(f"Sweep: body {cand.body} {what}, {quad_source.RUNG_WORDS[src.rung]} source of {len(src.quads):,} quads "

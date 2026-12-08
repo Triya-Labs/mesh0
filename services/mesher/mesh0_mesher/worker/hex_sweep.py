@@ -45,6 +45,13 @@ linking edges for the layers (an edge-division control on a linking edge sets th
 cannot honour (refinement regions, inflation, vertex sizing, proximity) is reported per control, never dropped
 silently.
 
+Tolerant bodies (Wave C PR-C6, decision D4 a): a body that a virtual-topology recipe step changed (merge_faces,
+collapse_edges: worker/virtual_topology.py) has edges and vertices that are, by that step's own statement, up to its
+deviation away from the surfaces they bound. Such a one-to-one body is matched end to end, sourced, swept and checked
+on the CAD within that stated deviation and not within the exact tolerances below; its row and a job warning say so,
+with the distance its nodes really have. Every other body keeps the exact rules, and so do stacked, revolved and
+block bodies with such a step (they are refused as before, with the reason).
+
 gmsh is imported inside the functions.
 """
 from __future__ import annotations
@@ -62,6 +69,17 @@ from . import quad_source
 MATCH_RTOL = 1e-7        # a target vertex / edge is the moved source vertex / edge: fraction of the model diagonal
 NODE_RTOL = 1e-7         # a swept boundary node is on its CAD entity: above this the body is not swept
 MAX_LAYER_GROWTH = 4      # the most the layer count is multiplied by to keep the shortest source edge inside MAX_ASPECT
+MANY_TIMES = 4.0          # a swept body with this many times the hexahedra of its tetrahedral estimate is reported
+DENSE_NOTE = ("{name}: the swept mesh has {hexes:,} hexahedra, about {times:.0f} times the {tets:,} tetrahedra estimated for "
+              "this body at size {size:.3g}. {cause} Remove that feature in Prepare, give the body a larger size, or "
+              "choose tetrahedra for this body.")
+# A graded source (quad_source rung graded_quad) has its smallest quads at edges far shorter than the element size, by
+# construction: the layers are held to GRADED_ASPECT times those quads (as far as MAX_LAYER_GROWTH allows), not to
+# MAX_ASPECT, and a body whose elements there would still be longer than GRADED_REFUSE_ASPECT times their width is
+# not swept. worker/quality.py fails an element under SICN 0.01, which a hexahedron a x a x L reaches near L / a = 210
+# (measured: 105 gives 0.02): 100 keeps a factor of two from it, 150 is the last ratio taken.
+GRADED_ASPECT = 100.0
+GRADED_REFUSE_ASPECT = 150.0
 MAX_ASPECT = 8.0         # layer height over source element size, and the reverse: sizes are limited to stay inside
 HEX20_MIN_DETJ = 0.0     # a quadratic hex is valid when det J > 0 at all 27 lattice points
 NODES_PER_HEX = {1: 1.0, 2: 4.0}   # swept meshes: one corner node, and three mid-side nodes, per hex (large meshes)
@@ -83,10 +101,15 @@ REASON_TEXT = {
     "edge_contact": "It touches another body along an edge or at a point outside their common faces, where a tie cannot join them",
     "source_gone": "The body its mesh is copied from was not swept",
     "no_source": "No quad mesh of its source face clears the quality bar",
+    "thin_quads": "Its source face has edges so short that the swept elements at them would fail the quality check",
     "source_budget": "The job's time for quad meshes of source faces by gmsh was used up before its turn",
     "off_cad": "The swept nodes do not lie on its CAD faces",
     "invalid": "The swept mesh has inverted elements",
 }
+
+TOLERANT_NOTE = ("{name} carries a virtual-topology recipe step with a stated deviation of {dev:.3g}: it was matched, sourced, "
+                 "swept and checked on the CAD within that distance instead of the exact tolerance. Its swept nodes lie up "
+                 "to {got:.3g} from the faces, edges and vertices they are on.")
 
 STRAIGHTENED_WARNING = ("{n:,} swept quadratic {what} would be invalid with curved mid-side nodes and use straight edges "
                         "instead ({pct:.2g}% of {total:,} swept); all other elements follow the curved geometry.")
@@ -118,6 +141,15 @@ class Refused(Exception):
     def text(self) -> str:
         detail = self.detail.strip().rstrip(".")
         return REASON_TEXT.get(self.code, self.code) + (f": {detail[0].lower()}{detail[1:]}" if detail else "") + "."
+
+
+def tolerant_bodies(notes: dict[str, Any]) -> dict[int, float]:
+    """{body tag: stated deviation} of the bodies a virtual-topology recipe step changed in this import (the report of
+    worker/virtual_topology.py: notes["virtual_topology"]["bodies"]). Empty when no such step was applied."""
+    vt = notes.get("virtual_topology") or {}
+    if not vt.get("applied"):
+        return {}
+    return {int(b["tag"]): float(b["deviation"]) for b in vt.get("bodies") or [] if float(b.get("deviation") or 0.0) > 0.0}
 
 
 # ----------------------------------------------------------------------------------------------
@@ -202,6 +234,7 @@ class Topology:
     side_of_edge: dict[int, int]   # source edge -> the wall it sweeps, 0 for an edge between two source faces
     link_of_vertex: dict[int, tuple[int, int]]   # source vertex -> (1, linking edge) | (2, wall) | (3, body)
     linking_edges: list[int]
+    deviation: float = 0.0         # the stated deviation of a tolerant recipe step on the body (0: exact rules)
 
 
 def _faces_of(body: int) -> list[int]:
@@ -298,12 +331,15 @@ class Owners:
         return None
 
 
-def topology(body: int, entry: dict[str, Any], diag: float) -> Topology:
-    """The correspondence of a one_to_one body's entities along its sweep, or Refused with the reason."""
+def topology(body: int, entry: dict[str, Any], diag: float, deviation: float = 0.0) -> Topology:
+    """The correspondence of a one_to_one body's entities along its sweep, or Refused with the reason.
+    deviation: the stated deviation of a tolerant recipe step on this body (tolerant_bodies): two entities are the
+    moved copy of each other within it."""
     import gmsh
 
     t = Topology()
     t.body = int(body)
+    t.deviation = float(deviation)
     t.axis = np.asarray(entry["axis"], dtype=float)
     t.axis /= np.linalg.norm(t.axis)
     t.length = float(entry["length"])
@@ -315,7 +351,7 @@ def topology(body: int, entry: dict[str, Any], diag: float) -> Topology:
     t.side_faces = [f for f in faces if f not in t.source_faces and f not in t.target_faces]
     if not set(t.source_faces) | set(t.target_faces) <= set(faces):
         raise Refused("not_analysed", "its end faces are not faces of this body")
-    tol = MATCH_RTOL * diag
+    tol = MATCH_RTOL * diag + t.deviation
     for f in t.source_faces:
         if gmsh.model.getType(2, f) != "Plane":
             raise Refused("source_not_plane", f"face {f}")
@@ -495,7 +531,8 @@ def unsupported_notes(settings: Any, body: int, body_faces: set[int], hmax: floa
     return notes
 
 
-def layer_count(length: float, rule: dict[str, Any], source_size: float, source_min: float = 0.0) -> tuple[int, str | None]:
+def layer_count(length: float, rule: dict[str, Any], source_size: float, source_min: float = 0.0,
+                min_aspect: float = MAX_ASPECT) -> tuple[int, str | None]:
     """(layers, why the count differs from length / size, or None). source_size is the mean quad edge of the source and
     source_min its shortest: the layer height stays under MAX_ASPECT times the mean without limit, and under MAX_ASPECT
     times the shortest edge as far as MAX_LAYER_GROWTH times the layers allows (a source refined round a small hole must
@@ -505,9 +542,25 @@ def layer_count(length: float, rule: dict[str, Any], source_size: float, source_
     n = base = max(1, int(round(length / rule["h"])))
     if source_size > 0 and length / n > MAX_ASPECT * source_size:
         n = int(math.ceil(length / (MAX_ASPECT * source_size) - 1e-9))
-    if source_min > 0 and length / n > MAX_ASPECT * source_min:
-        n = min(int(math.ceil(length / (MAX_ASPECT * source_min) - 1e-9)), MAX_LAYER_GROWTH * n)
+    if source_min > 0 and length / n > min_aspect * source_min:
+        n = min(int(math.ceil(length / (min_aspect * source_min) - 1e-9)), MAX_LAYER_GROWTH * n)
     return n, ("aspect" if n != base else None)
+
+
+def min_aspect_of(source: Any) -> float:
+    """The ratio of layer height to the source's shortest quad edge the layer rule aims under (layer_count)."""
+    return GRADED_ASPECT if source.rung == "graded_quad" else MAX_ASPECT
+
+
+def check_needles(source: Any, layer_height: float) -> None:
+    """Refuse (`thin_quads`) a graded source whose smallest quads would give elements longer than
+    GRADED_REFUSE_ASPECT times their width: they fail the quality check, where tetrahedra may pass."""
+    if source.rung != "graded_quad":
+        return
+    shortest = float(source.min_edge())
+    if shortest > 0 and layer_height > GRADED_REFUSE_ASPECT * shortest:
+        raise Refused("thin_quads", f"quads {shortest:.3g} across under layers {layer_height:.3g} high, {layer_height / shortest:.0f} times "
+                                    f"longer than wide (at most {GRADED_REFUSE_ASPECT:g} is taken); removing the small feature first would let it be swept")
 
 
 # ----------------------------------------------------------------------------------------------
@@ -904,6 +957,7 @@ def decide(entries: dict[int, dict[str, Any]], notes: dict[str, Any], settings: 
     # bodies of an instanced import share nothing (each is placed on its own); any other import may be conformal
     if not notes.get("instances") and len(bodies) > 1:
         plan.owners = Owners(bodies)
+    tolerant = tolerant_bodies(notes)
     cands: list[Any] = []
     single: dict[int, Any] = {}        # body -> its candidate, or the Refused that says why it is not swept on its own
     bases: dict[int, dict[str, Any]] = {}
@@ -939,8 +993,10 @@ def decide(entries: dict[int, dict[str, Any]], notes: dict[str, Any], settings: 
             continue
         bases[body] = base
         try:
+            if body in tolerant:
+                base["recipe_deviation"] = tolerant[body]
             if entry["class"] == "one_to_one":
-                single[body] = topology(body, entry, diag)
+                single[body] = topology(body, entry, diag, tolerant.get(body, 0.0))
             elif entry["class"] == "blocks":   # cut into sweepable blocks by the kernel (worker/hex_blocks.py)
                 from . import hex_blocks
 
@@ -1112,6 +1168,7 @@ def _mesh_sources(plan: Plan, cands: list[Any], settings: Any, diag: float, hmax
         # thin bodies: the source is not coarser than MAX_ASPECT layer heights
         n0, _ = layer_count(topo.length, rule, 0.0)
         limited = None
+        asked_h = float(sizes.h)
         if sizes.h > MAX_ASPECT * topo.length / n0:
             sizes.h = MAX_ASPECT * topo.length / n0
             limited = "source size limited to keep the element aspect ratio under " + f"{MAX_ASPECT:g}"
@@ -1119,9 +1176,20 @@ def _mesh_sources(plan: Plan, cands: list[Any], settings: Any, diag: float, hmax
         def child(rung: str, topo: Topology = topo) -> dict[str, Any]:
             return gmsh_rung(rung, lambda budget: children.ask(topo.source_faces, rung, budget))
 
-        src, tried = quad_source.build((topo.source_faces, topo.axis, diag), sizes, child, deterministic, None)
+        geo_args = (topo.source_faces, topo.axis, diag, topo.deviation)
+
+        def over(source: quad_source.Source, topo: Topology = topo, rule: dict[str, Any] = rule) -> bool:
+            n1, _ = layer_count(topo.length, rule, source.mean_size(), source.min_edge(), min_aspect_of(source))
+            return over_cap(Swept(topo, source, n1, plan.order), cap_tets)
+
+        # a body that may be over the cap is counted with the quick rung first (finding B6-5)
+        area = float(sum(gmsh.model.occ.getMass(2, f) for f in topo.source_faces))
+        first = quad_source.count_first(area, sizes.h, n0, plan.order, cap_tets)
+        src, tried = quad_source.build(geo_args, sizes, child, deterministic, None, over_cap=over if first else None)
         base = {"tag": topo.body, "class": "one_to_one", "axis": [float(x) for x in topo.axis], "length": topo.length,
                 "source_faces": list(topo.source_faces), "target_faces": list(topo.target_faces), "rungs": tried}
+        if topo.deviation > 0:
+            base["recipe_deviation"] = topo.deviation
         for row in tried:
             if row.get("timeout"):
                 plan.warnings.append(f"Body {topo.body}: {quad_source.RUNG_WORDS[row['rung']]} gave no source mesh within its time budget; "
@@ -1130,7 +1198,12 @@ def _mesh_sources(plan: Plan, cands: list[Any], settings: Any, diag: float, hmax
             r = no_source(tried)
             plan.refuse(topo.body, r.code, r.text(), **base)
             continue
-        layers, why = layer_count(topo.length, rule, src.mean_size(), src.min_edge())
+        layers, why = layer_count(topo.length, rule, src.mean_size(), src.min_edge(), min_aspect_of(src))
+        try:
+            check_needles(src, topo.length / layers)
+        except Refused as r:
+            plan.refuse(topo.body, r.code, r.text(), **base)
+            continue
         sw = Swept(topo, src, layers, plan.order)
         notes += [f"Body {topo.body}: {n}." for n in src.notes]
         # what was asked of the source edges and what they got
@@ -1142,7 +1215,8 @@ def _mesh_sources(plan: Plan, cands: list[Any], settings: Any, diag: float, hmax
         sw.report = {**base, "method": "sweep", "hex_fraction": 1.0, "layers": layers, "source_rung": src.rung,
                      "source_quads": int(len(src.quads)), "source_scaled_jacobian": {"min": round(src.sj_min, 4), "median": round(src.sj_median, 4)},
                      "elements": sw.elements, "nodes": sw.nodes, "size_limits": [x for x in (limited, "layer height limited to keep the element aspect ratio under "
-                                                                                              f"{MAX_ASPECT:g}" if why else None) if x],
+                                                                                              f"{MAX_ASPECT:g}" if why and src.rung != "graded_quad" else None,
+                                                                                              graded_note(src, topo.length / layers)) if x],
                      "controls_not_applied": notes}
         if build and not over_cap(sw, cap_tets):
             # built now, while the body can still fall back to tetrahedra: every boundary node is measured against
@@ -1151,8 +1225,10 @@ def _mesh_sources(plan: Plan, cands: list[Any], settings: Any, diag: float, hmax
             dev = sw.cad_deviation()
             sw.report["cad_deviation"] = dev
             sw.report["cad_deviation_relative"] = dev / diag
-            if dev > NODE_RTOL * diag:
-                r = Refused("off_cad", f"up to {dev:.3g} away")
+            allowed = NODE_RTOL * diag + topo.deviation    # the exact tolerance, widened by the step's statement
+            sw.report["cad_tolerance"] = allowed
+            if dev > allowed:
+                r = Refused("off_cad", f"up to {dev:.3g} away" + (f" (allowed: the recipe step's {topo.deviation:.3g})" if topo.deviation > 0 else ""))
                 plan.refuse(topo.body, r.code, r.text(), **base)
                 continue
             vol = sw.volume()
@@ -1166,9 +1242,63 @@ def _mesh_sources(plan: Plan, cands: list[Any], settings: Any, diag: float, hmax
         plan.swept[topo.body] = sw
         plan.rows[topo.body] = sw.report
         plan.warnings += notes
+        shortest = float(src.min_edge())
+        if limited:
+            cause = (f"The body is only {topo.length:.3g} long along the sweep, so the source size is held to {sizes.h:.3g} "
+                     f"to keep the element aspect ratio under {MAX_ASPECT:g}.")
+        elif shortest < asked_h / MAX_ASPECT:
+            cause = (f"Its source faces carry a feature that needs quads down to {shortest:.3g} across, and every layer "
+                     "repeats them.")
+        else:
+            cause = "Its sizing controls ask for it."
+        dense = dense_note(sw.report, (labels or {}).get(topo.body, f"Body {topo.body}"), topo.body, asked_h, cause)
+        if dense:
+            plan.warnings.append(dense)
+        if topo.deviation > 0 and sw.report.get("cad_deviation") is not None:
+            plan.warnings.append(TOLERANT_NOTE.format(name=(labels or {}).get(topo.body, f"Body {topo.body}"), dev=topo.deviation,
+                                                      got=sw.report["cad_deviation"]))
         log(f"Sweep: body {topo.body} along {_axis_words(topo.axis)}, {quad_source.RUNG_WORDS[src.rung]} source of {len(src.quads):,} quads "
             f"(corner scaled Jacobian min {src.sj_min:.3f}, median {src.sj_median:.3f}) x {layers} layers = {sw.elements:,} hexahedra")
     return spent[0]
+
+
+def graded_note(source: Any, layer_height: float) -> str | None:
+    """What is said of a graded source whose smallest quads are far thinner than a layer: the layer rule does not
+    follow them down to MAX_ASPECT (min_aspect_of), so those elements are long along the sweep."""
+    if source.rung != "graded_quad":
+        return None
+    shortest = float(source.min_edge())
+    if shortest <= 0 or layer_height <= MAX_ASPECT * shortest:
+        return None
+    return (f"the smallest quads of the graded source ({shortest:.3g} across, at the short edges) hold the layer height to "
+            f"{GRADED_ASPECT:g} times their size only: the elements there are up to {layer_height / shortest:.0f} times longer along "
+            "the sweep than across")
+
+
+def tet_estimate(body: int, size: float) -> int:
+    """About the tetrahedra a mesh of this body at one size has: the part cap's formula (part_cap.estimate_tets) on a
+    surface of equilateral triangles of that size. No surface mesh is made for it, so refinement round small features
+    is not in it: it is the count the body's bulk needs."""
+    import gmsh
+
+    from . import part_cap
+
+    volume = float(gmsh.model.occ.getMass(3, body))
+    area = float(sum(gmsh.model.occ.getMass(2, t) for _, t in gmsh.model.getBoundary([(3, body)], oriented=False)))
+    triangles = int(math.ceil(4.0 * area / (math.sqrt(3.0) * size * size)))
+    return max(1, part_cap.estimate_tets(volume, area, triangles))
+
+
+def dense_note(report: dict[str, Any], name: str, body: int, size: float, cause: str) -> str | None:
+    """Adds `tet_estimate` {elements, size, times} to a swept body's row and returns the warning when the body has
+    MANY_TIMES the hexahedra of that estimate (Wave C PR-C6: B04 after its recipe is 50,842 hexahedra where about
+    3,000 tetrahedra fill the plate, because of one level 0.05 thick). cause: one sentence on what makes it so."""
+    tets = tet_estimate(body, size)
+    times = report["elements"] / tets
+    report["tet_estimate"] = {"elements": tets, "size": float(size), "times": round(times, 2)}
+    if times < MANY_TIMES:
+        return None
+    return DENSE_NOTE.format(name=name, hexes=report["elements"], times=times, tets=tets, size=size, cause=cause)
 
 
 def _axis_words(axis: np.ndarray) -> str:

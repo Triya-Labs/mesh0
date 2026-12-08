@@ -37,7 +37,7 @@ export const SWEPT_FORMULATION_OPTIONS: Record<1 | 2, { value: HexFormulation; l
 }
 
 const RUNG_LABEL: Record<string, string> = {
-  mapped: 'mapped', grid: 'grid', polar: 'polar rings', disc: 'disc with a block core', rings: 'concentric rings', quasi_structured: 'quasi-structured quads', full_quad: 'full-quad recombination', triangle: 'three-block triangle',
+  mapped: 'mapped', grid: 'grid', polar: 'polar rings', disc: 'disc with a block core', rings: 'concentric rings', quasi_structured: 'quasi-structured quads', full_quad: 'full-quad recombination', graded_quad: 'graded quads', triangle: 'three-block triangle',
 }
 
 /** The name of a source method ("rung" of the source ladder) as the reports say it. */
@@ -148,7 +148,34 @@ export function bodyHexWhy(row: MeshBodyRow): string {
     notes.unshift(`${p.cuts.length} ${p.cuts.length === 1 ? 'cut' : 'cuts'}${p.recorded ? ' (recorded)' : ''}, ${p.blocks} blocks, no free element face on a cut; the blocks add up to the body's volume within ${Math.abs(p.volume_change).toExponential(1)}.`)
   }
   if (row.straightened) notes.push(`${row.straightened} quadratic ${row.straightened === 1 ? 'hexahedron uses' : 'hexahedra use'} straight edges`)
+  const tolerant = recipeDeviationLine(row)
+  if (tolerant) notes.push(tolerant)
+  const dense = denseSweepLine(row)
+  if (dense) notes.push(dense)
   return notes.join(' ')
+}
+
+/** "Swept within the recipe step's deviation 0.004: nodes up to 0.004 from the CAD." for a body whose virtual-topology
+ * step moved its edges (Wave C PR-C6, decision D4 a); '' for every other body. */
+export function recipeDeviationLine(row: Pick<MeshBodyRow, 'recipe_deviation' | 'cad_deviation'>): string {
+  const d = row.recipe_deviation
+  if (!d || !(d > 0)) return ''
+  const got = row.cad_deviation
+  return `Swept within the recipe step's deviation ${sig(d)}` + (got != null ? `: nodes up to ${sig(got)} from the CAD.` : '.')
+}
+
+/** How many times the hexahedra of a swept body its tetrahedral estimate is, once that is many (the server sets
+ * `thin_levels` or the ratio passes DENSE_SWEEP_TIMES), with the thin levels that cause it; '' otherwise. */
+export const DENSE_SWEEP_TIMES = 4
+export function denseSweepLine(row: Pick<MeshBodyRow, 'tet_estimate' | 'thin_levels' | 'elements'>): string {
+  const t = row.tet_estimate
+  if (!t || !(t.times >= DENSE_SWEEP_TIMES)) return ''
+  const thin = (row.thin_levels ?? []).map((l) => `level ${l.interval} of ${l.of} (${sig(l.thickness)} thick)`)
+  return `About ${Math.round(t.times)} times the ${t.elements} tetrahedra estimated at size ${sig(t.size)}` + (thin.length ? `: ${thin.join(', ')}.` : '.')
+}
+
+function sig(v: number): string {
+  return String(Number(v.toPrecision(3)))
 }
 
 /** "exact for 3 swept bodies" under the estimate of a hex job that sweeps; null otherwise. */

@@ -692,4 +692,4 @@ def test_13_the_summary_the_page_reads():
     # every reason a body can be refused for has its sentence, and every rung its words
     assert set(hex_sweep.REASON_TEXT) >= {"class_none", "format_iges", "format_mesh",
                                            "virtual_topology", "ends_differ", "wall_split", "wall_imprint", "no_source", "off_cad", "invalid"}
-    assert set(quad_source.RUNG_WORDS) == set(quad_source.RUNGS) == {"mapped", "grid", "polar", "disc", "rings", "quasi_structured", "full_quad"}
+    assert set(quad_source.RUNG_WORDS) == set(quad_source.RUNGS) == {"mapped", "grid", "polar", "disc", "rings", "quasi_structured", "full_quad", "graded_quad"}

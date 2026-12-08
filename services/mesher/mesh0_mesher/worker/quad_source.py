@@ -23,6 +23,18 @@ mesh is all quads and clears the source bar (SOURCE_MIN_SJ, SOURCE_MEDIAN_SJ) is
   3. full_quad  gmsh's simple full-quad recombination, with every boundary edge given an even division count first
                 (it raises "1D mesh cannot be divided by 2" otherwise). Also in the child process, on one thread, so
                 the worker's own gmsh state is never touched: repeatable.
+  4. graded_quad  (Wave C PR-C6) for the sources the two rungs above leave below the bar. Two things were measured
+                on them: (a) an edge of the source far shorter than the element size (a 0.05 mm riser beside 2.5 mm
+                elements) gets its two divisions with nothing between the two sizes, because the even division
+                counts of rung 3 are spread evenly along every edge and the job's minimum size stops any grading:
+                the quad that joins them has a 12 degree corner; (b) the full-quad recombination pairs two triangles
+                into a quad that has two of its edges on a smooth part of the boundary, and after the subdivision
+                that quad has a corner of 160 degrees or more. This rung asks gmsh for triangles of twice the size,
+                with a size that grows away from every short edge at the job's growth rate (down to half the edge:
+                the short edge gets two divisions, as in rung 3), pairs the triangles into quads itself (never the
+                pair in (b)), lets gmsh subdivide every element once (all quads; the new boundary nodes go on the
+                CAD curve) and smooths the result if that is better. Child process, one thread: repeatable. Not on a
+                face with prescribed edge divisions (the subdivision doubles them).
 
 Every rung returns corner positions and quads; `finish` then does the same for all of them: quads turned
 counter-clockwise about the sweep direction, every boundary node and element edge classified onto its CAD vertex or
@@ -47,11 +59,12 @@ import numpy as np
 SOURCE_MIN_SJ = 0.35       # source bar: smallest corner scaled Jacobian of the source quads (the B-HEX gate numbers)
 SOURCE_MEDIAN_SJ = 0.85    # and the median over the quads
 STRUCTURED = ("mapped", "grid", "polar", "disc", "rings")
-CHILD_RUNGS = ("quasi_structured", "full_quad")
+CHILD_RUNGS = ("quasi_structured", "full_quad", "graded_quad")
 RUNGS = STRUCTURED + CHILD_RUNGS
 RUNG_WORDS = {"mapped": "mapped four-sided face", "grid": "rectilinear grid", "polar": "polar rings", "disc": "disc with a block core",
               "rings": "concentric rings",
-              "quasi_structured": "quasi-structured quads (gmsh Algorithm 11)", "full_quad": "full-quad recombination"}
+              "quasi_structured": "quasi-structured quads (gmsh Algorithm 11)", "full_quad": "full-quad recombination",
+              "graded_quad": "graded quads from paired triangles"}
 # the rules of blocks of a partition (worker/hex_blocks.py), which are not rungs of the ladder
 BLOCK_RULE_WORDS = {"grid": "rectilinear grid", "triangle": "three-block triangle"}
 ALG11_BUDGET_S = 30.0      # per body, meshing time only; MESH0_SWEEP_ALG11_BUDGET_S overrides
@@ -60,6 +73,10 @@ FULL_QUAD_BUDGET_S = 120.0
 JOB_BUDGET_S = 600.0       # all gmsh rungs of one job together, meshing time only; MESH0_SWEEP_SOURCES_BUDGET_S overrides.
 JOB_BUDGET_ENV = "MESH0_SWEEP_SOURCES_BUDGET_S"   # An assembly has hundreds of shapes: the rung budgets alone bound nothing
 MATCH_RTOL = 1e-8          # a source node is on a CAD vertex / edge: distance as a fraction of the model diagonal
+GRADED_GROWTH = (1.1, 1.5)     # graded_quad: the job's growth rate is kept inside this range
+GRADED_PAIR_MIN = 0.5      # graded_quad: two triangles become a quad when its smallest corner sine is at least this
+GRADED_SMOOTH_COS = -0.42  # graded_quad: two boundary edges that meet at more than 115 degrees are a smooth boundary there
+GRADED_SMOOTHING = 5       # graded_quad: Laplace passes over the interior nodes (kept only when the mesh is better for them)
 HOLE_BLOCK, HOLE_BLOCK_MIN, HOLE_BLOCK_MAX = 2.0, 1.25, 3.0     # half side of the square around a round hole, in radii
 DISC_CORE = 0.6            # corners of the disc's block core, as a fraction of the radius
 DISC_BULGE = math.radians(15.0)   # the core's sides are arcs that leave their chord at this angle: 120 degree corners
@@ -153,11 +170,14 @@ class Edge:
 class Geometry:
     """The source faces of one body, in a plane frame whose third axis is the sweep direction."""
 
-    def __init__(self, faces: list[int], axis: Any, diag: float):
+    def __init__(self, faces: list[int], axis: Any, diag: float, deviation: float = 0.0):
+        """deviation: the stated deviation of a tolerant recipe step on this body (worker/hex_sweep.py tolerant_bodies):
+        its edges end up to that far from their vertices, so a source node is on a CAD vertex or edge within it."""
         import gmsh
 
         self.faces = [int(f) for f in faces]
         self.diag = float(diag)
+        self.tol = MATCH_RTOL * self.diag + float(deviation)
         self.en = np.asarray(axis, dtype=float) / float(np.linalg.norm(axis))
         k = int(np.argmin(np.abs(self.en)))
         self.eu = np.cross(self.en, np.eye(3)[k])
@@ -316,6 +336,7 @@ class PlaneGeometry(Geometry):
     def __init__(self, section: dict[str, Any], diag: float):
         self.section = section
         self.diag = float(diag)
+        self.tol = MATCH_RTOL * self.diag
         self.origin = np.asarray(section["origin"], dtype=float)
         self.eu, self.ev, self.en = (np.asarray(section[k], dtype=float) for k in ("eu", "ev", "en"))
         self.faces = list(range(1, len(section["faces"]) + 1))
@@ -1599,7 +1620,7 @@ def finish(geo: Geometry, xy: np.ndarray, quads: np.ndarray, mids: np.ndarray | 
     on_cad = (counts == 1) | (lo_face != hi_face)
     cad_edges = np.nonzero(on_cad)[0]
     bnodes = np.unique(uniq[cad_edges])
-    tol = MATCH_RTOL * geo.diag
+    tol = geo.tol
     n_c = len(corner_xyz)
     node_dim = np.full(n_c, 2, dtype=np.int8)
     node_tag = np.zeros(n_c, dtype=np.int64)
@@ -1679,6 +1700,24 @@ def finish(geo: Geometry, xy: np.ndarray, quads: np.ndarray, mids: np.ndarray | 
     src.sj_min, src.sj_median = float(sj.min()), float(np.median(sj))
     src.notes = list(notes or [])
     return src
+
+
+COUNT_FIRST_MARGIN = 30.0   # the rough count is this many times under the real one at most (G02's engraved text: 9 times)
+COUNT_FIRST_WHY = "the quick source is already over the per-part cap, which a finer source would not change"
+
+
+def count_first(area: float, h: float, layers: int, order: int, cap_tets: int | None) -> bool:
+    """Whether a body may be over the per-part cap: a rough count (source area over the square of the source size,
+    times the layers) within COUNT_FIRST_MARGIN of it. For such a body the ladder runs its quick gmsh rung before the
+    slow one (`build`, over_cap), so that the exact count, and with it the cap message, comes in the time of the
+    quick rung and not after Algorithm 11's time budget (finding B6-5)."""
+    if not cap_tets or h <= 0:
+        return False
+    from . import part_cap
+
+    hexes = COUNT_FIRST_MARGIN * float(area) / (h * h) * max(1, int(layers))
+    nodes = hexes * (1.0 if order == 1 else 4.0)
+    return hexes > cap_tets or nodes > part_cap.node_cap(int(cap_tets), int(order), "tetrahedral")
 
 
 def clears_bar(src: Source) -> bool:
@@ -1893,8 +1932,12 @@ def _child_main(request_path: str | None) -> None:
                           route=req.get("route"), prepared_dir=req.get("prepared_dir"), threads=1)
             sizes = apply_global(settings.global_settings, req["diag"], True, settings)
             ents = {d: {t for _, t in gmsh.model.getEntities(d)} for d in range(4)}
+            before = set(int(t) for t in gmsh.model.mesh.field.list())
             build_fields(settings, sizes["hmax"], sizes["hmin"], ents[2], ents[1], ents[3], ents[0], log=lambda *a, **k: None,
                          floor=sizes["floor"], hmin_free=sizes["hmin_free"])
+            made = sorted(set(int(t) for t in gmsh.model.mesh.field.list()) - before)
+            if made:     # build_fields sets its last field (the minimum of all the others) as the background
+                BACKGROUND["field"] = made[-1]
             gmsh.model.setVisibility(gmsh.model.getEntities(), 0)
     except BaseException as e:  # noqa: BLE001 - whatever stopped the read is the answer to every request
         say(status="failed", why=f"{type(e).__name__}: {e}"[:300])
@@ -1967,7 +2010,10 @@ def _mesh_faces(faces: list[int] | None, rung: str, out_path: str, section_path:
     o("Mesh.SubdivisionAlgorithm", 0)
     for k in ("General.NumThreads", "Mesh.MaxNumThreads1D", "Mesh.MaxNumThreads2D", "Mesh.MaxNumThreads3D"):
         o(k, 1)
-    if rung == "quasi_structured":
+    graded: dict[str, Any] | None = None
+    if rung == "graded_quad":
+        graded = _graded_quads(faces)
+    elif rung == "quasi_structured":
         o("Mesh.Algorithm", 11)
         o("Mesh.QuadqsSizemapMethod", 0)     # or the mesh comes out finer than asked on small faces
     else:
@@ -1980,7 +2026,8 @@ def _mesh_faces(faces: list[int] | None, rung: str, out_path: str, section_path:
         gmsh.model.mesh.clear()
         for e, n in counts.items():
             gmsh.model.mesh.setTransfiniteCurve(e, n + (n % 2) + 1)
-    gmsh.model.mesh.generate(2)
+    if graded is None:
+        gmsh.model.mesh.generate(2)
     if rung == "full_quad" and any([int(e) for e in gmsh.model.mesh.getElements(2, f)[0]] != [3] for f in faces):
         # frontal quads left triangles (D01's plate with a hole) or no mesh at all (a disc with four divisions):
         # the Delaunay front does not
@@ -2006,20 +2053,215 @@ def _mesh_faces(faces: list[int] | None, rung: str, out_path: str, section_path:
            "face": np.concatenate(owner) if owner else np.zeros(0, dtype=np.int64),
            "triangles": int(triangles), "seconds": round(time.time() - t0, 3),
            "threads": int(gmsh.option.getNumber("General.NumThreads")), "pid": os.getpid(), "reader": os.getppid()}
+    if graded is not None:
+        res["graded"] = graded
     with open(out_path + ".tmp", "wb") as fh:
         pickle.dump(res, fh, protocol=pickle.HIGHEST_PROTOCOL)
     os.replace(out_path + ".tmp", out_path)
+
+
+def _corner_sines(p: np.ndarray) -> np.ndarray:
+    """Sines (E, n) of the corners of plane polygons p (E, n, 2); positive at a convex corner of a counter-clockwise
+    polygon."""
+    a = np.roll(p, -1, axis=1) - p
+    b = np.roll(p, 1, axis=1) - p
+    c = a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]
+    scale = np.linalg.norm(a, axis=2) * np.linalg.norm(b, axis=2)
+    return np.where(scale > 0, c / np.where(scale > 0, scale, 1.0), 0.0)
+
+
+def _plane_frame(face: int) -> tuple[np.ndarray, np.ndarray]:
+    """Two unit vectors in the plane of a planar face."""
+    import gmsh
+
+    lo, hi = gmsh.model.getParametrizationBounds(2, face)
+    n = np.asarray(gmsh.model.getNormal(face, [0.5 * (float(lo[0]) + float(hi[0])), 0.5 * (float(lo[1]) + float(hi[1]))]), dtype=float)
+    eu = np.cross(n, np.eye(3)[int(np.argmin(np.abs(n)))])
+    eu /= np.linalg.norm(eu)
+    return eu, np.cross(n, eu)
+
+
+def _pair_triangles(tri: np.ndarray, uv: np.ndarray) -> tuple[np.ndarray, np.ndarray, int]:
+    """Pair the triangles (T, 3) of one face into quads, the best pair first. Returns (quads (Q, 4), the triangles
+    left, edges flipped). A triangle with two of its edges on a smooth part of the boundary first gives its third edge
+    to its neighbour (a flip), and no pair is made whose quad would have two edges on a smooth part of the boundary:
+    after the subdivision either would be a quad with a corner near 180 degrees, whatever is done to the others."""
+    t = np.asarray(tri, dtype=np.int64).copy()
+    d1, d2 = uv[t[:, 1]] - uv[t[:, 0]], uv[t[:, 2]] - uv[t[:, 0]]
+    turn = d1[:, 0] * d2[:, 1] - d1[:, 1] * d2[:, 0] < 0
+    t[turn] = t[turn][:, [0, 2, 1]]          # counter-clockwise
+
+    def key(a: int, b: int) -> tuple[int, int]:
+        return (a, b) if a < b else (b, a)
+
+    def edge_map() -> dict[tuple[int, int], list[tuple[int, int]]]:
+        m: dict[tuple[int, int], list[tuple[int, int]]] = {}
+        for i, tr in enumerate(t.tolist()):
+            for k in range(3):
+                m.setdefault(key(tr[k], tr[(k + 1) % 3]), []).append((i, k))
+        return m
+
+    def smooth(a: int, b: int, c: int) -> bool:
+        """The boundary edges b-a and b-c do not make a real corner at b."""
+        u, v = uv[a] - uv[b], uv[c] - uv[b]
+        return float(u @ v) < GRADED_SMOOTH_COS * float(np.linalg.norm(u) * np.linalg.norm(v))
+
+    flips = 0
+    for _ in range(3):
+        em, done, before = edge_map(), set(), flips
+        for i, tr in enumerate(t.tolist()):
+            if i in done:
+                continue
+            free = [len(em[key(tr[k], tr[(k + 1) % 3])]) == 1 for k in range(3)]
+            if sum(free) != 2:
+                continue
+            k = free.index(False)                 # the inner edge runs a -> c; b is the node between the two boundary edges
+            a, c, b = tr[k], tr[(k + 1) % 3], tr[(k + 2) % 3]
+            if not smooth(a, b, c):
+                continue
+            (j, kj), = [x for x in em[key(a, c)] if x[0] != i]
+            if j in done:
+                continue
+            d = int(t[j][(kj + 2) % 3])
+            if _corner_sines(uv[[a, d, c, b]][None]).min() <= 0.05:
+                continue                          # the flipped edge would leave the two triangles
+            t[i], t[j] = [a, d, b], [d, c, b]
+            done |= {i, j}
+            flips += 1
+        if flips == before:
+            break
+    em = edge_map()
+    cand = []
+    for us in em.values():
+        if len(us) != 2:
+            continue
+        (i, ki), (j, kj) = us
+        a, c, b, d = int(t[i][ki]), int(t[i][(ki + 1) % 3]), int(t[i][(ki + 2) % 3]), int(t[j][(kj + 2) % 3])
+        quad = [a, d, c, b]
+        q = float(_corner_sines(uv[quad][None]).min())
+        if q < GRADED_PAIR_MIN:
+            continue
+        if any(len(em[key(quad[k - 1], quad[k])]) == 1 and len(em[key(quad[k], quad[(k + 1) % 4])]) == 1
+               and smooth(quad[k - 1], quad[k], quad[(k + 1) % 4]) for k in range(4)):
+            continue
+        cand.append((-q, i, j, quad))
+    cand.sort(key=lambda x: (x[0], x[1], x[2]))
+    used = np.zeros(len(t), dtype=bool)
+    quads = []
+    for _, i, j, quad in cand:
+        if not used[i] and not used[j]:
+            used[i] = used[j] = True
+            quads.append(quad)
+    return np.asarray(quads, dtype=np.int64).reshape(-1, 4), t[~used], flips
+
+
+def _graded_quads(faces: list[int]) -> dict[str, Any]:
+    """The graded_quad rung, in a fork of a child, on the visible faces (see the module text). Leaves an all-quad mesh
+    in the model, or raises. Returns what it did, for the rung's row."""
+    import gmsh
+
+    o, field = gmsh.option.setNumber, gmsh.model.mesh.field
+    edges = sorted({abs(int(t)) for f in faces for _, t in gmsh.model.getBoundary([(2, f)], combined=False, oriented=False, recursive=False)})
+    h = float(gmsh.option.getNumber("Mesh.MeshSizeMax"))
+    growth = min(max(float(gmsh.option.getNumber("Mesh.SmoothRatio")), GRADED_GROWTH[0]), GRADED_GROWTH[1])
+    # an edge shorter than two elements gets its two divisions, and the size grows away from it
+    short = {e: 0.5 * length for e in edges for length in [float(gmsh.model.occ.getMass(1, e))] if 0.0 < 0.5 * length < h}
+    info: dict[str, Any] = {"short_edges": len(short), "growth": growth}
+    if short:
+        classes: dict[int, list[int]] = {}
+        for e, s0 in short.items():
+            classes.setdefault(int(math.floor(2.0 * math.log2(s0))), []).append(e)
+        terms = []
+        for _, es in sorted(classes.items()):
+            d = field.add("Distance")
+            field.setNumbers(d, "CurvesList", es)
+            field.setNumber(d, "Sampling", 20)
+            m = field.add("MathEval")
+            field.setString(m, "F", f"{min(short[e] for e in es)!r} + {growth - 1.0!r}*F{d}")
+            terms.append(m)
+        if BACKGROUND.get("field"):
+            terms.append(int(BACKGROUND["field"]))
+        mn = field.add("Min")
+        field.setNumbers(mn, "FieldsList", terms)
+        field.setAsBackgroundMesh(mn)
+        o("Mesh.MeshSizeMin", min(float(gmsh.option.getNumber("Mesh.MeshSizeMin")), min(short.values())))
+        info["smallest_size"] = min(short.values())
+    o("Mesh.MeshSizeFactor", 2.0 * float(gmsh.option.getNumber("Mesh.MeshSizeFactor")))   # triangles of twice the size
+    o("Mesh.RecombineAll", 0)
+    o("Mesh.Algorithm", 8)
+    gmsh.model.mesh.generate(2)
+    flips = pairs = left = 0
+    for f in faces:
+        et, _, en = gmsh.model.mesh.getElements(2, f)
+        tri = [np.asarray(n, dtype=np.int64).reshape(-1, 3) for e, n in zip(et, en) if int(e) == 2]
+        if not tri or any(int(e) != 2 for e in et):
+            raise SourceError(f"no triangles on face {f}")
+        nt, xyz, _ = gmsh.model.mesh.getNodes(2, f, includeBoundary=True)
+        nt = np.asarray(nt, dtype=np.int64)
+        lut = np.full(int(nt.max()) + 1, -1, dtype=np.int64)
+        lut[nt] = np.arange(len(nt))
+        eu, ev = _plane_frame(f)
+        xyz = np.asarray(xyz, dtype=float).reshape(-1, 3)
+        quads, rest, n = _pair_triangles(lut[np.concatenate(tri)], np.stack([xyz @ eu, xyz @ ev], axis=1))
+        gmsh.model.mesh.removeElements(2, f)
+        if len(rest):
+            gmsh.model.mesh.addElementsByType(f, 2, [], nt[rest].ravel())
+        if len(quads):
+            gmsh.model.mesh.addElementsByType(f, 3, [], nt[quads].ravel())
+        flips, pairs, left = flips + n, pairs + len(quads), left + len(rest)
+    o("Mesh.SecondOrderLinear", 0)
+    o("Mesh.SubdivisionAlgorithm", 1)        # every quad into four, every triangle into three quads
+    gmsh.model.mesh.refine()
+    info.update(flips=flips, pairs=pairs, triangles_left=left)
+
+    def worst() -> tuple[float, float]:
+        low = []
+        for f in faces:
+            nt, xyz, _ = gmsh.model.mesh.getNodes(2, f, includeBoundary=True)
+            nt = np.asarray(nt, dtype=np.int64)
+            lut = np.full(int(nt.max()) + 1, -1, dtype=np.int64)
+            lut[nt] = np.arange(len(nt))
+            eu, ev = _plane_frame(f)
+            xyz = np.asarray(xyz, dtype=float).reshape(-1, 3)
+            uv = np.stack([xyz @ eu, xyz @ ev], axis=1)
+            for e, n in zip(*gmsh.model.mesh.getElements(2, f)[::2]):
+                if int(e) == 3:
+                    low.append(np.abs(_corner_sines(uv[lut[np.asarray(n, dtype=np.int64)].reshape(-1, 4)])).min(axis=1))
+        if not low:
+            return 0.0, 0.0
+        q = np.concatenate(low)
+        return float(q.min()), float(np.median(q))
+
+    if GRADED_SMOOTHING > 0:
+        before = worst()
+        keep = [gmsh.model.mesh.getNodes(2, f) for f in faces]
+        gmsh.model.mesh.optimize("Laplace2D", niter=GRADED_SMOOTHING)
+        after = worst()
+        info["smoothed"] = after > before
+        if not info["smoothed"]:             # the smoother only sees node positions, not the corners: take it back
+            for tags, xyz, _ in keep:
+                for t, p in zip(np.asarray(tags, dtype=np.int64).tolist(), np.asarray(xyz, dtype=float).reshape(-1, 3).tolist()):
+                    gmsh.model.mesh.setNode(t, p, [])
+    return info
+
+
+BACKGROUND: dict[str, int] = {}     # in a child: the background size field of the job, when it has one
 
 
 # ----------------------------------------------------------------------------------------------
 # the ladder
 # ----------------------------------------------------------------------------------------------
 def build(geo_args: Any, sizes: Sizes, child: Callable[[str], dict[str, Any]] | None,
-          deterministic: bool = False, log: Callable[[str], None] | None = None) -> tuple[Source | None, list[dict[str, Any]]]:
-    """Run the ladder for the source faces of one body. geo_args: (source faces, sweep direction, model diagonal), or
-    the PlaneGeometry of a kernel section.
+          deterministic: bool = False, log: Callable[[str], None] | None = None,
+          over_cap: Callable[[Source], bool] | None = None) -> tuple[Source | None, list[dict[str, Any]]]:
+    """Run the ladder for the source faces of one body. geo_args: (source faces, sweep direction, model diagonal[, the
+    stated deviation of a tolerant recipe step on the body]), or the PlaneGeometry of a kernel section.
     child(rung) runs a gmsh rung in a child process and returns its answer, or {"skipped": why} when the job's time
     for these rungs is used up (None: no child rungs).
+    over_cap(source): whether the body swept from this source is over the per-part cap. When given (see
+    `count_first`), the quick gmsh rung runs before the slow one: a source of it that clears the bar and is over the
+    cap is returned at once (the job stops on the cap whatever the source); otherwise the ladder goes on in its usual
+    order and uses that rung's result where its turn comes, without running it again.
     Returns (the first source that clears the bar or None, one row per rung tried: {"rung", "status": "used" |
     "not_applicable" | "failed" | "below_bar" | "skipped", "why", "quads", "sj_min", "sj_median", "seconds",
     "timeout": over its own budget, "job_budget": skipped because the job's budget was used up})."""
@@ -2028,6 +2270,7 @@ def build(geo_args: Any, sizes: Sizes, child: Callable[[str], dict[str, Any]] | 
         geo = geo_args if isinstance(geo_args, Geometry) else Geometry(*geo_args)
     except NotApplicable as e:
         return None, [{"rung": "geometry", "status": "failed", "why": str(e)}]
+    early: tuple[dict[str, Any], Source | None] | None = None      # the quick rung, run before its turn (over_cap)
     for rung in RUNGS:
         t0 = time.time()
         row: dict[str, Any] = {"rung": rung}
@@ -2037,6 +2280,14 @@ def build(geo_args: Any, sizes: Sizes, child: Callable[[str], dict[str, Any]] | 
             if rung in STRUCTURED:
                 xy, quads, mids, face = RULES[rung](geo, sizes, notes)
                 src = finish(geo, xy, quads, mids, face, rung, notes)
+            elif rung == "full_quad" and early is not None:
+                row.update(early[0])
+                if early[1] is None:
+                    continue
+                src = early[1]
+                row["status"] = "used"
+                src.seconds = float(row.get("seconds") or 0.0)
+                return src, tried
             else:
                 if child is None:
                     row.update(status="skipped", why="no child process available")
@@ -2046,6 +2297,20 @@ def build(geo_args: Any, sizes: Sizes, child: Callable[[str], dict[str, Any]] | 
                     continue
                 if rung == "quasi_structured" and any(e in sizes.divisions for e in geo.edges):
                     row.update(status="skipped", why="Algorithm 11 does not keep prescribed edge divisions")
+                    continue
+                if rung == "quasi_structured" and over_cap is not None:
+                    quick, more = build(geo, sizes, child, True, None)       # deterministic: the quick rung, not this one
+                    first = next((r for r in more if r["rung"] == "full_quad"), None)
+                    if quick is not None and quick.rung == "full_quad" and over_cap(quick):
+                        row.update(status="skipped", why=COUNT_FIRST_WHY)
+                        tried.append(first)
+                        return quick, tried
+                    if first is not None and first.get("status") != "skipped":
+                        early = ({**first, "ran_first": True}, quick if quick is not None and quick.rung == "full_quad" else None)
+                        if quick is not None and quick.rung == "full_quad":
+                            early[0].pop("status", None)
+                if rung == "graded_quad" and any(e in sizes.divisions for e in geo.edges):
+                    row.update(status="skipped", why="the subdivision of this rung does not keep prescribed edge divisions")
                     continue
                 ans = child(rung)
                 if "skipped" in ans:
@@ -2057,6 +2322,8 @@ def build(geo_args: Any, sizes: Sizes, child: Callable[[str], dict[str, Any]] | 
                 # where it ran, as the child reports it: never this process, never more than one thread
                 row["child"] = {"separate_process": ans.get("pid") not in (None, os.getpid()), "threads": ans.get("threads"),
                                 "seconds": ans.get("seconds")}
+                if ans.get("graded"):
+                    row["graded"] = ans["graded"]
                 if ans["triangles"] or not len(ans["quads"]):
                     row.update(status="failed", why=f"{ans['triangles']} triangle(s) left in the source mesh" if ans["triangles"] else "no quads",
                                seconds=round(time.time() - t0, 3))

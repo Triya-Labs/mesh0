@@ -184,6 +184,10 @@ def collapse_small_features(ops: list[dict[str, Any]], scale: float, notes: dict
             if name:
                 gmsh.model.setEntityName(3, t, name)
         summary["handoff"] = {k: h[k] for k in ("counts", "verified", "max_error", "brep_bytes", "seconds")}
+        # the bodies the step changed, with the deviation it states for each (kernel body k is the k-th body of the
+        # model: the hand-off was verified body for body). A sweep of such a body works within it (worker/hex_sweep.py)
+        summary["bodies"] = [{"tag": int(before[int(k) - 1][0]), "deviation": float(d)}
+                             for k, d in sorted((report.get("body_deviation") or {}).items()) if 1 <= int(k) <= len(before)]
     notes["virtual_topology"] = summary
 
     def outcome(op: dict[str, Any], done: list[dict[str, Any]], skipped: list[dict[str, Any]], what: str, limit: float) -> dict[str, Any]:
