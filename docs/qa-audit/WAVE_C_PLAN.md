@@ -1,8 +1,9 @@
 # Wave C implementation plan: closed-loop quality repair, watertight wrap, 30+ model pilot
 
-Status: **proposed, waiting for Shubham's approval** (plan-first gate of the commercial-parity program, 3/4/6/5 to
-7/8/8/8; the scorecard stands at 5 / 4.5 / 7 / 6.5 after Wave B). Decisions D1 to D4 are in section 8.
-Baseline `main` = `b0ada79` (Wave B closed at 12 of 14 gate rows, PRs 81 to 87). This PR changes documents only.
+Status: **approved by Shubham on 2026-12-08 04:35 UTC** ("Approve as recommended": decisions D1 to D4 of section 8
+as recommended, the row changes of section 6 with them). Plan-first gate of the commercial-parity program, 3/4/6/5 to
+7/8/8/8; the scorecard stands at 5 / 4.5 / 7 / 6.5 after Wave B.
+Baseline `main` = `b0ada79` (Wave B closed at 12 of 14 gate rows, PRs 81 to 87). The plan PR (88) changed documents only.
 
 Scope stays server-first: `services/mesher/`, `tests/`, and `apps/web/` outside the frozen folders.
 `apps/web/src/engine/` and `apps/web/src/local/` stay frozen at `a2251b8`; no WASM work, no `pwa_parity`.

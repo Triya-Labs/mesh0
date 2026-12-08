@@ -58,7 +58,7 @@ The build is static files. gmsh-wasm is a pthreads build, so pages must be **cro
 ### With the meshing service
 
 Prerequisites: Python ≥ 3.11. On Linux gmsh needs the OpenGL/X11 runtime libraries even headless:
-`apt-get install libglu1-mesa libgl1 libxrender1 libxcursor1 libxft2 libxinerama1`.
+`apt-get install libglu1-mesa libgl1 libxrender1 libxcursor1 libxft2 libxinerama1 libgomp1`.
 
 ```bash
 make setup            # pip install + npm install + regenerate sample STEP parts
