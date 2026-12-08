@@ -79,6 +79,7 @@ T('ui/server/repair_report/G03', async () => {
     const expected = { closed_by_default: 0, mode: 'auto', min_sicn: 0.01, edge_ratio: '', cap: '', deviation: 20, remesh: 'on' }
     const ok = closed === 0 && shown.mode === 'auto' && Number(shown.min_sicn) === 0.01 && shown.edge_ratio === '' && shown.cap === '' && Number(shown.deviation) === 20 && shown.remesh === 'on'
       && (saved.repair ?? 'auto') === 'auto'
+    await page.locator(tid('repair-remesh')).scrollIntoViewIfNeeded()
     return { status: ok ? 'pass' : 'fail', expected, actual: { closed_by_default: closed, ...shown, saved }, evidence: [await shot(page, 'server-G03-mesh-to-spec')] }
   })
 
