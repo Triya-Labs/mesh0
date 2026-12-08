@@ -1,9 +1,10 @@
 FROM python:3.12-slim
 
-# gmsh wheels link against OpenGL / X11 even in headless use; the OCP geometry kernel (cadquery-ocp-novtk) and the
+# gmsh wheels link against OpenGL / X11 even in headless use, and against the OpenMP runtime (libgomp1, which the
+# slim base image does not have: without it `import gmsh` fails); the OCP geometry kernel (cadquery-ocp-novtk) and the
 # repair engine (mmgpy, which carries MMG's shared libraries in its wheel) need nothing beyond these
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libglu1-mesa libgl1 libxrender1 libxcursor1 libxft2 libxinerama1 libxext6 libsm6 libice6 \
+    libglu1-mesa libgl1 libxrender1 libxcursor1 libxft2 libxinerama1 libxext6 libsm6 libice6 libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
