@@ -1,0 +1,923 @@
+{
+ "comment": "The fixed pilot suite (Wave C, PR-C5). Rule and tables: docs/qa-audit/PILOT_SUITE.md (written by fetch_pilot_corpus.py --write-doc). Do not edit items to change results: a model leaves only for licence, vendor origin, size or a source cap.",
+ "fixed_on": "2026-12-08",
+ "repos": [
+  {
+   "name": "rickb3n/EM_GMN50_3D_Models",
+   "sha": "e44f4a7edb18d41307e1d87795cdb859f52480b8",
+   "tier": 1,
+   "license": "MIT",
+   "license_files": [
+    [
+     "LICENSE",
+     "MIT"
+    ]
+   ]
+  },
+  {
+   "name": "KoshiroRobot/KRC-Actuator",
+   "sha": "5abb8482171ed2bd76223d1bfe3baabb3d0889c9",
+   "tier": 1,
+   "license": "MIT",
+   "license_files": [
+    [
+     "LICENSE",
+     "MIT"
+    ]
+   ]
+  },
+  {
+   "name": "KoalbyMQP/Hardware-Parts",
+   "sha": "168224b00089b72e359ddeb55ecad32c48786bf7",
+   "tier": 1,
+   "license": "MIT",
+   "license_files": [
+    [
+     "LICENSE",
+     "MIT"
+    ]
+   ]
+  },
+  {
+   "name": "Formlabs/foxtrot",
+   "sha": "69fb37688892246e670fc08eb60b7d3a92d70d3f",
+   "tier": 1,
+   "license": "MIT OR Apache-2.0",
+   "license_files": [
+    [
+     "LICENSE-MIT",
+     "MIT"
+    ],
+    [
+     "LICENSE-APACHE",
+     "Apache-2.0"
+    ]
+   ]
+  },
+  {
+   "name": "earthtojake/step.parts",
+   "sha": "c6113328a5695b976a010a203a90fe86191769bf",
+   "tier": 1,
+   "license": "MIT (project-original part)",
+   "license_files": [
+    [
+     "LICENSE",
+     "MIT"
+    ]
+   ]
+  },
+  {
+   "name": "TheRobotStudio/SO-ARM100",
+   "sha": "141aea7bcac2744d92998e30268c413202a56f96",
+   "tier": 1,
+   "license": "Apache-2.0",
+   "license_files": [
+    [
+     "LICENSE",
+     "Apache-2.0"
+    ]
+   ]
+  },
+  {
+   "name": "open-dynamic-robot-initiative/open_robot_actuator_hardware",
+   "sha": "66af1522b4fba0ec4a1d7790e66f5e4652208d30",
+   "tier": 1,
+   "license": "BSD-3-Clause",
+   "license_files": [
+    [
+     "LICENSE",
+     "BSD-3-Clause"
+    ]
+   ]
+  },
+  {
+   "name": "FreeCAD/FreeCAD-library",
+   "sha": "abe9eaf5243196137c68b25dda740b30dae6a423",
+   "tier": 2,
+   "license": "CC-BY-3.0",
+   "license_files": [
+    [
+     "LICENSE-Assets",
+     "CC-BY-3.0"
+    ]
+   ]
+  }
+ ],
+ "items": [
+  {
+   "id": "impeller_gmn50",
+   "repo": "rickb3n/EM_GMN50_3D_Models",
+   "path": "Girante_GMN50_v2.step",
+   "lfs": false,
+   "sha256": "108a9c32124e4558d6a3a858a64059e65eff6b032c2937fb46efd1ef4ca30832",
+   "size": 2333833,
+   "category": "impeller",
+   "why": "circulator pump impeller: curved blades, NURBS",
+   "first8": true
+  },
+  {
+   "id": "krc_actuator",
+   "repo": "KoshiroRobot/KRC-Actuator",
+   "path": "cad/KRC_Actuator.zip",
+   "lfs": false,
+   "sha256": "85ad9c97aecfdecec0a7e0e07c9e2ee60b7b3a0ff53f520d27dc3522fe5e012a",
+   "size": 36822171,
+   "category": "bolted_assembly",
+   "why": "large multi-body actuator assembly: tight clearances, *TIE",
+   "first8": true,
+   "zip_member": "KRC_Actuator.step",
+   "zip_sha256": "3ceb5b17b630754fee974d5465e36f7eaba2f8d2cee86b4744475f87425ba5db"
+  },
+  {
+   "id": "chess_clock",
+   "repo": "KoalbyMQP/Hardware-Parts",
+   "path": "Chess/Chess clock/CLOCK.step",
+   "lfs": true,
+   "sha256": "73f2ee1b871970af9c0a3e384df95d446ebf4bdbb15537e434da009f9d4db1f3",
+   "size": 216818,
+   "category": "general",
+   "why": "small multi-part assembly, STEP product names",
+   "first8": true
+  },
+  {
+   "id": "knight",
+   "repo": "KoalbyMQP/Hardware-Parts",
+   "path": "Chess/Pieces/Knight/Knight.step",
+   "lfs": true,
+   "sha256": "f4b9f346801b17deb186e23200efee7106d4feacbb51470d4963c8417161e63f",
+   "size": 695789,
+   "category": "general",
+   "why": "organic free-form surfaces",
+   "first8": true
+  },
+  {
+   "id": "foxtrot_abstract_pca",
+   "repo": "Formlabs/foxtrot",
+   "path": "examples/abstract_pca.step",
+   "lfs": false,
+   "sha256": "ce657edd78efaa32b4df148d6e3df7272474a35b8f193475156957aacb440a18",
+   "size": 19177,
+   "category": "general",
+   "why": "trimmed-NURBS test fixture",
+   "first8": true
+  },
+  {
+   "id": "foxtrot_cube_hole",
+   "repo": "Formlabs/foxtrot",
+   "path": "examples/cube_hole.step",
+   "lfs": false,
+   "sha256": "e94a62c2551e6758ffb60922599f365b603e07f2690866855e9b56e4448408cf",
+   "size": 9243,
+   "category": "general",
+   "why": "minimal trimmed hole",
+   "first8": true
+  },
+  {
+   "id": "heatsink_w50_l100",
+   "repo": "earthtojake/step.parts",
+   "path": "catalog/step/extruded_heatsink_profile_w50_l0100.step",
+   "lfs": true,
+   "sha256": "081f54b5a1cfbfa07815532beef89b346abead3bb2945e957216e63780b91100",
+   "size": 215069,
+   "category": "general",
+   "why": "extruded heatsink: thin fins, proximity",
+   "first8": true,
+   "step_parts_id": "extruded_heatsink_profile_w50_l0100"
+  },
+  {
+   "id": "gt2_pulley_20t",
+   "repo": "earthtojake/step.parts",
+   "path": "catalog/step/gt2_pulley_20t_bore5_w6.step",
+   "lfs": true,
+   "sha256": "93ca4c8cffe3471c06db2171fc20222948fc63ae07c472aaf13a393136ad3d56",
+   "size": 24420,
+   "category": "general",
+   "why": "GT2 pulley: teeth, flanges, small features",
+   "first8": true,
+   "step_parts_id": "gt2_pulley_20t_bore5_w6"
+  },
+  {
+   "id": "chess_bishop",
+   "repo": "KoalbyMQP/Hardware-Parts",
+   "path": "Chess/Pieces/Bishop/Bishop.step",
+   "lfs": true,
+   "sha256": "0d7089b9a0cada981fb3cbdb4a105bd4a4c5bbc6d0a16495f22e8202ab332a74",
+   "size": 713952,
+   "category": "general",
+   "why": "free-form chess piece"
+  },
+  {
+   "id": "chess_king",
+   "repo": "KoalbyMQP/Hardware-Parts",
+   "path": "Chess/Pieces/King/King - Part 2.step",
+   "lfs": true,
+   "sha256": "293bd66c3c8e1da8e938243e5b64b15b9572d666062753b6056ec52aa95b040c",
+   "size": 206709,
+   "category": "general",
+   "why": "turned chess piece with a cross"
+  },
+  {
+   "id": "chess_pawn",
+   "repo": "KoalbyMQP/Hardware-Parts",
+   "path": "Chess/Pieces/Pawn/Pawn.step",
+   "lfs": true,
+   "sha256": "7ba4bc40909c00f783d2acbce20fd4b13bd7cc05815d83b1ab23aff13711acd8",
+   "size": 542942,
+   "category": "general",
+   "why": "turned chess piece"
+  },
+  {
+   "id": "chess_rook",
+   "repo": "KoalbyMQP/Hardware-Parts",
+   "path": "Chess/Pieces/Rook/Rook Version 2.step",
+   "lfs": true,
+   "sha256": "66d0f4d87a16a5f092213bdd51cc2f2b85734a482b3f9503cd3c36bf73a3ee47",
+   "size": 159814,
+   "category": "general",
+   "why": "chess piece with crenellations"
+  },
+  {
+   "id": "foxtrot_cuboid",
+   "repo": "Formlabs/foxtrot",
+   "path": "examples/cuboid.step",
+   "lfs": false,
+   "sha256": "e387e33aae1808f681f5ed306834cb6f426522ac0099f3540531e33d8827371f",
+   "size": 7956,
+   "category": "general",
+   "why": "plain block (test fixture)"
+  },
+  {
+   "id": "so101_base",
+   "repo": "TheRobotStudio/SO-ARM100",
+   "path": "STEP/SO101/Base_SO101.step",
+   "lfs": false,
+   "sha256": "95209ec6a3ca06b1ec084f72d9c73324bdcf9d0e17213ef293f45f95a3993288",
+   "size": 1092553,
+   "category": "general",
+   "why": "printed arm base, 572 faces"
+  },
+  {
+   "id": "so101_base_motor_holder",
+   "repo": "TheRobotStudio/SO-ARM100",
+   "path": "STEP/SO101/Base_motor_holder_SO101.step",
+   "lfs": false,
+   "sha256": "f13462eea875727ae7cec7d190c59642444b9076c76cf2423bbe3c5b6c469587",
+   "size": 300211,
+   "category": "bracket",
+   "why": "printed servo holder of the base"
+  },
+  {
+   "id": "so101_moving_jaw",
+   "repo": "TheRobotStudio/SO-ARM100",
+   "path": "STEP/SO101/Follower_Specific/Moving_Jaw_SO101.step",
+   "lfs": false,
+   "sha256": "dff53ace072470c9a6c84dbb68dd84f9fd0959429f181905d9d05fe3007549b5",
+   "size": 620823,
+   "category": "general",
+   "why": "printed gripper jaw"
+  },
+  {
+   "id": "so101_wrist_roll_follower",
+   "repo": "TheRobotStudio/SO-ARM100",
+   "path": "STEP/SO101/Follower_Specific/Wrist_Roll_Follower_SO101.step",
+   "lfs": false,
+   "sha256": "b7f9d59f7991f425fff784eab07f0bf65471903dd6d6177e7cb109bebcd02b35",
+   "size": 870092,
+   "category": "general",
+   "why": "printed wrist housing with fixed jaw"
+  },
+  {
+   "id": "so101_handle",
+   "repo": "TheRobotStudio/SO-ARM100",
+   "path": "STEP/SO101/Leader_Specific/Handle_SO101.step",
+   "lfs": false,
+   "sha256": "c90c3a9ff0cf0f1d322835324cd1519ffa835a5da14044d0f945f2e682220919",
+   "size": 373582,
+   "category": "general",
+   "why": "printed free-form handle"
+  },
+  {
+   "id": "so101_trigger",
+   "repo": "TheRobotStudio/SO-ARM100",
+   "path": "STEP/SO101/Leader_Specific/Trigger_SO101.step",
+   "lfs": false,
+   "sha256": "e5f63da605172762306773cc447e1e83a8fcd77ae399bc83c8aa49d64899a055",
+   "size": 254925,
+   "category": "general",
+   "why": "printed trigger lever"
+  },
+  {
+   "id": "so101_wrist_roll_leader",
+   "repo": "TheRobotStudio/SO-ARM100",
+   "path": "STEP/SO101/Leader_Specific/Wrist_Roll_SO101.step",
+   "lfs": false,
+   "sha256": "6456ef0daa2506c1ffe6a0b3848c79b521a4e0545fb7191e83e627a4acbc4fe5",
+   "size": 375158,
+   "category": "general",
+   "why": "printed wrist housing"
+  },
+  {
+   "id": "so101_motor_holder_base",
+   "repo": "TheRobotStudio/SO-ARM100",
+   "path": "STEP/SO101/Motor_holder_SO101_Base.step",
+   "lfs": false,
+   "sha256": "fb2ef4603324ddea53ab655f6ecd48c7f5a72dd7603e57e92c60c0a8e67a9083",
+   "size": 352248,
+   "category": "bracket",
+   "why": "printed servo holder"
+  },
+  {
+   "id": "so101_motor_holder_wrist",
+   "repo": "TheRobotStudio/SO-ARM100",
+   "path": "STEP/SO101/Motor_holder_SO101_Wrist.step",
+   "lfs": false,
+   "sha256": "e58d86502535a5a4936677e9d934f1bda9417e83f7480f475061728c146739c4",
+   "size": 346197,
+   "category": "bracket",
+   "why": "printed servo holder"
+  },
+  {
+   "id": "so101_rotation_pitch",
+   "repo": "TheRobotStudio/SO-ARM100",
+   "path": "STEP/SO101/Rotation_Pitch_SO101.step",
+   "lfs": false,
+   "sha256": "a392681efb05bf4009c17115a9b3e37bbee9d2fcfe25e2066b11b95aaa380915",
+   "size": 370844,
+   "category": "general",
+   "why": "printed shoulder housing"
+  },
+  {
+   "id": "so101_assembly",
+   "repo": "TheRobotStudio/SO-ARM100",
+   "path": "STEP/SO101/SO101 Assembly.step",
+   "lfs": false,
+   "sha256": "f754be35708382b05ce65768ae33c612f91dca11ad19d14807dc637eb944ba3d",
+   "size": 20496014,
+   "category": "bolted_assembly",
+   "why": "whole arm: printed parts, servos, board, screws"
+  },
+  {
+   "id": "so101_seeed_plate",
+   "repo": "TheRobotStudio/SO-ARM100",
+   "path": "STEP/SO101/Seeedstudio_Mounting_Plate_SO101.step",
+   "lfs": false,
+   "sha256": "7410dc0e5f53c89c14f0679f10c566e66ba06f6d9993f9ea65055874d0914a26",
+   "size": 45162,
+   "category": "bracket",
+   "why": "printed mounting plate for a controller board"
+  },
+  {
+   "id": "so101_under_arm",
+   "repo": "TheRobotStudio/SO-ARM100",
+   "path": "STEP/SO101/Under_arm_SO101.step",
+   "lfs": false,
+   "sha256": "677a1a57efeddc439d97ebdc309b1c2853cfcb83f14c7d695c312fcf13a89713",
+   "size": 626245,
+   "category": "general",
+   "why": "printed arm link"
+  },
+  {
+   "id": "so101_upper_arm",
+   "repo": "TheRobotStudio/SO-ARM100",
+   "path": "STEP/SO101/Upper_arm_SO101.step",
+   "lfs": false,
+   "sha256": "efa19a6dd2ccb459248500c76629cfa840630e7e15d9e146394d31da1525dd61",
+   "size": 551437,
+   "category": "general",
+   "why": "printed arm link"
+  },
+  {
+   "id": "so101_waveshare_plate",
+   "repo": "TheRobotStudio/SO-ARM100",
+   "path": "STEP/SO101/WaveShare_Mounting_Plate_SO101.step",
+   "lfs": false,
+   "sha256": "16510f5aedf04186d34aa279207d0d354d4b08c1d179a46a9974b1430d0702f8",
+   "size": 49079,
+   "category": "bracket",
+   "why": "printed mounting plate for a controller board"
+  },
+  {
+   "id": "so101_wrist_roll_pitch",
+   "repo": "TheRobotStudio/SO-ARM100",
+   "path": "STEP/SO101/Wrist_Roll_Pitch_SO101.step",
+   "lfs": false,
+   "sha256": "39c5e78647d471ab4e4328ec6d00f06ad90dc48a0b1ffe4baf1a951c1304f74b",
+   "size": 1203030,
+   "category": "general",
+   "why": "printed wrist link"
+  },
+  {
+   "id": "so_4040_base_mount",
+   "repo": "TheRobotStudio/SO-ARM100",
+   "path": "Optional/4040_Base_Mount/step/4040_base_mount.step",
+   "lfs": false,
+   "sha256": "f38348121edb18d6015db111f41dff0368376d362872de66ae797614571ee603",
+   "size": 307606,
+   "category": "bracket",
+   "why": "printed mount of the base on a 4040 extrusion"
+  },
+  {
+   "id": "so_camera_wrist_mount",
+   "repo": "TheRobotStudio/SO-ARM100",
+   "path": "Optional/SO101_Wrist_Cam_Hex-Nut_Mount_32x32_UVC_Module/stl/SO-ARM101_camera_wrist_mount.step",
+   "lfs": false,
+   "sha256": "abba98321af20b6aadf0a82ac3758a27745efae047c662489026c6991f241f38",
+   "size": 84186,
+   "category": "bracket",
+   "why": "printed camera mount"
+  },
+  {
+   "id": "so_d405_holder",
+   "repo": "TheRobotStudio/SO-ARM100",
+   "path": "Optional/Wrist_Cam_Mount_RealSense_D405/Wrist_Roll_D405_Holder.step",
+   "lfs": false,
+   "sha256": "37377fc44f2601371b25b4e0108c769e1acb17d53aa6466e4577440c463cc993",
+   "size": 817885,
+   "category": "bracket",
+   "why": "printed wrist housing with a camera holder"
+  },
+  {
+   "id": "so_plug_camera_mount",
+   "repo": "TheRobotStudio/SO-ARM100",
+   "path": "Optional/Wrist_Cam_Plug_Mount_32x32_UVC_Module/stl/SO-ARM100 Plug camera.step",
+   "lfs": false,
+   "sha256": "681f65b33e8b53c49bde6b8e137009fc0e5b20789106a2face9cd4e8fe2caf03",
+   "size": 201461,
+   "category": "bracket",
+   "why": "printed plug-in camera mount"
+  },
+  {
+   "id": "odri_pulley_center",
+   "repo": "open-dynamic-robot-initiative/open_robot_actuator_hardware",
+   "path": "mechanics/actuator_module_v1/step_files/transmission_pulley_at3_t10_center.STEP",
+   "lfs": false,
+   "sha256": "2713dd8cc22dd6693395726f29daa66c6f69042d3c7195b2d6e45aac5e258b17",
+   "size": 172812,
+   "category": "general",
+   "why": "machined double timing pulley"
+  },
+  {
+   "id": "odri_pulley_motor",
+   "repo": "open-dynamic-robot-initiative/open_robot_actuator_hardware",
+   "path": "mechanics/actuator_module_v1/step_files/transmission_pulley_at3_t10_motor.STEP",
+   "lfs": false,
+   "sha256": "da8c5bccfcbc091438b04bd4a652c89f295885178bda264c6984aa338a9b8423",
+   "size": 157769,
+   "category": "general",
+   "why": "machined timing pulley"
+  },
+  {
+   "id": "odri_biped_6dof",
+   "repo": "open-dynamic-robot-initiative/open_robot_actuator_hardware",
+   "path": "mechanics/biped_6dof_v1/cad_files/STEP/biped_6dof_v1.STEP",
+   "lfs": false,
+   "sha256": "b5018637f72dce223c2b4dccebe5d01c362c455ec6c7bd1ff14ffcce854643fa",
+   "size": 26548352,
+   "category": "bolted_assembly",
+   "why": "bolted biped robot: structures, actuator modules, fasteners"
+  },
+  {
+   "id": "odri_foot_structure",
+   "repo": "open-dynamic-robot-initiative/open_robot_actuator_hardware",
+   "path": "mechanics/foot_contact_switch_v1/step_files/foot_structure.STEP",
+   "lfs": false,
+   "sha256": "0a8abaa627806dccb68e760d76ef90f5469534658a8ad612c6cd83d373e9550c",
+   "size": 649414,
+   "category": "general",
+   "why": "printed foot structure, 237 faces"
+  },
+  {
+   "id": "odri_lower_leg_base",
+   "repo": "open-dynamic-robot-initiative/open_robot_actuator_hardware",
+   "path": "mechanics/foot_contact_switch_v1/step_files/lower_leg_structure_base.STEP",
+   "lfs": false,
+   "sha256": "47a20c48fa1434f470af34d0187ee32686e892d595b03198785f6f2a9b14f11c",
+   "size": 1043403,
+   "category": "general",
+   "why": "printed leg structure, 329 faces"
+  },
+  {
+   "id": "odri_lower_leg_fork",
+   "repo": "open-dynamic-robot-initiative/open_robot_actuator_hardware",
+   "path": "mechanics/foot_contact_switch_v1/step_files/lower_leg_structure_fork.STEP",
+   "lfs": false,
+   "sha256": "8a2c115de859c8407c759848b42bf4e9b4c9e6f5f9d71d48755f544def5add27",
+   "size": 367528,
+   "category": "general",
+   "why": "printed leg fork"
+  },
+  {
+   "id": "fc_duct_circular_reduction",
+   "repo": "FreeCAD/FreeCAD-library",
+   "path": "HVAC/Ducts/Circular/Circular_duct_reduction.step",
+   "lfs": false,
+   "sha256": "f8f88f487e133307a6e59d2efc5a4bd81562721401ccbc4f6fd05db2a4ee432a",
+   "size": 50388,
+   "category": "sheet_metal",
+   "why": "round duct reducer with insulation"
+  },
+  {
+   "id": "fc_duct_circular_bend_reduction",
+   "repo": "FreeCAD/FreeCAD-library",
+   "path": "HVAC/Ducts/Circular/Conections/Circular_bend_reduction.step",
+   "lfs": false,
+   "sha256": "2a6e3c1128ac66f338efbd93718faf568f2228555fd46f9fdff805e17992ffac",
+   "size": 52144,
+   "category": "sheet_metal",
+   "why": "round duct bend with reducer"
+  },
+  {
+   "id": "fc_duct_chamfered_rect_bend",
+   "repo": "FreeCAD/FreeCAD-library",
+   "path": "HVAC/Ducts/Rectangular/Conections/Chamfered_rectangular_bend.step",
+   "lfs": false,
+   "sha256": "d96ae9f307699a00c39942eca2bc59f06243211b2d38bfd56edb732b1cb1380c",
+   "size": 178340,
+   "category": "sheet_metal",
+   "why": "rectangular duct bend with flanges"
+  },
+  {
+   "id": "fc_duct_extended_rect_bend",
+   "repo": "FreeCAD/FreeCAD-library",
+   "path": "HVAC/Ducts/Rectangular/Conections/Extended_retangular_bend.step",
+   "lfs": false,
+   "sha256": "e42f03482aef67c615531c7aa96ff98f6a0b5f1e761b434cb81eb1cfb8f7b144",
+   "size": 259412,
+   "category": "sheet_metal",
+   "why": "rectangular duct bend with flanges"
+  },
+  {
+   "id": "fc_duct_radius_elbow_transition",
+   "repo": "FreeCAD/FreeCAD-library",
+   "path": "HVAC/Ducts/Rectangular/Conections/Radius_elbow_transition.step",
+   "lfs": false,
+   "sha256": "8252b798fa45575401d297ea12b1fb5b5388052eaa5fb8acd33862d031025b9b",
+   "size": 1969844,
+   "category": "sheet_metal",
+   "why": "radius elbow with a section change"
+  },
+  {
+   "id": "fc_duct_rect_reduction",
+   "repo": "FreeCAD/FreeCAD-library",
+   "path": "HVAC/Ducts/Rectangular/Rectangular_duct_reduction.step",
+   "lfs": false,
+   "sha256": "ae310490cf77484ecde161cf08d54c16fc1a090556765ae0d9c6e38eeb704c65",
+   "size": 162375,
+   "category": "sheet_metal",
+   "why": "rectangular duct reducer with flanges"
+  },
+  {
+   "id": "fc_duct_rect_circular_bend",
+   "repo": "FreeCAD/FreeCAD-library",
+   "path": "HVAC/Ducts/Rectangular_circular/Rectangular_circular_bend.step",
+   "lfs": false,
+   "sha256": "963ef2aa4f55832f3a2bd5600e00b597c8c9921c3807a552601efa8936931c83",
+   "size": 212639,
+   "category": "sheet_metal",
+   "why": "bend from a rectangular to a round section"
+  },
+  {
+   "id": "fc_duct_square_round_transition",
+   "repo": "FreeCAD/FreeCAD-library",
+   "path": "HVAC/Ducts/Rectangular_circular/Square_round_transition_duct.step",
+   "lfs": false,
+   "sha256": "4f3f33d7e3835ce0a4163d6e86fc5474fcfcc10a1b2b4ac2d3e3267b477b903c",
+   "size": 2153907,
+   "category": "sheet_metal",
+   "why": "square-to-round transition"
+  },
+  {
+   "id": "fc_flange_dn15_fig130",
+   "repo": "FreeCAD/FreeCAD-library",
+   "path": "Pipes and tubes/DN15_FIG_130.step",
+   "lfs": false,
+   "sha256": "7d875129ea1fa0c22bea949189395585a1f019b3e1445e63d901577601871f78",
+   "size": 117186,
+   "category": "pressure",
+   "why": "DN15 pipe fitting"
+  },
+  {
+   "id": "fc_flange_dn15_stamped",
+   "repo": "FreeCAD/FreeCAD-library",
+   "path": "Pipes and tubes/DN15_Stamped_Flange.step",
+   "lfs": false,
+   "sha256": "f19ee0e81d9dfac1e491cae243c698e7f74932d8a5521d83e4e62f8baf35f5e5",
+   "size": 86548,
+   "category": "pressure",
+   "why": "DN15 stamped flange"
+  },
+  {
+   "id": "fc_pvc_elbow_32",
+   "repo": "FreeCAD/FreeCAD-library",
+   "path": "Pipes and tubes/PVC 90d Elbow 32mm.step",
+   "lfs": false,
+   "sha256": "3bd297829ca3d8895a43006648cabbf6022fde21092868355e5cd4b9c7dc8502",
+   "size": 66411,
+   "category": "pressure",
+   "why": "PVC pipe elbow"
+  },
+  {
+   "id": "fc_pvc_tee_32",
+   "repo": "FreeCAD/FreeCAD-library",
+   "path": "Pipes and tubes/PVC Tee 32mm.step",
+   "lfs": false,
+   "sha256": "e7c19ecc17d02a0de4c9750195db7784bdab21180f2aaafee10850c3e93cbdc4",
+   "size": 133299,
+   "category": "pressure",
+   "why": "PVC pipe tee"
+  },
+  {
+   "id": "fc_water_tank_500l_flat",
+   "repo": "FreeCAD/FreeCAD-library",
+   "path": "Pipes and tubes/Water tank 500L flat.step",
+   "lfs": false,
+   "sha256": "755ea120c52d96d5b16662eaa392566fde45178a5a82aaa5541b40359fc18bc5",
+   "size": 99335,
+   "category": "pressure",
+   "why": "500 l tank shell"
+  },
+  {
+   "id": "fc_water_tank_500l",
+   "repo": "FreeCAD/FreeCAD-library",
+   "path": "Pipes and tubes/Water tank 500L.step",
+   "lfs": false,
+   "sha256": "525aabb852549d4a932ddc5826821d1b6d55a441430309c2fc20aae8994d015a",
+   "size": 33828,
+   "category": "pressure",
+   "why": "500 l tank shell"
+  },
+  {
+   "id": "fc_racor",
+   "repo": "FreeCAD/FreeCAD-library",
+   "path": "Mechanical Parts/Racor/Racor.step",
+   "lfs": false,
+   "sha256": "1cfb174853eab2fb350af96540dcb6763e085b5602a62444f9d07a8531df40c8",
+   "size": 1698620,
+   "category": "pressure",
+   "why": "threaded hose fitting"
+  },
+  {
+   "id": "fc_corner_bracket_2020",
+   "repo": "FreeCAD/FreeCAD-library",
+   "path": "Mechanical Parts/Mountings/Corner/2020_corner_bracket-Corner.step",
+   "lfs": false,
+   "sha256": "25e3fbc171f13e1a96258ab084b2d8134a737ebd34098a312e297344481af348",
+   "size": 132515,
+   "category": "casting",
+   "why": "die-cast corner bracket for 2020 extrusions"
+  },
+  {
+   "id": "fc_kfl08",
+   "repo": "FreeCAD/FreeCAD-library",
+   "path": "Mechanical Parts/Mountings/KFL08/KFL08.step",
+   "lfs": false,
+   "sha256": "938d5e7e596d5e9586e7b2d7cef89da3003d3cf734dbfa5ab39f6e790319c090",
+   "size": 1187725,
+   "category": "casting",
+   "why": "cast flange bearing unit (housing, bearing, balls)"
+  },
+  {
+   "id": "fc_kp08",
+   "repo": "FreeCAD/FreeCAD-library",
+   "path": "Mechanical Parts/Mountings/KP08/KP08.step",
+   "lfs": false,
+   "sha256": "36db30999125844222fce7c15c9e49a91fec92cd5776f96207fa4c2c48527e26",
+   "size": 1229331,
+   "category": "casting",
+   "why": "cast pillow block bearing unit (housing, bearing, balls)"
+  },
+  {
+   "id": "fc_shf08",
+   "repo": "FreeCAD/FreeCAD-library",
+   "path": "Mechanical Parts/Mountings/SHF08/SHF08.step",
+   "lfs": false,
+   "sha256": "1f23fb4d766f0d7424bd1200c30c0d92117da96d4ada4fc320bfe8913e67d7dd",
+   "size": 123065,
+   "category": "casting",
+   "why": "cast flange shaft support"
+  },
+  {
+   "id": "fc_sk08",
+   "repo": "FreeCAD/FreeCAD-library",
+   "path": "Mechanical Parts/Mountings/SK08/SK08-SK08.step",
+   "lfs": false,
+   "sha256": "bb89218f5cd90ce713b08359d4d719f4297483039ef55d2abb33eb5af65d9cd5",
+   "size": 81426,
+   "category": "casting",
+   "why": "cast shaft support"
+  },
+  {
+   "id": "fc_blower_50",
+   "repo": "FreeCAD/FreeCAD-library",
+   "path": "Electrical Parts/fans/blower-50x50mm.step",
+   "lfs": false,
+   "sha256": "e1e496b7e0a2ecc32d289fa33588833e5a8e4c0205320a17bbbf1e1b240ca27d",
+   "size": 713981,
+   "category": "impeller",
+   "why": "radial blower: housing and bladed wheel"
+  },
+  {
+   "id": "fc_fan_40",
+   "repo": "FreeCAD/FreeCAD-library",
+   "path": "Electrical Parts/fans/fan-40x40mm.step",
+   "lfs": false,
+   "sha256": "b3ac546897c4db6e80093b960b45d219e0617c125412e9ff42116bd7831e700e",
+   "size": 1383904,
+   "category": "impeller",
+   "why": "axial fan: frame and bladed rotor"
+  },
+  {
+   "id": "fc_fan_50",
+   "repo": "FreeCAD/FreeCAD-library",
+   "path": "Electrical Parts/fans/fan-50x50mm.step",
+   "lfs": false,
+   "sha256": "b7f373f7c01255e058d235b78d35cac39d2dc0d5765473ebb31f6febda9b53d8",
+   "size": 902022,
+   "category": "impeller",
+   "why": "axial fan: frame and bladed rotor"
+  }
+ ],
+ "excluded": [
+  {
+   "repo": "TheRobotStudio/SO-ARM100",
+   "match": "STEP/SO100/STS3215_03a.step",
+   "kind": "vendor",
+   "reason": "model of a bought-in servo (Feetech STS3215)"
+  },
+  {
+   "repo": "TheRobotStudio/SO-ARM100",
+   "match": "STEP/SO100/",
+   "kind": "cap",
+   "reason": "cap of 20 files per source: the previous arm (SO100) comes after the current arm (STEP/SO101) and Optional, which fill the cap"
+  },
+  {
+   "repo": "open-dynamic-robot-initiative/open_robot_actuator_hardware",
+   "match": "mechanics/actuator_module_v1/step_files/motor_antigravity_4004_custom_shaft.STEP",
+   "kind": "vendor",
+   "reason": "named after a bought-in motor (T-Motor Antigravity 4004); left out as in the approved plan, although the file holds only its custom shaft (15 faces)"
+  },
+  {
+   "repo": "KoalbyMQP/Hardware-Parts",
+   "match": "mechanical/cad/parts/custom/structural/arms/Finley Shoulder Pulley/3421-0014-0060/",
+   "kind": "vendor",
+   "reason": "vendor part number (SolidWorks 2016 export)"
+  },
+  {
+   "repo": "FreeCAD/FreeCAD-library",
+   "match": "Electro-pneumatic/",
+   "kind": "vendor",
+   "reason": "pneumatic cylinders, fixings and a FESTO valve: manufacturer models; the folder carries a Guss & Roch licence file that allows use only for designing machines with their components"
+  },
+  {
+   "repo": "FreeCAD/FreeCAD-library",
+   "match": "HVAC/Pipes/",
+   "kind": "cap",
+   "reason": "cap of 8 files per category from the CC-BY source: the 8 files of HVAC/Ducts come first in path order"
+  },
+  {
+   "repo": "FreeCAD/FreeCAD-library",
+   "match": "Mechanical Parts/Mountings/",
+   "kind": "licence",
+   "reason": "CC-BY 3.0 is used only for sheet metal, pressure components, castings and impellers (decision D3 and its extension): the other files of this folder are extrusions, plates, nuts, screws and machined blocks"
+  },
+  {
+   "repo": "FreeCAD/FreeCAD-library",
+   "match": "",
+   "kind": "licence",
+   "reason": "CC-BY 3.0 is used only for the folders listed in the rule; every other folder of the library is outside the suite"
+  },
+  {
+   "repo": "earthtojake/step.parts",
+   "match": "",
+   "kind": "cap",
+   "reason": "generated catalogue of 16,847 files: cap of 2, the two families fixed in the first pilot (2026-12-05). Every 'simple' part tried is a 4-face placeholder tube, whatever its name"
+  }
+ ],
+ "source_files": {
+  "TheRobotStudio/SO-ARM100": [
+   "Optional/4040_Base_Mount/step/4040_base_mount.step",
+   "Optional/SO101_Wrist_Cam_Hex-Nut_Mount_32x32_UVC_Module/stl/SO-ARM101_camera_wrist_mount.step",
+   "Optional/Wrist_Cam_Mount_RealSense_D405/Wrist_Roll_D405_Holder.step",
+   "Optional/Wrist_Cam_Plug_Mount_32x32_UVC_Module/stl/SO-ARM100 Plug camera.step",
+   "STEP/SO100/Base_08q.step",
+   "STEP/SO100/Base_attachment.step",
+   "STEP/SO100/Follower_Specific/Moving_Jaw_08d v1.step",
+   "STEP/SO100/Follower_Specific/SO_5DOF_ARM100_Assembly.step",
+   "STEP/SO100/Follower_Specific/Wrist_Roll_08c v1.step",
+   "STEP/SO100/Leader_Specific/SO_5DOF_ARM100_Assembly.step",
+   "STEP/SO100/Leader_Specific/Trigger_04e v1.step",
+   "STEP/SO100/Leader_Specific/Wrist_Roll_05m_Leader_02ba v1.step",
+   "STEP/SO100/Motor1_holder.step",
+   "STEP/SO100/Passive_Horn_01.step",
+   "STEP/SO100/Rotation_Pitch_08i.step",
+   "STEP/SO100/SO_ARM100_08k (1).step",
+   "STEP/SO100/SO_ARM100_08k (2).step",
+   "STEP/SO100/SO_ARM100_08k.step",
+   "STEP/SO100/STS3215_03a.step",
+   "STEP/SO100/Wrist_Roll_Pitch_08i.step",
+   "STEP/SO101/Base_SO101.step",
+   "STEP/SO101/Base_motor_holder_SO101.step",
+   "STEP/SO101/Follower_Specific/Moving_Jaw_SO101.step",
+   "STEP/SO101/Follower_Specific/Wrist_Roll_Follower_SO101.step",
+   "STEP/SO101/Leader_Specific/Handle_SO101.step",
+   "STEP/SO101/Leader_Specific/Trigger_SO101.step",
+   "STEP/SO101/Leader_Specific/Wrist_Roll_SO101.step",
+   "STEP/SO101/Motor_holder_SO101_Base.step",
+   "STEP/SO101/Motor_holder_SO101_Wrist.step",
+   "STEP/SO101/Rotation_Pitch_SO101.step",
+   "STEP/SO101/SO101 Assembly.step",
+   "STEP/SO101/Seeedstudio_Mounting_Plate_SO101.step",
+   "STEP/SO101/Under_arm_SO101.step",
+   "STEP/SO101/Upper_arm_SO101.step",
+   "STEP/SO101/WaveShare_Mounting_Plate_SO101.step",
+   "STEP/SO101/Wrist_Roll_Pitch_SO101.step"
+  ],
+  "open-dynamic-robot-initiative/open_robot_actuator_hardware": [
+   "mechanics/actuator_module_v1/step_files/motor_antigravity_4004_custom_shaft.STEP",
+   "mechanics/actuator_module_v1/step_files/transmission_pulley_at3_t10_center.STEP",
+   "mechanics/actuator_module_v1/step_files/transmission_pulley_at3_t10_motor.STEP",
+   "mechanics/biped_6dof_v1/cad_files/STEP/biped_6dof_v1.STEP",
+   "mechanics/foot_contact_switch_v1/step_files/foot_structure.STEP",
+   "mechanics/foot_contact_switch_v1/step_files/lower_leg_structure_base.STEP",
+   "mechanics/foot_contact_switch_v1/step_files/lower_leg_structure_fork.STEP"
+  ],
+  "KoalbyMQP/Hardware-Parts": [
+   "Chess/Chess clock/CLOCK.step",
+   "Chess/Pieces/Bishop/Bishop.step",
+   "Chess/Pieces/King/King - Part 2.step",
+   "Chess/Pieces/Knight/Knight.step",
+   "Chess/Pieces/Pawn/Pawn.step",
+   "Chess/Pieces/Rook/Rook Version 2.step",
+   "mechanical/cad/parts/custom/structural/arms/Finley Shoulder Pulley/3421-0014-0060/3421-0014-0060 assembly.STEP"
+  ],
+  "Formlabs/foxtrot": [
+   "examples/abstract_pca.step",
+   "examples/cube_hole.step",
+   "examples/cuboid.step"
+  ],
+  "rickb3n/EM_GMN50_3D_Models": [
+   "Girante_GMN50_v2.step"
+  ],
+  "FreeCAD/FreeCAD-library": [
+   "Electrical Parts/fans/blower-50x50mm.step",
+   "Electrical Parts/fans/fan-40x40mm.step",
+   "Electrical Parts/fans/fan-50x50mm.step",
+   "Electro-pneumatic/Cylinders/PM-16-100-CYLINDER.STEP",
+   "Electro-pneumatic/Cylinders/PM-16-125-CYLINDER.STEP",
+   "Electro-pneumatic/Cylinders/PM-16-50-CYLINDER.STEP",
+   "Electro-pneumatic/Cylinders/PM-16-80-CYLINDER.STEP",
+   "Electro-pneumatic/Cylinders/PM-25-100-CYLINDER.STEP",
+   "Electro-pneumatic/Cylinders/PM-25-125-CYLINDER.STEP",
+   "Electro-pneumatic/Cylinders/PM-25-50-CYLINDER.STEP",
+   "Electro-pneumatic/Cylinders/PM-25-80-CYLINDER.STEP",
+   "Electro-pneumatic/Cylinders/PM-8-100-CYLINDER.STEP",
+   "Electro-pneumatic/Cylinders/PM-8-125-CYLINDER.STEP",
+   "Electro-pneumatic/Cylinders/PM-8-50-CYLINDER.STEP",
+   "Electro-pneumatic/Cylinders/PM-8-80-CYLINDER.STEP",
+   "Electro-pneumatic/Cylinders/PTR-32-25-CYLINDER.STEP",
+   "Electro-pneumatic/Cylinders/PTR-32-50-CYLINDER.STEP",
+   "Electro-pneumatic/Fixings/PM-16-AB.STEP",
+   "Electro-pneumatic/Fixings/PM-25-AB-FM.STEP",
+   "Electro-pneumatic/Fixings/PM-8-AB-FM.STEP",
+   "Electro-pneumatic/Manifolds/FESTO/VALVULA 5-2 VIAS PNEUMATICA SIMPLES SOLENOIDE.STEP",
+   "HVAC/Ducts/Circular/Circular_duct_reduction.step",
+   "HVAC/Ducts/Circular/Conections/Circular_bend_reduction.step",
+   "HVAC/Ducts/Rectangular/Conections/Chamfered_rectangular_bend.step",
+   "HVAC/Ducts/Rectangular/Conections/Extended_retangular_bend.step",
+   "HVAC/Ducts/Rectangular/Conections/Radius_elbow_transition.step",
+   "HVAC/Ducts/Rectangular/Rectangular_duct_reduction.step",
+   "HVAC/Ducts/Rectangular_circular/Rectangular_circular_bend.step",
+   "HVAC/Ducts/Rectangular_circular/Square_round_transition_duct.step",
+   "HVAC/Pipes/Conections/Round_bend_reduction.step",
+   "HVAC/Pipes/Round_pipe_reduction.step",
+   "Mechanical Parts/Mountings/2020_V-slot_Al_extrusion/2020x50_V_slot_profile-Part.step",
+   "Mechanical Parts/Mountings/Corner/2020_corner_bracket-Corner.step",
+   "Mechanical Parts/Mountings/DIN rail EN60715/din_rail.step",
+   "Mechanical Parts/Mountings/Gantry_plate/Gantry_plate_20mm_v_slot.step",
+   "Mechanical Parts/Mountings/Joining_plate/L_shaped_5_holes-Plate.step",
+   "Mechanical Parts/Mountings/Joining_plate/T_shaped_5_holes-Plate.step",
+   "Mechanical Parts/Mountings/KFL08/KFL08.step",
+   "Mechanical Parts/Mountings/KP08/KP08.step",
+   "Mechanical Parts/Mountings/LM8UU/LM8UU.step",
+   "Mechanical Parts/Mountings/SC8UU/SC8UU.step",
+   "Mechanical Parts/Mountings/SHF08/SHF08.step",
+   "Mechanical Parts/Mountings/SK08/SK08-SK08.step",
+   "Mechanical Parts/Mountings/Slot_T_nuts/T_type_square_nut-20S-M5.step",
+   "Mechanical Parts/Mountings/Slot_T_nuts/T_type_square_nut-30S-M6.step",
+   "Mechanical Parts/Mountings/T8_housing_bracket/T8_housing_bracket.step",
+   "Mechanical Parts/Mountings/T8_leadscrew/T8_leadscrew_150mm.step",
+   "Mechanical Parts/Mountings/T8_screw_nut/Anti_backlash_nut/T8_antibacklash_nut.step",
+   "Mechanical Parts/Mountings/T8_screw_nut/Flange_nut/T8_Flange_nut.step",
+   "Mechanical Parts/Racor/Racor.step",
+   "Pipes and tubes/DN15_FIG_130.step",
+   "Pipes and tubes/DN15_Stamped_Flange.step",
+   "Pipes and tubes/PVC 90d Elbow 32mm.step",
+   "Pipes and tubes/PVC Tee 32mm.step",
+   "Pipes and tubes/Water tank 500L flat.step",
+   "Pipes and tubes/Water tank 500L.step"
+  ],
+  "KoshiroRobot/KRC-Actuator": [
+   "cad/KRC_Actuator.zip"
+  ]
+ }
+}

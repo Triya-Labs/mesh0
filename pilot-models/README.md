@@ -7,7 +7,8 @@ models.
 ```
 pilot-models/
   README.md          tracked (this file)
-  mit-corpus/        public MIT starter set + SOURCES.md   (fetch_mit_corpus.py)
+  mit-corpus/        the first pilot's 8 models + SOURCES.md   (fetch_mit_corpus.py)
+  pilot-corpus/      the pilot suite: 62 models + SOURCES.md + suite.json   (fetch_pilot_corpus.py)
   private/           your own STEP files                    (copy them in by hand)
   results/           PILOT_REPORT.md, pilot_results.json, screenshots/, decks/   (run_pilot.py)
 ```
@@ -28,6 +29,18 @@ python3 -I tests/agentic/pilot/fetch_mit_corpus.py             # download 8 file
 Eight STEP files from five repos at pinned commits, each with a verified MIT (or MIT OR Apache-2.0) LICENSE and a
 pinned sha256. `mit-corpus/SOURCES.md` lists repo, path, commit, licence, size and hash for every file. Any check
 that fails skips that file; the fetcher never substitutes another source.
+
+## The pilot suite (62 models)
+
+```bash
+python3 -I tests/agentic/pilot/fetch_pilot_corpus.py --dry-run   # licences and rules only
+python3 -I tests/agentic/pilot/fetch_pilot_corpus.py             # 62 files (~110 MB) + SOURCES.md + suite.json
+python3 tests/agentic/pilot/run_pilot.py --suite                 # fetch what is missing, run in batch mode, PILOT_BENCHMARK.md
+```
+
+Sixty-two STEP files from eight repositories (MIT, Apache-2.0, BSD-3-Clause, and CC-BY 3.0 for the FreeCAD library's
+sheet metal, pressure components, castings and fans), fixed by the rule in `docs/qa-audit/PILOT_SUITE.md`.
+`pilot-corpus/SOURCES.md` carries the attribution the CC-BY licence asks for. The files are never committed.
 
 ## Your own STEP files
 

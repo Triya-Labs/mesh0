@@ -129,9 +129,15 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
       - name: Chromium for the audit
         run: cd apps/web && npx playwright install --with-deps chromium
+      # offline: the pilot suite's rule (licences, pins, vendor rule, caps), the benchmark arithmetic, resume, and the
+      # committed baseline docs/qa-audit/raw/pilot_baseline.json: before the next step, which empties that folder
+      - name: Pilot tooling unit tests
+        run: python3 -m pytest -q tests/agentic/pilot/test_pilot.py
       - name: Fresh results (rows in raw/*.json come from this run only)
+        if: ${{ !cancelled() }}
         run: rm -f docs/qa-audit/raw/*.json
       - name: Oracle unit tests and harness self-tests
+        if: ${{ !cancelled() }}
         run: tests/agentic/run.sh oracles harness
       - name: Server smoke, import_healing
         if: ${{ !cancelled() }}

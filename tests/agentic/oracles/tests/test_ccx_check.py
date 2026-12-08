@@ -1,6 +1,8 @@
 """ccx_check: cantilever tip deflection against PL^3/3EI + shear, reaction balance and load transfer through *TIE."""
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -140,6 +142,10 @@ def test_the_solver_is_chosen_by_the_size_of_the_deck():
     assert solver_for(227_180)[0] == "ITERATIVE CHOLESKY"            # B04 after its recipe, quadratic
     assert solver_for(10, "ITERATIVE CHOLESKY") == ("ITERATIVE CHOLESKY", "as asked")
     assert solver_for(10**6, "direct")[0] is None
+    # the pilot's quick check has its own copy of the threshold (run_pilot.solver_for, PR-C5: it also tries the other
+    # solver when the first gives no answer): the two must not drift apart
+    pilot = (Path(__file__).resolve().parents[2] / "pilot" / "run_pilot.py").read_text()
+    assert f"ITERATIVE_ABOVE_NODES = {ITERATIVE_ABOVE_NODES:_}" in pilot
 
 
 @needs_ccx
