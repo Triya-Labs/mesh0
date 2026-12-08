@@ -497,9 +497,11 @@ export interface RepairContract {
   /** ... and this fraction of the body's diagonal; 0 in either keeps the surface where it is */
   max_move_diagonal_fraction?: number
   max_volume_change_percent?: number
+  /** the last operator: one new mesh of the job with a finer size around what is left (default true) */
+  local_remesh?: boolean
 }
 
-export type RepairCause = 'short_boundary_edge' | 'short_boundary_edge_apex_inside' | 'boundary_feature' | 'interior' | 'other'
+export type RepairCause = 'short_boundary_edge' | 'short_boundary_edge_apex_inside' | 'overlapping_boundary_edges' | 'boundary_feature' | 'interior' | 'other'
 
 /** Tetrahedra at or below the contract's target, straight-sided, with the reason each one fails. */
 export interface RepairCounts {
@@ -550,15 +552,18 @@ export interface RepairOperatorRow {
   kept: boolean
   seconds: number
   note: string
+  /** single steps of the operator that were kept (PR-C2; absent on the curve guard's row) */
+  steps?: number
 }
 
-/** What the repair stage of a mesh job measured and did (server, repair/report.py). PR-C1 measures only: status is
- * never beyond "measured" and before equals after. PR-C3: the curve guard of the quadratic step adds its operator
- * row (name "curve_guard", cause "curved_only") and sets `changed` when it straightened an element. */
+/** What the repair stage of a mesh job measured and did (server, repair/report.py). status: "clean" nothing at or
+ * below the target; "repaired" none left; "improved" fewer left; "unchanged" no step was kept; "measured" counted
+ * only (a mesh with inflation layers). The loop keeps a step only if it improves the mesh. PR-C3: the curve guard of
+ * the quadratic step adds its operator row (name "curve_guard", cause "curved_only"). */
 export interface RepairReport {
   api: number
   mode: RepairMode
-  status: 'off' | 'no_tetrahedra' | 'clean' | 'measured' | (string & {})
+  status: 'off' | 'no_tetrahedra' | 'clean' | 'measured' | 'repaired' | 'improved' | 'unchanged' | (string & {})
   contract: RepairContract
   changed: boolean
   before: RepairCounts | null
@@ -570,7 +575,15 @@ export interface RepairReport {
   /** elements of the finished mesh that fail only once their edges are curved (null for a linear mesh) */
   curved_only: number | null
   patches: { count: number; rings: number; tetrahedra: number; interface_triangles: number; cad_triangles: number; locked_triangles: number } | null
-  bodies: { body: number; failing: number; min_sicn: number; by_cause: Record<RepairCause, number> }[]
+  bodies: { body: number; failing: number; min_sicn?: number; failing_before?: number; by_cause?: Record<RepairCause, number> }[]
+  /** CAD faces and edges that lost every element to the repair, and the named selections that pointed at them (PR-C2) */
+  absorbed?: { faces: number[]; curves: number[]; selections: { name: string; dim: number; tags: number[]; all: boolean }[] }
+  /** where elements were rewritten: one box per patch (PR-C2), for the viewer */
+  regions?: { body: number; center: [number, number, number]; radius: number; bbox?: [number, number, number, number, number, number] }[]
+  /** why the surface steps on the elements left were refused: reason -> count (PR-C2) */
+  left?: Record<string, number>
+  /** what the stage wrote into the mesh (PR-C2) */
+  written?: Record<string, number>
   seconds: number
   message: string
 }

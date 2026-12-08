@@ -969,6 +969,93 @@ def _purge_unused_gmsh_nodes() -> int:
     return int(len(unused))
 
 
+def _mesh_snapshot() -> list[tuple[int, int, Any, Any, Any, Any]]:
+    """Nodes (with their parametric coordinates) and elements of every entity, to put the mesh back with the same tags."""
+    import gmsh
+
+    out = []
+    for d, t in gmsh.model.getEntities():
+        nt, xyz, par = gmsh.model.mesh.getNodes(d, t, includeBoundary=False, returnParametricCoord=True)
+        nt = np.asarray(nt, dtype=np.int64)
+        xyz = np.asarray(xyz, dtype=float).reshape(-1, 3)
+        par = np.asarray(par, dtype=float)
+        par = par.reshape(len(nt), -1) if d in (1, 2) and len(nt) and len(par) == len(nt) * d else np.zeros((0, 0))
+        out.append((d, t, nt, xyz, par, gmsh.model.mesh.getElements(d, t)))
+    return out
+
+
+def _mesh_restore(snapshot: list[tuple[int, int, Any, Any, Any, Any]]) -> None:
+    import gmsh
+
+    gmsh.model.mesh.clear()
+    for d, t, nt, xyz, par, _ in snapshot:
+        if len(nt):
+            gmsh.model.mesh.addNodes(d, t, nt.tolist(), xyz.ravel().tolist(), par.ravel().tolist())
+    for d, t, _, _, _, (etypes, etags, enodes) in snapshot:
+        for et, tg, nd in zip(etypes, etags, enodes):
+            if len(tg):
+                gmsh.model.mesh.addElementsByType(t, int(et), list(tg), list(nd))
+
+
+def _local_size_remesh(points: list[tuple[list[float], float, float]], check: Any, log: Any) -> Any:
+    """The repair loop's last operator: re-mesh the model once with a finer size in a ball around each point
+    (xyz, radius, size), on top of the job's own size fields. Returns settle(keep): with keep False the mesh is put
+    back exactly as it was (same node and element tags). None when the finer mesh could not be made (a mesher error,
+    the part cap, a flat element): the mesh is then already back as it was."""
+    import gmsh
+
+    field = gmsh.model.mesh.field
+    before = [int(f) for f in field.list()]
+    background = before[-1] if before and field.getType(before[-1]) == "Min" else None
+    size_min = gmsh.option.getNumber("Mesh.MeshSizeMin")
+    snapshot = _mesh_snapshot()
+    added: list[int] = []
+
+    def undo_fields() -> None:
+        for f in reversed(added):
+            field.remove(f)
+        if background is not None:
+            field.setAsBackgroundMesh(background)
+        gmsh.option.setNumber("Mesh.MeshSizeMin", size_min)
+
+    try:
+        for xyz, radius, size in points:
+            b = field.add("Ball")
+            field.setNumber(b, "Radius", float(radius))
+            field.setNumber(b, "Thickness", float(radius))
+            field.setNumber(b, "XCenter", float(xyz[0]))
+            field.setNumber(b, "YCenter", float(xyz[1]))
+            field.setNumber(b, "ZCenter", float(xyz[2]))
+            field.setNumber(b, "VIn", float(size))
+            field.setNumber(b, "VOut", 1e22)
+            added.append(b)
+        m = field.add("Min")
+        field.setNumbers(m, "FieldsList", ([background] if background is not None else []) + added)
+        added.append(m)
+        field.setAsBackgroundMesh(m)
+        smallest = min(float(size) for _, _, size in points)
+        if smallest < size_min:        # gmsh clamps every size field value to Mesh.MeshSizeMin
+            gmsh.option.setNumber("Mesh.MeshSizeMin", smallest)
+        gmsh.model.mesh.clear()
+        gmsh.model.mesh.generate(2)
+        gmsh.model.mesh.generate(3)
+        check()
+        if high_order.flat_tets():
+            raise RuntimeError("a flat element in the finer mesh")
+    except Exception as e:  # noqa: BLE001 - the finer mesh is an attempt: any failure costs this operator, not the job
+        log(f"Repair: the re-mesh with a finer local size failed ({str(e)[:160]}); the mesh is put back")
+        undo_fields()
+        _mesh_restore(snapshot)
+        return None
+
+    def settle(keep: bool) -> None:
+        undo_fields()
+        if not keep:
+            _mesh_restore(snapshot)
+
+    return settle
+
+
 def _failed_layered_bodies(replaced: dict[int, list[int]]) -> list[int]:
     """Bodies with inflation layers whose volumes were left without elements by a failed volume mesh (the layers meet
     there); all layered bodies when that cannot be told apart."""
@@ -1490,11 +1577,23 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         # a flat linear tet makes ccx stop with "nonpositive jacobian" whatever the mid-side nodes do (impeller, 1 run
         # in 4 with HXT): repair pass, else ZeroVolumeError (main() retries once deterministically)
         high_order.guard_zero_volume(ipc.log, warnings, repair=order == 1 or quad_steps)
-    # repair stage (Wave C): on the linear mesh, before the quadratic step. PR-C1: it measures only (failing
-    # tetrahedra by cause) and changes nothing in the model; the report goes into the summary
+    # repair stage (Wave C): on the linear mesh, before the quadratic step. The loop repairs the tetrahedra at or below
+    # the contract's target (collapse, snap, peel, MMG inside the body, one finer re-mesh as the last operator) and
+    # writes what it kept into the model; a mesh without such an element is not touched. Tied faces stay bit for bit
     if wrapped is not None:
-        wrapped.show()   # the quadratic step and everything after it take the wrapped body like a meshed one
-    repair_report = repair_stage.run(gs.repair, gs.repair_contract, ipc.log) if want_volume else None
+        wrapped.show()   # the repair stage, the quadratic step and everything after them take the wrapped body like a meshed one
+    repair_report = None
+    if want_volume:
+        ipc.progress(62, "repair", "Checking and repairing failing elements")
+        tied = frozenset(int(f) for t in (notes.get("ties") or []) for f in list(t.get("faces_a") or []) + list(t.get("faces_b") or []))
+        remesh = None
+        if (gs.repair == "auto" and wrapped is None and not plan and inst is None and sweep is None and not compounds and not notes.get("large_assembly")
+                and time.time() - t_mesh <= repair_stage.LOCAL_SIZE_MAX_MESH_S):
+            def remesh(points: list[tuple[list[float], float, float]]) -> Any:
+                return _local_size_remesh(points, lambda: part_cap.check_linear(
+                    cap_tets, order, gs.element_type, sizes["hmax"], sizes["effective_min"], names, replaced, instances=skip), ipc.log)
+        repair_report = repair_stage.run(gs.repair, gs.repair_contract, ipc.log, locked_faces=tied, cap=cap_tets,
+                                         selections=groups["selections"], scratch=str(out_dir), remesh=remesh)
     ho_summary = None
     if order == 2:
         # PR-C3: with repair "auto" the quadratic step ends with the curve guard (no tetrahedron is curved to or below
@@ -1504,6 +1603,10 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
                                      contract=gs.repair_contract if guarded else None,
                                      repaired_nodes=repair_stage.repaired_nodes() if guarded else None)
         repair_stage.add_curve_guard(repair_report, ho_summary.get("curve_guard"))
+    if want_volume:
+        # what had to wait for the quadratic step: second line elements of merged edges, merged CAD vertices, and the
+        # faces, edges and named selections the repair absorbed
+        warnings += repair_stage.finish(ipc.log)
     if wrapped is not None:
         wrapped.finish(order, ho_summary, warnings, ipc.log)   # mid-side nodes on the source, then the banner with what was measured
     if compounds:
@@ -1624,7 +1727,9 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     # a swept body keeps its own nodes where it touches a neighbour (hex_sweep: Plan.ties): an entity the two share
     # then carries two meshes, and the nodes of a body, face or edge are those of the elements on it, not the nodes
     # of its boundary entities (which hold the neighbour's nodes too)
-    by_element = (sweep is not None and bool(sweep.ties)) or wrapped is not None   # a wrap's faces have no edges of their own
+    # after a repair a merged node sits on one CAD edge and is used by the elements of another: by element as well;
+    # a wrap's faces have no edges of their own
+    by_element = (sweep is not None and bool(sweep.ties)) or repair_stage.wrote_mesh() or wrapped is not None
     for s in groups["selections"]:
         nodes_in = []
         for t in s["tags"]:

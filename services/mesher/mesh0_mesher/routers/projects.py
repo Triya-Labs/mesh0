@@ -472,6 +472,19 @@ def prep_recipe(pid: str) -> dict[str, Any]:
         steps.append(R.PartitionStep(id=c.id, name=c.name or "Cut into blocks", enabled=c.enabled, scale=float(topo.get("scale_applied") or 1.0),
                                      body=body, point=list(c.point), normal=list(c.normal),
                                      edges=[s for s in (signature(e, "edge") for e in c.edges if e.dim == 1) if s is not None]))
+    # the repair stage of the mesh job (PR-C2): its mode and contract, with the outcome of the project's latest mesh.
+    # Written once the project has a mesh with a repair report, or settings other than the defaults
+    gs = p.mesh_settings.global_settings
+    report = None
+    for mid in reversed(p.mesh_ids):
+        summary = store.get_mesh_summary(pid, mid)
+        if summary is not None and summary.repair:
+            report = summary.repair
+            break
+    if report is not None or gs.repair != "auto" or gs.repair_contract != type(gs.repair_contract)():
+        steps.append(R.RepairStep(id="repair", name="Mesh repair", enabled=gs.repair == "auto", scale=float(topo.get("scale_applied") or 1.0),
+                                  mode=gs.repair, contract=gs.repair_contract,
+                                  outcome=R.repair_outcome(report) if report is not None else None))
     # the watertight wrap (PR-C4), only when the settings ask for it, with the numbers of the latest wrapped mesh
     if p.mesh_settings.global_settings.wrap:
         wrapped = [m for m in store.list_mesh_summaries(pid) if m.wrap]

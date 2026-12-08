@@ -116,10 +116,11 @@ with TestClient(app) as c:
         assert j["status"] == "succeeded", j
         summary = next(x for x in c.get(f"/api/projects/{pid}/meshes").json() if x["name"] == "t")
         r = summary["repair"]
-        assert r["status"] == "measured" and r["mode"] == "auto" and not r["changed"] and r["operators"] == [], r
-        assert r["before"]["failing"] > 0 and r["before"] == r["after"], r
-        assert summary["gates"]["verdict"] == "fail" and summary["settings"]["global_settings"]["repair"] == "auto"
-        assert any("Repair check" in line["text"] for line in j["log"]), [line["text"] for line in j["log"]][-8:]
+        # since PR-C2 the loop repairs what it measured (graded in test_wc2_sliver_repair.py)
+        assert r["status"] == "repaired" and r["mode"] == "auto" and r["changed"] and r["operators"], r
+        assert r["before"]["failing"] > 0 and r["after"]["failing"] == 0, r
+        assert summary["gates"]["verdict"] == "pass" and summary["settings"]["global_settings"]["repair"] == "auto"
+        assert any(line["text"].startswith("Repair:") for line in j["log"]), [line["text"] for line in j["log"]][-8:]
     finally:
         c.delete(f"/api/projects/{pid}")
 bad = sorted({m.split(".")[0] for m in sys.modules} & {"mmgpy", "scipy", "OCP"})
@@ -174,7 +175,7 @@ def read_linear(msh: Path) -> tuple[P.TetMesh, np.ndarray]:
 
 @pytest.fixture(scope="module")
 def g03(runs) -> dict:
-    mesh, gmsh_sicn = read_linear(runs[("G03", "auto")]["out"] / "mesh.msh")
+    mesh, gmsh_sicn = read_linear(runs[("G03", "off")]["out"] / "mesh.msh")     # the mesh the stage reads: G03 unrepaired
     failing = np.nonzero(metrics.tet_sicn(mesh.xyz, mesh.tets) <= Q.SICN_FAIL)[0]
     return {"mesh": mesh, "gmsh_sicn": gmsh_sicn, "failing": failing, "patches": P.patches(mesh, failing)}
 
@@ -212,15 +213,16 @@ def test_1_mmgpy_is_imported_in_one_place_and_only_in_the_child():
         assert not re.search(r"^\s*(import|from)\s+(gmsh|OCP)\b", path.read_text(), re.M), path.name
     assert f"mmgpy=={mmg.MMGPY_VERSION}" in (ROOT / "requirements.txt").read_text()
     assert re.search(rf"^mmgpy=={re.escape(mmg.MMGPY_VERSION)} \\$", (ROOT / "requirements.lock").read_text(), re.M)
-    assert repair.REPAIR_API == 1
+    assert repair.REPAIR_API == 2          # 1: measures only (PR-C1); 2: the loop repairs (PR-C2)
 
 
 # ---- 2. the array SICN is gmsh's minSICN ---------------------------------------------------------------------------------
 @pytest.mark.parametrize("part", ["A03", "G03"])
 def test_2_array_sicn_equals_gmsh_min_sicn(runs, part):
-    mesh, gmsh_sicn = read_linear(runs[(part, "auto")]["out"] / "mesh.msh")
+    mode = "off" if part == "G03" else "auto"            # G03 as meshed: with repair "auto" its failing elements are gone
+    mesh, gmsh_sicn = read_linear(runs[(part, mode)]["out"] / "mesh.msh")
     ours = metrics.tet_sicn(mesh.xyz, mesh.tets)
-    assert len(ours) == len(gmsh_sicn) == runs[(part, "auto")]["summary"]["num_elements"] > 5000
+    assert len(ours) == len(gmsh_sicn) == runs[(part, mode)]["summary"]["num_elements"] > 5000
     assert np.abs(ours - gmsh_sicn).max() < 1e-12
     if part == "G03":   # the part has the elements the stage is for, and both measures agree on which they are
         assert (gmsh_sicn <= Q.SICN_FAIL).sum() > 50 and np.array_equal(ours <= Q.SICN_FAIL, gmsh_sicn <= Q.SICN_FAIL)
@@ -385,25 +387,21 @@ def test_4_an_mmg_error_costs_the_operator_not_the_job(g03):
 
 # ---- 5. causes ---------------------------------------------------------------------------------------------------------------
 def test_5_every_failing_element_of_g03_stands_on_a_short_boundary_edge(runs, g03):
-    s = runs[("G03", "auto")]["summary"]
+    """What the stage measures before the loop runs (the loop itself is graded in test_wc2_sliver_repair.py)."""
+    s, off = runs[("G03", "auto")]["summary"], runs[("G03", "off")]["summary"]
     r = RR.validate(s["repair"])
-    assert r["status"] == "measured" and r["mode"] == "auto" and r["api"] == 1
+    assert r["mode"] == "auto" and r["api"] == 2
     before = r["before"]
-    assert before["tetrahedra"] == s["num_elements"] and before["failing"] == len(g03["failing"]) > 50
+    assert before["tetrahedra"] == off["num_elements"] and before["failing"] == len(g03["failing"]) > 50
     short = before["by_cause"]["short_boundary_edge"] + before["by_cause"]["short_boundary_edge_apex_inside"]
     assert short == before["failing"] and before["by_cause"]["short_boundary_edge"] > 0
     assert before["min_sicn"] == pytest.approx(float(g03["gmsh_sicn"].min()), abs=1e-12)
-    # the verdict's own count: every element the gate fails on SICN fails straight-sided or only when curved
-    assert s["gates"]["verdict"] == "fail" and r["curved_only"] is not None
-    assert rule(s, "sicn_fail") + rule(s, "inverted") <= before["failing"] + r["curved_only"]
-    # measured only, and said so: nothing ran, nothing moved, the volume is the mesh's
-    assert not r["changed"] and r["operators"] == [] and r["after"] == before and r["largest_node_move"] == 0
-    assert r["volume_before"] == r["volume_after"] == pytest.approx(float(metrics.tet_volume(g03["mesh"].xyz, g03["mesh"].tets).sum()), rel=1e-12)
+    # the verdict's own count without repair: every element the gate fails on SICN fails straight-sided
+    assert off["gates"]["verdict"] == "fail" and rule(off, "sicn_fail") + rule(off, "inverted") <= before["failing"]
+    assert r["volume_before"] == pytest.approx(float(metrics.tet_volume(g03["mesh"].xyz, g03["mesh"].tets).sum()), rel=1e-12)
     assert r["patches"]["count"] == len(g03["patches"]) and r["patches"]["tetrahedra"] == sum(len(p.tets) for p in g03["patches"])
-    assert r["bodies"] == [{"body": 1, "failing": before["failing"], "min_sicn": before["min_sicn"], "by_cause": before["by_cause"]}]
-    log = [line for line in runs[("G03", "auto")]["log"] if line.startswith("Repair check")]
-    assert len(log) == 1 and f"{before['failing']:,} of {before['tetrahedra']:,} tetrahedra" in log[0] and "Measured only" in log[0]
-    assert s["warnings"] == runs[("G03", "off")]["summary"]["warnings"]       # a measurement adds no warning
+    log = [line for line in runs[("G03", "auto")]["log"] if line.startswith("Repair:")]
+    assert log and f"{before['failing']:,} of {before['tetrahedra']:,} tetrahedra" in log[0]
 
 
 def box_mesh() -> P.TetMesh:
@@ -587,7 +585,9 @@ def test_6_report_format():
     row = RR.operator_row("collapse", "short_boundary_edge", 12, 5, 0, 0.004, 5.0, 4.9999, True, 0.1)
     assert set(row) == {"name", "cause", "elements_touched", "failing_before", "failing_after", "largest_node_move",
                         "volume_before", "volume_after", "kept", "seconds", "note"}
-    for broken, match in (({**clean, "status": "repaired"}, "status"), ({**clean, "before": None}, "needs 'before'"),
+    for broken, match in (({**clean, "status": "repaired"}, "status"), ({**clean, "status": "improved"}, "status"),
+                          ({**clean, "before": None}, "needs 'before'"),
+                          ({k: v for k, v in clean.items() if k != "absorbed"}, "without absorbed"),
                           ({**clean, "largest_node_move": 0.1}, "without an operator"),
                           ({**clean, "volume_after": 4.0}, "without an operator"),
                           ({**clean, "before": {**clean["before"], "failing": 3}}, "do not add up"),
@@ -600,8 +600,9 @@ def test_6_report_format():
 
 
 # ---- 7. measuring changes nothing -------------------------------------------------------------------------------------------
-@pytest.mark.parametrize("part", ["A06", "G03", "C04"])
+@pytest.mark.parametrize("part", ["A06", "C04"])
 def test_7_decks_with_repair_auto_are_bit_for_bit_those_of_repair_off(runs, part):
+    """A part with no failing element (G03, which has some, is repaired since PR-C2: test_wc2_sliver_repair.py)."""
     auto, off = runs[(part, "auto")], runs[(part, "off")]
     for name in ("mesh.inp", "mesh.msh", "mesh.m0b"):
         a, b = (auto["out"] / name).read_bytes(), (off["out"] / name).read_bytes()
@@ -620,11 +621,9 @@ def test_7_decks_with_repair_auto_are_bit_for_bit_those_of_repair_off(runs, part
     assert not [line for line in off["log"] if "Repair" in line]
     assert ra["mode"] == "auto" and not ra["changed"] and ra["operators"] == [] and ra["after"] == ra["before"]
     assert ra["before"]["tetrahedra"] == sa["num_elements"] and ra["contract"] == RepairSpec().model_dump(mode="json")
-    if part == "G03":
-        assert ra["status"] == "measured" and sa["gates"]["verdict"] == "fail"
-    else:               # nothing to repair: said so, in a fraction of the job's time
-        assert ra["status"] == "clean" and ra["before"]["failing"] == 0 and ra["curved_only"] == 0 and ra["patches"] is None
-        assert sa["gates"]["failed_elements"] == 0 and ra["seconds"] < 0.5
+    # nothing to repair: said so, in a fraction of the job's time
+    assert ra["status"] == "clean" and ra["before"]["failing"] == 0 and ra["curved_only"] == 0 and ra["patches"] is None
+    assert sa["gates"]["failed_elements"] == 0 and ra["seconds"] < 0.5
     assert MeshSummary.model_fields["repair"].default is None
 
 
@@ -643,7 +642,8 @@ def test_7_a_surface_mesh_has_no_repair_report(tmp_path):
         r = RR.validate(repair_stage.run("auto", RepairSpec()))
         assert r["status"] == "clean" and r["before"]["failing"] == 0 and r["volume_before"] == pytest.approx(64.0)
         strict = RR.validate(repair_stage.run("auto", RepairSpec(min_sicn=0.9)))       # a stricter contract has targets
-        assert strict["status"] == "measured" and strict["before"]["failing"] > 0 and strict["contract"]["min_sicn"] == 0.9
+        assert strict["status"] in ("improved", "unchanged") and strict["before"]["failing"] > 0 and strict["contract"]["min_sicn"] == 0.9
+        assert strict["after"]["failing"] <= strict["before"]["failing"]
         assert RR.validate(repair_stage.run("off", RepairSpec()))["status"] == "off"
     finally:
         gmsh.finalize()

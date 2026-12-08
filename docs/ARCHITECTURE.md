@@ -214,10 +214,11 @@ data crosses the package boundary.
 
 ### Repair engine (`repair/`, Wave C)
 
-The third engine works on the finished mesh: plain arrays in, plain arrays and a report out. `REPAIR_API = 1`
-(PR-C1): the package, the contract, the report and a stage that **only measures**. No mesh is changed yet; the
-operators come with PR-C2 (short-edge collapse, MMG where it helps, a local size change). PR-C3 added the first
-operator, the curve guard, which works at the end of the quadratic step (below).
+The third engine works on the finished mesh: plain arrays in, plain arrays and a report out. `REPAIR_API = 2`
+(PR-C2): the loop changes the mesh. PR-C1 brought the package, the contract, the report and a stage that only
+measured; PR-C3 the curve guard, which works at the end of the quadratic step (below); PR-C2 the operators on the
+linear mesh (surgery on short boundary edges, MMG inside the body, one re-mesh with a finer local size) and the
+write-back into the gmsh model.
 
 | module | what it does | imports |
 | --- | --- | --- |
@@ -225,19 +226,53 @@ operator, the curve guard, which works at the end of the quadratic step (below).
 | `metrics.py` | the product's tetrahedron metrics on arrays: SICN (equal to gmsh's `minSICN` within 1e-12 on every element of A03 and G03), volume, edge lengths, edge ratio | numpy |
 | `patch.py` | `TetMesh` (corner skeleton with the CAD face of every boundary triangle and the CAD curve of every curve edge), `Patch` (failing elements and 2 rings, one per body and connected group; the skin split into interface triangles, which are required, and CAD triangles with their face tag; triangles on locked faces required too), `put_back`, and `causes` | numpy |
 | `mmg.py` | MMG3D on a patch in a **child process** under a time budget: the only module that imports `mmgpy` (and through it scipy), and only inside the child. An overrun kills the child; an overrun, a crash, an MMG error or a moved required node all return "no change" with the reason | numpy; mmgpy in the child |
+| `collapse.py` | surgery on a patch, the operators for elements the surface mesh itself makes: `collapse` (a short edge between two boundary nodes becomes one node; a CAD vertex node is kept before a curve node, a curve node before a face node), `snap` (a boundary node lying on the opposite edge of a skin triangle splits that edge: two CAD edges on top of each other), `peel` (a flat element with two or three faces on one CAD face is removed, the diagonal swapped). A step is kept only if nothing it writes is inverted, the allowed move holds and fewer of the elements it touches are targets. Interface nodes and triangles of locked faces are never removed. The whole patch is checked at the end (inner faces used twice, skin closed and classified) | numpy |
+| `loop.py` | the loop: patches of the targets, surgery first, then MMG (surface frozen) only on patches that still hold a target with at most two boundary nodes. A patch result is kept only with fewer targets, inside the volume limit and the element caps, and with no more elements than before that the gate fails or warns about (never worse). Budgets: 20 s per MMG patch, 60 s per job | numpy |
 | `report.py` | the report format of `summary["repair"]`: status, contract, counts before and after by cause, one row per operator, largest node move, volume before and after, elements that fail only when curved, patch sizes, per body | none |
 
 * **Where it sits.** `worker/repair_stage.py` reads the gmsh model into a `TetMesh` between the linear mesh and
-  `high_order.make_quadratic` and returns the report. It reads the model and writes nothing to it: every deck, `.msh`
-  and viewer buffer is bit for bit that of a job with `repair: "off"` (`test_wc1_repair_foundation.py`, test 7).
-* **Settings.** `GlobalMeshSettings.repair` is `"auto"` (default) or `"off"`, `repair_contract` is the `RepairSpec`.
-  The Prep Recipe step `repair` carries the same two (schema and validation in PR-C1).
+  `high_order.make_quadratic`, runs the loop and writes the difference back: elements that went are removed from
+  their entity, new ones are added to it (every boundary triangle on its CAD face, every curve edge on its CAD
+  curve), untouched nodes and elements keep their tags. A mesh without a failing element is not written at all:
+  its deck, `.msh` and viewer buffer are bit for bit those of a job with `repair: "off"`
+  (`test_wc1_repair_foundation.py` test 7, `test_wc2_sliver_repair.py` test 6). The stage runs before instance
+  copies and swept hexahedra are made, so a prototype is repaired once and every copy carries the repair.
+* **Settings.** `GlobalMeshSettings.repair` is `"auto"` (default) or `"off"`, `repair_contract` is the `RepairSpec`
+  ("Mesh to spec" in the global settings panel: target minimum SICN, maximum edge ratio, element cap over the whole
+  mesh, allowed deviation, and `local_remesh`, on by default). The Prep Recipe step `repair` carries the same two;
+  the project's recipe export writes it with its outcome (`recipe.repair_outcome`: repaired = applied, improved =
+  partly applied, unchanged = failed, nothing to repair = skipped).
+* **Never worse (PR-C2).** `metrics.tet_flagged` counts the elements the gate fails (SICN at or below 0.01) or warns
+  about (edge ratio above 10, skewness above 0.9, a dihedral angle under 5 or over 170 degrees) with the gate's own
+  constants on arrays. A patch replacement (surgery, MMG) with more of them than the patch had is refused ("more
+  elements with a quality warning than before"). Read on the job's gates: failed and failed + warned are at most
+  those of `repair: "off"`. A rescued element usually becomes a warned one, so "warned" alone can rise. The re-mesh
+  below follows the same rule with **one stated exception** (`repair_stage.keep_remesh`): it may bring more flagged
+  elements when it takes the mesh from elements that the gate fails to none, because FAIL is the verdict that stops
+  the user; the report's message then says how many more elements carry a warning. Measured on the pilot suite's
+  blower, whose 41 remaining elements stand on faces shared by its three bodies: 45 failing to 0, 200 warned to 529,
+  verdict FAIL to WARN. The bench reports three readings: `never_worse`, `never_worse_sum`, `never_worse_verdict`.
+* **Last operator, one re-mesh (PR-C2).** When targets are left, the worker meshes the model once more with a
+  finer size in a ball around each of them, on top of the job's own size fields (`mesh_worker._local_size_remesh`),
+  runs the loop on the new mesh and keeps it under the rule above and the caps; otherwise the model is put back
+  exactly as it was (same node and element tags; a test compares the deck with that of a job that never tried).
+* **What the loop cannot change.** A triangle on a face between two bodies, on a tied face or on the boundary of an
+  instanced prototype is locked bit for bit, so an element whose short edge lies on such a face is out of reach of
+  surgery; only the re-mesh can reach it, and the report lists what is left with its cause (`left`, status
+  `improved` or `unchanged`).
+* **What a collapse does to the CAD mapping.** A CAD face or curve that lost every element is reported like a face
+  removed by defeaturing (`absorbed`: faces, curves, the named selections that pointed at them) with a warning. A
+  mesh edge that lies on two CAD curves after a collapse is written on one of them before `setOrder(2)` and on the
+  other afterwards (`repair_stage.finish`). The report's `regions` (centre, radius, box per patch that changed) is
+  what the viewer highlights.
 * **Causes** of a failing straight-sided tetrahedron, in the order tested: `short_boundary_edge` (an edge under 0.15
   of the element's longest, both ends on the boundary, all four nodes on the boundary), `short_boundary_edge_apex_inside`
   (the same with a node inside the body), `boundary_feature` (four boundary nodes across three or more CAD faces, no
   short edge: features under the element size), `interior` (at most two boundary nodes), `other`. After the quadratic
   step the stage counts `curved_only`: quadratic tetrahedra at or below the target whose straight-sided SICN is above it.
-  G03 as imported: 108 failing in a deterministic run (106 to 107 in normal runs), 77 + 31 on short boundary edges.
+  G03 as imported: 108 failing in a deterministic run (106 to 107 in normal runs), 77 + 31 on short boundary edges;
+  with the loop 0 are left (39 collapses, 7 snaps, 3 peels, largest node move 0.004 mm, verdict PASS). A sixth cause
+  from PR-C2, `overlapping_boundary_edges`, is the one `snap` answers.
 * **Curve guard (PR-C3), the operator of the cause `curved_only`.** It cannot run in the stage (the mesh is linear
   there): `high_order.curve_guard` runs at the end of `make_quadratic`, after the Jacobian check, when the job's
   repair is `"auto"`. It reads tet10 elements of volume entities only (swept hexahedra are written later, a mesh

@@ -309,7 +309,7 @@ class GlobalMeshSettings(BaseModel):
     deterministic: bool = False
     # repair stage (Wave C, decision D1): "auto" = whenever the linear mesh has elements at or below the contract's
     # target the repair loop works on them and reports what it did; "off" = the mesh is delivered as gmsh made it.
-    # PR-C1: the stage only measures (failing elements by cause in the summary's "repair"); no mesh changes yet
+    # The loop keeps a step only if it improves the mesh; a mesh without such an element is not touched (PR-C2)
     repair: RepairMode = "auto"
     # the Mesh-to-Spec contract of the loop (repair/spec.py): target minimum SICN (never below the gate's fail line),
     # optional maximum edge ratio, element cap, and how far a boundary node may move off the CAD
@@ -683,9 +683,11 @@ class MeshSummary(BaseModel):
     # "hex_fraction", and for a swept body "source_rung", "layers", "scaled_jacobian" {"min", "median"}, "rungs",
     # "controls_not_applied", for the others "reason" {"code", "text"}. None for jobs that did not ask for hexahedra
     hex: dict[str, Any] | None = None
-    # repair stage (Wave C, repair/report.py): {"api", "mode", "status": "off" | "no_tetrahedra" | "clean" | "measured",
-    # "contract", "changed", "before" / "after": {"tetrahedra", "failing", "min_sicn", "by_cause"}, "operators",
-    # "largest_node_move", "volume_before", "volume_after", "curved_only", "patches", "bodies", "seconds", "message"};
+    # repair stage (Wave C, repair/report.py): {"api", "mode", "status": "off" | "no_tetrahedra" | "clean" | "measured"
+    # | "repaired" | "improved" | "unchanged", "contract", "changed", "before" / "after": {"tetrahedra", "failing",
+    # "min_sicn", "by_cause"}, "operators", "largest_node_move", "volume_before", "volume_after", "curved_only",
+    # "patches", "bodies", "absorbed": {"faces", "curves", "selections"}, "regions": [{"body", "center", "radius",
+    # "bbox"}], "left", "seconds", "message"};
     # None for surface meshes and for summaries written before Wave C
     repair: dict[str, Any] | None = None
     # watertight wrap (Wave C PR-C4, worker/wrap_stage.py), only for a mesh the user asked to wrap: {"asked", "banner",

@@ -8842,7 +8842,15 @@
     "should_mesh": false,
     "hex_sweepable": true,
     "proximity_rays": [],
-    "why": "by design the default mesh has near-degenerate elements at the three strip faces (verdict FAIL); with the merge_faces operation at the automatic limit it must mesh with none. Graded by services/mesher/tests/test_wa5_virtual_topology.py, not by the generic mesh sweeps.",
+    "why": "by design the mesh as gmsh makes it (`repair: \"off\"`) has near-degenerate elements at the three strip faces (verdict FAIL); with the merge_faces operation at the automatic limit it must mesh with none, and so must the default `repair: \"auto\"` without any operation (Wave C). Graded by services/mesher/tests/test_wa5_virtual_topology.py and test_wc2_sliver_repair.py, not by the generic mesh sweeps.",
+    "repair": {
+     "verdict_off": "fail",
+     "verdict_auto": [
+      "pass",
+      "warn"
+     ],
+     "largest_node_move_max": 0.0044
+    },
     "virtual_topology": {
      "limit_fraction": 0.0001,
      "strip_faces": 3,
@@ -12349,13 +12357,319 @@
    ]
   },
   {
+   "id": "I01",
+   "slug": "block_knife_edge",
+   "tier": "I",
+   "files": {
+    "step": {
+     "path": "I/I01_block_knife_edge.step",
+     "sha256": "481582edd2c9c6211f32198ff063a2f0138a46a6c6a7c7f9127291596fa90716",
+     "bytes": 19871
+    }
+   },
+   "source_unit": "mm",
+   "truth": {
+    "bodies": 1,
+    "volume": 197567999.847,
+    "centroid": [
+     847.777776918,
+     210.0,
+     132.222222324
+    ],
+    "inertia_unit_density": [
+     [
+      4183075550640.0,
+      -0.00390625,
+      1278825933100.0
+     ],
+     [
+      -0.00390625,
+      50316422919500.0,
+      -0.0009765625
+     ],
+     [
+      1278825933100.0,
+      -0.0009765625,
+      51941846564400.0
+     ]
+    ],
+    "mass_kg": {
+     "steel": 1550.9087988,
+     "aluminium": 533.433599588
+    },
+    "area": 2732534.33118,
+    "bbox": [
+     0,
+     0,
+     0,
+     1959.96374756,
+     420.0,
+     280.0
+    ],
+    "faces": 7,
+    "edges": 15,
+    "vertices": 10,
+    "body_list": [
+     {
+      "name": "block",
+      "locator": {
+       "dim": 3,
+       "point": [
+        700.0,
+        210.0,
+        140.0
+       ]
+      },
+      "volume": 197567999.847,
+      "centroid": [
+       847.777776918,
+       210.0,
+       132.222222324
+      ],
+      "inertia_unit_density": [
+       [
+        4183075550640.0,
+        -0.00390625,
+        1278825933100.0
+       ],
+       [
+        -0.00390625,
+        50316422919500.0,
+        -0.0009765625
+       ],
+       [
+        1278825933100.0,
+        -0.0009765625,
+        51941846564400.0
+       ]
+      ],
+      "area": 2732534.33118
+     }
+    ],
+    "topology": {
+     "bodies": 1,
+     "faces": 7,
+     "edges": 15,
+     "vertices": 10
+    },
+    "interfaces": [],
+    "gaps": [],
+    "gaps_not_reported": [],
+    "small_features": {
+     "fraction": 0.004,
+     "threshold": 8.09568565769,
+     "items": [
+      {
+       "kind": "short_edge",
+       "name": "round_arc_y0",
+       "at": {
+        "dim": 1,
+        "point": [
+         1959.96344788,
+         0.0,
+         0.00862878513145
+        ]
+       },
+       "value": 0.03
+      },
+      {
+       "kind": "short_edge",
+       "name": "round_arc_yL",
+       "at": {
+        "dim": 1,
+        "point": [
+         1959.96344788,
+         420.0,
+         0.00862878513145
+        ]
+       },
+       "value": 0.03
+      },
+      {
+       "kind": "small_face",
+       "name": "round_strip",
+       "at": {
+        "dim": 2,
+        "point": [
+         1959.96344788,
+         210.0,
+         0.00862878513145
+        ],
+        "normal": [
+         0.973248989468,
+         0.0,
+         -0.229752920547
+        ]
+       },
+       "value": 12.6
+      }
+     ],
+     "counts": {
+      "short_edge": 2,
+      "small_face": 1
+     },
+     "match": "items are smaller than the locator tolerance, so `at` is a point on the feature (not a locator): match a reported feature by kind and by the closest entity to `at` (exact distance below 1e-6 mm)",
+     "min": {
+      "short_edge": 2,
+      "small_face": 1
+     },
+     "max": {
+      "short_edge": 2,
+      "small_face": 1
+     }
+    },
+    "measurements": [],
+    "units": {
+     "source_unit": null,
+     "model_unit": "mm"
+    },
+    "remap": null,
+    "truth_source": {
+     "mass_properties": "analytic",
+     "area": "analytic",
+     "topology": "analytic"
+    }
+   },
+   "locators": {
+    "body": {
+     "dim": 3,
+     "point": [
+      700.0,
+      210.0,
+      140.0
+     ]
+    },
+    "bottom": {
+     "dim": 2,
+     "point": [
+      700.0,
+      210.0,
+      0.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      -1.0
+     ]
+    },
+    "top": {
+     "dim": 2,
+     "point": [
+      700.0,
+      210.0,
+      280.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "back": {
+     "dim": 2,
+     "point": [
+      0.0,
+      210.0,
+      140.0
+     ],
+     "normal": [
+      -1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "slope": {
+     "dim": 2,
+     "point": [
+      1680.0,
+      210.0,
+      140.0
+     ],
+     "normal": [
+      0.4472135955,
+      0.0,
+      0.894427191
+     ]
+    },
+    "end_y0": {
+     "dim": 2,
+     "point": [
+      700.0,
+      0.0,
+      140.0
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "end_yL": {
+     "dim": 2,
+     "point": [
+      700.0,
+      420.0,
+      140.0
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ]
+    }
+   },
+   "tolerances": {
+    "volume_rel": 0.0001,
+    "area_rel": 0.001,
+    "centroid_abs_frac_diag": 1e-05,
+    "inertia_rel": 0.001,
+    "distance_abs": 0.0001,
+    "angle_deg": 0.05,
+    "mesh_volume_rel": {
+     "order1": 0.03,
+     "order2": 0.005
+    }
+   },
+   "mesh_expect": {
+    "should_mesh": true,
+    "hex_sweepable": true,
+    "proximity_rays": [],
+    "why": "with `repair: \"off\"` the default mesh fails the quality gate on every element of the 0.03 mm strip (verdict FAIL); with the default `repair: \"auto\"` the loop collapses the short boundary edges and the mesh passes with the strip face absorbed. Graded by services/mesher/tests/test_wc2_sliver_repair.py.",
+    "repair": {
+     "strip_width": 0.03,
+     "strip_face": "round_strip",
+     "cause": "short_boundary_edge",
+     "verdict_off": "fail",
+     "verdict_auto": [
+      "pass",
+      "warn"
+     ]
+    },
+    "sweep_class": {
+     "step": [
+      "one_to_one"
+     ]
+    }
+   },
+   "budget_s": {
+    "server": 30,
+    "browser": 60
+   },
+   "features": [
+    "import.step",
+    "mass",
+    "small_features",
+    "mesh.repair"
+   ]
+  },
+  {
    "id": "I02",
    "slug": "overlapping_faces",
    "tier": "I",
    "files": {
     "step": {
      "path": "I/I02_overlapping_faces.step",
-     "sha256": "b843b088940710137d6a6ee20683af3cbb85f39da0eb30dc4a652e9429b9048d",
+     "sha256": "44dfa3ab723943e6ff1ba1507ff22823065d872669fe0767a1dad7374b5dc754",
      "bytes": 24106
     }
    },
@@ -12645,5 +12959,5 @@
    ]
   }
  ],
- "total_bytes": 5520359
+ "total_bytes": 5540230
 }

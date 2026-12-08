@@ -1,7 +1,7 @@
 # Synthetic CAD corpus (QA audit lane 1A)
 
-43 deterministic geometries in nine tiers (plan: `docs/qa-audit/EXECUTION_PLAN.md` §2; tier G: `docs/qa-audit/WAVE_A_PLAN.md`;
-tier H: `docs/qa-audit/WAVE_B_PLAN.md`; tier I: `docs/qa-audit/WAVE_C_PLAN.md`), 59 files, 5.5 MB, with
+44 deterministic geometries in nine tiers (plan: `docs/qa-audit/EXECUTION_PLAN.md` §2; tier G: `docs/qa-audit/WAVE_A_PLAN.md`;
+tier H: `docs/qa-audit/WAVE_B_PLAN.md`; tier I: `docs/qa-audit/WAVE_C_PLAN.md`), 60 files, 5.5 MB, with
 analytic ground truth in `manifest.json` (schema `manifest.schema.json`, conventions in `tests/agentic/README.md`).
 
 ```bash
@@ -20,10 +20,10 @@ python3 -m pytest -q tests/corpus                 # integrity tests (about 90 s)
 | F failure / stress | F01 self-intersecting, F02 edge-only contact, F03 100 holes, F04 1000:1 needle, F05 corrupt inputs |
 | G commercial-parity Wave A | G01 plate with 12 bolts placed by the file (two of them turned over), 4 identical blocks written as separate solids (one at 37°), a mirrored bracket pair that must not be instanced, face names (`NS_fixed`, `NS_bolt_tips`, `NS_pad`, `datum_A`) and colours; G03 block with three strip faces 2 to 4 micron wide (step, chamfer, tangent sliver): fails the default mesh as imported, passes after virtual topology 2.0; G02 defeaturing fixture: two 1 mm holes (through, blind), a 12 mm hole, two 0.5 mm fillets, a 0.4 mm chamfer and three engraved glyphs, each with its closed-form volume in `truth.defeature` |
 | H hex sweep fixtures (Wave B) | H01 stepped shaft (stacked along X, 4 cap levels), H02 flange with a hub and 6 bolt holes (stacked), H03 L-bracket with holes in both legs and H04 T-bracket (not sweepable as one body: need the block partition of PR-B4), H05 plate with 3 ribs (stacked), H06 tapered ring (revolve), H07 plate with a round boss on a side wall (not sweepable: stays tets) |
-| I repair and wrap fixtures (Wave C) | I02 block whose top face, pocket ceiling and pocket floor overlap in one plane (a pocket of no depth: the volume mesher stops with "overlapping facets", as on the pilot's chess bishop; the wrap's volume is the block's); I03 block with a through hole as STL with three holes, a flipped patch and a doubled patch (`truth.stl`: the clean triangles' volume, what was removed, turned and doubled). I01 (knife edge) comes with PR-C2 |
+| I repair and wrap fixtures (Wave C) | I01 block whose wedge ends in a knife edge rounded at 0.011 mm (a strip face 0.03 mm wide, 420 mm long): every element on the strip fails the default mesh with `repair: "off"`; the repair loop collapses the short boundary edges and absorbs the strip face; I02 block whose top face, pocket ceiling and pocket floor overlap in one plane (a pocket of no depth: the volume mesher stops with "overlapping facets", as on the pilot's chess bishop; the wrap's volume is the block's); I03 block with a through hole as STL with three holes, a flipped patch and a doubled patch (`truth.stl`: the clean triangles' volume, what was removed, turned and doubled) |
 
 **How the truth is made.** Every solid is built from primitives with closed-form mass properties (`massprops.py`:
-prisms of rectangles, discs, quarter discs, fillet spandrels and triangles; spheres; tori; rigid motions), so volume,
+prisms of rectangles, discs, quarter discs, sectors, polygons, fillet spandrels and triangles; spheres; tori; rigid motions), so volume,
 centroid and the unit-density inertia tensor are exact. Areas, distances, angles, gaps and small features are
 closed-form too. Generation then re-imports each written file with OpenCASCADE and stops if `getMass`,
 `getCenterOfMass`, `getMatrixOfInertia`, topology counts, locators, measurements, gaps or the small-feature rule

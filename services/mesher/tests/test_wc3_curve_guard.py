@@ -91,7 +91,10 @@ def runs(tmp_path_factory) -> dict:
             ("rim", "auto"): (rims["rim"], None, {**RIM_SIZES, "repair": "auto"}),
             ("rim", "again"): (rims["rim"], None, {**RIM_SIZES, "repair": "auto"}),
             ("rim", "off"): (rims["rim"], None, {**RIM_SIZES, "repair": "off"}),
-            ("thin", "auto"): (rims["thin"], None, {**RIM_SIZES, "repair": "auto"}),
+            # since PR-C2 the loop repairs this part's straight-sided failures (116 to 0, test_wc2_sliver_repair.py);
+            # a contract that allows no volume change keeps them, so the guard is seen beside elements it must leave
+            ("thin", "auto"): (rims["thin"], None, {**RIM_SIZES, "repair": "auto",
+                                                    "repair_contract": {"max_volume_change_percent": 0, "local_remesh": False}}),
             ("A02", "auto"): (A02, None, {"repair": "auto"}),
             ("A05", "auto"): (A05, None, {"repair": "auto"}),
             ("A05", "off"): (A05, None, {"repair": "off"}),
@@ -235,7 +238,7 @@ def test_3_an_element_that_fails_with_straight_sides_is_left_to_the_verdict(runs
     # the verdict still fails, on exactly the elements that fail with straight sides
     assert s["gates"]["verdict"] == "fail" and rule(s, "sicn_fail") + rule(s, "inverted") == straight_fail
     assert ((m["curved"] <= Q.SICN_FAIL) == (m["straight"] <= Q.SICN_FAIL)).all()
-    assert s["repair"]["curved_only"] == 0 and s["repair"]["status"] == "measured"
+    assert s["repair"]["curved_only"] == 0 and s["repair"]["status"] == "unchanged"      # no repair step was kept
     row = s["repair"]["operators"][-1]
     assert row["name"] == "curve_guard" and row["failing_before"] == g["curved_only"] and row["failing_after"] == 0
 

@@ -1,4 +1,5 @@
 /** When is a generated mesh out of date, and why. Pure functions, shared by the outline, the inspector and the Generate card. */
+import { REPAIR_DEFAULTS } from './repair.ts'
 import type { EntityRef, Job, MeshSettings, MeshSummary } from './types.ts'
 import { geometryOperations, operationMeshKey } from './virtualTopology.ts'
 import { bodyMethods } from './hexMesh.ts'
@@ -31,6 +32,9 @@ const refs = (l: EntityRef[] | undefined) => (l ?? []).map((e) => `${e.dim}:${e.
 function meshingKey(s: MeshSettings, withGeometry: boolean) {
   const g: Record<string, unknown> = { ...s.global_settings }
   delete g.threads
+  // settings and meshes saved before the repair stage (or before a contract field existed) mean the defaults
+  g.repair = s.global_settings.repair ?? 'auto'
+  g.repair_contract = { ...REPAIR_DEFAULTS, ...(s.global_settings.repair_contract ?? {}) }
   const sorted = <T>(l: T[]) => l.map(stable).sort()
   return {
     global: g,
