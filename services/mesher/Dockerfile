@@ -11,7 +11,9 @@ WORKDIR /app
 COPY services/mesher/requirements.lock ./requirements.lock
 RUN pip install --no-cache-dir --require-hashes -r requirements.lock
 # the three engines load in this image (gmsh, OpenCASCADE kernel, MMG): fail the build here, not in the first job
-RUN python -c "import gmsh, OCP, mmgpy; print('gmsh', gmsh.__version__, '| OCP', OCP.__version__, '| mmgpy', mmgpy.__version__, 'MMG', mmgpy.MMG_VERSION)"
+RUN python -c "import gmsh; print('gmsh', gmsh.__version__)" \
+    && python -c "import OCP; print('OCP', OCP.__version__)" \
+    && python -c "import mmgpy; print('mmgpy', mmgpy.__version__, 'MMG', mmgpy.MMG_VERSION)"
 
 COPY services/mesher/ ./
 # optional: the service client of the web app (make build-server) at /app/web-dist is served by the API

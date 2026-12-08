@@ -68,7 +68,7 @@ jobs:
       - name: Build the service image
         run: |
           mkdir -p apps/web/dist
-          docker build -q -f services/mesher/Dockerfile -t mesh0-mesher:head .
+          docker build --progress=plain -f services/mesher/Dockerfile -t mesh0-mesher:head .
       # gmsh, the OCP kernel and mmgpy side by side in the image, and MMG in its child process on a real patch
       - name: The three engines run in the image
         run: |
