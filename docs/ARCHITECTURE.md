@@ -81,7 +81,7 @@ data crosses the package boundary.
 | `signature.py` | body, face and edge signatures (type, size, centroid, mean normal, adjacency hash; body `shape_key` with chirality) | yes |
 | `check.py` | per body: `BRepCheck_Analyzer` plus a self-interference check under a time budget | yes |
 | `handoff.py` | BREP to gmsh with a kernel-index to gmsh-tag map, verified entity by entity on every hand-off | yes |
-| `recipe.py` | Prep Recipe v1 schema and validation (`split`, `defeature`, `merge_faces`, `collapse_edges`, `instancing`; Wave B: `partition`, which the project export writes for recorded cuts into blocks, PR-B4, and `hex_method`, which the project export writes for bodies with a chosen mesh method, PR-B5) | no |
+| `recipe.py` | Prep Recipe v1 schema and validation (`split`, `defeature`, `merge_faces`, `collapse_edges`, `instancing`; Wave B: `partition`, which the project export writes for recorded cuts into blocks, PR-B4, and `hex_method`, which the project export writes for bodies with a chosen mesh method, PR-B5; Wave C: `repair`, the Mesh-to-Spec contract of the repair stage, schema only in PR-C1) | no |
 | `features.py` | recognises removable features on a body: small holes (through and blind), fillets, chamfers, engraved or embossed text; each with its faces, a size and a limit (PR-A4) | yes |
 | `defeature.py` | removes feature groups one by one (`BRepAlgoAPI_Defeaturing`, gmsh as the second engine), checks each result, rolls a failed group back, and reports volume / mass / area / centroid change, the engine and the face history (PR-A4) | yes |
 | `assembly.py` | STEP assembly through XDE (`STEPCAFControl`): every body with its product name, tree path, colour, face names and face colours; the matching writer for test parts | yes |
@@ -211,6 +211,40 @@ data crosses the package boundary.
   (Stokes), so it does not depend on the surface parametrisation; the mean normals of a closed body sum to zero,
   which the tests use as the invariant. A body's `shape_key` holds only what a rigid motion keeps, plus a chirality
   number that flips under a mirror; equal keys are a candidate for instancing, never a proof.
+
+### Repair engine (`repair/`, Wave C)
+
+The third engine works on the finished mesh: plain arrays in, plain arrays and a report out. `REPAIR_API = 1`
+(PR-C1): the package, the contract, the report and a stage that **only measures**. No mesh is changed yet; the
+operators come with PR-C2 (short-edge collapse, MMG where it helps, a local size change) and PR-C3 (curve guard).
+
+| module | what it does | imports |
+| --- | --- | --- |
+| `spec.py` | `RepairSpec`, the Mesh-to-Spec contract: target minimum SICN (default the gate's fail line 0.01), optional maximum edge ratio, element cap, how far a boundary node may move (a fifth of the local element size and 0.5 % of the body diagonal by default) and the largest volume change. A target below the gate's fail line is refused: stricter than the gate, never looser | pydantic |
+| `metrics.py` | the product's tetrahedron metrics on arrays: SICN (equal to gmsh's `minSICN` within 1e-12 on every element of A03 and G03), volume, edge lengths, edge ratio | numpy |
+| `patch.py` | `TetMesh` (corner skeleton with the CAD face of every boundary triangle and the CAD curve of every curve edge), `Patch` (failing elements and 2 rings, one per body and connected group; the skin split into interface triangles, which are required, and CAD triangles with their face tag; triangles on locked faces required too), `put_back`, and `causes` | numpy |
+| `mmg.py` | MMG3D on a patch in a **child process** under a time budget: the only module that imports `mmgpy` (and through it scipy), and only inside the child. An overrun kills the child; an overrun, a crash, an MMG error or a moved required node all return "no change" with the reason | numpy; mmgpy in the child |
+| `report.py` | the report format of `summary["repair"]`: status, contract, counts before and after by cause, one row per operator, largest node move, volume before and after, elements that fail only when curved, patch sizes, per body | none |
+
+* **Where it sits.** `worker/repair_stage.py` reads the gmsh model into a `TetMesh` between the linear mesh and
+  `high_order.make_quadratic` and returns the report. It reads the model and writes nothing to it: every deck, `.msh`
+  and viewer buffer is bit for bit that of a job with `repair: "off"` (`test_wc1_repair_foundation.py`, test 7).
+* **Settings.** `GlobalMeshSettings.repair` is `"auto"` (default) or `"off"`, `repair_contract` is the `RepairSpec`.
+  The Prep Recipe step `repair` carries the same two (schema and validation in PR-C1).
+* **Causes** of a failing straight-sided tetrahedron, in the order tested: `short_boundary_edge` (an edge under 0.15
+  of the element's longest, both ends on the boundary, all four nodes on the boundary), `short_boundary_edge_apex_inside`
+  (the same with a node inside the body), `boundary_feature` (four boundary nodes across three or more CAD faces, no
+  short edge: features under the element size), `interior` (at most two boundary nodes), `other`. After the quadratic
+  step the stage counts `curved_only`: quadratic tetrahedra at or below the target whose straight-sided SICN is above it.
+  G03 as imported: 108 failing in a deterministic run (106 to 107 in normal runs), 77 + 31 on short boundary edges.
+* **Interfaces are locked.** A CAD face between two volumes (shared topology) is in `TetMesh.locked_faces`; PR-C2 adds
+  tied faces and the boundaries of instance prototypes. Their triangles are required in every patch.
+* **Cost.** The stage takes 1 ms on A06 (2,086 tetrahedra), 6 ms on C04, 20 ms on G03 with its 3 patches and
+  0.13 s on the impeller as imported (43,000 tetrahedra, 114 failing, all on short boundary edges). MMG on
+  one G03 patch (424 to 806 tetrahedra) takes about 1 s including the start of the child. mmgpy 0.18.0 (MIT bindings,
+  MMG 5.8.0 inside, LGPL) adds 6 lock entries, the largest being scipy.
+* **Process rules.** The FastAPI process imports none of mmgpy, scipy, OCP (checked on `sys.modules` after a whole
+  import and mesh job through the service). gmsh, OCP and mmgpy load side by side in one worker process.
 
 ### Mesh pipeline (`sizing.py`, `mesh_worker.py`)
 

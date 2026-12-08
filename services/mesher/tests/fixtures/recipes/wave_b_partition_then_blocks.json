@@ -1,0 +1,163 @@
+{
+ "schema": "mesh0.prep-recipe",
+ "version": 1,
+ "units": "m",
+ "steps": [
+  {
+   "id": "pt_1",
+   "name": "Cut into blocks",
+   "enabled": true,
+   "scale": 1.0,
+   "outcome": {
+    "status": "applied",
+    "message": "2 blocks",
+    "engine": "ocp",
+    "numbers": {
+     "blocks": 2.0,
+     "volume_delta_percent": 0.0
+    },
+    "unresolved": []
+   },
+   "kind": "partition",
+   "body": {
+    "kind": "body",
+    "type": "Solid",
+    "size": 20480.0,
+    "centroid": [
+     22.0,
+     10.0,
+     14.0
+    ],
+    "normal": null,
+    "bbox": [
+     0.0,
+     0.0,
+     0.0,
+     60.0,
+     20.0,
+     40.0
+    ],
+    "adjacency": "",
+    "shape_key": "b3c1",
+    "tag": 1
+   },
+   "point": [
+    8.0,
+    0.0,
+    8.0
+   ],
+   "normal": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "edges": [
+    {
+     "kind": "edge",
+     "type": "Line",
+     "size": 20.0,
+     "centroid": [
+      8.0,
+      10.0,
+      8.0
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "bbox": [
+      8.0,
+      0.0,
+      8.0,
+      8.0,
+      20.0,
+      8.0
+     ],
+     "adjacency": "77aa",
+     "shape_key": "",
+     "tag": null
+    }
+   ],
+   "max_volume_change_percent": 0.01
+  },
+  {
+   "id": "pt_2",
+   "name": "",
+   "enabled": false,
+   "scale": 1.0,
+   "outcome": null,
+   "kind": "partition",
+   "body": {
+    "kind": "body",
+    "type": "Solid",
+    "size": 20480.0,
+    "centroid": [
+     22.0,
+     10.0,
+     14.0
+    ],
+    "normal": null,
+    "bbox": [
+     0.0,
+     0.0,
+     0.0,
+     60.0,
+     20.0,
+     40.0
+    ],
+    "adjacency": "",
+    "shape_key": "b3c1",
+    "tag": 1
+   },
+   "point": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "normal": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "edges": [],
+   "max_volume_change_percent": 0.02
+  },
+  {
+   "id": "hx_1",
+   "name": "Swept hexahedra",
+   "enabled": true,
+   "scale": 1.0,
+   "outcome": null,
+   "kind": "hex_method",
+   "bodies": [
+    {
+     "kind": "body",
+     "type": "Solid",
+     "size": 20480.0,
+     "centroid": [
+      22.0,
+      10.0,
+      14.0
+     ],
+     "normal": null,
+     "bbox": [
+      0.0,
+      0.0,
+      0.0,
+      60.0,
+      20.0,
+      40.0
+     ],
+     "adjacency": "",
+     "shape_key": "b3c1",
+     "tag": 1
+    }
+   ],
+   "method": "blocks",
+   "source_faces": [],
+   "axis": null,
+   "layers": null
+  }
+ ]
+}

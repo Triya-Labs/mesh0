@@ -12,6 +12,8 @@ from typing import Annotated, Any, Literal, Union
 
 from pydantic import BaseModel, Discriminator, Field, Tag, field_validator, model_validator
 
+from .repair.spec import RepairMode, RepairSpec
+
 
 def new_id(prefix: str) -> str:
     return f"{prefix}_{uuid.uuid4().hex[:10]}"
@@ -305,6 +307,13 @@ class GlobalMeshSettings(BaseModel):
     # reproducible meshing (parity checks, audits): one thread for 1D/2D/3D and Delaunay for 3D tets, so the same
     # input gives the same mesh on every run. Off by default: HXT on `threads` threads is faster (F-37, D6)
     deterministic: bool = False
+    # repair stage (Wave C, decision D1): "auto" = whenever the linear mesh has elements at or below the contract's
+    # target the repair loop works on them and reports what it did; "off" = the mesh is delivered as gmsh made it.
+    # PR-C1: the stage only measures (failing elements by cause in the summary's "repair"); no mesh changes yet
+    repair: RepairMode = "auto"
+    # the Mesh-to-Spec contract of the loop (repair/spec.py): target minimum SICN (never below the gate's fail line),
+    # optional maximum edge ratio, element cap, and how far a boundary node may move off the CAD
+    repair_contract: RepairSpec = RepairSpec()
 
     @model_validator(mode="before")
     @classmethod
@@ -670,6 +679,11 @@ class MeshSummary(BaseModel):
     # "hex_fraction", and for a swept body "source_rung", "layers", "scaled_jacobian" {"min", "median"}, "rungs",
     # "controls_not_applied", for the others "reason" {"code", "text"}. None for jobs that did not ask for hexahedra
     hex: dict[str, Any] | None = None
+    # repair stage (Wave C, repair/report.py): {"api", "mode", "status": "off" | "no_tetrahedra" | "clean" | "measured",
+    # "contract", "changed", "before" / "after": {"tetrahedra", "failing", "min_sicn", "by_cause"}, "operators",
+    # "largest_node_move", "volume_before", "volume_after", "curved_only", "patches", "bodies", "seconds", "message"};
+    # None for surface meshes and for summaries written before Wave C
+    repair: dict[str, Any] | None = None
 
 
 # --------------------------------------------------------------------------------------
