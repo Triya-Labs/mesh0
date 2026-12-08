@@ -786,7 +786,7 @@ export interface QualityMetric {
 }
 
 /** level info: reported, never changes the verdict (tie_nodes). */
-export interface GateRule { id: string; label: string; level: 'fail' | 'warn' | 'info'; count: number; unit: 'elements' | 'nodes' }
+export interface GateRule { id: string; label: string; level: 'fail' | 'warn' | 'info'; count: number; unit: 'elements' | 'nodes' | 'bodies' }
 /** Quality gates (spec 4.3): FAIL blocks a run, WARN needs acknowledgement. */
 /** warn_fraction: the verdict WARNs only above this fraction of warned elements; warnings_below_threshold: some elements
  * warn but too few to change the verdict (both absent on meshes from before PR-10). */
@@ -844,8 +844,33 @@ export interface MeshSummary {
   hex?: MeshHex | null
   /** repair stage (server, Wave C): failing elements by cause, and what was done about them; absent on surface meshes and older summaries */
   repair?: RepairReport | null
+  /** crash containment (server, Wave C PR-C7): which attempt produced this mesh and which bodies it left out; absent when the first attempt made the whole mesh */
+  containment?: MeshContainment | null
   /** the mesh is of a watertight wrap of the geometry (server, PR-C4): volume delta and distance from the source; absent on every other mesh */
   wrap?: WrapReport | null
+}
+
+/** A body the meshing engine failed on (server, large assemblies): left out of the mesh with the bodies that would have
+ * carried its mesh, and named with the reason. */
+export interface UnmeshedBody {
+  tag: number
+  name: string
+  reason: string
+  /** every body that got no mesh for it: the body itself and the copies of its shape */
+  bodies: number[]
+}
+
+/** How a mesh job got its mesh after the meshing engine crashed (server, worker/crash_guard.py). path: the fallback of
+ * the attempt that produced the mesh ("isolated": every body of a large assembly meshed in a child process). */
+export interface MeshContainment {
+  attempts: number
+  fallbacks: { stage: string; fallback: string; reason: string }[]
+  path: 'as_asked' | 'deterministic' | 'isolated' | 'other_surface_algorithm' | 'no_optimisation' | 'without_layers' | 'without_local_remesh' | (string & {})
+  isolated?: { forks: number; crashes: number; seconds: number; bodies: number } | null
+  /** bodies whose first mesh had flat tetrahedra the repair pass could not remove, meshed again on their own in a child process */
+  remeshed?: { tag: number; name: string; reason: string }[]
+  unmeshed: UnmeshedBody[]
+  unmeshed_bodies: number
 }
 
 /** One body of a mesh summary. mesh_of: the body whose mesh this body carries a copy of (instanced meshing). The

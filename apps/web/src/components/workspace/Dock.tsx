@@ -215,7 +215,7 @@ function GatesCard({ gates, active, onShow, isolated, onIsolate }: { gates: Mesh
         {(hit.length ? hit : gates.rules).map((r) => (
           <div key={r.id} className="flex items-center justify-between gap-2 text-[11px] py-[1px]">
             <span className={clsx('truncate', r.count ? 'text-fg-2' : 'text-fg-4')}>{r.label}</span>
-            <span className={clsx('mono shrink-0', !r.count ? 'text-fg-4' : r.level === 'fail' ? 'text-danger' : r.level === 'info' ? 'text-fg-3' : 'text-warning')}>{r.count ? `${fmtInt(r.count)} ${r.unit === 'nodes' ? 'nodes' : 'el'}` : 'ok'}</span>
+            <span className={clsx('mono shrink-0', !r.count ? 'text-fg-4' : r.level === 'fail' ? 'text-danger' : r.level === 'info' ? 'text-fg-3' : 'text-warning')}>{r.count ? `${fmtInt(r.count)} ${r.unit === 'nodes' ? 'nodes' : r.unit === 'bodies' ? 'bodies' : 'el'}` : 'ok'}</span>
           </div>
         ))}
       </div>

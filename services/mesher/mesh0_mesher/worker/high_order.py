@@ -132,27 +132,86 @@ def flat_tets() -> list[dict[str, Any]]:
     return out
 
 
-def guard_zero_volume(log: Callable[[str], None], warnings: list[str], repair: bool = True) -> int:
-    """Repair flat linear tets with one Netgen + default optimisation pass; raises ZeroVolumeError when some remain.
-    repair False (the mesh is quadratic already: inflation layers): no repair pass, flat tets raise at once.
-    Returns the number of flat tets found before the repair (0 when the mesh was clean)."""
+REPAIR_PASS_NOTE = ("The repair pass for flat tetrahedra ended the meshing engine with a signal on {n} bod{y}; "
+                    "{it} kept {its} mesh as it was.")
+
+
+def _repair_pass(volume: int) -> int:
+    """One Netgen + default optimisation pass on one volume; returns the flat tets it leaves there. An optimiser
+    refusing is not fatal: the re-check decides.
+    gmsh's optimize() takes no entity list for these two optimisers, but both skip a transfinite volume: every other
+    volume that holds only tetrahedra (or nothing) is marked transfinite for the pass and the mark removed afterwards
+    (no volume of a mesh job carries a meshing constraint of its own)."""
     import gmsh
+
+    marked = []
+    for _, w in gmsh.model.getEntities(3):
+        if int(w) != int(volume) and all(int(t) in (4, 11) for t in gmsh.model.mesh.getElementTypes(3, int(w))):
+            gmsh.model.mesh.setTransfiniteVolume(int(w))
+            marked.append((3, int(w)))
+    try:
+        for method in ("Netgen", ""):
+            try:
+                gmsh.model.mesh.optimize(method)
+            except Exception:  # noqa: BLE001
+                pass
+    finally:
+        if marked:
+            gmsh.model.mesh.removeConstraints(marked)
+    return sum(1 for f in flat_tets() if f["volume_entity"] == volume)
+
+
+def guard_zero_volume(log: Callable[[str], None], warnings: list[str], repair: bool = True,
+                      leave_out: Callable[[dict[int, str]], None] | None = None, contain: bool = True,
+                      scratch: str | None = None) -> int:
+    """Repair flat linear tets with one Netgen + default optimisation pass on the bodies that hold them; raises
+    ZeroVolumeError when some remain.
+    repair False (the mesh is quadratic already: inflation layers): no repair pass, flat tets raise at once.
+    contain (PR-C7): the pass of each body is tried in a fork of the worker first (crash_guard.in_child). The Netgen
+    optimiser can end the process with a signal on a mesh it cannot make legal (krc_actuator, finding B6-4); the worker
+    then keeps that body's mesh as it was, and the flat tets in it are handled like any that remain. Neither optimiser
+    opens an OpenMP region, so the fork is safe after a parallel mesh too; its time budget bounds it in any case.
+    leave_out (large assemblies, whose bodies are meshed independently): called with {volume: reason} for the bodies
+    whose flat tets remain, instead of raising: the caller leaves them out of the mesh by name.
+    Returns the number of flat tets found before the repair (0 when the mesh was clean)."""
+    from . import crash_guard
 
     flat = flat_tets()
     if not flat:
         return 0
     if not repair:
         raise ZeroVolumeError(flat)
-    log(f"{len(flat)} flat (zero-volume) tetrahedr{'on' if len(flat) == 1 else 'a'} in the linear mesh; running a Netgen + default optimisation pass")
-    for method in ("Netgen", ""):
-        try:
-            gmsh.model.mesh.optimize(method)
-        except Exception as e:  # noqa: BLE001 - an optimiser refusing is not fatal, the re-check decides
-            log(f"Optimiser '{method or 'default'}' failed: {e}")
+    volumes = sorted({int(f["volume_entity"]) for f in flat})
+    log(f"{len(flat)} flat (zero-volume) tetrahedr{'on' if len(flat) == 1 else 'a'} in the linear mesh (volume"
+        f"{'s' if len(volumes) > 1 else ''} {', '.join(map(str, volumes[:12]))}{' ...' if len(volumes) > 12 else ''}); "
+        "running a Netgen + default optimisation pass there")
+    fork = contain and crash_guard.can_fork()
+    crashed: dict[int, str] = {}
+    for v in volumes:
+        if fork:
+            out = crash_guard.in_child(lambda v=v: _repair_pass(v), crash_guard.REPAIR_BUDGET_S, scratch)
+            if out.status in ("signal", "timeout"):
+                crashed[v] = (f"signal {out.signal}" if out.status == "signal" else f"no end within {crash_guard.REPAIR_BUDGET_S:.0f} s")
+                log(f"The repair pass on volume {v} ended in its fork with {crashed[v]}; the volume keeps its mesh")
+                continue
+        _repair_pass(v)
     left = flat_tets()
+    if crashed:
+        n = len(crashed)
+        warnings.append(REPAIR_PASS_NOTE.format(n=n, y="y" if n == 1 else "ies", it="it" if n == 1 else "they", its="its" if n == 1 else "their"))
+    gone: dict[int, int] = {}
+    if left and leave_out is not None:
+        for f in left:
+            gone[int(f["volume_entity"])] = gone.get(int(f["volume_entity"]), 0) + 1
+        leave_out({v: (f"its mesh has {k} flat (zero-volume) tetrahedr{'on' if k == 1 else 'a'} that the repair pass "
+                       + (f"could not remove: the pass crashed the meshing engine ({crashed[v]})" if v in crashed else "did not remove"))
+                   for v, k in sorted(gone.items())})
+        left = []
     if left:
         raise ZeroVolumeError(left)
-    warnings.append(f"{len(flat)} flat (zero-volume) tetrahedr{'on was' if len(flat) == 1 else 'a were'} repaired by an extra optimisation pass.")
+    repaired = sum(1 for f in flat if int(f["volume_entity"]) not in gone)
+    if repaired:
+        warnings.append(f"{repaired} flat (zero-volume) tetrahedr{'on was' if repaired == 1 else 'a were'} repaired by an extra optimisation pass.")
     return len(flat)
 
 

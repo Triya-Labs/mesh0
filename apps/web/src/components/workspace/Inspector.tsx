@@ -8,6 +8,7 @@ import type { BodyGroup, EntityRef, GlobalMeshSettings, HexFormulation, Geometry
 import { DEFAULT_HEALING, uid } from '../../lib/types'
 import { fingerprintOf } from '../../engine/remap'
 import { renamed, safeName } from '../../engine/inpWriter'
+import { containmentLine, remeshedLines, unmeshedLines } from '../../lib/containment'
 import { groupLabel, instanceOf, instancingOf, type InstanceGroup, isUnique, meshInstancingLine, meshSharing, withUnique } from '../../lib/instances'
 import { meshStaleness } from '../../lib/meshStatus'
 import { blockColor, blocksLine, blockWord, cutsState, partitionOf, partitionVolumeChange, sweepLine, sweepOf, sweepSummaryLine, sweepWhy, withRecordedCuts } from '../../lib/sweep'
@@ -1152,6 +1153,7 @@ function MeshPanel({ id }: { id: string }) {
   const sicn = m.quality.find((q) => q.name === 'element_quality') ?? m.quality.find((q) => q.name === 'sicn')
   const instancing = meshInstancingLine(m, fmtInt)
   const hexLine = isLocal ? null : meshHexLine(m, fmtInt)
+  const containment = isLocal ? null : containmentLine(m, fmtInt)
   const repairLine = isLocal ? null : meshRepairLine(m, fmtInt)
   return (
     <div>
@@ -1177,6 +1179,7 @@ function MeshPanel({ id }: { id: string }) {
           {hexLine && <div data-testid="mesh-hex" data-swept={m.hex?.swept_bodies} data-tets={m.hex?.tet_bodies} data-fraction={m.hex?.hex_fraction} title="Bodies that can be swept got swept hexahedra; the others got tetrahedra. The method, the source mesh and the scaled Jacobian of each body are under Statistics, per body."><Stat label="Hex meshing" value={hexLine.value} sub={hexLine.sub} /></div>}
           {repairLine && <div data-testid="mesh-repair" data-status={m.repair?.status} title="Elements at or below the repair target before and after the repair loop. The operators, the largest node move and the volume change are in the quality report."><Stat label="Mesh repair" value={repairLine.value} sub={repairLine.sub} /></div>}
           {instancing && <div data-testid="mesh-instancing" data-meshed={m.instancing?.meshed_bodies} data-copied={m.instancing?.copied_bodies} title="Bodies with one shape were meshed once; the others carry that mesh moved to their place, with their own nodes, elements and element set."><Stat label="Instanced meshing" value={instancing.value} sub={instancing.sub} /></div>}
+          {containment && <div data-testid="mesh-containment" data-attempts={m.containment?.attempts} data-path={m.containment?.path} data-unmeshed={m.containment?.unmeshed_bodies ?? 0} title={[...unmeshedLines(m, fmtInt), ...remeshedLines(m)].join('\n') || 'The meshing engine crashed on an earlier attempt; this mesh comes from the automatic retry named here.'}><Stat label={m.containment?.unmeshed_bodies ? 'Not meshed' : (m.containment?.attempts ?? 1) > 1 ? 'Meshing attempts' : 'Second try'} value={containment.value} sub={containment.sub} /></div>}
           {isLocal ? <Stat label="Runtime" value={fmtDuration(m.wall_seconds)} sub={`meshing ${fmtDuration(m.mesh_seconds ?? 0)} · free`} /> : <Stat label="Cost" value={fmtCredits(m.cost_credits)} sub={m.metered_credits != null && m.cost_credits > m.metered_credits ? `min. applied · metered ${fmtCredits(m.metered_credits)}` : `${m.wall_seconds.toFixed(1)} s × ${m.cpu_cores} cores`} />}
         </div>
         {m.warnings.length > 0 && <div className="flex flex-col gap-1">{m.warnings.map((w, i) => <div key={i} className="text-[11.5px] text-warning flex gap-1.5"><AlertTriangle size={12} className="shrink-0 mt-0.5" />{w}</div>)}</div>}

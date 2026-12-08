@@ -690,6 +690,12 @@ class MeshSummary(BaseModel):
     # "bbox"}], "left", "seconds", "message"};
     # None for surface meshes and for summaries written before Wave C
     repair: dict[str, Any] | None = None
+    # crash containment (Wave C PR-C7, worker/crash_guard.py): which path produced this mesh and what it left out:
+    # {"attempts", "fallbacks": [{"stage", "fallback", "reason"}], "path": "as_asked" | "deterministic" | "isolated" |
+    # "other_surface_algorithm" | "no_optimisation" | "without_layers" | ..., "isolated": {"forks", "crashes", "seconds",
+    # "bodies"} | None, "unmeshed": [{"tag", "name", "reason", "bodies"}], "unmeshed_bodies"}. None when the first
+    # launch produced the whole mesh
+    containment: dict[str, Any] | None = None
     # watertight wrap (Wave C PR-C4, worker/wrap_stage.py), only for a mesh the user asked to wrap: {"asked", "banner",
     # "volume", "reference_volume", "reference", "reference_exact", "volume_delta_percent", "distance": {"max",
     # "mean", "max_over_diagonal"}, "size", "background_cell", "tetrahedra", "bodies", "closed", "min_sicn",

@@ -17,7 +17,7 @@ from typing import Any
 import numpy as np
 
 from ..models import GlobalMeshSettings, MeshSettings
-from . import hex_sweep, high_order, instancing, intersect, ipc, part_cap, repair_stage, wrap_stage
+from . import crash_guard, hex_sweep, high_order, instancing, intersect, ipc, part_cap, repair_stage, wrap_stage
 from .binary import pack
 from .elements import CCX_SUPPORTED, FAMILY, GMSH_TYPES, PYRAMID_TYPES, WEDGE_QUADS, bilinear_centre_equation, diagonal_rotation, face_centre_equation, face_keys, hash_keys, hex_formulation_warning, solver_type, split_pyramids_centre, split_pyramids_quadratic, to_abaqus, unsupported_types
 from .geometry_io import init_gmsh, load_geometry, model_bbox
@@ -30,7 +30,18 @@ from .sizing import PROXIMITY_PARALLEL, _face_normal, algorithm_3d_for, apply_gl
 BLOSSOM_FALLBACK_WARNING = "Blossom quad recombination crashed; meshed with simple recombination instead."
 BLOSSOM_RETRY = "blossom_recombination_crash: remeshed with simple recombination"
 STAGE_LABELS = {"mesh_2d": "surface meshing", "mesh_3d": "volume meshing", "high_order": "quadratic element curving",
-                "recombination": "quad recombination"}
+                "recombination": "quad recombination", "inflation": "the inflation layers",
+                "repair_remesh": "the repair loop's re-mesh with a finer local size"}
+# PR-C7: what a relaunch after a second crash runs with (crash_guard.ladder), as the summary's warnings and retries say it
+FALLBACK_NOTES = {
+    crash_guard.ISOLATE: ("every body was meshed on its own in a child process (one thread, Delaunay)",
+                          "bodies meshed on their own in child processes"),
+    crash_guard.OTHER_SURFACE: ("remeshed with the MeshAdapt surface algorithm (one thread, Delaunay)",
+                                "remeshed with the MeshAdapt surface algorithm"),
+    crash_guard.NO_OPTIMISATION: ("remeshed without optimisation of the volume mesh (one thread, Delaunay)",
+                                  "remeshed without volume optimisation"),
+    crash_guard.WITHOUT_LAYERS: ("remeshed without inflation layers on any body", "remeshed without inflation layers"),
+}
 
 
 def announce(stage: str | None, fallback: str | None = None, budget_s: float | None = None) -> None:
@@ -931,10 +942,16 @@ def _dissolve_internal_edges(compounds: list[tuple[int, list[int]]]) -> int:
     return len(inner)
 
 
-def _purge_unused_gmsh_nodes() -> int:
+PURGE_BY_FILE_ABOVE = 2000   # node and element blocks: above this the mesh is put back through one MSH file
+
+
+def _purge_unused_gmsh_nodes(scratch: str | None = None, by_file: bool | None = None) -> int:
     """Rebuild the gmsh mesh without the nodes no element (of any dimension) uses, so the .msh (and the vtk/unv/bdf
     derived from it) carries no orphans either. Tags of the kept nodes and of every element are unchanged, so tags
-    held elsewhere (pyramid *EQUATION nodes, element-to-body maps) stay valid. Returns the number of nodes dropped."""
+    held elsewhere (pyramid *EQUATION nodes, element-to-body maps) stay valid. Returns the number of nodes dropped.
+    by_file (PR-C7; None: above PURGE_BY_FILE_ABOVE blocks): the mesh goes back as one binary MSH 4.1 file with the
+    same tags. gmsh rebuilds its node index on every addNodes / addElementsByType call, which is one call per
+    vertex, edge, face and volume: over half an hour on krc_actuator once the repair loop leaves unused nodes."""
     import gmsh
 
     all_nodes = np.asarray(gmsh.model.mesh.getNodes()[0], dtype=np.int64)
@@ -958,6 +975,12 @@ def _purge_unused_gmsh_nodes() -> int:
         par = par.reshape(len(nt), -1)[keep] if d in (1, 2) and len(nt) and len(par) == len(nt) * d else np.zeros((0, 0))
         nodes.append((d, t, nt[keep], xyz, par))
         elements.append((d, t, gmsh.model.mesh.getElements(d, t)))
+    blocks = sum(1 for n in nodes if len(n[2])) + sum(1 for _, _, (_, etags, _) in elements for tg in etags if len(tg))
+    if by_file is None:
+        by_file = blocks > PURGE_BY_FILE_ABOVE
+    if by_file:
+        _mesh_from_file(nodes, elements, scratch)
+        return int(len(unused))
     gmsh.model.mesh.clear()
     for d, t, nt, xyz, par in nodes:
         if len(nt):
@@ -967,6 +990,65 @@ def _purge_unused_gmsh_nodes() -> int:
             if len(tg):
                 gmsh.model.mesh.addElementsByType(t, int(et), list(tg), list(nd))
     return int(len(unused))
+
+
+def _mesh_from_file(nodes: list[tuple[int, int, np.ndarray, np.ndarray, np.ndarray]],
+                    elements: list[tuple[int, int, tuple[Any, Any, Any]]], scratch: str | None = None) -> None:
+    """Replace the model's mesh by these nodes (entity, tags, xyz, parametric coordinates) and elements (entity, what
+    getElements returned) through one binary MSH 4.1 file, tags as given. Raises RuntimeError when the model does not
+    hold exactly them afterwards."""
+    import os
+    import tempfile
+
+    import gmsh
+
+    node_blocks, elem_blocks = [], []
+    n_nodes = n_elems = 0
+    node_lo = elem_lo = None
+    node_hi = elem_hi = 0
+    for d, t, nt, xyz, par in nodes:
+        if not len(nt):
+            continue
+        with_par = d in (1, 2) and par.shape == (len(nt), d)
+        node_blocks.append(instancing._msh_block((d, t, 1 if with_par else 0), len(nt), nt.astype(np.uint64),
+                                                 np.ascontiguousarray(np.hstack([xyz, par]) if with_par else xyz, dtype=np.float64)))
+        n_nodes += len(nt)
+        node_lo, node_hi = min(int(nt.min()), node_lo if node_lo is not None else int(nt.min())), max(node_hi, int(nt.max()))
+    for d, t, (etypes, etags, enodes) in elements:
+        for et, tg, nd in zip(etypes, etags, enodes):
+            if not len(tg):
+                continue
+            tg = np.asarray(tg, dtype=np.uint64)
+            rows = np.empty((len(tg), len(nd) // len(tg) + 1), dtype=np.uint64)
+            rows[:, 0] = tg
+            rows[:, 1:] = np.asarray(nd, dtype=np.uint64).reshape(len(tg), -1)
+            elem_blocks.append(instancing._msh_block((d, t, int(et)), len(tg), rows))
+            n_elems += len(tg)
+            elem_lo, elem_hi = min(int(tg.min()), elem_lo if elem_lo is not None else int(tg.min())), max(elem_hi, int(tg.max()))
+    fd, path = tempfile.mkstemp(suffix=".msh", prefix="mesh0_purge_", dir=scratch)
+    os.close(fd)
+    try:
+        with open(path, "wb") as f:
+            f.write(b"$MeshFormat\n4.1 1 8\n" + np.array([1], dtype=np.int32).tobytes() + b"\n$EndMeshFormat\n$Nodes\n")
+            f.write(np.array([len(node_blocks), n_nodes, node_lo or 0, node_hi], dtype=np.uint64).tobytes())
+            f.writelines(node_blocks)
+            f.write(b"\n$EndNodes\n$Elements\n")
+            f.write(np.array([len(elem_blocks), n_elems, elem_lo or 0, elem_hi], dtype=np.uint64).tobytes())
+            f.writelines(elem_blocks)
+            f.write(b"\n$EndElements\n")
+        gmsh.model.mesh.clear()
+        gmsh.merge(path)
+        gmsh.model.mesh.rebuildNodeCache(False)
+        gmsh.model.mesh.rebuildElementCache(False)
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+    got = (len(gmsh.model.mesh.getNodes()[0]), sum(len(t) for t in gmsh.model.mesh.getElements()[1]))
+    if got != (n_nodes, n_elems):
+        raise RuntimeError(f"Putting the mesh back without its unused nodes: the model holds {got[0]:,} nodes and "
+                           f"{got[1]:,} elements, not the {n_nodes:,} and {n_elems:,} written.")
 
 
 def _mesh_snapshot() -> list[tuple[int, int, Any, Any, Any, Any]]:
@@ -1102,17 +1184,25 @@ def _skip_crossing_bodies(names: dict[int, str], warnings: list[str], log, hmin:
     (krc_actuator: 613 of 1,607 bodies, its 0.35 mm vias under the 0.75 minimum size). Returns the removed volumes.
     inst (instanced meshing): only the meshed bodies carry a surface mesh; one that crosses itself goes with every
     body that would get its mesh, and all of them count towards the limit and are returned."""
-    import gmsh
-
     t0 = time.time()
     try:
         bad = intersect.crossing_bodies()
     except Exception as e:  # a check that cannot run leaves the mesh as it was
         log(f"Self-intersection check per body skipped: {e}", "info")
         return []
+    return _leave_out_crossing(bad, names, warnings, log, hmin, inst, time.time() - t0)
+
+
+def _leave_out_crossing(bad: dict[int, dict[str, Any]], names: dict[int, str], warnings: list[str], log, hmin: float | None = None,
+                        inst: instancing.Plan | None = None, seconds: float | None = None) -> list[int]:
+    """The second half of _skip_crossing_bodies: bad = intersect.crossing_bodies() (found here, or by the forks of
+    isolated meshing, PR-C7)."""
+    import gmsh
+
     vols = [v for _, v in gmsh.model.getEntities(3)]
     placed = (lambda v: inst.count(v)) if inst is not None else (lambda v: 1)
-    log(f"Self-intersection check per body: {sum(placed(v) for v in bad)} of {len(vols):,} bodies cross themselves ({time.time() - t0:.1f} s)")
+    log(f"Self-intersection check per body: {sum(placed(v) for v in bad)} of {len(vols):,} bodies cross themselves"
+        + (f" ({seconds:.1f} s)" if seconds is not None else ""))
     if not bad:
         return []
     shared: set[int] = set()
@@ -1150,6 +1240,76 @@ def _skip_crossing_bodies(names: dict[int, str], warnings: list[str], log, hmin:
         log(f"Left out of the volume mesh: volume {v}, {bad[v]['pairs']} crossing triangle pairs on surfaces "
             f"{', '.join(map(str, bad[v]['faces'][:6]))}", "warning")
     return gone
+
+
+UNMESHED_WARNING = ("{n} bod{y_was} left without a mesh because the meshing engine failed on {it}: {label}{more}. Every other "
+                    "body is in the mesh; its verdict is FAIL. Change the size on {it}, simplify {it}, or leave {it} out "
+                    "with Bodies to mesh.")
+
+
+REMESHED_WARNING = ("{n} bod{y_was} meshed again on {its} own in a child process because {its} first mesh had flat "
+                    "(zero-volume) tetrahedra that the repair pass could not remove: {label}{more}. The new mesh has none.")
+
+
+def _flat_after_repair(volume: int) -> str | None:
+    """In the fork that meshes a body again on its own: what is still wrong with its new mesh (after the repair pass,
+    if it has flat tetrahedra), or None."""
+    k = sum(1 for f in high_order.flat_tets() if f["volume_entity"] == volume)
+    if k:
+        k = high_order._repair_pass(volume)
+    return f"the new mesh has {k} flat (zero-volume) tetrahedr{'on' if k == 1 else 'a'} too" if k else None
+
+
+def _leave_out_failed(failed: dict[int, str], names: dict[int, str], warnings: list[str], log,
+                      inst: instancing.Plan | None = None) -> list[dict[str, Any]]:
+    """PR-C7: bodies of a large assembly the meshing engine failed on (it crashed on them alone in a child process, or
+    their flat tetrahedra could not be repaired) leave the model, with the bodies that would get their mesh, and are
+    named with the reason: rows [{tag, name, reason, bodies}] for the summary. The rest of the assembly is delivered;
+    the caller makes the verdict FAIL (crash_guard.unmeshed_gate_row)."""
+    import gmsh
+
+    rows: list[dict[str, Any]] = []
+    for b, why in sorted(failed.items()):
+        gone = instancing.drop(inst, [b]) if inst is not None else [int(b)]
+        present = {int(t) for _, t in gmsh.model.getEntities(3)}
+        gmsh.model.removeEntities([(3, v) for v in gone if v in present], recursive=True)
+        rows.append({"tag": int(b), "name": names.get(int(b), f"Body {b}"), "reason": why, "bodies": [int(v) for v in gone]})
+        log(f"Left without a mesh: '{rows[-1]['name']}' (volume {b}): {why}", "warning")
+    if rows:
+        def named(r: dict[str, Any]) -> str:
+            n = len(r["bodies"]) - 1
+            return (f"'{r['name']}' (volume {r['tag']}"
+                    + (f", with the {n:,} other bod{'y' if n == 1 else 'ies'} of its shape" if n else "") + f"): {r['reason']}")
+        total = sum(len(r["bodies"]) for r in rows)
+        one = total == 1
+        warnings.append(UNMESHED_WARNING.format(n=total, y_was="y was" if one else "ies were", it="it" if one else "them",
+                                                label="; ".join(named(r) for r in rows[:10]),
+                                                more=f"; and {len(rows) - 10} more" if len(rows) > 10 else ""))
+    return rows
+
+
+def _mesh_isolated(names: dict[int, str], warnings: list[str], want_volume: bool, hmin: float, inst: instancing.Plan | None,
+                   skip: Any, scratch: str) -> tuple[list[dict[str, Any]], dict[str, Any], bool]:
+    """PR-C7, the "isolate" fallback of a large assembly: the bodies gmsh meshes are meshed in forks of this process
+    (crash_guard.mesh_isolated) instead of here. A body whose own surface mesh crosses itself is left out as
+    _skip_crossing_bodies does; a body that fails alone in its fork is left out by _leave_out_failed. Returns (the rows
+    of the bodies left without a mesh, what the forks did, whether any body left the model)."""
+    import gmsh
+
+    hidden = skip.hidden if skip is not None else set()
+    bodies = [int(v) for _, v in gmsh.model.getEntities(3) if int(v) not in hidden]
+    last = [0.0]
+
+    def tick(done: int, total: int) -> None:
+        if time.time() - last[0] > 2.0 or done == total:
+            last[0] = time.time()
+            ipc.progress(10 + 46 * done / max(1, total), "meshing", f"Meshing bodies on their own ({done:,} of {total:,})")
+
+    res = crash_guard.mesh_isolated(bodies, want_volume, ipc.log, scratch=scratch, progress=tick)
+    gone = _leave_out_crossing(res["crossing"], names, warnings, ipc.log, hmin, inst) if res["crossing"] else []
+    rows = _leave_out_failed(res["failed"], names, warnings, ipc.log, inst)
+    info = {k: res[k] for k in ("forks", "crashes")} | {"seconds": round(res["seconds"], 3), "bodies": len(res["meshed"])}
+    return rows, info, bool(gone or rows)
 
 
 def _empty_volumes(skip: set[int] | None = None) -> list[int]:
@@ -1360,7 +1520,15 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     LAST_RUN["global_settings"] = gs
     cap_tets = part_cap.tet_cap(inp.get("max_tets_per_part"))
     fallback = bool(inp.get("recombination_fallback"))
-    stage_fb = inp.get("stage_fallback") or {}
+    # crash guard (PR-P2, PR-C7): the fallbacks this launch runs with, and what each mesh stage announces next
+    stage_fbs = crash_guard.fallbacks(inp)
+    stage_fb = next((f for f in stage_fbs if f.get("stage") == "high_order"), {})   # the quadratic step's own
+    # a large assembly's bodies are meshed independently: they can be meshed in forks, and one can be left out
+    separable = bool(notes.get("large_assembly")) and want_volume and not plan
+    isolate = separable and crash_guard.ISOLATE in crash_guard.used(stage_fbs) and crash_guard.can_fork()
+    unmeshed: list[dict[str, Any]] = []     # bodies the meshing engine failed on, left out by name (PR-C7)
+    remeshed: list[dict[str, Any]] = []     # bodies whose first mesh was replaced by one made on their own (PR-C7)
+    isolated: dict[str, Any] | None = None
     sizes = apply_global(gs, diag, want_volume, settings, compounds=len(compounds), mesh_source=notes.get("source_kind") == "mesh",
                          recombination_fallback=fallback)
     if sizes["recombination"]:
@@ -1436,7 +1604,7 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
             # fail fast on a large assembly: a body over the per-part cap is reported in seconds, not after the whole
             # model's surface mesh (krc_actuator: minutes)
             try:
-                announce("mesh_2d", None if runs_deterministic(gs) or stage_fb else "deterministic")
+                announce("mesh_2d", crash_guard.ladder("mesh_2d", stage_fbs, runs_deterministic(gs)))
                 part_cap.precheck(cap_tets, gs.element_order, gs.element_type, sizes["hmax"], sizes["effective_min"],
                                         _body_labels(body_names), ipc.log, gs.growth_rate, instances=skip)
                 announce(None)
@@ -1456,9 +1624,8 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
                 return
         # the estimate's surface mesh crashes like the mesh job's (krc_actuator: SIGSEGV after 1D intersections in a
         # parallel run): same crash guard, relaunched once deterministically
-        announce("mesh_2d", None if runs_deterministic(gs) or stage_fb else "deterministic")
+        announce("mesh_2d", crash_guard.ladder("mesh_2d", stage_fbs, runs_deterministic(gs)))
         gmsh.model.mesh.generate(2)
-        announce(None)
         est = _estimate(diag, sizes["hmax"], settings, inst, sweep)
         est["hmax"], est["hmin"] = sizes["hmax"], sizes["hmin"]
         if want_volume:
@@ -1466,9 +1633,11 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
                 part_cap.check_surface(cap_tets, gs.element_order, gs.element_type, sizes["hmax"], sizes["effective_min"],
                                        _body_labels(body_names), growth=gs.growth_rate, instances=skip)
             except part_cap.PartCapError as e:
+                # the suggestion is tried on the body's surface: still surface meshing for the crash guard
                 e = part_cap.verify_suggestion(e, cap_tets, gs.element_order, gs.element_type, sizes["hmax"], sizes["effective_min"],
                                                _body_labels(body_names), gs.growth_rate, ipc.log, skip)
                 warnings.append(str(e).replace(" No mesh was written.", " Meshing with these settings will stop before the volume mesh."))
+        announce(None)
         ipc.progress(100, "done", "Estimate ready")
         ipc.result(estimate=est, seconds=round(time.time() - t_start, 3), warnings=warnings)
         return
@@ -1481,8 +1650,11 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
                                 floor=sizes["floor"], hmin_free=sizes["hmin_free"], own_bodies_only=inst is not None)
         ipc.progress(8, "surface", "Surface meshing before inflation layers")
         gmsh.option.setNumber("Mesh.ElementOrder", 1)
+        # PR-C7: a crash while the layers are made is relaunched once without layers on any body
+        announce("inflation", None if crash_guard.WITHOUT_LAYERS in crash_guard.used(stage_fbs) else crash_guard.WITHOUT_LAYERS)
         gmsh.model.mesh.generate(2)
         replaced = _prism_layers(plan)
+        announce(None)
         gmsh.option.setNumber("Mesh.ElementOrder", order)
         if order == 2:
             # curved mid-side nodes in thin extruded layers invert elements and stall the high-order optimiser
@@ -1507,18 +1679,27 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     quad_steps = order == 2 and not plan
     if quad_steps:
         gmsh.option.setNumber("Mesh.ElementOrder", 1)
-    # a crash (signal) or an overrun in 2D / 3D meshing of a non-deterministic run is relaunched deterministically
-    mesh_fb = None if runs_deterministic(gs) or stage_fb else "deterministic"
+    # a crash (signal) or an overrun in 2D / 3D meshing is relaunched with the next fallback of the ladder (PR-P2,
+    # PR-C7): deterministically, then a large assembly with every body in a fork, any other model with another surface
+    # algorithm / no volume optimisation
+    det = runs_deterministic(gs)
     names = _body_labels(body_names)
     try:
-        if not plan:  # with inflation layers the surface mesh exists already
-            announce("mesh_2d", mesh_fb)
+        if isolate:
+            # no mesher runs in this process: a body that ends its fork is named and left out, the rest is delivered
+            unmeshed, isolated, changed = _mesh_isolated(names, warnings, want_volume, sizes["effective_min"], inst, skip, str(out_dir))
+            if changed:
+                groups = _physical_groups(settings, body_names, replaced, warnings)
+            part_cap.check_linear(cap_tets, order, gs.element_type, sizes["hmax"], sizes["effective_min"], names, replaced,
+                                  instances=skip)
+        elif not plan:  # with inflation layers the surface mesh exists already
+            announce("mesh_2d", crash_guard.ladder("mesh_2d", stage_fbs, det, separable))
             if want_volume:
                 # fail fast on a large assembly: the riskiest bodies are surface-meshed and checked first
                 part_cap.precheck(cap_tets, order, gs.element_type, sizes["hmax"], sizes["effective_min"], names, ipc.log,
                                   gs.growth_rate, instances=skip)
             gmsh.model.mesh.generate(2)
-        if want_volume:
+        if want_volume and not isolate:
             # per-part cap (PR-P3): from the surface mesh before the volume mesh, and on the real linear count before
             # the quadratic step (the RAM-heavy setOrder(2)). Layered meshes take gmsh's own straight order-2 pass:
             # made here explicitly after the check, the same elements as generate(3) at order 2 gave.
@@ -1538,7 +1719,7 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
                     groups = _physical_groups(settings, body_names, replaced, warnings)
             if order == 2 and plan:
                 gmsh.option.setNumber("Mesh.ElementOrder", 1)
-            announce("mesh_3d", mesh_fb)
+            announce("mesh_3d", crash_guard.ladder("mesh_3d", stage_fbs, det, separable))
             gmsh.model.mesh.generate(3)
             announce(None)
             part_cap.check_linear(cap_tets, order, gs.element_type, sizes["hmax"], sizes["effective_min"], names, replaced,
@@ -1576,7 +1757,27 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     if want_volume:
         # a flat linear tet makes ccx stop with "nonpositive jacobian" whatever the mid-side nodes do (impeller, 1 run
         # in 4 with HXT): repair pass, else ZeroVolumeError (main() retries once deterministically)
-        high_order.guard_zero_volume(ipc.log, warnings, repair=order == 1 or quad_steps)
+        # PR-C7: the pass runs in a fork first (it can end the process: krc_actuator, B6-4); in a large assembly a body
+        # whose flat tetrahedra remain is left out by name instead of failing the job
+        flat_left: dict[int, str] = {}
+        high_order.guard_zero_volume(ipc.log, warnings, repair=order == 1 or quad_steps,
+                                     leave_out=flat_left.update if separable else None, scratch=str(out_dir))
+        if flat_left:   # the second try: the body meshed again on its own in a fork, repair pass included
+            again = crash_guard.remesh_alone(sorted(flat_left), _flat_after_repair, ipc.log, scratch=str(out_dir)) \
+                if crash_guard.can_fork() else {"meshed": [], "failed": {}}
+            for v in again["meshed"]:
+                remeshed.append({"tag": int(v), "name": names.get(int(v), f"Body {v}"), "reason": flat_left.pop(v)})
+            for v, why in again["failed"].items():
+                flat_left[v] += f"; meshed again on its own in a child process: {why}"
+            if remeshed:
+                n = len(remeshed)
+                warnings.append(REMESHED_WARNING.format(
+                    n=n, y_was="y was" if n == 1 else "ies were", its="its" if n == 1 else "their",
+                    label=", ".join(f"'{r['name']}' (volume {r['tag']})" for r in remeshed[:10]),
+                    more=f" and {n - 10} more" if n > 10 else ""))
+        if flat_left:
+            unmeshed += _leave_out_failed(flat_left, names, warnings, ipc.log, inst)
+            groups = _physical_groups(settings, body_names, replaced, warnings)
     # repair stage (Wave C): on the linear mesh, before the quadratic step. The loop repairs the tetrahedra at or below
     # the contract's target (collapse, snap, peel, MMG inside the body, one finer re-mesh as the last operator) and
     # writes what it kept into the model; a mesh without such an element is not touched. Tied faces stay bit for bit
@@ -1588,10 +1789,16 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         tied = frozenset(int(f) for t in (notes.get("ties") or []) for f in list(t.get("faces_a") or []) + list(t.get("faces_b") or []))
         remesh = None
         if (gs.repair == "auto" and wrapped is None and not plan and inst is None and sweep is None and not compounds and not notes.get("large_assembly")
-                and time.time() - t_mesh <= repair_stage.LOCAL_SIZE_MAX_MESH_S):
+                and time.time() - t_mesh <= repair_stage.LOCAL_SIZE_MAX_MESH_S
+                and crash_guard.WITHOUT_LOCAL_REMESH not in crash_guard.used(stage_fbs)):
             def remesh(points: list[tuple[list[float], float, float]]) -> Any:
-                return _local_size_remesh(points, lambda: part_cap.check_linear(
-                    cap_tets, order, gs.element_type, sizes["hmax"], sizes["effective_min"], names, replaced, instances=skip), ipc.log)
+                # PR-C7: a second meshing pass inside the job; a crash in it relaunches the job without this operator
+                announce("repair_remesh", crash_guard.WITHOUT_LOCAL_REMESH)
+                try:
+                    return _local_size_remesh(points, lambda: part_cap.check_linear(
+                        cap_tets, order, gs.element_type, sizes["hmax"], sizes["effective_min"], names, replaced, instances=skip), ipc.log)
+                finally:
+                    announce(None)
         repair_report = repair_stage.run(gs.repair, gs.repair_contract, ipc.log, locked_faces=tied, cap=cap_tets,
                                          selections=groups["selections"], scratch=str(out_dir), remesh=remesh)
     ho_summary = None
@@ -1611,7 +1818,7 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         wrapped.finish(order, ho_summary, warnings, ipc.log)   # mid-side nodes on the source, then the banner with what was measured
     if compounds:
         _dissolve_internal_edges(compounds)
-    dropped = _purge_unused_gmsh_nodes()
+    dropped = _purge_unused_gmsh_nodes(scratch=str(out_dir))
     if dropped:
         ipc.log(f"Removed {dropped:,} node(s) no element uses (virtual topology / inflation leftovers)")
     if sweep is not None and sweep.swept:
@@ -1763,6 +1970,8 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         hex_summary["ties"] = sum(1 for t in ties if t["shared"])
     # node gates after the ties are known: coincident nodes of tied surfaces are separate on purpose (F-1)
     gate_rows += node_checks(coords, [b["conn"] for b in blocks], diag, _tie_nodes(all_ties, lut) if ties else None)
+    if unmeshed:   # PR-C7: a mesh that leaves bodies out because the engine failed on them is never PASS or WARN
+        gate_rows.append(crash_guard.unmeshed_gate_row(sum(len(r["bodies"]) for r in unmeshed)))
     gates = gate_summary(gate_status, gate_rows)
     written = np.zeros(n_elem + 1, dtype=bool)
     for b, ib in zip(blocks, inp_blocks):
@@ -1832,6 +2041,12 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         "algorithm_3d_used": algorithm_3d_for(gs) if dim == 3 and not (sweep is not None and hex_summary and not hex_summary["tet_bodies"]) else None,
         "gmsh_version": gmsh.__version__, "retries": list(retries or []), "high_order": ho_summary,
     }
+    if stage_fbs or unmeshed or isolated or remeshed:   # PR-C7: which path produced this mesh, and what it left out
+        summary["containment"] = {
+            "attempts": 1 + len(stage_fbs), "fallbacks": [dict(f) for f in stage_fbs],
+            "path": "isolated" if isolated else next((f["fallback"] for f in reversed(stage_fbs)), "as_asked"),
+            "isolated": isolated, "remeshed": remeshed, "unmeshed": unmeshed,
+            "unmeshed_bodies": sum(len(r["bodies"]) for r in unmeshed)}
     if wrapped is not None:             # only when the job asked for a wrap (PR-C4): volume delta, distance, thin walls
         summary["wrap"] = wrapped.report
         summary["algorithm_3d_used"] = "mmg_levelset"
@@ -1976,15 +2191,34 @@ def main(job_dir: str) -> None:
     current = settings
     retries: list[str] = []
     drop_layers = False
-    stage_fb = inp.get("stage_fallback") or {}
-    if stage_fb.get("fallback") == "deterministic":
-        # the job manager relaunched this job after a crash or an overrun in 2D / 3D meshing (PR-P2 crash guard)
+    for stage_fb in crash_guard.fallbacks(inp):
+        # the job manager relaunched this job after a crash or an overrun in an announced stage (PR-P2 crash guard);
+        # PR-C7: possibly more than once, each time with the next fallback of the ladder (crash_guard.ladder)
+        fb = stage_fb.get("fallback")
         why = stage_fb.get("reason") or "crash"
-        msg = (f"The meshing engine {'ran over its time budget' if why == 'overrun' else 'crashed'} during "
-               f"{STAGE_LABELS.get(stage_fb.get('stage'), 'meshing')}; remeshed once deterministically (one thread, Delaunay).")
-        warnings.append(msg)
-        retries.append(f"{stage_fb.get('stage')}_{'overrun' if why == 'overrun' else 'crash'}: remeshed deterministically ({why})")
-        settings = settings.model_copy(update={"global_settings": settings.global_settings.model_copy(update={"deterministic": True})})
+        what = f"The meshing engine {'ran over its time budget' if why == 'overrun' else 'crashed'} during {STAGE_LABELS.get(stage_fb.get('stage'), 'meshing')}"
+        kind = f"{stage_fb.get('stage')}_{'overrun' if why == 'overrun' else 'crash'}"
+        upd: dict[str, Any] = {"deterministic": True}
+        if fb == crash_guard.WITHOUT_LOCAL_REMESH:
+            # the repair loop's finer re-mesh crashed: the same job again, the loop without that operator (_run)
+            warnings.append(f"{what}; meshed again as asked, and the repair loop ran without that operator.")
+            retries.append(f"{kind}: repaired without the finer re-mesh ({why})")
+            continue
+        if fb == crash_guard.DETERMINISTIC:
+            warnings.append(f"{what}; remeshed once deterministically (one thread, Delaunay).")
+            retries.append(f"{kind}: remeshed deterministically ({why})")
+        elif fb in FALLBACK_NOTES:
+            warnings.append(f"{what}{' again' if len(retries) else ''}; {FALLBACK_NOTES[fb][0]}.")
+            retries.append(f"{kind}: {FALLBACK_NOTES[fb][1]} ({why})")
+            if fb == crash_guard.OTHER_SURFACE:
+                upd["algorithm_2d"] = "meshadapt"
+            elif fb == crash_guard.NO_OPTIMISATION:
+                upd.update(optimize=False, optimize_netgen=False)
+            elif fb == crash_guard.WITHOUT_LAYERS:
+                settings = without_layers(settings)
+        else:
+            continue   # high_order fallbacks act in the quadratic step
+        settings = settings.model_copy(update={"global_settings": settings.global_settings.model_copy(update=upd)})
         current = settings
     if ((settings.global_settings.element_type == "hexahedral" and settings.global_settings.hex_method == "auto")
             or (settings.global_settings.element_type == "tetrahedral"
