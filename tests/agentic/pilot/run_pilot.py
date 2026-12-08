@@ -27,7 +27,8 @@ was made from the same file (sha256), at the same commit, with the same options;
 finished row and is run again. Without --resume every model is run again.
 
 Solver of the quick check (decision D4 b of the Wave C plan): CalculiX's direct solver up to 150,000 nodes, its
-iterative solver (ITERATIVE CHOLESKY) above; the row names the solver.
+iterative solver (ITERATIVE CHOLESKY) above. When that solver gives no answer in its time limit the other one gets
+one run; the row names the solver that answered and every attempt.
 """
 from __future__ import annotations
 
@@ -166,13 +167,56 @@ def solver_for(nodes: int, iterative_above: int = ITERATIVE_ABOVE_NODES) -> str 
     return "ITERATIVE CHOLESKY" if nodes > iterative_above else None
 
 
+def solver_plan(nodes: int, iterative_above: int = ITERATIVE_ABOVE_NODES) -> list[str | None]:
+    """The solvers of the quick check, in order: the one decision D4 (b) names for the deck's size, then the other.
+
+    The second runs only when the first gives no answer (no_answer below). Measured on the pilot suite (PR-C5): above
+    150,000 nodes the iterative solver does not finish in 300 s on a mesh with slivers (SO-ARM base: 155,504 nodes,
+    worst SICN 0.000003) that the direct solver solves in 26 s; below, the direct solver passes 300 s on a deck the
+    iterative one could take. "CalculiX solves the deck" is true when either solver does, and the row names which."""
+    first = solver_for(nodes, iterative_above)
+    return [first, None if first else "ITERATIVE CHOLESKY"]
+
+
+def no_answer(attempt: dict) -> bool:
+    """An attempt that says nothing about the deck: the time limit, or the equation solver ending on its own (a
+    signal, out of memory, an abort inside SPOOLES) without one `*ERROR` of CalculiX. A `*ERROR` is an answer."""
+    return attempt["status"] == "timeout" or (attempt.get("exit") not in (0, None) and not attempt.get("errors"))
+
+
+DIRECT_FALLBACK_MEMORY_GB = 12   # address-space limit of a direct solve on a deck over the iterative threshold
+
+
+def _ccx_attempt(ccx: str, work: Path, text: str, solver: str | None, timeout_s: float, memory_gb: float | None) -> dict:
+    """One ccx run of the quick check's deck with one solver: {solver, status, seconds, exit, log}."""
+    step = "*STEP\n*STATIC" + (f", SOLVER={solver}" if solver else "") + "\n*DLOAD\nEALL, GRAV, 9810., 0., 0., -1.\n*NODE FILE\nU\n*END STEP\n"
+    (work / "job.inp").write_text(text + step)
+    for stale in ("job.frd", "job.dat"):
+        (work / stale).unlink(missing_ok=True)
+    env = {**os.environ, "OMP_NUM_THREADS": "2", "CCX_NPROC_EQUATION_SOLVER": "2"}
+
+    def limit() -> None:   # in the child, before ccx starts
+        import resource
+        resource.setrlimit(resource.RLIMIT_AS, (int(memory_gb * 2 ** 30),) * 2)
+
+    name = solver or "direct"
+    t0 = time.time()
+    try:
+        p = subprocess.run([ccx, "-i", "job"], cwd=work, capture_output=True, text=True, timeout=timeout_s, env=env, preexec_fn=limit if memory_gb else None)
+    except subprocess.TimeoutExpired:
+        return {"solver": name, "status": "timeout", "seconds": round(time.time() - t0, 2), "exit": None, "log": ""}
+    return {"solver": name, "status": "ran", "seconds": round(time.time() - t0, 2), "exit": p.returncode, "log": p.stdout + p.stderr}
+
+
 def ccx_quick(row: dict, out: Path, timeout_s: float, max_nodes: int, iterative_above: int = ITERATIVE_ABOVE_NODES) -> dict | None:
     """A fast static ccx run on the exported deck: steel on every element, the nodes in the lowest 2 % of the z extent
     held, gravity along -z. It catches what the solver refuses (negative Jacobians, unknown keywords, bad *TIE,
     unrestrained bodies as a singular matrix) and reports its warnings; it is not an accuracy check.
 
-    The solver follows the deck's size (solver_for). The iterative solver does not stop at a singular matrix, so with
-    it a displacement larger than ten model diagonals is reported as a finding."""
+    The solver follows the deck's size (solver_plan): the direct solver up to `iterative_above` nodes, the iterative
+    one above; when that solver gives no answer in `timeout_s`, the other gets one run of the same length. The result
+    names the solver that answered and lists every attempt. The iterative solver does not stop at a singular matrix,
+    so with it a displacement larger than ten model diagonals is reported as a finding."""
     mesh = row.get("mesh") or {}
     deck = mesh.get("deck")
     if not deck or not Path(deck).exists():
@@ -188,7 +232,7 @@ def ccx_quick(row: dict, out: Path, timeout_s: float, max_nodes: int, iterative_
     d = parse(deck)
     if not d.blocks or any(ELEMENTS[b.type][3] != 3 for b in d.blocks):
         return {"status": "skip", "reason": "not a solid-only deck"}
-    solver = solver_for(len(d.node_ids), iterative_above)
+    nodes = len(d.node_ids)
     diagonal = float(math.dist(d.coords.min(axis=0), d.coords.max(axis=0)))
     z = d.coords[:, 2]
     zmin, dz = float(z.min()), float(z.max() - z.min())
@@ -199,19 +243,24 @@ def ccx_quick(row: dict, out: Path, timeout_s: float, max_nodes: int, iterative_
     text = Path(deck).read_text().rstrip() + "\n** ---- appended by tests/agentic/pilot/run_pilot.py (ccx_quick) ----\n"
     text += "*NSET, NSET=PILOT_FIX\n" + "\n".join(rows) + "\n"
     text += ("*MATERIAL, NAME=PILOT_STEEL\n*ELASTIC\n210000., 0.3\n*DENSITY\n7.85e-9\n"
-             "*SOLID SECTION, ELSET=EALL, MATERIAL=PILOT_STEEL\n*BOUNDARY\nPILOT_FIX, 1, 3, 0.\n"
-             "*STEP\n*STATIC" + (f", SOLVER={solver}" if solver else "") + "\n*DLOAD\nEALL, GRAV, 9810., 0., 0., -1.\n*NODE FILE\nU\n*END STEP\n")
-    (work / "job.inp").write_text(text)
-    env = {**os.environ, "OMP_NUM_THREADS": "2", "CCX_NPROC_EQUATION_SOLVER": "2"}
+             "*SOLID SECTION, ELSET=EALL, MATERIAL=PILOT_STEEL\n*BOUNDARY\nPILOT_FIX, 1, 3, 0.\n")
     t0 = time.time()
-    try:
-        p = subprocess.run([ccx, "-i", "job"], cwd=work, capture_output=True, text=True, timeout=timeout_s, env=env)
-    except subprocess.TimeoutExpired:
-        return {"status": "timeout", "seconds": round(time.time() - t0, 2), "reason": f"ccx did not finish in {timeout_s:.0f} s", "fixed_nodes": int(len(fixed)),
-                "solver": solver or "direct"}
-    log = p.stdout + p.stderr
+    attempts: list[dict] = []
+    for solver in solver_plan(nodes, iterative_above):
+        big_direct = solver is None and nodes > iterative_above
+        att = _ccx_attempt(ccx, work, text, solver, timeout_s, DIRECT_FALLBACK_MEMORY_GB if big_direct else None)
+        log = att.pop("log")
+        att["errors"] = sorted({ln.strip() for ln in log.splitlines() if "*ERROR" in ln})
+        attempts.append(att)
+        if not no_answer(att):
+            break
+    tried = [{k: a[k] for k in ("solver", "status", "seconds", "exit")} for a in attempts]
+    att = attempts[-1]
+    base = {"seconds": round(time.time() - t0, 2), "fixed_nodes": int(len(fixed)), "solver": att["solver"], "attempts": tried}
+    if att["status"] == "timeout":
+        return {"status": "timeout", **base, "reason": f"ccx did not finish in {timeout_s:.0f} s with " + " or ".join(f"the {a['solver']} solver" for a in tried)}
     (work / "ccx.log").write_text(log)
-    errors = sorted({ln.strip() for ln in log.splitlines() if "*ERROR" in ln})
+    errors = att["errors"]
     warnings = sorted({ln.strip() for ln in log.splitlines() if "*WARNING" in ln})
     low = log.lower()
     findings = []
@@ -219,18 +268,20 @@ def ccx_quick(row: dict, out: Path, timeout_s: float, max_nodes: int, iterative_
         findings.append("negative Jacobian")
     if "zero pivot" in low or "singular" in low or "rigid body" in low:
         findings.append("singular stiffness (unrestrained body?)")
+    if no_answer(att):
+        findings.append(f"the solver ended with exit code {att['exit']} and no CalculiX error (out of memory or an abort in the equation solver)")
     umax = None
-    if p.returncode == 0 and not errors:
+    if att["exit"] == 0 and not errors:
         U = parse_frd_disp(work / "job.frd")
         if U:
             umax = max(math.sqrt(sum(c * c for c in v)) for v in U.values())
             if not math.isfinite(umax):
                 findings.append("non-finite displacement")
-            elif solver and umax > 10 * diagonal:
+            elif att["solver"] != "direct" and umax > 10 * diagonal:
                 findings.append(f"displacement {umax:.3g} on a model of diagonal {diagonal:.3g} (unrestrained body?)")
-    status = "fail" if (p.returncode or errors or findings) else ("warn" if warnings else "pass")
-    return {"status": status, "seconds": round(time.time() - t0, 2), "exit": p.returncode, "errors": errors[:8], "warnings": warnings[:8],
-            "findings": findings, "max_displacement": umax, "fixed_nodes": int(len(fixed)), "workdir": str(work.relative_to(out)), "solver": solver or "direct"}
+    status = "fail" if (att["exit"] or errors or findings) else ("warn" if warnings else "pass")
+    return {"status": status, **base, "exit": att["exit"], "errors": errors[:8], "warnings": warnings[:8],
+            "findings": findings, "max_displacement": umax, "workdir": str(work.relative_to(out))}
 
 
 # ---- resume ------------------------------------------------------------------------------------------------------

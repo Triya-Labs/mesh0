@@ -481,6 +481,60 @@ def test_solver_follows_the_deck_size():
     assert P.ITERATIVE_ABOVE_NODES == 150_000
     assert P.solver_for(150_000) is None and P.solver_for(150_001) == "ITERATIVE CHOLESKY" and P.solver_for(10) is None
     assert P.solver_for(5_000, iterative_above=1_000) == "ITERATIVE CHOLESKY"
+    # the other solver is the second attempt, and it runs only when the first gives no answer
+    assert P.solver_plan(100_000) == [None, "ITERATIVE CHOLESKY"] and P.solver_plan(200_000) == ["ITERATIVE CHOLESKY", None]
+    assert P.no_answer({"status": "timeout", "exit": None, "errors": []})
+    assert P.no_answer({"status": "ran", "exit": -9, "errors": []}) and P.no_answer({"status": "ran", "exit": 134, "errors": []})    # killed, SPOOLES abort
+    assert not P.no_answer({"status": "ran", "exit": 0, "errors": []})
+    assert not P.no_answer({"status": "ran", "exit": 201, "errors": ["*ERROR in e_c3d: nonpositive jacobian"]})                      # CalculiX's own verdict: an answer
+
+
+def quick_check_with(monkeypatch, tmp_path, nodes_over: bool, outcomes: dict) -> tuple[dict, list]:
+    """ccx_quick on a one-element deck with the ccx runs replaced: `outcomes` maps a solver name to (status, exit, log)."""
+    deck = tmp_path / "one.inp"
+    deck.write_text("*NODE\n1, 0., 0., 0.\n2, 1., 0., 0.\n3, 0., 1., 0.\n4, 0., 0., 1.\n*ELEMENT, TYPE=C3D4, ELSET=EALL\n1, 1, 2, 3, 4\n")
+    calls = []
+
+    def attempt(ccx, work, text, solver, timeout_s, memory_gb):
+        name = solver or "direct"
+        calls.append((name, memory_gb))
+        status, code, log = outcomes[name]
+        if status == "ran" and code == 0:
+            (work / "job.frd").write_text("")
+        return {"solver": name, "status": status, "seconds": 1.0, "exit": code, "log": log}
+
+    import tests.agentic.oracles.ccx_check as C
+    monkeypatch.setattr(C, "find_ccx", lambda: "ccx")
+    monkeypatch.setattr(P, "_ccx_attempt", attempt)
+    r = P.ccx_quick({"id": "one", "mesh": {"deck": str(deck), "nodes": 4}}, tmp_path, 300.0, 400_000, iterative_above=3 if nodes_over else 150_000)
+    return r, calls
+
+
+def test_quick_check_takes_the_other_solver_when_the_first_gives_no_answer(tmp_path, monkeypatch):
+    ok, timeout = ("ran", 0, "Job finished"), ("timeout", None, "")
+    # the solver of decision D4 (b) answers: one run, no second
+    r, calls = quick_check_with(monkeypatch, tmp_path, False, {"direct": ok})
+    assert r["status"] == "pass" and r["solver"] == "direct" and calls == [("direct", None)] and len(r["attempts"]) == 1
+    r, calls = quick_check_with(monkeypatch, tmp_path, True, {"ITERATIVE CHOLESKY": ok})
+    assert r["status"] == "pass" and r["solver"] == "ITERATIVE CHOLESKY" and len(calls) == 1
+    # the iterative solver runs into the time limit (a mesh with slivers): the direct solver gets one run, under a memory limit
+    r, calls = quick_check_with(monkeypatch, tmp_path, True, {"ITERATIVE CHOLESKY": timeout, "direct": ok})
+    assert r["status"] == "pass" and r["solver"] == "direct" and calls == [("ITERATIVE CHOLESKY", None), ("direct", P.DIRECT_FALLBACK_MEMORY_GB)]
+    assert [a["status"] for a in r["attempts"]] == ["timeout", "ran"] and r["seconds"] >= 0
+    # the direct solver aborts inside SPOOLES without a CalculiX error: the iterative solver gets one run
+    r, calls = quick_check_with(monkeypatch, tmp_path, False, {"direct": ("ran", 134, "fatal error in GPart_makeYCmap"), "ITERATIVE CHOLESKY": ok})
+    assert r["status"] == "pass" and r["solver"] == "ITERATIVE CHOLESKY" and [c[0] for c in calls] == ["direct", "ITERATIVE CHOLESKY"]
+    # neither answers in time: not solved, and the reason names both
+    r, calls = quick_check_with(monkeypatch, tmp_path, False, {"direct": timeout, "ITERATIVE CHOLESKY": timeout})
+    assert r["status"] == "timeout" and "the direct solver or the ITERATIVE CHOLESKY solver" in r["reason"] and len(calls) == 2
+    # a CalculiX error is an answer: the deck fails, the other solver is not asked
+    bad = ("ran", 201, " *ERROR in e_c3d: nonpositive jacobian\n determinant in element 1")
+    r, calls = quick_check_with(monkeypatch, tmp_path, False, {"direct": bad})
+    assert r["status"] == "fail" and r["findings"] == ["negative Jacobian"] and len(calls) == 1
+    # both end without an answer: a failure that says so
+    dead = ("ran", -9, "")
+    r, calls = quick_check_with(monkeypatch, tmp_path, True, {"ITERATIVE CHOLESKY": dead, "direct": dead})
+    assert r["status"] == "fail" and "exit code -9 and no CalculiX error" in r["findings"][0] and len(calls) == 2
 
 
 def fake_pilot(monkeypatch, tmp_path, die_on: str | None = None) -> tuple[Path, Path, list[str]]:

@@ -68,8 +68,11 @@ pass `inp_validate`, decks that CalculiX solves, and "solvable" (all of it: the 
 the crash containment of Wave C: every later run names the models it rescued against it.
 
 The quick CalculiX check uses the direct solver up to 150,000 nodes and `ITERATIVE CHOLESKY` above (decision D4 b).
-The iterative solver does not stop at a singular matrix, so with it a displacement over ten model diagonals is a
-finding.
+When that solver gives no answer (the time limit, or the equation solver dying without a CalculiX `*ERROR`), the other
+solver gets one run: above the threshold the iterative solver does not finish in 300 s on a mesh with slivers (SO-ARM
+base, 155,504 nodes) that the direct solver takes in 26 s. A direct run above the threshold is held to 12 GB. The row
+names the solver that answered and lists every attempt. The iterative solver does not stop at a singular matrix, so
+with it a displacement over ten model diagonals is a finding.
 
 ## What each model gets
 
