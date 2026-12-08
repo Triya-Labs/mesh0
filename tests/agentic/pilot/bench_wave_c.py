@@ -18,8 +18,12 @@ operators, largest node move, volume change, time of the stage) and the deck's h
                 bit for bit (gated from PR-C1)
   never_worse   failing and warned elements with repair are at most those without, deterministic pair (gated from PR-C1)
   never_worse_sum  the same pair: the failing count, and the failing and warned counts together, are at most those
-                without repair. This is the rule the loop itself keeps since PR-C2 (a rescued element is, as a rule, a
-                warned one afterwards, so the warned count alone can rise while no element got worse: PR-C3's finding)
+                without repair. This is the rule the loop's patch operators keep since PR-C2 (a rescued element is, as
+                a rule, a warned one afterwards, so the warned count alone can rise while no element got worse: PR-C3's
+                finding)
+  never_worse_verdict  the same pair: no more failing elements and no worse verdict. The rule of the last operator: the
+                re-mesh with a finer local size may bring warned elements only when it takes the mesh from elements
+                that fail the gate to none (the FreeCAD blower of the pilot suite: 45 failing to 0, 200 warned to 529)
   rescue        verdict FAIL without repair, PASS or WARN with it, in every run (gated: REPAIR_API >= 2)
   conformal     the deterministic repaired deck: no element face is used by more than two elements, and the faces
                 used once form closed surfaces (every edge of them is used an even number of times)
@@ -29,6 +33,8 @@ operators, largest node move, volume change, time of the stage) and the deck's h
 
 Corpus rows: G03 as imported and I01 (the rescue parts) and, as parts with nothing to repair, A06 and C04. Files given on the
 command line (the impeller as imported, pilot models) are run the same way and reported; `--gate-files` gates them too.
+`--all-corpus --runs 0` runs every corpus part with a STEP file once deterministically with and without repair (the
+plan's "never worse on every corpus part"): reported in `never_worse_sweep`, minutes, not on the PR gate.
 
 The curve guard's rows (PR-C3; benchmark rows, not on the PR gate). The guard is the operator of the cause
 "curved_only": its row is in the report's operators and `changed` is true when it straightened an element.
@@ -109,17 +115,22 @@ def conformal(inp: Path) -> dict[str, Any]:
     return {"tetrahedra": len(t), "faces_used_more_than_twice": over, "skin_faces": len(skin), "skin_edges_used_odd_times": odd, "ok": over == 0 and odd == 0}
 
 
+CCX_MAX_NODES = 2_000_000      # --ccx-max-nodes: above it the quick CalculiX run is skipped and the row says so
+
+
 def deck_checks(inp: Path, summary: dict[str, Any], out: Path, timeout: float) -> dict[str, Any]:
-    """inp_validate and the pilot's quick CalculiX run on one deck."""
+    """inp_validate and the pilot's quick CalculiX run on one deck. A deck above CCX_MAX_NODES is validated and not
+    solved ("solved": None; the pilot run solves those decks)."""
     import run_pilot as RP
 
     from tests.agentic.oracles import inp_validate
     rep = inp_validate.validate({"inp": str(inp), "summary": summary, "expect": {"order": summary.get("order", 2)}})
     failed = [c["name"] for c in rep.checks if c["status"] == "fail"]
     row = {"id": hashlib.sha256(str(inp).encode()).hexdigest()[:12], "mesh": {"deck": str(inp), "nodes": summary.get("num_nodes")}}
-    ccx = RP.ccx_quick(row, out, min(timeout, 600.0), 2_000_000) or {"status": "skip", "reason": "no deck"}
-    solved = ccx.get("status") in ("pass", "warn")          # "warn" = CalculiX answered and printed a *WARNING
-    return {"inp_validate_failed": failed, "ccx": ccx, "ok": not failed and solved}
+    ccx = RP.ccx_quick(row, out, min(timeout, 600.0), CCX_MAX_NODES) or {"status": "skip", "reason": "no deck"}
+    skipped = ccx.get("status") == "skip" and "--ccx-max-nodes" in str(ccx.get("reason"))
+    solved = None if skipped else ccx.get("status") in ("pass", "warn")          # "warn" = CalculiX answered and printed a *WARNING
+    return {"inp_validate_failed": failed, "ccx": ccx, "solved": solved, "ok": not failed and solved is not False}
 
 
 def repair_run(svc: B.Service, pid: str, out: Path, mode: str, deterministic: bool, timeout: float) -> dict[str, Any]:
@@ -170,6 +181,11 @@ def repair_part(svc: B.Service, path: Path, label: str, out: Path, runs: int, ti
         part["never_worse_counts"]["failed_or_warned"] = {m: det[m]["failed"] + det[m]["warned"] for m in ("off", "auto")}
         gates["never_worse_sum"] = (det["auto"]["failed"] <= det["off"]["failed"]
                                     and det["auto"]["failed"] + det["auto"]["warned"] <= det["off"]["failed"] + det["off"]["warned"])
+        # the third reading, the rule of the last operator: the verdict is not worse and no more elements fail (the
+        # re-mesh with a finer local size may bring warned elements when it takes the mesh from FAIL to not FAIL)
+        order = ("pass", "warn", "fail")
+        gates["never_worse_verdict"] = (det["auto"]["failed"] <= det["off"]["failed"]
+                                        and order.index(det["auto"]["verdict"]) <= order.index(det["off"]["verdict"]))
         for key in ("conformal", "deck"):
             if key in det["auto"]:
                 gates[key] = bool(det["auto"][key]["ok"])
@@ -194,8 +210,11 @@ def repair_bench(argv: list[str]) -> int:
     ap.add_argument("--runs", type=int, default=5, help="normal runs per part (the plan: 5), plus 1 deterministic run")
     ap.add_argument("--timeout", type=float, default=1800.0)
     ap.add_argument("--gate-files", action="store_true", help="gate the files of the command line as rescue parts")
+    ap.add_argument("--all-corpus", action="store_true", help="every corpus part with a STEP file (never worse on the whole corpus: reported; use --runs 0)")
+    ap.add_argument("--ccx-max-nodes", type=int, default=CCX_MAX_NODES, help="repaired decks above this are validated, not solved (the pilot run solves them)")
     a = ap.parse_args(argv)
     a.out.mkdir(parents=True, exist_ok=True)
+    globals()["CCX_MAX_NODES"] = a.ccx_max_nodes
     only = {x for x in a.only.split(",") if x}
     geoms = {g["id"]: g for g in B.manifest()["geometries"]}
     todo: list[tuple[Path, str, str | None]] = []
@@ -203,6 +222,9 @@ def repair_bench(argv: list[str]) -> int:
         for gid, expect in [(g, "rescue") for g in REPAIR_RESCUE] + [(g, "untouched") for g in REPAIR_UNTOUCHED]:
             if not only or gid in only:
                 todo.append((CORPUS / geoms[gid]["files"]["step"]["path"], gid, expect))
+    if a.all_corpus:
+        listed = {label for _, label, _ in todo}
+        todo += [(CORPUS / g["files"]["step"]["path"], gid, None) for gid, g in geoms.items() if "step" in g["files"] and gid not in listed]
     todo += [(f.resolve(), f.stem, "rescue" if a.gate_files else None) for f in a.files]
     svc = B.Service(a.out.resolve() / "data")
     parts = []
@@ -222,11 +244,21 @@ def repair_bench(argv: list[str]) -> int:
     gated = [p for p in parts if p["expect"] is not None]
     failed = [p["part"] for p in gated if not all(p["gates"].values())]
     not_gated_yet = [p["part"] for p in parts if p["expect"] == "rescue" and not p.get("rescue", {}).get("gated")]
+    # never worse over everything that was run: the parts whose deterministic pair gave two meshes
+    pairs = [p for p in parts if "never_worse_sum" in p.get("gates", {})]
+    sweep = {"parts": len(parts), "meshed_both_ways": len(pairs),
+             "never_worse": sum(bool(p["gates"]["never_worse"]) for p in pairs), "never_worse_sum": sum(bool(p["gates"]["never_worse_sum"]) for p in pairs),
+             "changed": [p["part"] for p in pairs if "untouched" not in p["gates"]],
+             "unchanged_bit_for_bit": sum(bool(p["gates"].get("untouched")) for p in pairs),
+             "not_never_worse_sum": [p["part"] for p in pairs if not p["gates"]["never_worse_sum"]],
+             "not_meshed_both_ways": [p["part"] for p in parts if p not in pairs]}
+    print(f"never worse: {sweep['never_worse_sum']} of {sweep['meshed_both_ways']} parts meshed both ways (failed, and failed + warned, not above repair off); "
+          f"{sweep['unchanged_bit_for_bit']} decks bit for bit unchanged, changed: {', '.join(sweep['changed']) or 'none'}")
     out = {"benchmark": "wave-c repair", "commit": B.commit(),
            "gate": {"parts": len(gated), "failed": failed, "rescue_reported_not_gated": not_gated_yet,
-                    "rows_built": ["untouched", "never_worse", "never_worse_sum", "rescue", "conformal", "deck"],
+                    "rows_built": ["untouched", "never_worse", "never_worse_sum", "never_worse_verdict", "rescue", "conformal", "deck"],
                     "rows_in_pytest": ["contract", "selections"]},
-           "parts": parts}
+           "never_worse_sweep": sweep, "parts": parts}
     (a.out / "bench_wave_c_repair.json").write_text(json.dumps(out, indent=1, default=str) + "\n")
     print(f"repair: {len(gated) - len(failed)} of {len(gated)} gated parts pass the rows built so far"
           + (f"; rescue reported, not gated: {', '.join(not_gated_yet)}" if not_gated_yet else "")

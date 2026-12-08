@@ -244,15 +244,18 @@ write-back into the gmsh model.
   partly applied, unchanged = failed, nothing to repair = skipped).
 * **Never worse (PR-C2).** `metrics.tet_flagged` counts the elements the gate fails (SICN at or below 0.01) or warns
   about (edge ratio above 10, skewness above 0.9, a dihedral angle under 5 or over 170 degrees) with the gate's own
-  constants on arrays. A patch replacement with more of them than the patch had is refused ("more elements with a
-  quality warning than before"); the re-mesh is kept only if the whole mesh has fewer targets and no more flagged
-  elements. Read on the job's gates: failed and failed + warned are at most those of `repair: "off"`. A rescued
-  element usually becomes a warned one, so "warned" alone can rise (the bench reports both readings: `never_worse`
-  and `never_worse_sum`).
+  constants on arrays. A patch replacement (surgery, MMG) with more of them than the patch had is refused ("more
+  elements with a quality warning than before"). Read on the job's gates: failed and failed + warned are at most
+  those of `repair: "off"`. A rescued element usually becomes a warned one, so "warned" alone can rise. The re-mesh
+  below follows the same rule with **one stated exception** (`repair_stage.keep_remesh`): it may bring more flagged
+  elements when it takes the mesh from elements that the gate fails to none, because FAIL is the verdict that stops
+  the user; the report's message then says how many more elements carry a warning. Measured on the pilot suite's
+  blower, whose 41 remaining elements stand on faces shared by its three bodies: 45 failing to 0, 200 warned to 529,
+  verdict FAIL to WARN. The bench reports three readings: `never_worse`, `never_worse_sum`, `never_worse_verdict`.
 * **Last operator, one re-mesh (PR-C2).** When targets are left, the worker meshes the model once more with a
   finer size in a ball around each of them, on top of the job's own size fields (`mesh_worker._local_size_remesh`),
   runs the loop on the new mesh and keeps it under the rule above and the caps; otherwise the model is put back
-  exactly as it was (same node and element tags).
+  exactly as it was (same node and element tags; a test compares the deck with that of a job that never tried).
 * **What the loop cannot change.** A triangle on a face between two bodies, on a tied face or on the boundary of an
   instanced prototype is locked bit for bit, so an element whose short edge lies on such a face is out of reach of
   surgery; only the re-mesh can reach it, and the report lists what is left with its cause (`left`, status

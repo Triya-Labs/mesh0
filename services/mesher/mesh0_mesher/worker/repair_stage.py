@@ -9,8 +9,9 @@ What the stage does (PR-C2):
   inside a body are added to its volume. Nodes and elements the loop did not touch keep their tags.
 * A mesh without a target is not touched at all: its deck is bit for bit the deck of repair "off".
 * When targets are left and the caller hands over a `remesh` function, one re-mesh with a finer size around them is
-  tried as the last operator and kept only when fewer elements fail, no more elements than before fail or are
-  warned about by the gate and the contract's cap holds (else the model is put back as it was). The contract's
+  tried as the last operator and kept only when fewer elements are at or below the target, the contract's cap holds
+  and it has no more elements than before that the gate fails or warns about, unless it takes the mesh from some
+  elements that the gate fails to none (`keep_remesh`; else the model is put back as it was). The contract's
   `local_remesh: false` leaves this operator out, and the report says so.
 * Two things wait until after the quadratic step (`finish`): a mesh edge that lies on two CAD curves after a
   collapse is written on one of them first (gmsh's setOrder refuses two line elements of different curves on the
@@ -435,6 +436,27 @@ def _flagged(mesh: P.TetMesh) -> int:
     return int(metrics.tet_flagged(mesh.xyz, mesh.tets, RepairSpec().min_sicn).sum())
 
 
+def keep_remesh(targets_before: int, targets_after: int | None, gate_failed: tuple[int, int], flagged: tuple[int, int],
+                elements_after: int, cap: int | None) -> tuple[bool, str]:
+    """Is the mesh with the finer local size kept? (kept, why not). gate_failed and flagged are (before, after).
+    Fewer elements at or below the target, inside the contract's cap, and never worse by the gate's own order: no
+    more elements than before that the gate fails or warns about, unless the mesh before had elements the gate fails
+    and the new one has none. That is the one trade the operator may make: warnings for the verdict FAIL, which is
+    what stops the user."""
+    if targets_after is None or targets_after >= targets_before:
+        return False, ""
+    if flagged[1] > flagged[0] and not (gate_failed[0] > 0 and gate_failed[1] == 0):
+        return False, "it has more elements with a quality warning"
+    if cap is not None and elements_after > cap:
+        return False, "it is over the element cap of the contract"
+    return True, ""
+
+
+def _gate_failed(mesh: P.TetMesh) -> int:
+    """Elements the quality gate fails (straight-sided SICN at or below its fail line)."""
+    return int((metrics.tet_sicn(mesh.xyz, mesh.tets) <= RepairSpec().min_sicn).sum())
+
+
 def _measure(mesh: P.TetMesh, spec: RepairSpec) -> tuple[np.ndarray, np.ndarray, float | None]:
     sicn = metrics.tet_sicn(mesh.xyz, mesh.tets)
     ratio = metrics.tet_edge_ratio(mesh.xyz, mesh.tets) if spec.max_edge_ratio is not None else None
@@ -533,7 +555,8 @@ def run(mode: str, spec: RepairSpec, log: Callable[..., None] | None = None, *, 
             size = float(np.median(metrics.tet_edge_lengths(now.mesh.xyz, now.mesh.tets[[e]])[0]))
             points.append(([float(v) for v in p.mean(axis=0)], LOCAL_SIZE_REACH * size, LOCAL_SIZE_FACTOR * size))
         state = (_STATE.wrote, list(_STATE.twins), list(_STATE.vertices), _STATE.repaired)
-        flagged_before = _flagged(now.mesh)
+        flagged_before, gate_failed_before = _flagged(now.mesh), _gate_failed(now.mesh)
+        more_warned = 0
         settle = remesh(points)
         row_note = "the model could not be re-meshed with the finer size"
         took = False
@@ -543,18 +566,21 @@ def run(mode: str, spec: RepairSpec, log: Callable[..., None] | None = None, *, 
             second, second_stats, second_note = (_loop_and_write(again, spec, cap, scratch, log) if again.linear and len(again.mesh.tets)
                                                  else (None, None, "no linear tetrahedra after the re-mesh"))
             fail_2 = (second.after["failing"] if second_stats is not None else second.before["failing"]) if second is not None else None
-            took = fail_2 is not None and fail_2 < after["failing"]
-            why_not = ""
-            if took:      # never worse, and within the contract's cap: counted on the mesh the model holds now
+            took, why_not = fail_2 is not None and fail_2 < after["failing"], ""
+            if took:      # counted on the mesh the model holds now
                 final = read(locked_faces).mesh
-                if _flagged(final) > flagged_before:
-                    took, why_not = False, "it has more elements with a quality warning"
-                elif spec.max_elements is not None and len(final.tets) > spec.max_elements:
-                    took, why_not = False, "it is over the element cap of the contract"
+                flagged_after = _flagged(final)
+                took, why_not = keep_remesh(after["failing"], fail_2, (gate_failed_before, _gate_failed(final)), (flagged_before, flagged_after),
+                                            len(final.tets), spec.max_elements)
+                more_warned = max(0, flagged_after - flagged_before) if took else 0
             settle(took)
             if took:
                 kept = True
                 row_note = f"{len(points)} place(s) refined to {LOCAL_SIZE_FACTOR:g} of the local size; the loop ran again on the new mesh"
+                if more_warned:
+                    said = (f"The mesh with the finer local size has {more_warned:,} more element(s) with a quality warning than the one "
+                            "it replaces; it was kept because it leaves no element that fails the quality check")
+                    row_note += ". " + said
                 operators.append(_operator("local_size", "other", len(points), after["failing"], fail_2, 0.0, volume,
                                            second.volume_after if second_stats is not None else second.volume_before, True,
                                            time.monotonic() - t1, row_note, steps=1))
@@ -570,7 +596,7 @@ def run(mode: str, spec: RepairSpec, log: Callable[..., None] | None = None, *, 
                 volume_after = second.volume_after if second_stats is not None else second.volume_before
                 left = dict(second.left)
                 bodies = second.bodies or bodies
-                notes += second.notes
+                notes += second.notes + ([said] if more_warned else [])
             else:
                 _STATE.wrote, _STATE.twins, _STATE.vertices, _STATE.repaired = state
                 row_note = (f"{len(points)} place(s) refined to {LOCAL_SIZE_FACTOR:g} of the local size: "

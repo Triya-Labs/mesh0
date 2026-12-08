@@ -181,6 +181,7 @@ def runs(tmp_path_factory) -> dict:
         ("step", "auto"): (built["step"], None, {}),
         ("pair", "off"): (built["pair"], None, {"repair": "off"}),
         ("pair", "auto"): (built["pair"], None, {"repair_contract": NO_REMESH}),
+        ("pair", "remesh"): (built["pair"], None, {}),                          # the default contract: the last operator may run
         ("pair_tied", "off"): (built["pair"], alone, {"repair": "off"}),
         ("pair_tied", "auto"): (built["pair"], alone, {"repair_contract": NO_REMESH}),
         ("G03", "linear"): (PARTS["G03"], None, {"element_order": 1}),
@@ -582,6 +583,32 @@ def test_7_the_element_cap_is_never_exceeded(runs):
     assert not row["kept"] and "over the element cap of the contract" in row["note"]
 
 
+def test_7_the_last_operator_is_kept_only_by_its_rule():
+    """One re-mesh with a finer local size: fewer targets, inside the cap, and no more flagged elements than before
+    unless it takes the mesh from failing the gate to not failing it (warnings may be traded for the verdict FAIL,
+    for nothing else)."""
+    keep = repair_stage.keep_remesh
+    more = "it has more elements with a quality warning"
+    assert keep(41, 0, (41, 0), (241, 529), 67_000, None) == (True, "")               # the blower of the pilot suite: FAIL to WARN
+    assert keep(12, 8, (12, 8), (12, 19), 19_752, None) == (False, more)              # the pair below: fewer, still FAIL
+    assert keep(12, 8, (12, 8), (12, 12), 19_752, None) == (True, "")
+    assert keep(5, 2, (0, 0), (0, 10), 9_000, None) == (False, more)                  # a stricter contract on a part that passes
+    assert keep(5, 2, (0, 0), (10, 10), 9_000, None) == (True, "")
+    assert keep(12, 12, (12, 0), (12, 12), 100, None) == (False, "") and keep(12, None, (12, 0), (12, 12), 100, None) == (False, "")
+    assert keep(12, 0, (12, 0), (12, 0), 101, 100) == (False, "it is over the element cap of the contract")
+
+
+def test_7_a_refused_re_mesh_puts_the_model_back_exactly(runs):
+    """The pair's 12 elements on the shared face: the finer mesh has fewer of them but more flagged elements and still
+    fails, so it is refused, the report says why, and the deck is the deck of the job that never tried it."""
+    tried, local = runs[("pair", "remesh")], runs[("pair", "auto")]
+    r = report_of(tried)
+    row = next(o for o in r["operators"] if o["name"] == "local_size")
+    assert not row["kept"] and "more elements with a quality warning" in row["note"] and "the mesh was put back" in row["note"]
+    assert r["status"] == "improved" and r["after"] == report_of(local)["after"] and r["left"] == report_of(local)["left"]
+    assert (tried["out"] / "mesh.inp").read_bytes() == (local["out"] / "mesh.inp").read_bytes()
+
+
 # ---- 8. MMG on an interior sliver ---------------------------------------------------------------------------------------------
 def test_8_a_planted_interior_sliver_is_removed_and_the_surface_is_bit_for_bit(tmp_path):
     init_gmsh(1, 0)
@@ -629,6 +656,7 @@ def test_8_a_planted_interior_sliver_is_removed_and_the_surface_is_bit_for_bit(t
         assert len(tags) == r["after"]["tetrahedra"] and r["written"]["nodes_added"] >= 0
     finally:
         gmsh.finalize()
+        repair_stage.run("off", RepairSpec())      # the stage ran in this process: leave it as a new job finds it
 
 
 # ---- 9. CalculiX ----------------------------------------------------------------------------------------------------------------
