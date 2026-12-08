@@ -127,6 +127,8 @@ def levelset(xyz: np.ndarray, tets: np.ndarray, phi: np.ndarray, budget_s: float
     side (nodes renumbered to those in use); tris, tri_face and origin are None."""
     t0 = time.monotonic()
     opts = {"verbose": -1, **options}
+    if scratch is not None:
+        Path(scratch).mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="mmg_ls_", dir=scratch) as folder:
         np.savez(Path(folder) / "levelset.npz", xyz=np.asarray(xyz, dtype=np.float64), tets=np.asarray(tets, dtype=np.int32),
                  phi=np.asarray(phi, dtype=np.float64))

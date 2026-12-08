@@ -95,12 +95,15 @@ def estimate(pid: str, body: MeshRequest) -> Job:
         est = j.result.get("estimate", {})
         gs = ms.global_settings
         # a hex job that sweeps (hex_method auto) has no subdivision step: its count is exact for the swept bodies
-        etype = "tetrahedral" if (est.get("hex") or {}).get("method") == "auto" else gs.element_type
+        # ... and a wrap is meshed with tetrahedra whatever the element shape
+        etype = "tetrahedral" if (est.get("hex") or {}).get("method") == "auto" or est.get("wrap") else gs.element_type
         e = pricing.estimate(est.get("elements", 0), est.get("nodes", 0), est.get("surface_elements", 0), gs.threads,
                              gs.algorithm_3d, gs.element_order, etype, j.result.get("warnings"))
         e["hmax"], e["hmin"] = est.get("hmax"), est.get("hmin")
         if est.get("hex"):
             e["hex"] = est["hex"]
+        if est.get("wrap"):
+            e["wrap"] = True      # the estimate is of a wrapped mesh (a rough count; the wrap runs with the mesh job)
         j.result = {"estimate": e}
         j.estimate_credits = e["credits"]
         LAST_ESTIMATE[pid] = {"elements": e["elements"], "credits": e["credits"], "settings": ms.model_dump()}

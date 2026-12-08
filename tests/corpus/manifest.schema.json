@@ -89,9 +89,9 @@
       "required": ["id", "slug", "tier", "files", "source_unit", "truth", "locators", "tolerances", "mesh_expect", "budget_s", "features"],
       "additionalProperties": false,
       "properties": {
-        "id": {"type": "string", "pattern": "^[A-H][0-9]{2}$"},
+        "id": {"type": "string", "pattern": "^[A-I][0-9]{2}$"},
         "slug": {"type": "string", "pattern": "^[A-Za-z0-9_]+$"},
-        "tier": {"enum": ["A", "B", "C", "D", "E", "F", "G", "H"]},
+        "tier": {"enum": ["A", "B", "C", "D", "E", "F", "G", "H", "I"]},
         "files": {"type": "object", "minProperties": 1, "additionalProperties": {"$ref": "#/$defs/file"}},
         "source_unit": {"enum": ["mm", "cm", "m", "in", "ft"]},
         "locators": {"type": "object", "additionalProperties": {"$ref": "#/$defs/locator"}},

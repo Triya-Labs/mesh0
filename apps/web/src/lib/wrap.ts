@@ -46,7 +46,7 @@ export function wrapBanner(m: Pick<MeshSummary, 'wrap'> | null | undefined): Wra
   const aside = w.not_applied ?? []
   if (aside.length) notes.push(`Not applied to the wrap: ${aside.join(', ')}.`)
   return {
-    title: 'Wrapped geometry: this mesh follows a watertight wrap of the source, not the source itself',
+    title: 'Wrapped geometry: the mesh follows a wrap of the source, not the source itself',
     volume: w.volume_delta_percent == null
       ? 'Volume delta not available (the source encloses no volume)'
       : `Volume ${wrapDelta(w)} against the ${w.reference}${w.reference_exact ? '' : ' (approximate: the source does not close)'}`,

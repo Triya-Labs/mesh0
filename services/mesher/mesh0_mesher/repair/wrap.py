@@ -45,9 +45,11 @@ BACKGROUND_PER_SIZE = 1.0       # background cells per surface element size (the
 MAX_BACKGROUND_NODES = 400_000  # above it the background is coarsened and the report says so
 BAND = 2.5                      # the exact winding number is taken within this many background cells of the surface
 GRID_OFFSET = (0.377, 0.241, 0.619)   # the grid starts off the box by these shares of a cell: no node plane on a flat face
+THIN_DEPTHS = 6                 # probe depths of the thin-wall check: the limit / 2, / 4, ... / 64
 THIN_ELEMENTS = 2.0             # a wall under this many element sizes is named by thin_walls
 SNAP_CELLS = 1.0                # skin nodes within this many background cells of the source are pulled onto it
 MIN_SICN_AFTER_SNAP = 0.15      # a pull that takes a tetrahedron below this is not made
+NEAR_NODE = 0.2                 # a grid node closer to the surface than this share of a cell is moved off it (level set only)
 SMALL_COMPONENT = 1e-4          # a component under this share of the wrapped volume is dropped and reported
 
 
@@ -91,6 +93,83 @@ def soup_stats(xyz: np.ndarray, tris: np.ndarray) -> dict[str, Any]:
     flipped = int(((count == 2) & (net != 0)).sum())
     return {"triangles": int(len(tris)), "open_edges": open_edges, "nonmanifold_edges": nonmanifold, "flipped_edges": flipped,
             "closed": open_edges == 0 and nonmanifold == 0 and flipped == 0, "signed_volume": volume, "area": area}
+
+
+ENCLOSED_SAMPLES = 32           # nodes of an inward-facing component asked whether the other components enclose it
+
+
+def orient(xyz: np.ndarray, tris: np.ndarray, labels: np.ndarray) -> tuple[np.ndarray, np.ndarray, dict[str, int]]:
+    """Make a welded soup face one way, as far as its own connectivity says how. The winding number reads a triangle
+    that faces the wrong way as a hole twice over, so this runs before it:
+      1. a triangle given twice (a doubled patch) is kept once;
+      2. across an edge used by exactly two triangles the two must run in opposite directions: patches that disagree
+         with the largest patch of their component are turned;
+      3. a component whose signed volume is negative faces inwards and is turned, unless the other components enclose
+         it (then it is the wall of a cavity and stays).
+    Returns the triangles, their labels and what was done. Holes, loose patches and edges used three times or more
+    are left as they are: the winding number deals with those."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import breadth_first_order, connected_components
+
+    info = {"duplicates_dropped": 0, "triangles_turned": 0, "components": 0, "components_turned": 0}
+    _, first = np.unique(np.sort(tris, axis=1), axis=0, return_index=True)
+    first.sort()
+    info["duplicates_dropped"] = int(len(tris) - len(first))
+    tris, labels = tris[first].copy(), labels[first]
+    n = len(tris)
+    if n == 0:
+        return tris, labels, info
+    e = np.concatenate([tris[:, [0, 1]], tris[:, [1, 2]], tris[:, [2, 0]]])
+    owner = np.tile(np.arange(n), 3)
+    forward = e[:, 0] < e[:, 1]
+    _, inverse, count = np.unique(np.sort(e, axis=1), axis=0, return_inverse=True, return_counts=True)
+    inverse = inverse.reshape(-1)
+    order = np.argsort(inverse, kind="stable")
+    pairs = order[count[inverse[order]] == 2].reshape(-1, 2)      # the two uses of every edge used twice
+    a, b = owner[pairs[:, 0]], owner[pairs[:, 1]]
+    agree = forward[pairs[:, 0]] != forward[pairs[:, 1]]
+    n_patch, patch = connected_components(coo_matrix((np.ones(int(agree.sum())), (a[agree], b[agree])), shape=(n, n)), directed=False)
+    p0, p1, p2 = xyz[tris[:, 0]], xyz[tris[:, 1]], xyz[tris[:, 2]]
+    area = np.linalg.norm(np.cross(p1 - p0, p2 - p0), axis=1) / 2.0
+    patch_area = np.bincount(patch, weights=area, minlength=n_patch)
+    pa, pb = patch[a[~agree]], patch[b[~agree]]
+    differ = pa != pb
+    link = coo_matrix((np.ones(int(differ.sum())), (pa[differ], pb[differ])), shape=(n_patch, n_patch)).tocsr()
+    n_comp, comp_of_patch = connected_components(link, directed=False)
+    turn_patch = np.zeros(n_patch, dtype=bool)
+    if n_comp < n_patch:
+        by_comp = np.argsort(comp_of_patch, kind="stable")
+        starts = np.searchsorted(comp_of_patch[by_comp], np.arange(n_comp + 1))
+        for c in np.nonzero(np.diff(starts) > 1)[0]:
+            members = by_comp[starts[c]:starts[c + 1]]
+            seed = int(members[np.argmax(patch_area[members])])
+            walk, before = breadth_first_order(link, seed, directed=False, return_predecessors=True)
+            for node in walk[1:]:
+                turn_patch[node] = not turn_patch[before[node]]
+    turn = turn_patch[patch]
+    tris[turn] = tris[turn][:, [0, 2, 1]]
+    turned = int(turn.sum())
+    comp = comp_of_patch[patch]
+    info["components"] = int(n_comp)
+    # 3. components that face inwards
+    centroid = (xyz[tris[:, 0]] + xyz[tris[:, 1]] + xyz[tris[:, 2]]) / 3.0
+    centre = np.stack([np.bincount(comp, weights=centroid[:, k] * area, minlength=n_comp) for k in range(3)], axis=1) \
+        / np.maximum(np.bincount(comp, weights=area, minlength=n_comp), 1e-300)[:, None]
+    q0, q1, q2 = (xyz[tris[:, k]] - centre[comp] for k in range(3))
+    volume = np.bincount(comp, weights=np.einsum("ij,ij->i", np.cross(q0, q1), q2) / 6.0, minlength=n_comp)
+    rng = np.random.default_rng(0)
+    for c in sorted(np.nonzero(volume < 0)[0], key=lambda k: volume[k])[:200]:
+        mine = comp == c
+        if n_comp > 1:
+            nodes = np.unique(tris[mine])
+            pick = nodes if len(nodes) <= ENCLOSED_SAMPLES else rng.choice(nodes, ENCLOSED_SAMPLES, replace=False)
+            if np.median(winding_exact(xyz[pick], xyz, tris[~mine])) > INSIDE:
+                continue                      # inside the others: the wall of a cavity
+        tris[mine] = tris[mine][:, [0, 2, 1]]
+        turned += int(mine.sum())
+        info["components_turned"] += 1
+    info["triangles_turned"] = turned
+    return tris, labels, info
 
 
 # ---- winding number -----------------------------------------------------------------------------------------------------
@@ -344,22 +423,26 @@ def thin_walls(xyz: np.ndarray, tris: np.ndarray, labels: np.ndarray, size: floa
     p = a[pick] * (1 - r1)[:, None] + b[pick] * (r1 * (1 - r2))[:, None] + c[pick] * (r1 * r2)[:, None]
     limit = THIN_ELEMENTS * size
     thickness = np.full(len(pick), np.inf)
-    for depth in (limit / 2, limit / 4, limit / 8):
+    for depth in (limit / 2 ** k for k in range(1, THIN_DEPTHS + 1)):     # a probe finds walls from half its depth up
         for side in (-1.0, 1.0):                                 # both sides: a soup's normals may point either way
-            q = p + side * depth * normal[pick]
+            todo = np.nonzero(~np.isfinite(thickness))[0]        # a point found thin by a deeper probe is done
+            if not len(todo):
+                break
+            n_todo = normal[pick[todo]]
+            q = p[todo] + side * depth * n_todo
             d, tri, cp = nearest.query(q)
-            facing = np.abs(np.einsum("ij,ij->i", normal[tri], normal[pick])) > 0.5
-            other = np.linalg.norm(cp - p, axis=1) > 0.5 * depth
+            facing = np.abs(np.einsum("ij,ij->i", normal[tri], n_todo)) > 0.5
+            other = np.linalg.norm(cp - p[todo], axis=1) > 0.5 * depth
             hit = (d < 0.9 * depth) & facing & other
             if not hit.any():
                 continue
-            inside = np.zeros(len(pick), dtype=bool)
+            inside = np.zeros(len(todo), dtype=bool)
             inside[hit] = tree(q[hit], threads) > INSIDE
-            beyond = np.einsum("ij,ij->i", cp - q, side * normal[pick]) > 0     # the other sheet lies farther along the probe
+            beyond = np.einsum("ij,ij->i", cp - q, side * n_todo) > 0           # the other sheet lies farther along the probe
             found = np.where(beyond, depth + d, depth - d)
             # past the other sheet (not `beyond`) the probe is outside again: then the wall was crossed
             thin = hit & (inside | ~beyond)
-            thickness = np.where(thin, np.minimum(thickness, np.maximum(found, 0.0)), thickness)
+            thickness[todo[thin]] = np.maximum(found[thin], 0.0)
     rows = []
     for lab in np.unique(labels[pick][np.isfinite(thickness)]):
         of = labels[pick] == lab
@@ -584,7 +667,14 @@ def wrap(xyz: np.ndarray, tris: np.ndarray, labels: np.ndarray | None, size: flo
     xyz, tris, labels = weld(xyz, tris, labels)
     if len(tris) == 0:
         raise WrapError("There are no triangles to wrap.")
-    source = soup_stats(xyz, tris)
+    source = soup_stats(xyz, tris)           # the soup as given: what is wrong with it
+    tris, labels, fixed = orient(xyz, tris, labels)
+    source.update(fixed)
+    after = soup_stats(xyz, tris) if fixed["duplicates_dropped"] or fixed["triangles_turned"] else source
+    source["oriented_volume"], source["oriented_closed"] = after["signed_volume"], after["closed"]
+    if fixed["duplicates_dropped"] or fixed["triangles_turned"]:
+        say(f"Wrap source: {fixed['duplicates_dropped']:,} doubled triangles left out, {fixed['triangles_turned']:,} triangles turned to face "
+            f"the way of their neighbours ({fixed['components_turned']} whole piece{'' if fixed['components_turned'] == 1 else 's'} faced inwards)")
     lo, hi = xyz.min(axis=0), xyz.max(axis=0)
     diag = float(np.linalg.norm(hi - lo))
     size = float(size)
@@ -612,6 +702,12 @@ def wrap(xyz: np.ndarray, tris: np.ndarray, labels: np.ndarray | None, size: flo
     at_boundary[gt[mixed]] = True
     clear = ~at_boundary & (np.abs(phi) < 0.5 * spacing)
     phi[clear] = np.where(inside[clear], -0.5, 0.5) * spacing
+    # ... and a node almost on the surface is moved off it in the level set (not in space): MMG cuts an edge where
+    # the level set is 0, and a cut next to a node leaves an edge a hundredth of an element long (the chess bishop
+    # of the pilot: 3 failing tetrahedra, all on edges of 0.008 to 0.02 at an element size of 2.4). The skin nodes
+    # are pulled back onto the source afterwards (snap_to_source), so the surface does not keep the shift.
+    near = np.abs(phi) < NEAR_NODE * spacing
+    phi[near] = np.where(inside[near], -NEAR_NODE, NEAR_NODE) * spacing
     # tetrahedra wholly outside and away from the surface are not needed
     keep = (phi[gt] < 1.5 * spacing).any(axis=1)
     gt = gt[keep]
@@ -636,7 +732,10 @@ def wrap(xyz: np.ndarray, tris: np.ndarray, labels: np.ndarray | None, size: flo
     t3 = time.monotonic()
     out_xyz, tets = np.array(res.xyz, dtype=np.float64), np.asarray(res.tets, dtype=np.int64)
     if len(tets) == 0:
-        raise WrapError("The wrap has no elements: nothing of the background mesh lies inside the surface.")
+        raise WrapError("The wrap has no elements: nothing of the background mesh lies inside the surface. "
+                        + (f"The part's walls are thinner than the element size (thinnest about {thin[0]['thickness']:.3g}, element size "
+                           f"{size:.3g}): use an element size under about {thin[0]['thickness'] / THIN_ELEMENTS:.3g}." if thin
+                           else "Check that the surface encloses a volume, or use a smaller element size."))
     flip = metrics.tet_volume(out_xyz, tets) < 0
     tets[flip] = tets[flip][:, [0, 2, 1, 3]]
 

@@ -32,9 +32,13 @@ from .sizing import resolve_sizes, threads_for
 # cylinder loses 0.08 % of its volume to the source alone) and the largest triangle edge as a share of the diagonal
 TESSELLATION_PER_CIRCLE = 90
 TESSELLATION_MAX = 0.1
+TESSELLATION_MIN_PER_SIZE = 1.0 / 6.0   # smallest source triangle edge as a share of the wrap's element size
 MMG_BUDGET_S = 300.0     # MESH0_WRAP_BUDGET_S overrides
 # a mid-side node of the skin is put on the source only when that moves it by at most this share of its edge
 MIDSIDE_MAX = 0.15
+# ... and a tetrahedron that the move takes under this SICN (the gate fails at 0.01) gets those nodes back
+MIDSIDE_SICN_FLOOR = 0.05
+MIDSIDE_GUARD_ROUNDS = 4
 # rough element count of a wrap from the source's volume and area and the element size (leaky sphere and F01 at the
 # default size): the estimate job does not run the wrap
 ESTIMATE_PER_VOLUME = 5.5
@@ -95,9 +99,27 @@ class Wrapped:
         gap, _, foot = self.nearest.query(xyz[mid])
         move = (gap > 0) & (gap <= MIDSIDE_MAX * length)
         straight = xyz[mid].copy()
+        before = _tet_sicn()
         for node, point in zip(mid[move], foot[move]):
             gmsh.model.mesh.setNode(int(tags[node]), point.tolist(), [])
         res = high_order.straighten_invalid(3, log)
+        # the guard of this step: a tetrahedron the move took under the floor gets its moved mid-side nodes back on
+        # the straight edge (the product's own guard above looks at the Jacobian only)
+        restored = np.zeros(len(mid), dtype=bool)
+        if before is not None:
+            where = np.full(len(tags), -1, dtype=np.int64)
+            where[mid] = np.arange(len(mid))
+            for _ in range(MIDSIDE_GUARD_ROUNDS):
+                after = _tet_sicn()
+                bad = (after[1] < MIDSIDE_SICN_FLOOR) & (after[1] < before[1] - 1e-12)
+                back = where[lut[after[2][bad]].reshape(-1)]
+                back = np.unique(back[back >= 0])
+                back = back[move[back] & ~restored[back]]
+                if not len(back):
+                    break
+                for k in back:
+                    gmsh.model.mesh.setNode(int(tags[mid[k]]), straight[k].tolist(), [])
+                restored[back] = True
         if res["straightened"]:
             warnings.append(high_order.STRAIGHTENED_WARNING.format(n=res["straightened"], s="" if res["straightened"] == 1 else "s",
                                                                    pct=100.0 * res["straightened"] / max(res["elements"], 1), total=res["elements"]))
@@ -114,8 +136,9 @@ class Wrapped:
         r["volume"] = W.quadratic_skin_volume(xyz, tri6)
         r["distance"] = W.skin_distance(xyz, tri6, self.nearest, r["diagonal"])
         out = {"moved": int((pull > 0).sum()), "largest_move": float(pull.max()) if len(pull) else 0.0,
-               "straightened_again": int(res["straightened"])}
-        log(f"Wrap: {out['moved']:,} of {len(mid):,} mid-side nodes of the skin put on the source (largest move {out['largest_move']:.3g})")
+               "straightened_again": int(res["straightened"]), "restored_by_guard": int(restored.sum())}
+        log(f"Wrap: {out['moved']:,} of {len(mid):,} mid-side nodes of the skin put on the source (largest move {out['largest_move']:.3g}"
+            + (f"; {out['restored_by_guard']:,} put back on the straight edge by the quality guard)" if out["restored_by_guard"] else ")"))
         return out
 
     def counts(self) -> dict[int, int]:
@@ -149,6 +172,15 @@ def _budget() -> float:
         return MMG_BUDGET_S
 
 
+def _tet_sicn() -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
+    """(tags, minSICN, node tags per element) of the 10-node tetrahedra in the model, None when there are none."""
+    tags, nodes = gmsh.model.mesh.getElementsByType(11)
+    if not len(tags):
+        return None
+    return (np.asarray(tags, dtype=np.int64), np.asarray(gmsh.model.mesh.getElementQualities(tags, "minSICN"), dtype=np.float64),
+            np.asarray(nodes, dtype=np.int64).reshape(-1, 10))
+
+
 def _faces_of(bodies: list[int]) -> list[int]:
     """Faces to wrap: those of the chosen bodies, or every face of the model."""
     if bodies:
@@ -166,17 +198,18 @@ def _face_owner() -> dict[int, list[int]]:
     return owner
 
 
-def source_triangles(faces: list[int], diag: float, mesh_source: bool, log: Callable[..., None]
+def source_triangles(faces: list[int], diag: float, mesh_source: bool, log: Callable[..., None], size: float | None = None
                      ) -> tuple[np.ndarray, np.ndarray, np.ndarray, list[int]]:
     """Triangles of the faces with the face tag as label, and the faces that gave none. A mesh file's faces carry
     the input triangles; CAD faces are tessellated here (fault tolerant per face: a face gmsh cannot mesh is left
-    out, named, and the winding number bridges the hole)."""
+    out, named, and the winding number bridges the hole). size: the element size of the wrap; the tessellation is no
+    finer than a share of it (a free-form part at 90 points per circle and no floor gave 1.5 million triangles)."""
     if not mesh_source:
         from .geometry_worker import _generate_display_mesh
 
         gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", TESSELLATION_PER_CIRCLE)
         gmsh.option.setNumber("Mesh.MeshSizeMax", TESSELLATION_MAX * diag)
-        gmsh.option.setNumber("Mesh.MeshSizeMin", diag / 5000.0)
+        gmsh.option.setNumber("Mesh.MeshSizeMin", max(diag / 5000.0, (size or 0.0) * TESSELLATION_MIN_PER_SIZE))
         gmsh.option.setNumber("Mesh.MeshSizeExtendFromBoundary", 1)
         gmsh.option.setNumber("Mesh.Algorithm", 6)
         gmsh.option.setNumber("Mesh.ElementOrder", 1)
@@ -355,9 +388,15 @@ def run(settings: MeshSettings, notes: dict[str, Any], inp: dict[str, Any], body
     units = settings.healing.target_unit
     faces = _faces_of(settings.bodies)
     owner = _face_owner()
+    # a face between two wrapped bodies is a wall inside the wrap, not its surface: the wrap joins bodies that touch
+    chosen = set(settings.bodies) or {t for _, t in gmsh.model.getEntities(3)}
+    between = [f for f in faces if len(chosen.intersection(owner.get(f, []))) >= 2]
+    if between:
+        faces = [f for f in faces if f not in set(between)]
+        log(f"Wrap: {len(between)} face(s) between two bodies are left out of the source; the bodies they join are wrapped as one")
     hmax, hmin = resolve_sizes(gs, diag)
     progress(4, "wrap", "Wrap: reading the source triangles")
-    xyz, tris, labels, missing = source_triangles(faces, diag, mesh_source, log)
+    xyz, tris, labels, missing = source_triangles(faces, diag, mesh_source, log, hmax)
     if len(tris) == 0:
         raise WrapFailed("There is nothing to wrap: no face of the model could be turned into triangles.")
     if missing:
@@ -366,7 +405,6 @@ def run(settings: MeshSettings, notes: dict[str, Any], inp: dict[str, Any], body
                         "missing from the source; the wrap bridges the gap.")
     wx, wt, wl = W.weld(xyz, tris, labels)
     stats = W.soup_stats(wx, wt)
-    ref, ref_from, ref_exact = reference_volume(settings.bodies, not mesh_source, stats)
     log(f"Wrap source: {len(wt):,} triangles on {len(np.unique(wl)):,} faces; {stats['open_edges']:,} open, "
         f"{stats['nonmanifold_edges']:,} non-manifold, {stats['flipped_edges']:,} flipped edges; element size {hmax:.4g}")
 
@@ -384,6 +422,9 @@ def run(settings: MeshSettings, notes: dict[str, Any], inp: dict[str, Any], body
     except W.WrapError as e:
         raise WrapFailed(f"Wrap and mesh failed: {e}") from None
     report = res.report
+    # the volume the wrap is compared with: of the source after its triangles were turned one way (repair/wrap.orient)
+    ref, ref_from, ref_exact = reference_volume(settings.bodies, not mesh_source, {
+        "signed_volume": report["source"]["oriented_volume"], "closed": report["source"]["oriented_closed"]})
     if not report["closed"]:
         raise WrapFailed(f"Wrap and mesh failed: the wrap is not a closed, manifold surface at this element size "
                          f"({report['skin_edges_not_used_twice']:,} edges where bodies touch along a line). Use a smaller element size.")
@@ -401,7 +442,7 @@ def run(settings: MeshSettings, notes: dict[str, Any], inp: dict[str, Any], body
     report.update({
         "asked": True, "reference_volume": ref, "reference": ref_from, "reference_exact": ref_exact,
         "volume_delta_percent": delta, "units": units, "source_kind": "mesh" if mesh_source else "cad",
-        "faces": {"source": len(faces), "on_wrap": len(kept), "missing_from_source": missing,
+        "faces": {"source": len(faces), "on_wrap": len(kept), "missing_from_source": missing, "between_bodies": between,
                   "not_on_wrap": sorted(set(faces) - kept - set(missing))},
         "bodies_rows": rows, "not_applied": aside, "seconds_stage": round(time.monotonic() - t0, 3),
     })
@@ -427,7 +468,7 @@ def estimate(settings: MeshSettings, notes: dict[str, Any], diag: float, warning
     gs = settings.global_settings
     mesh_source = notes.get("source_kind") == "mesh"
     hmax, hmin = resolve_sizes(gs, diag)
-    xyz, tris, labels, _ = source_triangles(_faces_of(settings.bodies), diag, mesh_source, log)
+    xyz, tris, labels, _ = source_triangles(_faces_of(settings.bodies), diag, mesh_source, log, hmax)
     wx, wt, _ = W.weld(xyz, tris, labels)
     stats = W.soup_stats(wx, wt)
     volume, _, _ = reference_volume(settings.bodies, not mesh_source, stats)

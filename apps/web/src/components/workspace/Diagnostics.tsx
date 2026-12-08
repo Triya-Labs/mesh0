@@ -168,18 +168,14 @@ export function DiagnosticsCard({ job }: { job: Job }) {
           <div className="font-medium text-fg-1">{d.message}</div>
           <div className="text-fg-3">{d.hint}</div>
           {where.length > 0 && <div className="flex flex-wrap gap-1">{where.map((w) => <span key={w} className="chip mono">{w}</span>)}{d.entities.length > 8 && <span className="chip">+{d.entities.length - 8}</span>}</div>}
+          {wrap && <div className="text-fg-3 pt-1 mt-0.5 border-t border-danger/20" data-testid="diagnostics-wrap" data-reason={wrap.reason}><span data-testid="diagnostics-wrap-text">{wrap.text}</span></div>}
         </div>
         <div className="flex flex-col gap-1.5 shrink-0 items-end">
           <button className="btn-secondary btn-sm" disabled={!hasTopology || (!d.entities.length && !d.point)} onClick={() => locate(d)} title="Select and frame the failing entities" data-testid="diagnostics-locate"><Crosshair size={11} /> Locate</button>
           <button className="btn-primary btn-sm" disabled={busy} onClick={() => setMenu(!menu)} aria-haspopup="menu" aria-expanded={menu} data-testid="diagnostics-retry"><RotateCcw size={11} /> Retry <ChevronDown size={11} className={menu ? 'rotate-180' : ''} /></button>
+          {wrap && <button className="btn-secondary btn-sm whitespace-nowrap" disabled={busy || !hasTopology} onClick={() => void wrapAndMesh()} title={wrap.text} data-testid="diagnostics-wrap-button"><Package size={11} /> Wrap and mesh</button>}
         </div>
       </div>
-      {wrap && (
-        <div className="flex items-start gap-2.5 pl-6 pt-1.5 border-t border-danger/20" data-testid="diagnostics-wrap" data-reason={wrap.reason}>
-          <div className="flex-1 min-w-0 text-fg-3" data-testid="diagnostics-wrap-text">{wrap.text}</div>
-          <button className="btn-secondary btn-sm shrink-0" disabled={busy || !hasTopology} onClick={() => void wrapAndMesh()} title="Mesh a watertight wrap of this geometry. The mesh then says how far the wrap is from the source." data-testid="diagnostics-wrap-button"><Package size={11} /> Wrap and mesh</button>
-        </div>
-      )}
       {menu && (
         <div role="menu" className="grid grid-cols-2 gap-1 pl-6" data-testid="diagnostics-retry-menu">
           {retries(d).map((r) => (

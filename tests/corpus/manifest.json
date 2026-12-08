@@ -12347,7 +12347,307 @@
     "inertia",
     "sweep"
    ]
+  },
+  {
+   "id": "I02",
+   "slug": "overlapping_faces",
+   "tier": "I",
+   "files": {
+    "step": {
+     "path": "I/I02_overlapping_faces.step",
+     "sha256": "b843b088940710137d6a6ee20683af3cbb85f39da0eb30dc4a652e9429b9048d",
+     "bytes": 24106
+    }
+   },
+   "source_unit": "mm",
+   "truth": {
+    "bodies": 1,
+    "bbox": [
+     0,
+     0,
+     0,
+     30,
+     20,
+     10
+    ],
+    "body_list": [],
+    "topology": null,
+    "interfaces": [],
+    "gaps": [],
+    "gaps_not_reported": [],
+    "small_features": {
+     "items": [],
+     "counts": {}
+    },
+    "measurements": [],
+    "units": {
+     "source_unit": null,
+     "model_unit": "mm"
+    },
+    "remap": null,
+    "truth_source": {
+     "mass_properties": null,
+     "area": null,
+     "topology": "occ (8 faces as built)"
+    },
+    "notes": "Wave C PR-C4: a B-Rep whose faces overlap (the failure of the pilot's chess bishop). Mass properties of the file are not meaningful; the wrap's volume is that of the block."
+   },
+   "locators": {
+    "bottom": {
+     "dim": 2,
+     "point": [
+      15.0,
+      10.0,
+      0.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      -1.0
+     ]
+    },
+    "end": {
+     "dim": 2,
+     "point": [
+      0.0,
+      10.0,
+      5.0
+     ],
+     "normal": [
+      -1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "front": {
+     "dim": 2,
+     "point": [
+      15.0,
+      0.0,
+      5.0
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "top": {
+     "dim": 2,
+     "point": [
+      5.0,
+      10.0,
+      10.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "pocket_floor": {
+     "dim": 2,
+     "point": [
+      15.0,
+      10.0,
+      10.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "tolerances": {
+    "volume_rel": 0.0001,
+    "area_rel": 0.001,
+    "centroid_abs_frac_diag": 1e-05,
+    "inertia_rel": 0.001,
+    "distance_abs": 0.0001,
+    "angle_deg": 0.05,
+    "mesh_volume_rel": {
+     "order1": 0.03,
+     "order2": 0.005
+    }
+   },
+   "mesh_expect": {
+    "should_mesh": false,
+    "hex_sweepable": false,
+    "proximity_rays": [],
+    "failure": {
+     "category": "intersection",
+     "why": "the top face, the ceiling and the floor of a pocket of no depth overlap in the plane z = 10"
+    },
+    "wrap": {
+     "volume": 6000.0,
+     "why": "the faces stand for the plain 30 x 20 x 10 block",
+     "selections": [
+      "bottom",
+      "end"
+     ]
+    },
+    "sweep_class": {
+     "step": [
+      "none"
+     ]
+    }
+   },
+   "budget_s": {
+    "server": 30,
+    "browser": 60
+   },
+   "features": [
+    "import.step",
+    "mesh.failure_diagnosis",
+    "mesh.wrap",
+    "ui.diagnostics"
+   ]
+  },
+  {
+   "id": "I03",
+   "slug": "stl_holes_flipped_doubled",
+   "tier": "I",
+   "files": {
+    "stl": {
+     "path": "I/I03_stl_holes_flipped_doubled.stl",
+     "sha256": "872d15071f468b5e43f5e975a04120a9212372c09ab39ddce8de064b75184dcd",
+     "bytes": 246084
+    }
+   },
+   "source_unit": "mm",
+   "truth": {
+    "bbox": [
+     0,
+     0,
+     0,
+     40,
+     30,
+     20
+    ],
+    "body_list": [],
+    "topology": null,
+    "interfaces": [],
+    "gaps": [],
+    "gaps_not_reported": [],
+    "small_features": {
+     "items": [],
+     "counts": {}
+    },
+    "measurements": [],
+    "units": {
+     "source_unit": null,
+     "model_unit": "mm"
+    },
+    "remap": null,
+    "truth_source": {
+     "mass_properties": null,
+     "area": null,
+     "topology": "n/a (discrete)"
+    },
+    "stl": {
+     "clean": {
+      "triangles": 4902,
+      "triangle_volume": 21748.9404403,
+      "triangle_area": 5728.3378092,
+      "analytic_volume": 21738.0532894
+     },
+     "written": {
+      "triangles": 4920
+     },
+     "defects": {
+      "holes": [
+       {
+        "centre": [
+         8.0,
+         8.0,
+         20.0
+        ],
+        "radius": 3.0,
+        "triangles": 25
+       },
+       {
+        "centre": [
+         40.0,
+         15.0,
+         10.0
+        ],
+        "radius": 2.5,
+        "triangles": 13
+       },
+       {
+        "centre": [
+         26.0,
+         15.0,
+         10.0
+        ],
+        "radius": 2.0,
+        "triangles": 21
+       }
+      ],
+      "flipped": {
+       "face": "y = 0",
+       "x": [
+        10.0,
+        30.0
+       ],
+       "z": [
+        5.0,
+        15.0
+       ],
+       "triangles": 111
+      },
+      "doubled": {
+       "centre": [
+        30.0,
+        22.0,
+        0.0
+       ],
+       "radius": 5.0,
+       "triangles": 77
+      }
+     },
+     "expect": "not closed: a clean error on a solid mesh; Wrap and mesh gives the block with its hole"
+    },
+    "notes": "Wave C PR-C4: the volume and area under stl.clean are those of the triangles before the damage (float32 vertices)."
+   },
+   "locators": {},
+   "tolerances": {
+    "volume_rel": 0.0001,
+    "area_rel": 0.001,
+    "centroid_abs_frac_diag": 1e-05,
+    "inertia_rel": 0.001,
+    "distance_abs": 0.0001,
+    "angle_deg": 0.05,
+    "mesh_volume_rel": {
+     "order1": 0.03,
+     "order2": 0.005
+    }
+   },
+   "mesh_expect": {
+    "should_mesh": false,
+    "hex_sweepable": false,
+    "proximity_rays": [],
+    "failure": {
+     "category": "empty_volume",
+     "why": "the surface has holes, so it encloses no volume"
+    },
+    "wrap": {
+     "volume": 21748.9404403,
+     "why": "the triangles before the damage"
+    },
+    "sweep_class": {}
+   },
+   "budget_s": {
+    "server": 30,
+    "browser": 60
+   },
+   "features": [
+    "import.stl",
+    "mesh.failure_diagnosis",
+    "mesh.wrap"
+   ]
   }
  ],
- "total_bytes": 5250169
+ "total_bytes": 5520359
 }

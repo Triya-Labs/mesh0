@@ -3,9 +3,9 @@ import { isLocal } from '../../lib/api'
 import { wrapBanner } from '../../lib/wrap'
 import { isBusy, useWorkspace } from '../../store/workspace'
 
-/** The permanent banner of a wrapped mesh (Wave C PR-C4, server backend): over the viewport for as long as the mesh
- * shown is a wrap. It cannot be dismissed: a wrapped mesh is never shown without its volume delta and its largest
- * distance from the source. */
+/** The permanent banner of a wrapped mesh (Wave C PR-C4, server backend): in a corner of the viewport for as long as
+ * the mesh shown is a wrap. It cannot be dismissed: a wrapped mesh is never shown without its volume delta and its
+ * largest distance from the source. What else the wrap changed (thin walls, faces not on it) is in the mesh panel. */
 export function WrapBanner() {
   const mesh = useWorkspace((s) => s.meshes.find((m) => m.id === s.activeMeshId))
   const shown = useWorkspace((s) => s.display.mode !== 'geometry')
@@ -13,13 +13,13 @@ export function WrapBanner() {
   if (!b || !mesh?.wrap || !shown) return null
   const w = mesh.wrap
   return (
-    <div className="absolute left-1/2 -translate-x-1/2 bottom-3 z-10 max-w-[min(92%,760px)] px-3 py-2 rounded-md border border-warning/40 bg-warning-soft text-[12px] flex gap-2.5 shadow-sm pointer-events-auto"
+    <div className="absolute left-3 bottom-3 z-10 max-w-[min(70%,470px)] px-2.5 py-2 rounded-md border border-warning/40 bg-bg-2/95 text-[11.5px] flex gap-2 shadow-sm pointer-events-auto"
       role="status" data-testid="wrap-banner" data-mesh-id={mesh.id} data-volume-delta={w.volume_delta_percent ?? ''} data-distance-max={w.distance.max} data-distance-mean={w.distance.mean}>
-      <Package size={15} className="text-warning shrink-0 mt-0.5" />
-      <div className="flex flex-col gap-0.5 min-w-0">
-        <div className="font-medium text-fg-1" data-testid="wrap-banner-title">{b.title}</div>
-        <div className="text-fg-2"><span data-testid="wrap-banner-volume">{b.volume}</span> · <span data-testid="wrap-banner-distance">{b.distance}</span>. Sharp edges are rounded at about the element size.</div>
-        {b.notes.map((n) => <div key={n} className="text-fg-3" data-testid="wrap-banner-note">{n}</div>)}
+      <Package size={14} className="text-warning shrink-0 mt-0.5" />
+      <div className="flex flex-col gap-0.5 min-w-0" title={[b.title, ...b.notes, 'Sharp edges are rounded at about the element size. The details are in the mesh panel.'].join('\n')}>
+        <div className="font-medium text-warning" data-testid="wrap-banner-title">{b.title}</div>
+        <div className="text-fg-2" data-testid="wrap-banner-volume">{b.volume}</div>
+        <div className="text-fg-2" data-testid="wrap-banner-distance">{b.distance}</div>
       </div>
     </div>
   )
