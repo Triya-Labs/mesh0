@@ -5,6 +5,9 @@
     python3 tests/agentic/pilot/bench_wave_c.py repair --out <dir> pilot-models/mit-corpus/impeller_gmn50.step ...
     python3 tests/agentic/pilot/bench_wave_c.py wrap --out <dir>                       # C-WRAP   (PR-C4)
     python3 tests/agentic/pilot/bench_wave_c.py hex --out <dir>                        # C-HEX    (PR-C6, PR-C7)
+    python3 tests/agentic/pilot/bench_wave_c.py hex --out <dir> --only "" --krc pilot-models/pilot-corpus/krc_actuator.step [--krc-control]
+    python3 tests/agentic/pilot/bench_wave_c.py stress --out <dir> --impeller pilot-models/pilot-corpus/impeller_gmn50.step \
+            --jaw pilot-models/pilot-corpus/so101_moving_jaw.step                      # crash containment under load (PR-C7)
 
 Every job goes through the product's job manager (the FastAPI application in this process, its workers in child
 processes, a data directory of its own under --out), as in bench_wave_b.py, whose helpers this file uses.
@@ -24,16 +27,30 @@ operators, largest node move, volume change, time of the stage) and the deck's h
 Corpus rows: G03 as imported (the rescue part) and, as parts with nothing to repair, A06 and C04. Files given on the
 command line (the impeller as imported, pilot models) are run the same way and reported; `--gate-files` gates them too.
 
-`wrap` and the krc row of `hex` are not built yet: they exit 3 with the PR that brings them, like bench_wave_b.py's
-rows did before their PRs. `hex` runs the carried rows of Wave B (B03, G03 after its recipe, B04 after its recipe) with
-bench_wave_b.py's own B-HEX protocol.
+`wrap` is not built yet: it exits 3 with the PR that brings it, like bench_wave_b.py's rows did before their PRs.
+`hex` runs the carried rows of Wave B (B03, G03 after its recipe, B04 after its recipe) with bench_wave_b.py's own
+B-HEX protocol, and with `--krc` the krc_actuator row (PR-C7, finding B6-4): the instanced import, then the hex job at
+the Wave A sizes (min 0.15, max 5.81, extend off) `--krc-runs` times normally and as often deterministically. A run
+passes when the job ends without a crash and every body is in the mesh or named with its reason (left out because its
+surface mesh crosses itself, or left without a mesh because the meshing engine failed on it). `--krc-control` adds the
+tetrahedral control (deterministic; Wave A and B: 1,488,501 C3D10). One krc job takes 10 to 15 minutes.
+
+`stress` (PR-C7): crash containment under load. `--impeller`: the impeller with its whole Wave A recipe (text
+defeature + suggested virtual topology), `--jobs` mesh jobs with `--at-once` of them running at a time (the raw worker
+died with signal 11 in 4 of 11 such runs before the job manager's ladder); gate: every job ends with a mesh. `--jaw`:
+the SO-ARM moving jaw (signal 11 in the volume mesher in half the raw runs), `--jaw-runs` default jobs; gate: every
+job ends with a mesh or with a named reason, never with a bare signal.
 """
 from __future__ import annotations
 
 import argparse
+import collections
 import hashlib
 import json
+import os
+import re
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -176,24 +193,215 @@ def wrap_bench(argv: list[str]) -> int:
     raise B.NotBuilt("C-WRAP (D05 leaky, F01, I02): the watertight wrap comes with PR-C4")
 
 
+KRC_SIZES = {"element_order": 2, "extend_size_from_boundary": False, "size_mode": "manual", "max_size": 5.81, "min_size": 0.15,
+             "size_floor_from_defeature": False}      # the sizes of the Wave A full mesh (bench_instmesh.py)
+KRC_CONTROL_C3D10 = 1_488_501                         # the tetrahedral job at these sizes (Wave A, Wave B, plan 3.7)
+CROSSING = re.compile(r"^([\d,]+) bod(?:y was|ies were) left out of the volume mesh because")
+BARE_SIGNAL = re.compile(r"crashed \(signal \d+\)")
+
+
+def containment_facts(summary: dict[str, Any]) -> dict[str, Any]:
+    """The crash-containment block of a summary as one flat row (None: the first launch made the whole mesh)."""
+    c = summary.get("containment")
+    if not c:
+        return {"path": "as_asked", "attempts": 1, "fallbacks": [], "remeshed": [], "unmeshed": [], "unmeshed_bodies": 0}
+    return {"path": c.get("path"), "attempts": c.get("attempts"), "fallbacks": [f.get("fallback") for f in c.get("fallbacks") or []],
+            "isolated": c.get("isolated"), "unmeshed_bodies": c.get("unmeshed_bodies") or 0,
+            "remeshed": [{k: u.get(k) for k in ("tag", "name", "reason")} for u in c.get("remeshed") or []],
+            "unmeshed": [{k: u.get(k) for k in ("tag", "name", "reason")} | {"bodies": len(u.get("bodies") or [])} for u in c.get("unmeshed") or []]}
+
+
+def krc_run(svc: B.Service, pid: str, bodies: int, out: Path, element_type: str, deterministic: bool, timeout: float) -> dict[str, Any]:
+    """One krc_actuator job at the Wave A sizes. ok: the job ended without a crash and every body is in the mesh or
+    named with its reason."""
+    gs = {**KRC_SIZES, "element_type": element_type, "deterministic": deterministic}
+    if element_type == "hexahedral":
+        gs["hex_method"] = "auto"
+    res = B.mesh_job(svc, pid, gs, out, timeout=timeout, keep_project_settings=True)
+    row: dict[str, Any] = {"element_type": element_type, "deterministic": deterministic, "job": res["status"], "seconds": round(res["seconds"], 1)}
+    if res["status"] != "succeeded":
+        row.update(why=res["error"], crashed=bool(BARE_SIGNAL.search(res["error"] or "")), ok=False)
+        return row
+    s = res["summary"]
+    crossing = sum(int(m.group(1).replace(",", "")) for w in s.get("warnings") or [] for m in [CROSSING.match(w)] if m)
+    meshed = sum(1 for b in s["per_body"] if b["elements"] > 0)
+    c = containment_facts(s)
+    hexes = s.get("hex") or {}
+    row.update(elements=s["num_elements"], nodes=s["num_nodes"], element_counts=s["element_counts"], **gate_counts(s),
+               bodies=bodies, meshed_bodies=meshed, empty_bodies=len(s["per_body"]) - meshed, crossing_bodies=crossing,
+               containment=c, retries=s.get("retries") or [], swept_bodies=hexes.get("swept_bodies"), hex_fraction=hexes.get("hex_fraction"),
+               reasons=dict(collections.Counter((b.get("reason") or {}).get("code") for b in s["per_body"] if b.get("method") == "tet")),
+               deck_bytes=res["inp"].stat().st_size)
+    row["accounted"] = meshed + crossing + c["unmeshed_bodies"] == bodies and row["empty_bodies"] == 0
+    row["ok"] = bool(row["accounted"])
+    return row
+
+
+def krc_bench(path: Path, out: Path, runs: int, control: bool, timeout: float) -> dict[str, Any]:
+    """The krc_actuator row of C-HEX: `runs` normal and `runs` deterministic hex jobs, and the tetrahedral control."""
+    # the service's time limit covers a whole job, relaunches included: three attempts on krc can pass its default 1800 s
+    os.environ.setdefault("MESH0_JOB_TIMEOUT_S", str(int(timeout)))
+    svc = B.Service(out / "krc_data")
+    row: dict[str, Any] = {"file": path.name, "job_timeout_s": int(os.environ["MESH0_JOB_TIMEOUT_S"]), "runs": []}
+    try:
+        imp = svc.import_file(path, healing=B.LARGE, timeout=timeout)
+        row.update({"import": imp["job"]["status"], "import_seconds": round(imp["seconds"], 1)})
+        if imp["topology"] is None:
+            row.update(gate=False, why=str(imp["job"].get("error") or "")[:300])
+            return row
+        bodies = len(imp["topology"]["bodies"])
+        row["bodies"] = bodies
+        todo = [("hexahedral", d) for d in [False] * runs + [True] * runs] + ([("tetrahedral", True)] if control else [])
+        for i, (et, det) in enumerate(todo):
+            r = krc_run(svc, imp["pid"], bodies, out / "krc_decks" / str(i), et, det, timeout)
+            row["runs"].append(r)
+            c = r.get("containment") or {}
+            print(f"krc_actuator {et[:3]} {'det' if det else 'run'} {r['job']:9s} {r['seconds']:>7} s "
+                  + (f"{r['elements']:,} elements {r['element_counts']} verdict {r['verdict']} | bodies {r['meshed_bodies']} meshed, "
+                     f"{r['crossing_bodies']} crossing, {c.get('unmeshed_bodies')} unmeshed {[(u['name'], u['reason']) for u in c.get('unmeshed', [])]} | "
+                     f"meshed again alone {[u['name'] for u in c.get('remeshed', [])]} | "
+                     f"path {c.get('path')} attempts {c.get('attempts')} | swept {r.get('swept_bodies')}"
+                     if r["job"] == "succeeded" else r.get("why", "")), flush=True)
+            (out / "bench_wave_c_krc.json").write_text(json.dumps(row, indent=1, default=str) + "\n")
+    finally:
+        svc.close()
+    hexes = [r for r in row["runs"] if r["element_type"] == "hexahedral"]
+    ctl = [r for r in row["runs"] if r["element_type"] == "tetrahedral"]
+    row["gates"] = {"normal": sum(r["ok"] for r in hexes if not r["deterministic"]) == runs,
+                    "deterministic": sum(r["ok"] for r in hexes if r["deterministic"]) == runs}
+    if ctl:
+        row["gates"]["control"] = all(r["job"] == "succeeded" and (r.get("element_counts") or {}).get("C3D10") == KRC_CONTROL_C3D10 for r in ctl)
+    row["gate"] = all(row["gates"].values())
+    (out / "bench_wave_c_krc.json").write_text(json.dumps(row, indent=1, default=str) + "\n")
+    return row
+
+
 def hex_bench(argv: list[str]) -> int:
     """C-HEX: the rows carried from Wave B through bench_wave_b.py's B-HEX protocol (5 normal runs and 1
     deterministic run per part and order). Since PR-C6 the three rows pass 12 of 12. The solver of each deck check is
     the oracle's choice by deck size (ccx_check.solver_for): B04's decks of 227,180 and 276,272 nodes take the
     iterative solver (about 7 minutes each, 1.4 GB), B03's of 111,601 nodes the direct one (about 5 minutes, 9.6 GB:
-    run nothing else that is large beside it). The krc_actuator row is PR-C7's."""
+    run nothing else that is large beside it). --krc: the krc_actuator row (PR-C7), see the module text."""
     ap = argparse.ArgumentParser(prog="bench_wave_c.py hex")
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--only", default=",".join(HEX_CARRIED), help="comma-separated corpus ids (default: the carried rows)")
+    ap.add_argument("--only", default=",".join(HEX_CARRIED), help="comma-separated corpus ids (default: the carried rows; \"\" for none)")
     ap.add_argument("--runs", type=int, default=5)
     ap.add_argument("--krc", type=Path, default=None, help="krc_actuator.step: the crash row (PR-C7)")
+    ap.add_argument("--krc-runs", type=int, default=3, help="normal runs, and as many deterministic ones (the gate: 3)")
+    ap.add_argument("--krc-control", action="store_true", help="also the tetrahedral control at the same sizes")
+    ap.add_argument("--krc-timeout", type=float, default=3600.0)
     a = ap.parse_args(argv)
+    code = B.hex_bench(["--out", str(a.out), "--only", a.only, "--runs", str(a.runs), "--no-compare"]) if a.only else 0
     if a.krc is not None:
-        raise B.NotBuilt("C-HEX krc_actuator row: crash containment comes with PR-C7")
-    return B.hex_bench(["--out", str(a.out), "--only", a.only, "--runs", str(a.runs), "--no-compare"])
+        a.out.mkdir(parents=True, exist_ok=True)
+        row = krc_bench(a.krc.resolve(), a.out.resolve(), a.krc_runs, a.krc_control, a.krc_timeout)
+        print(f"krc_actuator in hex: gates {row.get('gates')}; {a.out / 'bench_wave_c_krc.json'}")
+        code = code or (0 if row.get("gate") else 1)
+    return code
 
 
-BENCHMARKS = {"repair": repair_bench, "wrap": wrap_bench, "hex": hex_bench}
+# ---- crash containment under load (PR-C7) --------------------------------------------------------------------------------
+TEXT_STEP = {"id": "df_text", "name": "Text and logos", "kind": "defeature", "enabled": True, "feature": "text", "max_size": None, "faces": []}
+
+
+def impeller_recipe(svc: B.Service, path: Path, timeout: float) -> str:
+    """A project with the impeller and its whole Wave A recipe (as bench_imp.py --defeature builds it): the automatic
+    text defeature step, then the virtual-topology suggestion of the defeatured part. Returns the project id."""
+    from bench_imp import round_limit_up
+
+    c = svc.client
+    imp = svc.import_file(path, timeout=timeout)
+    if imp["topology"] is None:
+        raise RuntimeError(f"import failed: {imp['job'].get('error')}")
+    pid = imp["pid"]
+
+    def rebuild(settings: dict[str, Any]) -> dict[str, Any]:
+        assert c.put(f"/api/projects/{pid}/mesh-settings", json=settings).status_code == 200
+        j = svc.wait(c.post(f"/api/projects/{pid}/geometry/reprocess", json=settings["healing"]).json()["id"], timeout)
+        if j["status"] != "succeeded":
+            raise RuntimeError(f"rebuild failed: {j.get('error')}")
+        return c.get(f"/api/projects/{pid}/geometry/topology").json()
+
+    settings = c.get(f"/api/projects/{pid}/mesh-settings").json()
+    settings["defeature_steps"] = [TEXT_STEP]
+    topo = rebuild(settings)
+    sug = (topo.get("suggested") or {}).get("virtual_topology")
+    if not sug:
+        raise RuntimeError("the topology report suggests no virtual-topology operation after the defeature step")
+    limit, scale = round_limit_up(sug["limit"]), imp["topology"].get("scale_applied") or 1.0
+    settings = c.get(f"/api/projects/{pid}/mesh-settings").json()
+    settings["operations"] = [{"id": "op_bench_faces", "kind": "merge_faces", "max_width": limit, "scale": scale},
+                              {"id": "op_bench_edges", "kind": "collapse_edges", "max_length": limit, "scale": scale}]
+    rebuild(settings)
+    return pid
+
+
+def job_row(j: dict[str, Any], seconds: float) -> dict[str, Any]:
+    """How a mesh job ended: with a mesh, with a named reason, or with a bare signal."""
+    row: dict[str, Any] = {"job": j["status"], "seconds": round(seconds, 1)}
+    if j["status"] == "succeeded":
+        s = j["result"]["summary"]
+        row.update(outcome="mesh", elements=s["num_elements"], **gate_counts(s), containment=containment_facts(s), retries=s.get("retries") or [])
+    else:
+        err = str(j.get("error") or "")
+        row.update(outcome="bare_signal" if BARE_SIGNAL.search(err) or j["status"] != "failed" else "named_reason", why=err[:400])
+    return row
+
+
+def stress_bench(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(prog="bench_wave_c.py stress")
+    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--impeller", type=Path, default=None, help="impeller_gmn50.step: jobs of its whole recipe, several at a time")
+    ap.add_argument("--jobs", type=int, default=10)
+    ap.add_argument("--at-once", type=int, default=2)
+    ap.add_argument("--jaw", type=Path, default=None, help="so101_moving_jaw.step: default jobs, one at a time")
+    ap.add_argument("--jaw-runs", type=int, default=4)
+    ap.add_argument("--timeout", type=float, default=1800.0)
+    a = ap.parse_args(argv)
+    # absolute before the service starts: it changes the working directory
+    a.out, a.impeller, a.jaw = a.out.resolve(), a.impeller and a.impeller.resolve(), a.jaw and a.jaw.resolve()
+    a.out.mkdir(parents=True, exist_ok=True)
+    out: dict[str, Any] = {"benchmark": "wave-c stress (crash containment under load)", "commit": B.commit(), "gates": {}}
+    svc = B.Service(a.out.resolve() / "data")
+    try:
+        c = svc.client
+        if a.impeller is not None:
+            pids = [impeller_recipe(svc, a.impeller.resolve(), a.timeout) for _ in range(a.at_once)]   # a project runs one mesh job at a time
+            rows: list[dict[str, Any]] = []
+            while len(rows) < a.jobs:
+                batch = []
+                for pid in pids[: a.jobs - len(rows)]:
+                    settings = c.get(f"/api/projects/{pid}/mesh-settings").json()
+                    batch.append((pid, time.time(), c.post(f"/api/projects/{pid}/meshes", json={"name": f"stress {len(rows) + len(batch)}", "settings": settings}).json()["id"]))
+                for pid, t0, job_id in batch:
+                    j = svc.wait(job_id, a.timeout)
+                    rows.append({"side_by_side": len(batch), **job_row(j, time.time() - t0)})
+                    if j["status"] == "succeeded":
+                        c.delete(f"/api/projects/{pid}/meshes/{j['result']['mesh_id']}")
+                    print(f"impeller recipe job {len(rows):2d}: {json.dumps(rows[-1], default=str)[:420]}", flush=True)
+            out["impeller"] = {"file": a.impeller.name, "jobs": rows, "at_once": a.at_once,
+                               "with_a_mesh": sum(r["outcome"] == "mesh" for r in rows), "relaunched": sum(r.get("containment", {}).get("attempts", 1) > 1 for r in rows)}
+            out["gates"]["impeller_every_job_ends_with_a_mesh"] = out["impeller"]["with_a_mesh"] == a.jobs
+        if a.jaw is not None:
+            imp = svc.import_file(a.jaw.resolve(), timeout=a.timeout)
+            rows = []
+            for i in range(a.jaw_runs if imp["topology"] is not None else 0):
+                t0 = time.time()
+                settings = c.get(f"/api/projects/{imp['pid']}/mesh-settings").json()
+                j = svc.wait(c.post(f"/api/projects/{imp['pid']}/meshes", json={"name": f"jaw {i}", "settings": settings}).json()["id"], a.timeout)
+                rows.append(job_row(j, time.time() - t0))
+                rows[-1]["relaunches"] = sum("retrying once with" in l["text"] for l in j.get("log") or [])
+                print(f"moving jaw job {i + 1}: {json.dumps(rows[-1], default=str)[:420]}", flush=True)
+            out["jaw"] = {"file": a.jaw.name, "import": imp["job"]["status"], "jobs": rows, "outcomes": dict(collections.Counter(r["outcome"] for r in rows))}
+            out["gates"]["jaw_never_a_bare_signal"] = bool(rows) and all(r["outcome"] in ("mesh", "named_reason") for r in rows)
+    finally:
+        svc.close()
+    (a.out / "bench_wave_c_stress.json").write_text(json.dumps(out, indent=1, default=str) + "\n")
+    print(f"stress: gates {out['gates']}; {a.out / 'bench_wave_c_stress.json'}")
+    return 0 if out["gates"] and all(out["gates"].values()) else 1
+
+
+BENCHMARKS = {"repair": repair_bench, "wrap": wrap_bench, "hex": hex_bench, "stress": stress_bench}
 
 
 def main(argv: list[str] | None = None) -> int:

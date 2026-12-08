@@ -246,6 +246,47 @@ operators come with PR-C2 (short-edge collapse, MMG where it helps, a local size
 * **Process rules.** The FastAPI process imports none of mmgpy, scipy, OCP (checked on `sys.modules` after a whole
   import and mesh job through the service). gmsh, OCP and mmgpy load side by side in one worker process.
 
+### Crash containment (`jobs.py`, `worker/crash_guard.py`, Wave C PR-C7)
+
+gmsh's meshers can end the worker process with a signal (a segmentation fault in the surface mesher under several
+threads, in boundary recovery, in the Netgen optimiser). A signal never ends a mesh job without a further attempt:
+
+* **Announced stages and the ladder.** The worker announces every stage that calls into the meshers (`mesh_2d`,
+  `mesh_3d`, `inflation`, `high_order`) with the fallback of the next attempt. When the worker dies inside an
+  announced stage the job manager launches it again with that fallback added to `stage_fallbacks`. The ladder for
+  the two meshing stages: `deterministic` (one thread, Delaunay), then for a large assembly `isolate`, for any
+  other model `other_surface_algorithm` (MeshAdapt, after a crash in the surface mesh) or `no_optimisation` (after
+  a crash in the volume mesh). `inflation` has `without_layers`; `high_order` keeps PR-P2's `straighten` and
+  `straight`. No fallback is used twice and a job has at most `MAX_RELAUNCHES` (3) further launches, so a worker that
+  always crashes ends the job after the announced attempts with a message that names the stage and the retries.
+* **Forks (`crash_guard.in_child`).** A call that may crash runs in a fork of the worker: the child has the whole
+  gmsh model copy on write, answers through a pickle file and leaves with `os._exit`; the parent reads the answer,
+  the signal or the overrun of the budget. Used for the isolated meshing and for the repair pass on flat tetrahedra.
+* **Isolated meshing (`crash_guard.mesh_isolated`, fallback `isolate`).** The bodies of a large assembly that carry
+  a mesh are grouped by shared vertices and meshed in forks of 16 groups; a fork that crashes, overruns or raises
+  is split in two until the body that fails is alone. The meshes come back as arrays and enter the model in one
+  MSH 4.1 merge. On G01 the deck is the deck of the normal deterministic run, byte for byte.
+* **A body the engine fails on.** It is removed from the model with the copies of its shape and named in
+  `summary.containment.unmeshed` (`tag`, `name`, `reason`, `bodies`), with a warning; every other body is delivered.
+  The gate row `unmeshed_bodies` (level fail, unit bodies) makes the verdict FAIL whatever the elements say.
+* **The repair pass on flat tetrahedra (`high_order.guard_zero_volume`).** It runs on the bodies that hold flat
+  tetrahedra only (every other volume is marked transfinite for the call, which both gmsh optimisers skip), first
+  in a fork under 120 s. If the fork survives, the worker repeats the pass on the model; if it dies the body keeps
+  its mesh. Flat tetrahedra that remain end a single part's job as before (`ZeroVolumeError`). In a large assembly
+  the body gets a second try (`crash_guard.remesh_alone`): a fork throws its mesh away, meshes its curves, faces
+  and volume again with nothing else in the mesher's view, on one thread, and runs the repair pass if the new mesh
+  has flat tetrahedra too; a clean mesh replaces the first one in the model (`containment.remeshed`), otherwise the
+  body is left out by name. This was the krc_actuator crash of the Wave B gate run (B6-4): Netgen on 4 flat
+  tetrahedra of one chip body, in the one step no stage announced.
+* **Forks after a parallel mesh.** The threads of an OpenMP team do not exist in a fork, so a fork that meshes sets
+  the mesher to one thread first (`crash_guard._one_thread`; a parallel region in a fork never returns otherwise).
+  After meshes exist in the model, gmsh's `generate(2)` meshes no curve and `generate(1)` empties every face and
+  volume, hidden ones too: the fork of the second try calls 1, 2, 3 in turn and only its own body's mesh comes back.
+* **What the summary says.** `summary.containment` (absent when the first attempt made the whole mesh):
+  `attempts`, `fallbacks`, `path` (the fallback that produced the mesh, `isolated`, or `as_asked`), `isolated`
+  (forks, crashes, seconds), `remeshed`, `unmeshed`, `unmeshed_bodies`. `summary.retries` and the warnings name each crash.
+  The page shows a tile ("2nd attempt", or "N bodies without a mesh" with the names) on server meshes.
+
 ### Mesh pipeline (`sizing.py`, `mesh_worker.py`)
 
 | UI control | gmsh mechanism |

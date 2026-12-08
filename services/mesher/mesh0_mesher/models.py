@@ -684,6 +684,12 @@ class MeshSummary(BaseModel):
     # "largest_node_move", "volume_before", "volume_after", "curved_only", "patches", "bodies", "seconds", "message"};
     # None for surface meshes and for summaries written before Wave C
     repair: dict[str, Any] | None = None
+    # crash containment (Wave C PR-C7, worker/crash_guard.py): which path produced this mesh and what it left out:
+    # {"attempts", "fallbacks": [{"stage", "fallback", "reason"}], "path": "as_asked" | "deterministic" | "isolated" |
+    # "other_surface_algorithm" | "no_optimisation" | "without_layers" | ..., "isolated": {"forks", "crashes", "seconds",
+    # "bodies"} | None, "unmeshed": [{"tag", "name", "reason", "bodies"}], "unmeshed_bodies"}. None when the first
+    # launch produced the whole mesh
+    containment: dict[str, Any] | None = None
 
 
 # --------------------------------------------------------------------------------------

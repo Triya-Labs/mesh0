@@ -1,3 +1,4 @@
+import { unmeshedVerdictText } from './containment.ts'
 import type { MeshGates, MeshSummary, QualityMetric } from './types.ts'
 
 /** Pseudo metric for colouring by gate verdict: the q_gate buffer holds 1 pass, 0.5 warn, 0 fail. */
@@ -34,6 +35,11 @@ export function verdictText(g: MeshGates): string {
     const pct = (g.warn_fraction ?? 0) * 100
     return `${g.warned_elements.toLocaleString()} element${g.warned_elements === 1 ? '' : 's'} warn, below the ${pct.toLocaleString()} % review threshold`
   }
-  if (g.verdict === 'fail') return `${g.failed_elements.toLocaleString()} element${g.failed_elements === 1 ? '' : 's'} fail a gate: fix before solving`
+  if (g.verdict === 'fail') {
+    // a body the meshing engine failed on (server, PR-C7) fails the verdict whatever the elements say
+    const unmeshed = unmeshedVerdictText(g)
+    if (unmeshed) return unmeshed
+    return `${g.failed_elements.toLocaleString()} element${g.failed_elements === 1 ? '' : 's'} fail a gate: fix before solving`
+  }
   return `${g.warned_elements.toLocaleString()} element${g.warned_elements === 1 ? '' : 's'} need review`
 }

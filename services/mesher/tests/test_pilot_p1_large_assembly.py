@@ -287,8 +287,9 @@ def test_estimate_announces_its_surface_mesh_for_the_crash_guard(tmp_path):
     assert {"stage": "mesh_2d", "fallback": "deterministic"}.items() <= stages[0].items()
     assert stages[-1]["stage"] is None
     assert "estimate" in result_of(ev)
-    # the relaunch: deterministic, no fallback left, and the retry is named
+    # the relaunch: deterministic, and the retry is named. Since PR-C7 a deterministic run has a second attempt too
+    # (another surface algorithm), where it had none
     ev = run_worker("mesh0_mesher.worker.mesh_worker", tmp_path / "r",
                     {**base, "settings": {}, "stage_fallback": {"stage": "mesh_2d", "fallback": "deterministic", "reason": "signal 11"}})
-    assert all(e.get("fallback") is None for e in ev if e["event"] == "stage")
+    assert {e.get("fallback") for e in ev if e["event"] == "stage" and e["stage"]} == {"other_surface_algorithm"}
     assert any("remeshed once deterministically" in w for w in result_of(ev)["warnings"])

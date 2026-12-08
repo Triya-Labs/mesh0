@@ -221,6 +221,7 @@ function QualityAndFailures() {
         <li><B>Retry</B> opens the fixes mesh0 can apply for you: another volume algorithm, coarsen or refine the failing faces with a local sizing control, or re-import with (stronger) geometry healing. Each option says what it changes, then starts a new job.</li>
         <li>The <B>Log</B> tab has the full gmsh output for anything the card does not explain.</li>
       </UL>
+      <P>If the meshing engine itself crashes, the server starts the job again on its own, each time in a more careful way: on one thread with the Delaunay algorithm, then with another surface algorithm or without optimisation of the volume mesh. A mesh made this way shows a <B>Meshing attempts</B> tile in its summary that names the attempt and the way it was made, and a warning says what crashed. In a large assembly the last attempt meshes every body on its own, and a body whose mesh has flat elements that cannot be repaired is meshed again on its own (<B>Second try</B> tile): a body the engine still fails on is left out and named with the reason (<B>Not meshed</B> tile, hover for the list), every other body is delivered, and the verdict is FAIL because the deck does not hold the whole assembly.</P>
       <Figure img="failure" caption="A self-intersecting part that cannot be meshed: Locate selected the failing faces (highlighted), and the Retry menu lists the fixes." />
     </>
   )
