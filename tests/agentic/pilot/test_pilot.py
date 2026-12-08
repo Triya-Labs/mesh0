@@ -484,6 +484,31 @@ def test_benchmark_rescued_against_a_baseline():
     assert json.loads(json.dumps(b))["total"] == b["total"]
 
 
+def test_committed_baseline_is_the_suite(tmp_path):
+    """docs/qa-audit/raw/pilot_baseline.json: one row per model of the suite, counts that add up, and the benchmark
+    CLI writes into a folder that does not exist yet (a run against the baseline rescues and loses nothing itself)."""
+    base = json.loads(P.SUITE_BASELINE.read_text())
+    assert [m["id"] for m in base["models"]] == [i.id for i in F.ITEMS] and base["commit"] and not base["settings_changed"]
+    assert {m["id"]: m["category"] for m in base["models"]} == {i.id: i.category for i in F.ITEMS}
+    t = base["total"]
+    assert t["models"] == len(F.ITEMS) == t["pass"] + t["warn"] + t["fail"] + t["no_mesh"] and t["repaired"] == 0 and t["wrapped"] == 0
+    assert t["solvable"] == sum(m["solvable"] for m in base["models"]) and t["fail"] == sum(m["verdict"] == "fail" for m in base["models"])
+    assert sum(c["models"] for c in base["by_category"].values()) == t["models"]
+    assert base["gate"]["suite"]["pass"] and not base["gate"]["pass"]          # the suite is in order; main does not pass the gate yet
+    # the same rows against themselves: nothing rescued, nothing lost
+    rows = [bench_model(m["id"], m["category"]) for m in base["models"]]
+    results = tmp_path / "pilot_results.json"
+    results.write_text(json.dumps({"models": rows, "suite": "pilot"}))
+    same = R.benchmark({"models": rows, "suite": "pilot"})
+    (tmp_path / "b.json").write_text(json.dumps(same))
+    assert R.main(["bench", str(results), "--baseline", str(tmp_path / "b.json"), "--out", str(tmp_path / "new" / "dir")]) == 0
+    again = json.loads((tmp_path / "new" / "dir" / "pilot_benchmark.json").read_text())
+    assert again["rescued"] == [] and again["lost"] == [] and (tmp_path / "new" / "dir" / "PILOT_BENCHMARK.md").exists()
+    # against the committed baseline, a run where every model is through rescues exactly the baseline's misses
+    b = R.benchmark({"models": rows, "suite": "pilot"}, base)
+    assert b["rescued"] == [m["id"] for m in base["models"] if not m["through"]] and b["lost"] == []
+
+
 def test_solver_follows_the_deck_size():
     """Decision D4 (b): the direct solver up to 150,000 nodes, the iterative one above."""
     assert P.ITERATIVE_ABOVE_NODES == 150_000

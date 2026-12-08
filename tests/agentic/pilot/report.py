@@ -648,6 +648,7 @@ def write_benchmark(out: Path, data: dict, baseline: dict | None = None) -> dict
     """PILOT_BENCHMARK.md and pilot_benchmark.json (the JSON is the trend record: one per run, same shape)."""
     b = benchmark(data, baseline)
     out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
     (out / "pilot_benchmark.json").write_text(json.dumps(b, indent=1) + "\n")
     (out / "PILOT_BENCHMARK.md").write_text(render_benchmark(b))
     return b
