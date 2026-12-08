@@ -199,12 +199,14 @@ def test_1_api_process_imports_none_of_mmgpy_scipy_ocp(runs):
 
 
 def test_1_mmgpy_is_imported_in_one_place_and_only_in_the_child():
-    """Static rule: `import mmgpy` appears only in repair/mmg.py, inside the child's function; scipy likewise; the
-    repair package imports neither gmsh nor OCP; requirements.txt pins the release the module names."""
+    """Static rule: `import mmgpy` appears only in repair/mmg.py, inside the child's function; scipy likewise, and
+    (PR-C4) inside functions of repair/wrap.py, which only a mesh worker calls (the wrap's k-d tree and connected
+    components); the repair package imports neither gmsh nor OCP; requirements.txt pins the release the module names."""
     imports = re.compile(r"^(\s*)(?:import|from)\s+(mmgpy|scipy)\b", re.M)
+    allowed = {"mmgpy": {PACKAGE / "repair" / "mmg.py"}, "scipy": {PACKAGE / "repair" / "mmg.py", PACKAGE / "repair" / "wrap.py"}}
     for path in PACKAGE.rglob("*.py"):
         for m in imports.finditer(path.read_text()):
-            assert path == PACKAGE / "repair" / "mmg.py" and m.group(1), f"{path.relative_to(ROOT)} imports {m.group(2)}"
+            assert path in allowed[m.group(2)] and m.group(1), f"{path.relative_to(ROOT)} imports {m.group(2)}"
     child = (PACKAGE / "repair" / "mmg.py").read_text().split("def _child(")[1].split("\nif __name__")[0]
     assert "import mmgpy" in child and "from scipy" in child
     for path in (PACKAGE / "repair").glob("*.py"):
@@ -532,7 +534,7 @@ def test_6_repair_recipe_step_round_trips_and_is_validated():
     assert [s["kind"] for s in data["steps"]] == ["defeature", "hex_method", "repair", "repair", "repair"]
     text = json.dumps(data)
     assert R.parse_recipe(data) == recipe and R.parse_recipe(text) == recipe and R.dump_recipe(R.parse_recipe(text)) == data
-    assert R.STEP_KINDS == ("split", "defeature", "merge_faces", "collapse_edges", "instancing", "partition", "hex_method", "repair")
+    assert R.STEP_KINDS[:8] == ("split", "defeature", "merge_faces", "collapse_edges", "instancing", "partition", "hex_method", "repair")
     assert set(R.STEP_KINDS) == {s["properties"]["kind"]["const"] for s in R.recipe_json_schema()["$defs"].values()
                                  if "kind" in s.get("properties", {}) and "const" in s["properties"]["kind"]}
     # defaults: a repair step with nothing set is the product's default (auto, the gate's own lines, every body)
@@ -553,7 +555,7 @@ def test_6_repair_recipe_step_round_trips_and_is_validated():
     rejected({**steps[3], "mode": "always"}, "repair.mode")
     rejected({**steps[3], "bodies": [{**steps[3]["bodies"][0], "kind": "face"}]}, "signature of a body")
     rejected({**steps[3], "operators": ["collapse"]}, "repair.operators")
-    rejected({"kind": "wrap", "id": "w"}, "unknown kind 'wrap'")                   # PR-C4's step is not there yet
+    rejected({"kind": "rewrap", "id": "w"}, "unknown kind 'rewrap'")               # PR-C4 added "wrap" (test_wc4_wrap)
 
 
 OLD_RECIPES = sorted(p.name for p in FIXTURES.glob("wave_[ab]_*.json"))
@@ -571,7 +573,7 @@ def test_6_every_wave_a_and_b_recipe_still_parses(name):
 
 def test_6_the_fixtures_cover_every_step_kind_before_wave_c():
     kinds = {s["kind"] for n in OLD_RECIPES if n.startswith("wave_b_") for s in json.loads((FIXTURES / n).read_text())["steps"]}
-    assert kinds == set(R.STEP_KINDS) - {"repair"} and len([n for n in OLD_RECIPES if n.startswith("wave_a_")]) >= 2
+    assert kinds == set(R.STEP_KINDS) - {"repair", "wrap"} and len([n for n in OLD_RECIPES if n.startswith("wave_a_")]) >= 2
 
 
 def test_6_report_format():

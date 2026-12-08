@@ -1,6 +1,8 @@
-import { AlertOctagon, ChevronDown, Crosshair, RotateCcw } from 'lucide-react'
+import { AlertOctagon, ChevronDown, Crosshair, Package, RotateCcw } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
+import { isLocal } from '../../lib/api'
 import type { Algorithm3D, EntityRef, Job, JobDiagnostics } from '../../lib/types'
+import { wrapOffer } from '../../lib/wrap'
 import { isBusy, regenerateAfterNextGeometry, useWorkspace, type SelectionMode } from '../../store/workspace'
 
 const DIM_NAME = ['Point', 'Curve', 'Surface', 'Volume']
@@ -141,6 +143,7 @@ export function DiagnosticsCard({ job }: { job: Job }) {
   const d = jobDiagnostics(job)
   const busy = useWorkspace(isBusy)
   const hasTopology = useWorkspace((s) => !!s.topology)
+  const gs = useWorkspace((s) => s.settings.global_settings)
   const [menu, setMenu] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -151,6 +154,12 @@ export function DiagnosticsCard({ job }: { job: Job }) {
   }, [menu])
   if (!d) return null
   const where = d.entities.slice(0, 8).map((e) => `${DIM_NAME[e.dim]} ${e.tag}`)
+  // Wrap and mesh (server, PR-C4): one more offer, made by the server for this failure; it runs only on this click
+  const wrap = wrapOffer(d, gs, isLocal)
+  const wrapAndMesh = async () => {
+    useWorkspace.getState().updateGlobal({ wrap: true })
+    await useWorkspace.getState().generateMesh()
+  }
   return (
     <div className="mx-3 mt-2 p-2.5 rounded-md border border-danger/30 bg-danger-soft flex flex-col gap-2 text-[12px] shrink-0 max-h-[75%] overflow-y-auto" data-testid="diagnostics-card" ref={ref}>
       <div className="flex gap-2.5">
@@ -159,10 +168,12 @@ export function DiagnosticsCard({ job }: { job: Job }) {
           <div className="font-medium text-fg-1">{d.message}</div>
           <div className="text-fg-3">{d.hint}</div>
           {where.length > 0 && <div className="flex flex-wrap gap-1">{where.map((w) => <span key={w} className="chip mono">{w}</span>)}{d.entities.length > 8 && <span className="chip">+{d.entities.length - 8}</span>}</div>}
+          {wrap && <div className="text-fg-3 pt-1 mt-0.5 border-t border-danger/20" data-testid="diagnostics-wrap" data-reason={wrap.reason}><span data-testid="diagnostics-wrap-text">{wrap.text}</span></div>}
         </div>
         <div className="flex flex-col gap-1.5 shrink-0 items-end">
           <button className="btn-secondary btn-sm" disabled={!hasTopology || (!d.entities.length && !d.point)} onClick={() => locate(d)} title="Select and frame the failing entities" data-testid="diagnostics-locate"><Crosshair size={11} /> Locate</button>
           <button className="btn-primary btn-sm" disabled={busy} onClick={() => setMenu(!menu)} aria-haspopup="menu" aria-expanded={menu} data-testid="diagnostics-retry"><RotateCcw size={11} /> Retry <ChevronDown size={11} className={menu ? 'rotate-180' : ''} /></button>
+          {wrap && <button className="btn-secondary btn-sm whitespace-nowrap" disabled={busy || !hasTopology} onClick={() => void wrapAndMesh()} title={wrap.text} data-testid="diagnostics-wrap-button"><Package size={11} /> Wrap and mesh</button>}
         </div>
       </div>
       {menu && (

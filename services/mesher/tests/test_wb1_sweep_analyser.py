@@ -83,7 +83,7 @@ def parallel(a, b, tol: float = 1e-9) -> bool:
 
 # ---- 1. every corpus body gets the manifest class ----------------------------------------------------------------------
 def test_1_manifest_declares_every_part():
-    assert len(GEOMS) == 42 and all("sweep_class" in g["mesh_expect"] for g in GEOMS.values())
+    assert len(GEOMS) == 44 and all("sweep_class" in g["mesh_expect"] for g in GEOMS.values())
     for g in GEOMS.values():
         cad = {k for k in g["files"] if g["files"][k]["path"].lower().endswith((".step", ".stp", ".brep"))} - ({"step"} if g["id"] == "F05" else set())
         declared = g["mesh_expect"]["sweep_class"]

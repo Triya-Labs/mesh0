@@ -24,6 +24,7 @@ import { DefeaturePanel, fmtPercent } from './Defeature'
 import { VirtualTopologyPanel, VirtualTopologySuggestion } from './VirtualTopology'
 import { geometryOperations, isVirtualTopologyOp } from '../../lib/virtualTopology'
 import { GATE_METRIC, VERDICT_LABEL, VERDICT_TONE } from '../../lib/gates'
+import { WrapPanelNote } from './WrapBanner'
 
 /** Settings saved without curvature_auto keep an angle other than the old 36° default (models._curvature_auto_default). */
 const curvatureAuto = (gs: GlobalMeshSettings) => gs.curvature_auto ?? gs.curvature_normal_angle === 36
@@ -1167,6 +1168,7 @@ function MeshPanel({ id }: { id: string }) {
             <button className="btn-secondary btn-sm self-start" disabled={busy} title="Generate a new mesh with the current geometry and settings" onClick={() => void generateMesh()}><RefreshCw size={12} /> Regenerate</button>
           </div>
         )}
+        <WrapPanelNote meshId={m.id} />
         <Field label="Name"><TextField value={name} onChange={setName} onEnter={() => name.trim() && renameMesh(m.id, name.trim())} onBlur={() => name.trim() && name.trim() !== m.name && renameMesh(m.id, name.trim())} /></Field>
         <div className="grid grid-cols-2 gap-3">
           <Stat label="Elements" value={fmtInt(m.num_elements)} sub={Object.entries(m.element_counts).map(([k, v]) => `${k} ${fmtInt(v)}`).join(' · ')} />
@@ -1205,7 +1207,7 @@ function MeshPanel({ id }: { id: string }) {
             <span className="chip capitalize">{gs.element_type.replace('_', ' ')}</span>
             <span className="chip">{gs.element_order === 2 ? 'Quadratic' : 'Linear'}</span>
             <span className="chip">{gs.size_mode === 'auto' ? `Fineness ${Math.round(gs.fineness * 100)}%` : `max ${fmtNum(gs.max_size ?? 0)}`}</span>
-            <span className="chip">{gs.algorithm_3d.toUpperCase()}</span>
+            {m.wrap ? <span className="chip">Wrap and mesh</span> : <span className="chip">{gs.algorithm_3d.toUpperCase()}</span>}
             {gs.capture_curvature && <span className="chip">Curvature {Number(effectiveCurvatureAngle(gs).toPrecision(3))}°{curvatureAuto(gs) ? ' (auto)' : ''}</span>}
             {gs.capture_proximity && <span className="chip">Proximity {gs.proximity_cells_across} across</span>}
             {m.settings.sizing_controls.length > 0 && <span className="chip">{m.settings.sizing_controls.length} sizing</span>}

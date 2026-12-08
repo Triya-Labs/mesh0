@@ -2012,6 +2012,8 @@ SWEEP_CLASS: dict[str, dict[str, list[str]]] = {
     "H03": {"step": ["blocks"]}, "H04": {"step": ["blocks"]},   # sweepable after a partition into two blocks (PR-B4)
     "H05": {"step": [_STK]}, "H06": {"step": ["revolve"]}, "H07": {"step": ["none"]},
     "I01": {"step": [_BOX]},                          # the rounded knife edge runs along the extrusion
+    "I02": {},                                        # overlapping faces: no class is declared for a body that is not valid
+    "I03": {},                                        # STL only
 }
 PRIMARY_KEYS = ("step", "brep", "step_v1")
 
@@ -2022,6 +2024,97 @@ def sweep_expectation(gid: str) -> dict:
     return {"sweep_class": classes, "hex_sweepable": bool(primary) and all(c != "none" for c in primary)}
 
 
+# ================================================================================================
+# Tier I (Wave C): inputs for the repair loop and the watertight wrap
+# ================================================================================================
+def I02(w: Writer) -> dict:
+    """A 30 x 20 x 10 block with a pocket of no depth in its top face that is wider below than its opening: the top
+    face (with the opening), the pocket's ceiling and the pocket's floor all lie in the plane z = 10. One closed shell,
+    every face a valid plane face, and three of them overlap, as on the pilot's chess bishop: the volume mesher stops
+    with "overlapping facets". The solid the faces stand for is the plain block."""
+    occ = model("I02")
+    b = [occ.addPoint(*c) for c in [(0, 0, 0), (30, 0, 0), (30, 20, 0), (0, 20, 0), (0, 0, 10), (30, 0, 10), (30, 20, 10), (0, 20, 10)]]
+
+    def line(i, j):
+        return occ.addLine(b[i], b[j])
+
+    def ring(points):
+        p = [occ.addPoint(*c) for c in points]
+        return occ.addCurveLoop([occ.addLine(p[i], p[(i + 1) % len(p)]) for i in range(len(p))])
+
+    bottom = [line(0, 1), line(1, 2), line(2, 3), line(3, 0)]
+    top = [line(4, 5), line(5, 6), line(6, 7), line(7, 4)]
+    up = [line(0, 4), line(1, 5), line(2, 6), line(3, 7)]
+    faces = [occ.addPlaneSurface([occ.addCurveLoop(bottom)])]
+    faces += [occ.addPlaneSurface([occ.addCurveLoop([bottom[k], up[(k + 1) % 4], top[k], up[k]])]) for k in range(4)]
+    opening = ring([(14, 5, 10), (16, 5, 10), (16, 15, 10), (14, 15, 10)])
+    floor = ring([(12, 3, 10), (18, 3, 10), (18, 17, 10), (12, 17, 10)])
+    faces += [occ.addPlaneSurface([occ.addCurveLoop(top), opening]),     # the top face around the opening
+              occ.addPlaneSurface([floor, opening]),                      # the pocket's ceiling, under the top face
+              occ.addPlaneSurface([floor])]                               # the pocket's floor, under both
+    occ.addVolume([occ.addSurfaceLoop(faces)])
+    sync()
+    files = {"step": w.step("I/I02_overlapping_faces.step")}
+    done()
+    loc = {"bottom": F(2, [15, 10, 0], [0, 0, -1]), "end": F(2, [0, 10, 5], [-1, 0, 0]), "front": F(2, [15, 0, 5], [0, -1, 0]),
+           "top": F(2, [5, 10, 10], [0, 0, 1]), "pocket_floor": F(2, [15, 10, 10], [0, 0, 1])}
+    return entry("I02", "overlapping_faces", files, bodies=[], area=None, n_bodies=1, topology=None, topology_source="occ (8 faces as built)",
+                 bbox=[0, 0, 0, 30, 20, 10], locators=loc, truth_source={"mass_properties": None},
+                 mesh_expect={"should_mesh": False,
+                              "failure": {"category": "intersection", "why": "the top face, the ceiling and the floor of a pocket of no depth overlap in the plane z = 10"},
+                              "wrap": {"volume": 6000.0, "why": "the faces stand for the plain 30 x 20 x 10 block", "selections": ["bottom", "end"]}},
+                 notes="Wave C PR-C4: a B-Rep whose faces overlap (the failure of the pilot's chess bishop). Mass properties of the file are not meaningful; the wrap's volume is that of the block.",
+                 features=["import.step", "mesh.failure_diagnosis", "mesh.wrap", "ui.diagnostics"])
+
+
+I03_HOLES = [([8.0, 8.0, 20.0], 3.0), ([40.0, 15.0, 10.0], 2.5), ([26.0, 15.0, 10.0], 2.0)]   # (centre, radius): triangles left out
+I03_FLIPPED = {"face": "y = 0", "x": [10.0, 30.0], "z": [5.0, 15.0]}                         # triangles written the other way round
+I03_DOUBLED = ([30.0, 22.0, 0.0], 5.0)                                                       # triangles written twice
+
+
+def I03(w: Writer) -> dict:
+    """An STL of a 40 x 30 x 20 block with a through hole (radius 6), then damaged the three ways the wrap is for: three
+    groups of triangles are missing, a patch of one side is written with its triangles the other way round, and a patch
+    of the bottom is written twice. Which triangles is decided by where their centroid is, so the file is reproducible."""
+    occ = model("I03")
+    block = occ.addBox(0, 0, 0, 40, 30, 20)
+    occ.cut([(3, block)], [(3, occ.addCylinder(20, 15, -1, 0, 0, 22, 6))])
+    sync()
+    clean_rel = w.stl("I/I03_stl_holes_flipped_doubled.stl", size=2.0, curvature=32)
+    done()
+    data = (w.out / clean_rel).read_bytes()
+    n = struct.unpack("<I", data[80:84])[0]
+    rec = np.frombuffer(data[84:84 + 50 * n], dtype=np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")])).copy()
+    vol_clean, area_clean = stl_volume_area(data)
+    c = rec["v"].astype(np.float64).mean(axis=1)
+    hole = np.zeros(n, dtype=bool)
+    holes = []
+    for centre, radius in I03_HOLES:
+        hit = np.linalg.norm(c - np.array(centre), axis=1) <= radius
+        holes.append({"centre": centre, "radius": radius, "triangles": int((hit & ~hole).sum())})
+        hole |= hit
+    flip = (c[:, 1] < 1e-6) & (c[:, 0] >= I03_FLIPPED["x"][0]) & (c[:, 0] <= I03_FLIPPED["x"][1]) \
+        & (c[:, 2] >= I03_FLIPPED["z"][0]) & (c[:, 2] <= I03_FLIPPED["z"][1]) & ~hole
+    twice = (c[:, 2] < 1e-6) & (np.linalg.norm(c - np.array(I03_DOUBLED[0]), axis=1) <= I03_DOUBLED[1]) & ~hole
+    rec["v"][flip] = rec["v"][flip][:, [0, 2, 1]]
+    rec["n"][flip] = -rec["n"][flip]
+    out = np.concatenate([rec[~hole], rec[twice]])
+    w.raw(clean_rel, data[:80] + struct.pack("<I", len(out)) + out.tobytes())
+    m = mp.box(0, 0, 0, 40, 30, 20) - mp.cylinder("z", 20, 15, 6, 0, 20)
+    return entry("I03", "stl_holes_flipped_doubled", {"stl": clean_rel}, bodies=[], area=None, n_bodies=-1, topology=None,
+                 topology_source="n/a (discrete)", bbox=[0, 0, 0, 40, 30, 20], truth_source={"mass_properties": None},
+                 stl={"clean": {"triangles": n, "triangle_volume": vol_clean, "triangle_area": area_clean, "analytic_volume": m.volume},
+                      "written": {"triangles": int(len(out))},
+                      "defects": {"holes": holes, "flipped": {**I03_FLIPPED, "triangles": int(flip.sum())},
+                                  "doubled": {"centre": I03_DOUBLED[0], "radius": I03_DOUBLED[1], "triangles": int(twice.sum())}},
+                      "expect": "not closed: a clean error on a solid mesh; Wrap and mesh gives the block with its hole"},
+                 mesh_expect={"should_mesh": False,
+                              "failure": {"category": "empty_volume", "why": "the surface has holes, so it encloses no volume"},
+                              "wrap": {"volume": vol_clean, "why": "the triangles before the damage"}},
+                 notes="Wave C PR-C4: the volume and area under stl.clean are those of the triangles before the damage (float32 vertices).",
+                 features=["import.stl", "mesh.failure_diagnosis", "mesh.wrap"])
+
+
 GEOMETRIES: dict[str, Callable[[Writer], dict]] = {f.__name__: f for f in (
     A01, A02, A03, A04, A05, A06, B01, B02, B03, B04, B05, C01, C02, C03, C04, C05,
     D01, D02, D03, D04, D05, E01, E02, E03, E04, F01, F02, F03, F04, F05,
@@ -2030,7 +2123,8 @@ GEOMETRIES: dict[str, Callable[[Writer], dict]] = {f.__name__: f for f in (
     G01,   # G01's assembly file is written by the OCP kernel
     G02,
     H01, H02, H03, H04, H05, H06, H07,    # tier H (Wave B): hex sweep fixtures
-    I01)}                                 # tier I (Wave C): repair and wrap fixtures, generated last
+    I01,                                  # tier I (Wave C): repair and wrap fixtures, generated last
+    I02, I03)}                            # wrap fixtures (PR-C4), after I01
 
 
 # ================================================================================================
