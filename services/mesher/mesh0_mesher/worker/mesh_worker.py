@@ -1582,7 +1582,13 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
                                          selections=groups["selections"], scratch=str(out_dir), remesh=remesh)
     ho_summary = None
     if order == 2:
-        ho_summary = _quadratic_step(sizes, stage_fb, 3 if want_volume else 2, quad_steps, warnings, retries)
+        # PR-C3: with repair "auto" the quadratic step ends with the curve guard (no tetrahedron is curved to or below
+        # the contract's target) and checks the mid-side nodes of repaired edges against the CAD
+        guarded = want_volume and gs.repair == "auto"
+        ho_summary = _quadratic_step(sizes, stage_fb, 3 if want_volume else 2, quad_steps, warnings, retries,
+                                     contract=gs.repair_contract if guarded else None,
+                                     repaired_nodes=repair_stage.repaired_nodes() if guarded else None)
+        repair_stage.add_curve_guard(repair_report, ho_summary.get("curve_guard"))
     if want_volume:
         # what had to wait for the quadratic step: second line elements of merged edges, merged CAD vertices, and the
         # faces, edges and named selections the repair absorbed
@@ -1607,6 +1613,11 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         # Everything below reads the model, so quality, sets, deck, .msh and viewer hold every instance.
         ipc.progress(70, "instances", "Copying the mesh onto repeated bodies")
         instancing.copy_meshes(inst, ipc.log, scratch=str(out_dir))
+    guard = (ho_summary or {}).get("curve_guard")
+    if guard and (guard["straightened"] or guard["left"]):
+        # every copy of a meshed body carries the body's straightened elements
+        guard["straightened_with_copies"] = sum(n * (inst.count(int(b)) if inst is not None else 1) for b, n in guard["by_body"].items())
+        warnings += high_order.guard_warnings(guard, guard["straightened_with_copies"])
     mesh_seconds = time.time() - t_mesh
     ipc.progress(72, "quality", "Computing quality metrics")
 
@@ -1750,7 +1761,7 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     surfaces = {k: [(e, l) for e, l in v if written[e]] for k, v in surfaces.items()}
     info = write_inp(str(out_dir / EXPORTS["inp"]), heading=f"mesh0 - {inp.get('mesh_name', 'mesh')} - {inp['filename']}",
                      nodes=coords, blocks=inp_blocks, node_sets=node_sets, element_sets=elsets, surfaces=surfaces,
-                     units=settings.healing.target_unit, ties=ties, comments=_deck_comments(inst),
+                     units=settings.healing.target_unit, ties=ties, comments=_deck_comments(inst, guard),
                      equations=[[(int(_ids(lut, n)) + 1, c) for n, c in eq] for eq in pyramid_equations])
     exports.append("inp")
     warnings += solver_name_warnings(info["names"], groups)
@@ -1861,14 +1872,20 @@ def _plan_instancing(settings: MeshSettings, notes: dict[str, Any], diag: float)
     return p, None
 
 
-def _deck_comments(inst: instancing.Plan | None) -> list[str]:
-    """Lines for the head of the deck that say how an instanced mesh was made."""
-    if inst is None or not inst.copies:
-        return []
-    n = sum(len(c) for c in inst.copies.values())
-    # CalculiX reads at most 132 characters per line
-    return [f"Instanced mesh: {n:,} bodies carry a copy of the mesh of one of {len(inst.copies):,} meshed bodies:",
-            "the same elements moved by a rigid motion, with their own node ids, element ids and element set."]
+def _deck_comments(inst: instancing.Plan | None, guard: dict[str, Any] | None = None) -> list[str]:
+    """Lines for the head of the deck that say how an instanced mesh was made and what the curve guard changed.
+    CalculiX reads at most 132 characters per line."""
+    lines = []
+    if inst is not None and inst.copies:
+        n = sum(len(c) for c in inst.copies.values())
+        lines += [f"Instanced mesh: {n:,} bodies carry a copy of the mesh of one of {len(inst.copies):,} meshed bodies:",
+                  "the same elements moved by a rigid motion, with their own node ids, element ids and element set."]
+    if guard and guard["straightened"]:
+        n = guard.get("straightened_with_copies", guard["straightened"])
+        lines += [f"Curve guard: {n:,} quadratic tetrahedr{'on has' if n == 1 else 'a have'} straight edges; curved, "
+                  f"{'it' if n == 1 else 'they'} would be at or below SICN {guard['line']:g}.",
+                  f"Largest mid-side node move {guard['largest_move']:.6g} (on the boundary {guard['largest_boundary_move']:.6g})."]
+    return lines
 
 
 def _body_labels(body_names: dict[int, str]) -> dict[int, str]:
@@ -1880,7 +1897,7 @@ HIGH_ORDER_RETRY = {"straighten": "high_order_crash: remeshed with curved mid-si
 
 
 def _quadratic_step(sizes: dict[str, Any], stage_fb: dict[str, Any], dim: int, quad_steps: bool, warnings: list[str],
-                    retries: list[str] | None) -> dict[str, Any]:
+                    retries: list[str] | None, contract: Any = None, repaired_nodes: Any = None) -> dict[str, Any]:
     """Quadratic elements (PR-P2): the explicit setOrder(2) / bounded optimiser / straightening step, or, when the mesh
     is already of order 2 (inflation layers: straight mid-side nodes), only its summary entry."""
     import gmsh
@@ -1904,7 +1921,7 @@ def _quadratic_step(sizes: dict[str, Any], stage_fb: dict[str, Any], dim: int, q
         return {"mode": "straight", "straightened": 0, "optimiser": None}
     ipc.progress(66, "high_order", "Quadratic elements")
     res = high_order.make_quadratic(dim, optimiser, straight, ipc.log, warnings, announce=announce,
-                                    budget_s=high_order.optimiser_budget())
+                                    budget_s=high_order.optimiser_budget(), contract=contract, repaired_nodes=repaired_nodes)
     announce(None)
     return res
 

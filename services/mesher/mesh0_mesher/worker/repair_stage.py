@@ -16,6 +16,11 @@ What the stage does (PR-C2):
 * A CAD face or curve that lost every element is reported like a face removed by defeaturing (`absorbed`), with the
   named selections that pointed at it.
 A mesh that is quadratic at this stage (inflation layers) is measured only.
+
+PR-C3: the curve guard is the loop's operator for elements that fail only when curved. It cannot run here (the mesh
+is still linear): it runs at the end of the quadratic step (worker/high_order.py) and `add_curve_guard` writes its
+row into this stage's report. `note_repaired_nodes` / `repaired_nodes` hand the nodes an operator wrote to that step,
+which checks the mid-side nodes of the edges between them against the CAD.
 """
 from __future__ import annotations
 
@@ -124,7 +129,7 @@ class _State:
         self.wrote = False
         self.twins: list[tuple[int, int, np.ndarray, np.ndarray]] = []      # (curve, curve that holds it, xyz a, xyz b)
         self.vertices: list[tuple[int, int]] = []                           # (vertex whose node went, vertex it became)
-        self.repaired_xyz: np.ndarray = np.zeros((0, 3))                    # corner nodes of every element written
+        self.repaired: np.ndarray = np.zeros(0, dtype=np.int64)            # gmsh tags: corner nodes of every element written
         self.selections: list[dict[str, Any]] = []
         self.report: dict[str, Any] | None = None
 
@@ -138,9 +143,18 @@ def wrote_mesh() -> bool:
     return _STATE.wrote
 
 
-def repaired_node_coordinates() -> np.ndarray:
-    """(k, 3) corner nodes of every element the stage wrote (by coordinates: setOrder(2) renumbers the nodes)."""
-    return _STATE.repaired_xyz
+CURVE_GUARD = "curve_guard"         # the operator's name in the report (PR-C3)
+
+
+def note_repaired_nodes(tags: Any) -> None:
+    """For the operators: gmsh tags of the corner nodes of every element an operator wrote into the model or moved.
+    The quadratic step reads them (`repaired_nodes`) and checks the mid-side nodes of the edges between them against
+    the CAD before its guards run. `run` forgets them at the start of every job."""
+    _STATE.repaired = np.union1d(_STATE.repaired, np.asarray(tags, dtype=np.int64).ravel())
+
+
+def repaired_nodes() -> np.ndarray:
+    return _STATE.repaired
 
 
 class Model:
@@ -344,7 +358,7 @@ def write(model: Model, result: L.LoopResult) -> dict[str, int]:
         _STATE.vertices.append((a, b))
     changed_nodes = [np.unique(tet_in[b]) for b in bodies if len(tet_in[b])]
     if changed_nodes:
-        _STATE.repaired_xyz = np.concatenate([_STATE.repaired_xyz, new.xyz[np.unique(np.concatenate(changed_nodes))]])
+        note_repaired_nodes(tags[np.unique(np.concatenate(changed_nodes))])
     _STATE.wrote = True
     return stats
 
@@ -511,12 +525,12 @@ def run(mode: str, spec: RepairSpec, log: Callable[..., None] | None = None, *, 
             p = now.mesh.xyz[now.mesh.tets[e]]
             size = float(np.median(metrics.tet_edge_lengths(now.mesh.xyz, now.mesh.tets[[e]])[0]))
             points.append(([float(v) for v in p.mean(axis=0)], LOCAL_SIZE_REACH * size, LOCAL_SIZE_FACTOR * size))
-        state = (_STATE.wrote, list(_STATE.twins), list(_STATE.vertices), _STATE.repaired_xyz)
+        state = (_STATE.wrote, list(_STATE.twins), list(_STATE.vertices), _STATE.repaired)
         settle = remesh(points)
         row_note = "the model could not be re-meshed with the finer size"
         took = False
         if settle is not None:
-            _STATE.wrote, _STATE.twins, _STATE.vertices, _STATE.repaired_xyz = False, [], [], np.zeros((0, 3))
+            _STATE.wrote, _STATE.twins, _STATE.vertices, _STATE.repaired = False, [], [], np.zeros(0, dtype=np.int64)
             again = read(locked_faces)
             second, second_stats, second_note = (_loop_and_write(again, spec, cap, scratch, log) if again.linear and len(again.mesh.tets)
                                                  else (None, None, "no linear tetrahedra after the re-mesh"))
@@ -543,7 +557,7 @@ def run(mode: str, spec: RepairSpec, log: Callable[..., None] | None = None, *, 
                 bodies = second.bodies or bodies
                 notes += second.notes
             else:
-                _STATE.wrote, _STATE.twins, _STATE.vertices, _STATE.repaired_xyz = state
+                _STATE.wrote, _STATE.twins, _STATE.vertices, _STATE.repaired = state
                 row_note = (f"{len(points)} place(s) refined to {LOCAL_SIZE_FACTOR:g} of the local size: "
                             + (f"{fail_2:,} element(s) at or below the target against {after['failing']:,} without it; "
                                "the mesh was put back" if fail_2 is not None else second_note))
@@ -590,6 +604,33 @@ def _operator(name: str, cause: str, touched: int, before: int, after: int, move
 
 def _percent(before: float, after: float) -> str:
     return f"{(after - before) / before * 100.0:+.2g} %" if before else "0 %"
+
+
+def add_curve_guard(report: dict[str, Any] | None, guard: dict[str, Any] | None) -> None:
+    """Write the curve guard's result (high_order.curve_guard, run at the end of the quadratic step) into the report
+    as the operator row of the cause "curved_only". The row is added when the guard found such elements, kept when it
+    straightened at least one; its volumes are those of the curved tetrahedra before and after (the report's own
+    volumes are the corner skeleton's, which the guard does not change), its node move the largest move of a
+    mid-side node on the boundary. `count_curved_only` then counts what is left in the finished mesh."""
+    if report is None or not guard or not (guard["curved_only"] or guard["straightened"]):
+        return
+    kept = guard["straightened"] > 0
+    notes = [f"{guard['nodes_moved']:,} mid-side nodes made straight in {guard['rounds']} round(s); volumes of the curved tetrahedra"]
+    if guard["over_allowed_move"]:
+        notes.append(f"{guard['over_allowed_move']:,} element(s) kept curved: over the allowed node move")
+    volume = guard["volume_before"] if guard["volume_before"] is not None else (report.get("volume_after") or 0.0)
+    report["operators"].append(R.operator_row(
+        CURVE_GUARD, P.CURVED_ONLY, guard["straightened"], guard["curved_only"], guard["left"], guard["largest_boundary_move"],
+        volume, guard["volume_after"] if guard["volume_after"] is not None else volume, kept, guard["seconds"], "; ".join(notes)))
+    if kept:
+        report["changed"] = True
+        report["largest_node_move"] = max(float(report["largest_node_move"]), float(guard["largest_boundary_move"]))
+        before = ("No element at or below the target before the quadratic step." if report["status"] == "clean"
+                  else report["message"])
+        report["message"] = (before + " " if before else "") + (
+            f"After the quadratic step the curve guard gave {guard['straightened']:,} element(s) straight edges: "
+            "they would have failed only because of curved mid-side nodes.")
+    R.validate(report)
 
 
 def count_curved_only(report: dict[str, Any] | None, spec: RepairSpec, blocks: list[dict[str, Any]], coords: np.ndarray,
