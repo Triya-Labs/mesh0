@@ -9,7 +9,9 @@ What the stage does (PR-C2):
   inside a body are added to its volume. Nodes and elements the loop did not touch keep their tags.
 * A mesh without a target is not touched at all: its deck is bit for bit the deck of repair "off".
 * When targets are left and the caller hands over a `remesh` function, one re-mesh with a finer size around them is
-  tried as the last operator and kept only when fewer elements fail (else the model is put back as it was).
+  tried as the last operator and kept only when fewer elements fail, no more elements than before fail or are
+  warned about by the gate and the contract's cap holds (else the model is put back as it was). The contract's
+  `local_remesh: false` leaves this operator out, and the report says so.
 * Two things wait until after the quadratic step (`finish`): a mesh edge that lies on two CAD curves after a
   collapse is written on one of them first (gmsh's setOrder refuses two line elements of different curves on the
   same nodes) and on the other afterwards, and a CAD vertex whose node was merged gets the node it became.

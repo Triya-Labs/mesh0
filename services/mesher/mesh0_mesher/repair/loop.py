@@ -10,8 +10,10 @@ Order:
 The third operator of the plan, one re-mesh with a finer local size, needs the mesher and lives in the worker
 (worker/repair_stage.py); it calls this loop again on the new mesh.
 
-A patch result is kept only if it has fewer targets, the body's volume stays inside the contract and the element cap
-holds. A mesh without a target is returned as it is (the same object). Nothing here imports gmsh.
+A patch result is kept only if it has fewer targets, the body's volume stays inside the contract, the element caps
+hold (the job's cap per body, the contract's cap over the whole mesh) and it is never worse for the gate: no more
+elements than before that the quality gate fails or warns about (metrics.tet_flagged). A mesh without a target is
+returned as it is (the same object). Nothing here imports gmsh.
 """
 from __future__ import annotations
 

@@ -56,6 +56,8 @@ import bench_wave_b as B  # noqa: E402  (Service, mesh_job, manifest, commit, No
 
 CORPUS = B.CORPUS
 ROOT = B.ROOT
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))          # tests.agentic.oracles, as run_pilot.py does
 # C-REPAIR corpus rows: the part the loop must rescue, and parts it must leave alone (one body, three tied bodies)
 REPAIR_RESCUE = ["G03", "I01"]
 REPAIR_UNTOUCHED = ["A06", "C04"]
