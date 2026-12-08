@@ -129,8 +129,8 @@ def test_manifest_validates_against_schema():
 
 def test_manifest_shape():
     ids = [g["id"] for g in MANIFEST["geometries"]]
-    assert len(ids) == len(set(ids)) == 41
-    assert {g["tier"] for g in MANIFEST["geometries"]} == set("ABCDEFGH")
+    assert len(ids) == len(set(ids)) == 42
+    assert {g["tier"] for g in MANIFEST["geometries"]} == set("ABCDEFGHI")
     for g in MANIFEST["geometries"]:
         assert g["id"][0] == g["tier"]
         t = g["truth"]

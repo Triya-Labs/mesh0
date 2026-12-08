@@ -130,6 +130,27 @@ def spandrel(cu: float, cv: float, r: float, su: int, sv: int) -> Section:
     return sq - quarter_disc(cu + su * r, cv + sv * r, r, -su, -sv)
 
 
+def polygon(points: list[tuple[float, float]]) -> Section:
+    """A simple polygon given by its corners in counter-clockwise order (Green's theorem, exact)."""
+    A = Qu = Qv = Iuu = Ivv = Iuv = 0.0
+    for (x0, y0), (x1, y1) in zip(points, points[1:] + points[:1]):
+        c = x0 * y1 - x1 * y0
+        A += c / 2
+        Qu += (x0 + x1) * c / 6
+        Qv += (y0 + y1) * c / 6
+        Iuu += (x0 * x0 + x0 * x1 + x1 * x1) * c / 12
+        Ivv += (y0 * y0 + y0 * y1 + y1 * y1) * c / 12
+        Iuv += (x0 * y1 + 2 * x0 * y0 + 2 * x1 * y1 + x1 * y0) * c / 24
+    return Section(A, Qu, Qv, Iuu, Ivv, Iuv)
+
+
+def sector(cu: float, cv: float, r: float, t0: float, t1: float) -> Section:
+    """Circular sector centred at (cu, cv) between the angles t0 < t1 (radians from the u axis)."""
+    d, s2 = t1 - t0, (math.sin(2 * t1) - math.sin(2 * t0)) / 4
+    return _corner(cu, cv, 1, 1, r * r * d / 2, r ** 3 / 3 * (math.sin(t1) - math.sin(t0)), r ** 3 / 3 * (math.cos(t0) - math.cos(t1)),
+                   r ** 4 / 4 * (d / 2 + s2), r ** 4 / 4 * (d / 2 - s2), r ** 4 / 8 * (math.sin(t1) ** 2 - math.sin(t0) ** 2))
+
+
 def prism(sec: Section, axis: str, s0: float, s1: float) -> MP:
     """A section extruded along `axis` from s0 to s1. The section's (u, v) are the other two axes in x, y, z order."""
     a = AXES[axis]
