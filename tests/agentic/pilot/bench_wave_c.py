@@ -178,8 +178,10 @@ def wrap_bench(argv: list[str]) -> int:
 
 def hex_bench(argv: list[str]) -> int:
     """C-HEX: the rows carried from Wave B through bench_wave_b.py's B-HEX protocol (5 normal runs and 1
-    deterministic run per part and order). B04 is best run alone (`--only B04`: about 10 minutes and, with the direct
-    solver, 13.5 GB). The krc_actuator row is PR-C7's."""
+    deterministic run per part and order). Since PR-C6 the three rows pass 12 of 12. The solver of each deck check is
+    the oracle's choice by deck size (ccx_check.solver_for): B04's decks of 227,180 and 276,272 nodes take the
+    iterative solver (about 7 minutes each, 1.4 GB), B03's of 111,601 nodes the direct one (about 5 minutes, 9.6 GB:
+    run nothing else that is large beside it). The krc_actuator row is PR-C7's."""
     ap = argparse.ArgumentParser(prog="bench_wave_c.py hex")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--only", default=",".join(HEX_CARRIED), help="comma-separated corpus ids (default: the carried rows)")
