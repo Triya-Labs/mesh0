@@ -14,9 +14,12 @@ import pytest
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-import fetch_mit_corpus as F  # noqa: E402
+import fetch_pilot_corpus as F  # noqa: E402
 import report as R  # noqa: E402
+import run_pilot as P  # noqa: E402
 
+CC_BY = ("FreeCAD Parts Library -- asset license\n\nAll of it is licensed under the Creative Commons Attribution 3.0 Unported\nlicense (SPDX identifier: CC-BY-3.0), "
+         "reproduced in full below.\n\nEach part is copyrighted by its own author.\n")
 MIT = "MIT License\n\nCopyright (c) 2026 X\n\n" + F.MIT_GRANT + " ...\n\n" + F.MIT_WARRANTY + ", EXPRESS OR IMPLIED\n"
 STEP = b"ISO-10303-21;\nHEADER;\nFILE_NAME('x');\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n"
 
@@ -28,13 +31,134 @@ def test_license_texts():
     assert F.check_license_text("LICENSE-APACHE", MIT) is not None
 
 
+    bsd = ("BSD 3-Clause License\n\nCopyright (c) 2019, X\n\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted ...\n"
+           "3. Neither the name of the copyright holder nor the names of its\n   contributors may be used ...\n\n"
+           'THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"\nAND ANY EXPRESS ...')
+    assert F.check_license_text("LICENSE", bsd, "BSD-3-Clause") is None
+    assert F.check_license_text("LICENSE", MIT, "BSD-3-Clause") is not None
+    assert F.check_license_text("LICENSE", MIT, "Apache-2.0") is not None       # the kind decides, not the file name
+    assert F.check_license_text("LICENSE-Assets", CC_BY, "CC-BY-3.0") is None
+    # share-alike, non-commercial and other versions are not CC-BY 3.0
+    for other in ("Attribution-ShareAlike 3.0 Unported license (SPDX identifier: CC-BY-SA-3.0)", "Attribution-NonCommercial 3.0 Unported license (SPDX identifier: CC-BY-NC-3.0)",
+                  "Attribution 4.0 International license (SPDX identifier: CC-BY-4.0)"):
+        assert F.check_license_text("LICENSE-Assets", CC_BY.replace("Attribution 3.0 Unported\nlicense (SPDX identifier: CC-BY-3.0)", other), "CC-BY-3.0") is not None
+    assert F.check_license_text("LICENSE-Assets", "GNU GENERAL PUBLIC LICENSE Version 3", "CC-BY-3.0") is not None
+    assert F.check_license_text("LICENSE", MIT, "WTFPL") is not None
+
+
+OLD_8 = ["impeller_gmn50", "krc_actuator", "chess_clock", "knight", "foxtrot_abstract_pca", "foxtrot_cube_hole", "heatsink_w50_l100", "gt2_pulley_20t"]
+# the eight parts that do not get through on main today (WAVE_C_PLAN.md section 3.5): the suite must hold them
+NOT_THROUGH_TODAY = ["odri_foot_structure", "so101_motor_holder_base", "so101_wrist_roll_pitch", "so101_base", "so_4040_base_mount", "chess_bishop", "so101_handle",
+                     "so101_moving_jaw"]
+
+
 def test_items_are_pinned():
-    assert len(F.ITEMS) == 8 and len({i.id for i in F.ITEMS}) == 8
+    assert len(F.ITEMS) == 62 and len({i.id for i in F.ITEMS}) == 62 and len({(i.repo, i.path) for i in F.ITEMS}) == 62
+    assert len({i.sha256 for i in F.ITEMS}) == 62                      # no file twice under two names
     for i in F.ITEMS:
-        assert len(F.REPOS[i.repo].sha) == 40 and len(i.sha256) == 64
+        assert len(F.REPOS[i.repo].sha) == 40 and len(i.sha256) == 64 and 0 < i.size <= F.MAX_BYTES
+        assert i.category in F.CATEGORIES and i.why
     excluded = " ".join(F.EXCLUDED)
     for i in F.ITEMS:
         assert i.repo not in excluded or i.repo == "KoalbyMQP/Hardware-Parts"  # only the vendor assembly of that repo is excluded
+    # the first pilot: the same 8 ids, in the same order, still fetched by fetch_mit_corpus.py
+    assert [i.id for i in F.FIRST8] == OLD_8 and [i.id for i in F.ITEMS[:8]] == OLD_8
+    assert all(F.REPOS[r].license_kinds and len(F.REPOS[r].license_kinds) == len(F.REPOS[r].licenses) for r in F.REPOS)
+
+
+def test_suite_follows_its_rule():
+    """Gate C-PILOT, row "suite": 30+ models, 3+ in each of the six categories, licence and source per file; and the
+    rule of docs/qa-audit/PILOT_SUITE.md: caps, licence tiers, the vendor rule, nothing left out for failing."""
+    assert len(F.ITEMS) >= F.MIN_MODELS
+    per_cat = {c: sum(1 for i in F.ITEMS if i.category == c) for c in F.CATEGORIES}
+    assert all(per_cat[c] >= F.MIN_PER_CATEGORY for c in F.MISSION_CATEGORIES), per_cat
+    assert set(NOT_THROUGH_TODAY) <= {i.id for i in F.ITEMS}
+    for name, repo in F.REPOS.items():
+        mine = [i for i in F.ITEMS if i.repo == name]
+        assert mine, f"{name} gives no model"
+        assert repo.license_label.split()[0] in ("MIT", "Apache-2.0", "BSD-3-Clause", "CC-BY-3.0")
+        if repo.tier == 1:
+            assert len(mine) <= (F.CAP_GENERATED_CATALOGUE if name == "earthtojake/step.parts" else F.CAP_PER_SOURCE)
+        else:
+            assert repo.license_label == "CC-BY-3.0" and {i.category for i in mine} <= set(F.TIER2_FOLDERS)
+            assert all(sum(1 for i in mine if i.category == c) <= F.CAP_TIER2_PER_CATEGORY for c in F.TIER2_FOLDERS)
+    for i in F.ITEMS:
+        assert F.suite_rule_reasons(i, F.REPOS[i.repo]) == [], i.id
+        assert i.zip_member or i.step_parts_id or i.path in F.SOURCE_FILES[i.repo], f"{i.id}: not a file of the source's listing"
+    # every STEP file of the sources' listings is a model or has its reason, and the reason is never a result
+    taken = {(i.repo, i.path) for i in F.ITEMS}
+    for repo, paths in F.SOURCE_FILES.items():
+        for p in paths:
+            if (repo, p) in taken or p.endswith(".zip"):
+                continue
+            e = F.exclusion_of(repo, p)
+            assert e is not None, f"{repo}: {p} is neither in the suite nor excluded by the rule"
+            assert e["kind"] in F.EXCLUSION_KINDS
+    assert {e["kind"] for e in F.EXCLUDED_FILES} <= set(F.EXCLUSION_KINDS)
+    # the cap of the one source that passes it is spent in the rule's order: the current arm and Optional, then nothing of SO100
+    so = [i.path for i in F.ITEMS if i.repo == "TheRobotStudio/SO-ARM100"]
+    assert len(so) == F.CAP_PER_SOURCE and not any(p.startswith("STEP/SO100/") for p in so)
+    assert sorted(p for p in F.SOURCE_FILES["TheRobotStudio/SO-ARM100"] if not p.startswith("STEP/SO100/")) == sorted(so)
+    # the CC-BY folders are taken whole, in path order, up to the cap
+    fc = "FreeCAD/FreeCAD-library"
+    for cat, folders in F.TIER2_FOLDERS.items():
+        listed = sorted(p for p in F.SOURCE_FILES[fc] if p.startswith(folders))[:F.CAP_TIER2_PER_CATEGORY]
+        assert sorted(i.path for i in F.ITEMS if i.repo == fc and i.category == cat) == listed, cat
+
+
+def test_suite_doc_is_the_rule_of_the_data():
+    assert F.SUITE_DOC.read_text() == F.suite_doc(), "run: python3 -I tests/agentic/pilot/fetch_pilot_corpus.py --write-doc"
+    doc = F.suite_doc()
+    assert all(f"`{i.id}`" in doc and i.sha256[:12] in doc for i in F.ITEMS)
+    assert R.BENCH_CATEGORIES.keys() == F.CATEGORIES.keys() and R.MISSION_CATEGORIES == F.MISSION_CATEGORIES
+    assert (R.GATE_MODELS, R.GATE_PER_CATEGORY) == (F.MIN_MODELS, F.MIN_PER_CATEGORY)
+
+
+FREECAD_STEP = b"ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('FreeCAD Model'),'2;1');\nFILE_NAME('x.step','2016-12-05T14:33:15',('Author'),(''),\n'Open CASCADE STEP processor 6.8','FreeCAD','Unknown');\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n"
+
+
+def test_vendor_and_licence_rules_skip_a_file(tmp_path, monkeypatch):
+    import hashlib
+    sha = lambda b: hashlib.sha256(b).hexdigest()   # noqa: E731
+    duct = next(i for i in F.ITEMS if i.id == "fc_duct_circular_reduction")
+    files = {"/LICENSE-Assets": CC_BY.encode(), "/LICENSE": MIT.encode()}
+    monkeypatch.setattr(F, "get", fake_get(files))
+
+    def fetch(item, data):
+        files["/" + __import__("urllib.parse").parse.quote(item.path)] = data
+        return F.fetch_item(F.Item(**{**item.__dict__, "sha256": sha(data), "size": len(data)}), tmp_path, {}, dry=False)
+
+    assert fetch(duct, FREECAD_STEP)["status"] == "ok"
+    # a CC-BY file whose header does not name FreeCAD as the originating system (a vendor's export) is not taken
+    row = fetch(duct, FREECAD_STEP.replace(b"'FreeCAD','Unknown'", b"'SolidWorks 2016','Unknown'"))
+    assert row["status"] == "skipped" and "originating system" in row["reason"]
+    # CC-BY is used only for the listed categories and folders
+    row = fetch(F.Item(**{**duct.__dict__, "category": "bracket"}), FREECAD_STEP)
+    assert row["status"] == "skipped" and "licence rule" in row["reason"]
+    row = fetch(F.Item(**{**duct.__dict__, "path": "Mechanical Parts/Fasteners/Bolts/x.step"}), FREECAD_STEP)
+    assert row["status"] == "skipped" and "outside the folders" in row["reason"]
+    # a path that names a bought-in component is never taken, whatever the repository's licence, and nothing is downloaded for it
+    for path in ("STEP/SO100/STS3215_03a.step", "mechanics/actuator_module_v1/step_files/motor_antigravity_4004_custom_shaft.STEP",
+                 "Electro-pneumatic/Cylinders/PM-16-100-CYLINDER.STEP", "Electro-pneumatic/Manifolds/FESTO/VALVULA.STEP"):
+        knight = next(i for i in F.ITEMS if i.id == "knight")
+        row = F.fetch_item(F.Item(**{**knight.__dict__, "path": path}), tmp_path, {}, dry=True)
+        assert row["status"] == "skipped" and "vendor rule" in row["reason"], path
+    # a licence file that is no longer CC-BY 3.0 skips every file of the repository
+    files["/LICENSE-Assets"] = CC_BY.replace("Attribution 3.0 Unported", "Attribution-ShareAlike 3.0 Unported").encode()
+    row = fetch(duct, FREECAD_STEP)
+    assert row["status"] == "skipped" and "CC-BY 3.0" in row["reason"]
+
+
+def test_sources_and_suite_json(tmp_path):
+    rows = [{"id": i.id, "repo": i.repo, "path": i.path, "sha": F.REPOS[i.repo].sha, "license": F.REPOS[i.repo].license_label, "tier": F.REPOS[i.repo].tier,
+             "category": i.category, "file": f"{i.id}.step", "size": i.size, "sha256": i.sha256, "why": i.why, "first8": i.first8, "status": "ok", "reason": ""} for i in F.ITEMS]
+    md = F.sources_md(rows)
+    assert "## Attribution (CC-BY 3.0)" in md and md.count("[authors](https://github.com/FreeCAD/FreeCAD-library/commits/") == 23
+    assert "Creative Commons Attribution 3.0 Unported" in md and "so101_assembly.step" in md.split("Assemblies:")[1]
+    suite = json.loads(F.suite_json(rows))["models"]
+    assert [m["id"] for m in suite] == [i.id for i in F.ITEMS] and {m["category"] for m in suite} == set(F.CATEGORIES)
+    (tmp_path / "suite.json").write_text(F.suite_json(rows))
+    assert P.suite_table(tmp_path)["fc_kp08"]["category"] == "casting" and P.suite_table(tmp_path / "nowhere") == {}
 
 
 def fake_get(files: dict[str, bytes]):
@@ -250,3 +374,191 @@ def test_bench_report_lists_gates_and_stages():
     md = B.report_md(data)
     assert "| import time |" in md and "| kernel | 36.1 | geometry ready |" in md and "| interfaces | 90.0 | follow-on |" in md
     assert "313 prototypes for 1607 bodies" in md and "FAIL" not in md
+
+
+# ---- the benchmark of the pilot suite (Wave C, PR-C5): report arithmetic, solver choice, resume ----------------------------
+def bench_model(mid: str, category: str = "general", **kw) -> dict:
+    row = model(mid, **kw)
+    row.update(category=category, license="MIT", mode="batch", session_seconds=10.0)
+    row["mesh"].setdefault("nodes", 2000)
+    return row
+
+
+def test_benchmark_arithmetic_and_gate():
+    """10 models with every way of not getting through: the counts, the percentages over all models, the per-category
+    rows and the two gates of decision D2 (90 % solvable, at most 5 % verdict FAIL)."""
+    rows = [
+        bench_model("p1", "casting"), bench_model("p2", "casting"), bench_model("p3", "casting"),
+        bench_model("w1", "bracket", mesh={"verdict": "warn", "warned_elements": 3}),
+        bench_model("f1", "bracket", mesh={"verdict": "fail", "failed_elements": 7, "gate_rules": [{"id": "sicn_fail", "level": "fail", "count": 7}]}),
+        bench_model("imp", "impeller", **{"import": {"status": "failed", "error": "reader failed"}}, mesh={}, inp_validate=None, ccx=None),
+        bench_model("nomesh", "impeller", mesh={"status": "failed", "error": "PLC Error:  A segment and a facet intersect", "verdict": None}, inp_validate=None, ccx=None),
+        bench_model("deck", "pressure", inp_validate={"status": "fail", "failed": [{"name": "tie.surfaces"}]}),
+        bench_model("slow", "pressure", mesh={"verdict": "warn"}, ccx={"status": "timeout", "seconds": 300.0, "reason": "ccx did not finish in 300 s", "solver": "direct"}),
+        bench_model("skip", "pressure", ccx={"status": "skip", "reason": "500000 nodes > --ccx-max-nodes 400000"}),
+    ]
+    rows[5]["mesh"] = {}
+    b = R.benchmark({"models": rows, "git": "abc1234", "suite": None})
+    t = b["total"]
+    assert (t["models"], t["imported"], t["meshed"], t["pass"], t["warn"], t["fail"], t["no_mesh"], t["deck_valid"], t["solved"], t["solvable"]) == (10, 9, 8, 5, 2, 1, 2, 7, 6, 5)
+    assert t["percent"] == {"imported": 90.0, "meshed": 80.0, "pass": 50.0, "warn": 20.0, "fail": 10.0, "no_mesh": 20.0, "deck_valid": 70.0, "solved": 60.0, "solvable": 50.0}
+    assert t["through"] == 4                                          # solvable and not FAIL: p1 p2 p3 w1
+    assert t["runtime_seconds"] == {"total": 407.0, "median": 11.0, "max": 310.0}   # sessions 10 x 10 s, ccx 1 s on 7 decks and 300 s on `slow`
+    by = {r["id"]: r for r in b["models"]}
+    assert by["f1"]["solvable"] and not by["f1"]["through"] and by["f1"]["why"] == "verdict FAIL: sicn_fail 7"
+    assert not by["slow"]["solved"] and by["slow"]["deck_valid"] and "ccx timeout" in by["slow"]["why"]
+    assert not by["skip"]["solvable"] and "ccx skip" in by["skip"]["why"]       # a check that did not run is not a solved deck
+    assert not by["deck"]["solvable"] and by["deck"]["solved"] and "tie.surfaces" in by["deck"]["why"]
+    assert by["imp"]["outcome"] == "IMPORT FAIL" and by["nomesh"]["outcome"] == "MESH FAIL" and by["nomesh"]["verdict"] is None
+    assert "PLC Error: A segment" in by["nomesh"]["why"]
+    c = b["by_category"]
+    assert list(c) == ["casting", "bracket", "impeller", "pressure"]            # the order of the categories, only those present
+    assert c["casting"]["percent"]["solvable"] == 100.0 and c["impeller"]["percent"]["solvable"] == 0.0 and c["bracket"]["percent"]["fail"] == 50.0
+    assert c["pressure"]["solvable"] == 0 and c["pressure"]["percent"]["deck_valid"] == 66.7
+    g = b["gate"]
+    assert not g["pass"] and not g["solvable"]["pass"] and not g["fail_rate"]["pass"] and "not a run of the whole fixed suite" in g["suite"]["note"]
+    md = R.render_benchmark(b)
+    for h in ("## Gate C-PILOT", "## Benchmark table", "## By category", "## Models that do not get through (6)", "## Models"):
+        assert h in md
+    assert "| **all** | 10 | 90.0 % (9) | 50.0 % (5) | 20.0 % (2) | 10.0 % (1) | 20.0 % (2) | 70.0 % (7) | 60.0 % (6) | **50.0 % (5)** |" in md
+    assert "| solvable | at least 90 %" in md and "| 50.0 % (5 of 10) | **FAIL** |" in md and "| 10.0 % (1 of 10) | **FAIL** |" in md
+    assert "`nomesh` (Impellers): **MESH FAIL**. mesh failed: PLC Error" in md
+
+
+def suite_rows(n_fail: int = 0, n_unsolved: int = 0) -> list[dict]:
+    cats = [c for c in R.MISSION_CATEGORIES for _ in range(3)] + ["general"] * 22          # 40 models, 3 in each of the six
+    rows = [bench_model(f"m{k:02d}", c) for k, c in enumerate(cats)]
+    for r in rows[:n_fail]:
+        r["mesh"].update(verdict="fail", failed_elements=1, gate_rules=[{"id": "sicn_fail", "level": "fail", "count": 1}])
+    for r in rows[len(rows) - n_unsolved:]:
+        r["ccx"] = {"status": "fail", "errors": ["*ERROR in e_c3d: nonpositive jacobian"], "findings": ["negative Jacobian"]}
+    return rows
+
+
+def test_benchmark_gate_edges_and_wrap_rule():
+    """Decision D2 at its edges: 90 % solvable passes and one model less does not; 5 % FAIL passes and one more does
+    not; a wrapped model counts only under 1 % volume delta; fewer than 3 models in a category fails the suite row."""
+    ok = R.benchmark({"models": suite_rows(n_fail=2, n_unsolved=4), "suite": "pilot"})          # 36 of 40 = 90 %, 2 of 40 = 5 %
+    assert ok["gate"]["pass"] and ok["gate"]["suite"]["pass"] and ok["gate"]["solvable"]["measured_percent"] == 90.0 and ok["gate"]["fail_rate"]["measured_percent"] == 5.0
+    assert not R.benchmark({"models": suite_rows(n_unsolved=5), "suite": "pilot"})["gate"]["solvable"]["pass"]      # 87.5 %
+    assert not R.benchmark({"models": suite_rows(n_fail=3), "suite": "pilot"})["gate"]["fail_rate"]["pass"]         # 7.5 %
+    assert not R.benchmark({"models": suite_rows(), "suite": None})["gate"]["pass"]                                 # any folder: never "the gate passed"
+    few = [r for r in suite_rows() if r["category"] != "impeller"] + [bench_model("imp1", "impeller"), bench_model("imp2", "impeller")]
+    g = R.benchmark({"models": few, "suite": "pilot"})["gate"]
+    assert not g["suite"]["pass"] and g["suite"]["categories_below_minimum"] == ["Impellers"] and not g["pass"]
+    assert not R.benchmark({"models": suite_rows()[:29], "suite": "pilot"})["gate"]["suite"]["pass"]               # under 30 models
+    # the wrap: counted under 1 % volume delta, not counted at 1 % or without a number
+    rows = suite_rows()
+    rows[0]["mesh"]["wrap"] = {"volume_delta_percent": -0.18}
+    rows[1]["mesh"]["wrap"] = {"volume_delta_percent": 1.0}
+    rows[2]["mesh"]["wrap"] = {}
+    b = R.benchmark({"models": rows, "suite": "pilot"})
+    by = {r["id"]: r for r in b["models"]}
+    assert by["m00"]["solvable"] and by["m00"]["wrapped"] and not by["m01"]["solvable"] and "volume delta of 1.0 %" in by["m01"]["why"]
+    assert not by["m02"]["solvable"] and b["total"]["wrapped"] == 3 and b["total"]["solvable"] == 38
+
+
+def test_benchmark_rescued_against_a_baseline():
+    """The "rescued" column: not through in the baseline (verdict FAIL, or no valid solved deck), through now."""
+    base_rows = suite_rows(n_fail=2, n_unsolved=1)
+    base = R.benchmark({"models": base_rows, "suite": "pilot", "git": "base123"})
+    now_rows = suite_rows(n_fail=1)                       # m01 repaired (FAIL -> PASS), m39 solves now, m00 still FAIL
+    now_rows[5]["mesh"] = {"status": "failed", "error": "worker died (signal 11)"}   # and one model that got through before does not now
+    b = R.benchmark({"models": now_rows, "suite": "pilot", "git": "now4567"}, base)
+    assert b["rescued"] == ["m01", "m39"] and b["lost"] == ["m05"]
+    by = {r["id"]: r for r in b["models"]}
+    assert by["m01"]["baseline_outcome"] == "FAIL" and by["m00"]["baseline_outcome"] == "FAIL" and not by["m00"]["rescued"]
+    assert b["baseline"]["commit"] == "base123" and b["baseline"]["total"]["fail"] == 2
+    md = R.render_benchmark(b)
+    assert "Rescued (not through in the baseline, through now): `m01`, `m39`." in md and "Lost (through in the baseline, not through now): `m05`." in md
+    assert "| baseline (`base123`) | 40 |" in md and "| FAIL | yes |" in md
+    # the trend record is plain JSON and keeps its shape through a write and a read
+    assert json.loads(json.dumps(b))["total"] == b["total"]
+
+
+def test_solver_follows_the_deck_size():
+    """Decision D4 (b): the direct solver up to 150,000 nodes, the iterative one above."""
+    assert P.ITERATIVE_ABOVE_NODES == 150_000
+    assert P.solver_for(150_000) is None and P.solver_for(150_001) == "ITERATIVE CHOLESKY" and P.solver_for(10) is None
+    assert P.solver_for(5_000, iterative_above=1_000) == "ITERATIVE CHOLESKY"
+
+
+def fake_pilot(monkeypatch, tmp_path, die_on: str | None = None) -> tuple[Path, Path, list[str]]:
+    """run_pilot.main() offline: three model files, a session that writes a row without the product, no deck checks.
+    `die_on`: the session of this model dies with the runner (KeyboardInterrupt, as when the run is killed)."""
+    folder, out = tmp_path / "models", tmp_path / "out"
+    folder.mkdir(exist_ok=True)
+    for name in ("a", "b", "c"):
+        (folder / f"{name}.step").write_bytes(STEP + name.encode())
+    ran: list[str] = []
+
+    def session(mid, f, out_dir, a, recipe=False):
+        if mid == die_on:
+            raise KeyboardInterrupt
+        ran.append(mid)
+        row = bench_model(mid)
+        row.update(inp_validate=None, ccx=None)
+        return row
+
+    monkeypatch.setattr(P, "run_session", session)
+    monkeypatch.setattr(P, "validate_deck", lambda row: {"status": "pass", "checks": 20})
+    monkeypatch.setattr(P, "ccx_quick", lambda row, *a, **k: {"status": "pass", "seconds": 1.0, "solver": "direct"})
+    return folder, out, ran
+
+
+def test_resume_after_a_killed_model(tmp_path, monkeypatch):
+    """A run killed during its second model leaves the first model's finished row and nothing for the second.
+    --resume takes the first over and runs the other two; without --resume everything runs again; a row made from
+    another file, or with other options, is not taken over."""
+    folder, out, ran = fake_pilot(monkeypatch, tmp_path, die_on="b")
+    with pytest.raises(KeyboardInterrupt):
+        P.main([str(folder), "--batch", "--out", str(out)])
+    assert ran == ["a"] and sorted(p.name for p in (out / "rows").iterdir()) == ["a.json"] and not (out / "pilot_results.json").exists()
+
+    folder, out, ran = fake_pilot(monkeypatch, tmp_path)
+    assert P.main([str(folder), "--batch", "--resume", "--out", str(out)]) == 0
+    assert ran == ["b", "c"]
+    data = json.loads((out / "pilot_results.json").read_text())
+    assert [m["id"] for m in data["models"]] == ["a", "b", "c"] and data["resumed_rows"] == 1 and data["mode"] == "batch"
+    bench = json.loads((out / "pilot_benchmark.json").read_text())
+    assert bench["total"]["models"] == 3 and bench["total"]["solvable"] == 3 and (out / "PILOT_BENCHMARK.md").exists()
+
+    ran.clear()
+    assert P.main([str(folder), "--batch", "--resume", "--out", str(out)]) == 0 and ran == []           # everything finished: nothing runs
+    (folder / "b.step").write_bytes(STEP + b"changed")                                                    # another file under the same name
+    assert P.main([str(folder), "--batch", "--resume", "--out", str(out)]) == 0 and ran == ["b"]
+    ran.clear()
+    assert P.main([str(folder), "--batch", "--resume", "--out", str(out), "--set", "repair=off"]) == 0 and ran == ["a", "b", "c"]   # other settings
+    ran.clear()
+    (out / "rows" / "c.json").write_text('{"id": "c", "row_fin')                                         # a row cut short is no row
+    assert P.main([str(folder), "--batch", "--resume", "--out", str(out), "--set", "repair=off"]) == 0 and ran == ["c"]
+    ran.clear()
+    assert P.main([str(folder), "--batch", "--out", str(out)]) == 0 and ran == ["a", "b", "c"]           # no --resume: all again
+    # --gate turns a failing gate into the exit code; a folder that is not the suite never passes it
+    assert P.main([str(folder), "--batch", "--resume", "--out", str(out), "--gate"]) == 1
+
+
+def test_batch_settings_and_metrics():
+    import batch_session as S
+    sets = S.parse_set(["repair=off", "global_settings.fineness=0.7", "repair_spec={\"max_move\": 0}", "wrap=true"])
+    st = S.apply_set({"global_settings": {"fineness": 0.5, "element_order": 2}}, sets)
+    assert st == {"global_settings": {"fineness": 0.7, "element_order": 2}, "repair": "off", "repair_spec": {"max_move": 0}, "wrap": True}
+    with pytest.raises(ValueError):
+        S.parse_set(["repair"])
+    m = S.mesh_metrics({"id": "m1", "num_elements": 10, "num_nodes": 30, "element_counts": {"C3D10": 10},
+                        "gates": {"verdict": "fail", "failed_elements": 2, "warned_elements": 1, "rules": [{"id": "sicn_fail", "level": "fail", "count": 2}, {"id": "x", "level": "info", "count": 5}]},
+                        "quality": [{"name": "sicn", "min": 0.004, "max": 0.9, "below_threshold": 2}], "repair": {"operators": []}})
+    assert (m["verdict"], m["failed_elements"], m["dof"], m["worst"]["sicn"], m["gate_rules"]) == ("fail", 2, 90, 0.004, [{"id": "sicn_fail", "level": "fail", "count": 2}])
+    assert m["repair"] == {"operators": []} and "wrap" not in m
+    i = S.import_metrics({"units": "mm", "bodies": [{"name": "Base", "volume": 2.0}, {"name": "Solid 2", "volume": 1.0}], "faces": [1, 2], "edges": [], "vertices": [],
+                          "small_features": [{"kind": "sliver_face"}, {"kind": "sliver_face"}], "interfaces": [{"kind": "contact", "tied": True}], "gaps": [{"distance": 0.05}]})
+    assert (i["bodies"], i["faces"], i["named_body_count"], i["volume_total"], i["small_features"]["by_kind"], i["interfaces"]["tied"], i["gaps"]["min_distance"]) == \
+        (2, 2, 1, 3.0, {"sliver_face": 2}, 1, 0.05)
+
+
+def test_batch_rows_need_no_screenshots():
+    rows = [bench_model("a")]
+    rows[0]["screenshots"] = {}
+    assert not [i for i in R.friction(rows) if "screenshot" in i["text"]]
+    md = R.render(Path("/out"), {"title": "T", "models": rows, "options": {}})
+    assert "| Input (Imported CAD) | Output (Mesh & Quality) |" not in md and "### a" in md

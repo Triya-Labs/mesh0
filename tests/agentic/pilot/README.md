@@ -6,23 +6,28 @@ nothing a pilot run produces is committed.
 
 | file | what it does |
 |---|---|
-| `fetch_mit_corpus.py` | downloads the 8-file MIT starter corpus at pinned commits, checks licences, sha256 and the STEP header, writes `SOURCES.md` |
-| `run_pilot.py` | runs every `.step` / `.stp` of a folder, then `inp_validate` and a quick `ccx` check, then the report |
+| `fetch_pilot_corpus.py` | downloads the pilot suite (62 models, 8 repositories) at pinned commits into `pilot-models/pilot-corpus/`: licence text per repository, the vendor rule, pinned sha256 and STEP header per file; writes `SOURCES.md` (with the CC-BY attribution) and `suite.json` (category and licence per model). `--write-doc` rewrites `docs/qa-audit/PILOT_SUITE.md` |
+| `pilot_suite.json` | the suite's data: repositories, models, files left out and why, the listing of every STEP file of the sources. The rule that fixes the suite: `docs/qa-audit/PILOT_SUITE.md` |
+| `fetch_mit_corpus.py` | the 8 models of the first pilot into `pilot-models/mit-corpus/` (`fetch_pilot_corpus.py --suite first8`) |
+| `run_pilot.py` | runs every `.step` / `.stp` of a folder, then `inp_validate` and a quick `ccx` check, then the report. `--batch`: without the browser; `--resume`: picks up a stopped run; `--suite`: the benchmark of the pilot suite |
 | `pilot_session.ts` | one model in the real UI (FastAPI + Vite dev in server mode + Chromium): import, mesh, deck, screenshots, stress modes |
-| `report.py` | `PILOT_REPORT.md` from `pilot_results.json` (summary, gallery, friction log, Milestone 4 priority) |
+| `batch_session.py` | one model without the browser (`--batch`): the service in process, import, default mesh and deck through the job manager; the same row as `pilot_session.ts` without screenshots |
+| `report.py` | `PILOT_REPORT.md` from `pilot_results.json` (summary, gallery, friction log, Milestone 4 priority), and the benchmark: `PILOT_BENCHMARK.md` and `pilot_benchmark.json` (gate C-PILOT, the table, per category, rescued against a baseline) |
 | `bench_wave_a.py` | Wave A benchmarks, one sub-command each. `krc` (`bench_krc.py`, B-KRC): N cold geometry jobs on one large assembly (time to geometry ready, stage table, memory of the worker and its children), every body checked against its solid of the file, the gates of `docs/qa-audit/WAVE_A_PLAN.md` §6, plus the mesh job's load time and optionally a default mesh; writes `BENCH_KRC.md`. `imp` (`bench_imp.py`, B-IMP): the virtual-topology rows on the impeller; with `--defeature` the plan's whole automatic recipe (text defeature step first, then the suggestion), which is the gate run's verdict row. `imp-defeature` (`bench_imp_defeature.py`): volume and named-selection rows. `krcmesh` (`bench_instmesh.py`): mesh jobs on an instanced import |
 | `bench_wave_b.py` | Wave B benchmarks, every job through the product's job manager (the FastAPI app in process, workers as child processes; open item A6-8). `analyser` (PR-B1): every corpus file that declares `mesh_expect.sweep_class` is imported and the report's sweep classes are compared with the manifest (gate), further files such as the pilot models are reported; writes `bench_wave_b_analyser.json`. `hex` (B-HEX): the plan's protocol (5 normal runs and 1 deterministic run per part and order) on every part whose sweep class is swept so far (one-to-one, stacked, revolve, blocks), the parts that carry small features also after their Wave A recipe (`B04+recipe`, `G02+recipe`, and `G03+recipe` with the import's virtual-topology suggestion accepted: it keeps tetrahedra, so that row fails as measured, PR-B6); `oracle` (B-ORACLE): A06 and A04 against theory, H01 and H03 (swept in two blocks, PR-B4: no tie in the deck) each against a converged C3D10 mesh; the two instanced cantilevers of PR-B5 against theory and each other. `assemblies` (PR-B5): a hex job on multi-body files graded body by body with `report.grade_hex`, corpus C01, C04, C05, D06 and G01 (instanced) gated, further files such as the pilot models reported (`--large <name>` imports a file in large-assembly mode); writes `bench_wave_b_assemblies.json` |
 | `test_pilot.py` | offline unit tests (`python3 -m pytest -q tests/agentic/pilot/test_pilot.py`) |
 
-The smoke test `tests/agentic/suites/ui/pilot_smoke.test.ts` (`pilot/smoke server/ C04 B04`) runs the whole chain on
-two corpus files in about a minute and is part of the PR gate's `ui --grep "server/"` step.
+The smoke tests of `tests/agentic/suites/ui/pilot_smoke.test.ts` (`pilot/smoke server/ C04 B04`: the whole chain with the
+browser on two corpus files in about a minute; `pilot/batch server/ A01 C04 benchmark and resume`: the batch mode, the
+benchmark files, both solver paths and a resume) are part of the PR gate's `ui --grep "server/"` step.
 
 ## Usage
 
 ```bash
 tests/agentic/setup_env.sh                                       # once: gmsh, ccx, node modules, Chromium check
-python3 -I tests/agentic/pilot/fetch_mit_corpus.py               # pilot-models/mit-corpus/ + SOURCES.md
-python3 tests/agentic/pilot/run_pilot.py pilot-models/mit-corpus # -> pilot-models/results/PILOT_REPORT.md
+python3 -I tests/agentic/pilot/fetch_mit_corpus.py               # the first pilot's 8: pilot-models/mit-corpus/ + SOURCES.md
+python3 tests/agentic/pilot/run_pilot.py pilot-models/mit-corpus # -> pilot-models/results/PILOT_REPORT.md (browser, screenshots)
+python3 tests/agentic/pilot/run_pilot.py --suite                 # the 62-model suite in batch mode -> PILOT_BENCHMARK.md
 ```
 
 Options of `run_pilot.py`:
@@ -36,7 +41,35 @@ Options of `run_pilot.py`:
 | `--import-budget-s` / `--mesh-budget-s` / `--stress-budget-s` | 600 / 600 / 300 | per-job budgets (the job is cancelled at its budget) |
 | `--ccx-timeout-s` / `--ccx-max-nodes` | 300 / 400 000 | the quick solver check is skipped above this many nodes |
 | `--recipe a,b` | none | these models get a second row `<id>_recipe`: the automatic preparation recipe is applied after import through the service (the "Text and logos" defeature step, geometry rebuilt, then the virtual-topology suggestion of the rebuilt part accepted), and the report shows what each step did and the volume change |
-| `--report-only` | | rebuild `PILOT_REPORT.md` from `<out>/pilot_results.json` |
+| `--report-only` | | rebuild `PILOT_REPORT.md` (and for a batch run the benchmark) from `<out>/pilot_results.json` |
+| `--batch` | off | no browser, no screenshots, default mesh only: one `batch_session.py` process per model |
+| `--resume` | off (on with `--suite`) | take over the finished rows of an earlier run into the same `--out` (`<out>/rows/<id>.json`): same file by sha256, same commit, same options. A model whose run was killed has no finished row and runs again |
+| `--suite` | | the benchmark of the pilot suite: fetch what is missing, then `--batch --resume` on `pilot-models/pilot-corpus`, results in `pilot-models/results/suite`, compared with `docs/qa-audit/raw/pilot_baseline.json` |
+| `--set KEY=VALUE` | | batch mode: one mesh setting of the default job (JSON value, dotted key for a nested object), for example `--set repair=off` |
+| `--baseline FILE` | the committed baseline with `--suite` | a `pilot_benchmark.json` to compare with: the "rescued" and "lost" lists |
+| `--gate` | off | batch mode: exit 1 when gate C-PILOT does not pass |
+| `--ccx-iterative-above N` | 150 000 | nodes above which the quick check uses CalculiX's iterative solver (decision D4 b of the Wave C plan) |
+
+## The pilot suite and its benchmark (Wave C, PR-C5)
+
+```bash
+python3 tests/agentic/pilot/run_pilot.py --suite      # fetch + run + PILOT_BENCHMARK.md; about 2 hours on 4 vCPU, resumable
+python3 tests/agentic/pilot/run_pilot.py --suite --out <dir> --set repair=off --baseline docs/qa-audit/raw/pilot_baseline.json
+python3 tests/agentic/pilot/report.py bench <dir>/pilot_results.json --baseline docs/qa-audit/raw/pilot_baseline.json
+```
+
+The suite is 62 open-licensed models, fixed by the written rule of `docs/qa-audit/PILOT_SUITE.md` before any repair
+code ran on it: a model is left out only for licence, vendor origin, size or a cap per source, never for failing. The
+benchmark counts, over all models and per category: import %, PASS / WARN / FAIL %, models without a mesh, decks that
+pass `inp_validate`, decks that CalculiX solves, and "solvable" (all of it: the first row of gate C-PILOT, at least
+90 %; the second is at most 5 % of the models with verdict FAIL). A wrapped model counts only under 1 % volume delta.
+`pilot_benchmark.json` is the trend record; the nightly workflow runs the benchmark and keeps it as an artifact.
+`docs/qa-audit/raw/pilot_baseline.json` is the benchmark of the suite on `main` before the repair loop, the wrap and
+the crash containment of Wave C: every later run names the models it rescued against it.
+
+The quick CalculiX check uses the direct solver up to 150,000 nodes and `ITERATIVE CHOLESKY` above (decision D4 b).
+The iterative solver does not stop at a singular matrix, so with it a displacement over ten model diagonals is a
+finding.
 
 ## What each model gets
 

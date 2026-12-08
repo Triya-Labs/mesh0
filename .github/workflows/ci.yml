@@ -85,6 +85,10 @@ jobs:
         run: rm -f docs/qa-audit/raw/*.json
       - name: Oracle unit tests and harness self-tests
         run: tests/agentic/run.sh oracles harness
+      # offline: the pilot suite's rule (licences, pins, vendor rule, caps), the benchmark arithmetic, resume
+      - name: Pilot tooling unit tests
+        if: ${{ !cancelled() }}
+        run: python3 -m pytest -q tests/agentic/pilot/test_pilot.py
       - name: Server smoke, import_healing
         if: ${{ !cancelled() }}
         run: tests/agentic/run.sh import_healing --grep "import A01 server|corrupt F05"

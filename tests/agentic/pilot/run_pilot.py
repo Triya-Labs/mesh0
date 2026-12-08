@@ -5,7 +5,9 @@ optional stress modes, deck validation, a CalculiX check and UI screenshots, the
     python3 tests/agentic/pilot/run_pilot.py pilot-models/mit-corpus
     python3 tests/agentic/pilot/run_pilot.py pilot-models/private --out pilot-models/results/private
     python3 tests/agentic/pilot/run_pilot.py <folder> --only knight,gt2_pulley_20t --try-hex --try-shell --try-inflation
-    python3 tests/agentic/pilot/run_pilot.py <folder> --report-only      # rebuild the report from <out>/raw/*.json
+    python3 tests/agentic/pilot/run_pilot.py <folder> --report-only      # rebuild the reports from <out>/pilot_results.json
+    python3 tests/agentic/pilot/run_pilot.py --suite                     # the benchmark of the fixed pilot suite (62 models)
+    python3 tests/agentic/pilot/run_pilot.py <folder> --batch --resume   # any folder without the browser, picking up a stopped run
 
 Per model, one `node tests/agentic/pilot/pilot_session.ts` process (fresh FastAPI + Vite dev in server mode +
 Chromium) does the import, the mesh, the deck export and the screenshots; it is killed at --cap-min (default 15) so a
@@ -13,10 +15,24 @@ huge assembly cannot stall the run, and whatever it recorded before the cap is k
 tests/agentic/oracles/inp_validate.validate() on the deck and a quick ccx static check (ccx_quick below), and
 report.py writes the report. Exit code 0 unless the harness itself broke (a model that fails to mesh is a finding, not
 a harness error).
+
+--batch (Wave C, PR-C5): no browser and no screenshots. One `python3 batch_session.py` process per model runs the same
+import, default mesh and deck export through the product's job manager; the deck checks are the same. Made for the
+benchmark of the pilot suite: `--suite` fetches the fixed suite (fetch_pilot_corpus.py: licence and sha256 checks),
+runs it in batch mode with --resume and writes PILOT_BENCHMARK.md and pilot_benchmark.json (import %, PASS / WARN /
+FAIL %, deck valid %, solve %, runtime, per category; gate C-PILOT of WAVE_C_PLAN.md section 6).
+
+--resume: every finished model leaves <out>/rows/<id>.json. A later run with --resume takes a row as it is when it
+was made from the same file (sha256), at the same commit, with the same options; a model whose run was killed has no
+finished row and is run again. Without --resume every model is run again.
+
+Solver of the quick check (decision D4 b of the Wave C plan): CalculiX's direct solver up to 150,000 nodes, its
+iterative solver (ITERATIVE CHOLESKY) above; the row names the solver.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -35,6 +51,10 @@ sys.path.insert(0, str(HERE))
 import report  # noqa: E402  (tests/agentic/pilot/report.py)
 
 DEFAULT_OUT = ROOT / "pilot-models" / "results"
+SUITE_DIR = ROOT / "pilot-models" / "pilot-corpus"       # fetch_pilot_corpus.py
+SUITE_OUT = ROOT / "pilot-models" / "results" / "suite"
+SUITE_BASELINE = ROOT / "docs" / "qa-audit" / "raw" / "pilot_baseline.json"
+ITERATIVE_ABOVE_NODES = 150_000   # decision D4 (b): the iterative solver above this many nodes, the direct one below
 STEP_RE = re.compile(r"\.(step|stp)$", re.I)
 
 
@@ -89,9 +109,15 @@ def kill_tree(pid: int) -> None:
 def run_session(mid: str, f: Path, out: Path, a: argparse.Namespace, recipe: bool = False) -> dict:
     raw = out / "raw" / f"{mid}.json"
     raw.unlink(missing_ok=True)
-    cmd = ["node", str(HERE / "pilot_session.ts"), "--file", str(f), "--id", mid, "--out", str(out),
-           "--import-budget-s", str(a.import_budget_s), "--mesh-budget-s", str(a.mesh_budget_s), "--stress-budget-s", str(a.stress_budget_s)]
-    cmd += [f"--try-{m}" for m in ("hex", "shell", "inflation") if getattr(a, f"try_{m}")] if not recipe else ["--recipe"]
+    if a.batch:
+        cmd = [sys.executable, str(HERE / "batch_session.py"), "--file", str(f), "--id", mid, "--out", str(out),
+               "--import-budget-s", str(a.import_budget_s), "--mesh-budget-s", str(a.mesh_budget_s)]
+        for kv in a.set:
+            cmd += ["--set", kv]
+    else:
+        cmd = ["node", str(HERE / "pilot_session.ts"), "--file", str(f), "--id", mid, "--out", str(out),
+               "--import-budget-s", str(a.import_budget_s), "--mesh-budget-s", str(a.mesh_budget_s), "--stress-budget-s", str(a.stress_budget_s)]
+        cmd += [f"--try-{m}" for m in ("hex", "shell", "inflation") if getattr(a, f"try_{m}")] if not recipe else ["--recipe"]
     log = out / "logs" / f"{mid}.log"
     log.parent.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
@@ -134,10 +160,19 @@ def validate_deck(row: dict) -> dict | None:
         return {"status": "error", "seconds": round(time.time() - t0, 2), "error": f"{type(e).__name__}: {e}"[:1500]}
 
 
-def ccx_quick(row: dict, out: Path, timeout_s: float, max_nodes: int) -> dict | None:
+def solver_for(nodes: int, iterative_above: int = ITERATIVE_ABOVE_NODES) -> str | None:
+    """The equation solver of the quick check (Wave C decision D4 b): None = CalculiX's default direct solver, or
+    ITERATIVE CHOLESKY above `iterative_above` nodes (the direct solver needs minutes and gigabytes there)."""
+    return "ITERATIVE CHOLESKY" if nodes > iterative_above else None
+
+
+def ccx_quick(row: dict, out: Path, timeout_s: float, max_nodes: int, iterative_above: int = ITERATIVE_ABOVE_NODES) -> dict | None:
     """A fast static ccx run on the exported deck: steel on every element, the nodes in the lowest 2 % of the z extent
     held, gravity along -z. It catches what the solver refuses (negative Jacobians, unknown keywords, bad *TIE,
-    unrestrained bodies as a singular matrix) and reports its warnings; it is not an accuracy check."""
+    unrestrained bodies as a singular matrix) and reports its warnings; it is not an accuracy check.
+
+    The solver follows the deck's size (solver_for). The iterative solver does not stop at a singular matrix, so with
+    it a displacement larger than ten model diagonals is reported as a finding."""
     mesh = row.get("mesh") or {}
     deck = mesh.get("deck")
     if not deck or not Path(deck).exists():
@@ -153,6 +188,8 @@ def ccx_quick(row: dict, out: Path, timeout_s: float, max_nodes: int) -> dict | 
     d = parse(deck)
     if not d.blocks or any(ELEMENTS[b.type][3] != 3 for b in d.blocks):
         return {"status": "skip", "reason": "not a solid-only deck"}
+    solver = solver_for(len(d.node_ids), iterative_above)
+    diagonal = float(math.dist(d.coords.min(axis=0), d.coords.max(axis=0)))
     z = d.coords[:, 2]
     zmin, dz = float(z.min()), float(z.max() - z.min())
     fixed = d.node_ids[z <= zmin + 0.02 * max(dz, 1e-12)]
@@ -163,14 +200,15 @@ def ccx_quick(row: dict, out: Path, timeout_s: float, max_nodes: int) -> dict | 
     text += "*NSET, NSET=PILOT_FIX\n" + "\n".join(rows) + "\n"
     text += ("*MATERIAL, NAME=PILOT_STEEL\n*ELASTIC\n210000., 0.3\n*DENSITY\n7.85e-9\n"
              "*SOLID SECTION, ELSET=EALL, MATERIAL=PILOT_STEEL\n*BOUNDARY\nPILOT_FIX, 1, 3, 0.\n"
-             "*STEP\n*STATIC\n*DLOAD\nEALL, GRAV, 9810., 0., 0., -1.\n*NODE FILE\nU\n*END STEP\n")
+             "*STEP\n*STATIC" + (f", SOLVER={solver}" if solver else "") + "\n*DLOAD\nEALL, GRAV, 9810., 0., 0., -1.\n*NODE FILE\nU\n*END STEP\n")
     (work / "job.inp").write_text(text)
     env = {**os.environ, "OMP_NUM_THREADS": "2", "CCX_NPROC_EQUATION_SOLVER": "2"}
     t0 = time.time()
     try:
         p = subprocess.run([ccx, "-i", "job"], cwd=work, capture_output=True, text=True, timeout=timeout_s, env=env)
     except subprocess.TimeoutExpired:
-        return {"status": "timeout", "seconds": round(time.time() - t0, 2), "reason": f"ccx did not finish in {timeout_s:.0f} s", "fixed_nodes": int(len(fixed))}
+        return {"status": "timeout", "seconds": round(time.time() - t0, 2), "reason": f"ccx did not finish in {timeout_s:.0f} s", "fixed_nodes": int(len(fixed)),
+                "solver": solver or "direct"}
     log = p.stdout + p.stderr
     (work / "ccx.log").write_text(log)
     errors = sorted({ln.strip() for ln in log.splitlines() if "*ERROR" in ln})
@@ -188,18 +226,84 @@ def ccx_quick(row: dict, out: Path, timeout_s: float, max_nodes: int) -> dict | 
             umax = max(math.sqrt(sum(c * c for c in v)) for v in U.values())
             if not math.isfinite(umax):
                 findings.append("non-finite displacement")
+            elif solver and umax > 10 * diagonal:
+                findings.append(f"displacement {umax:.3g} on a model of diagonal {diagonal:.3g} (unrestrained body?)")
     status = "fail" if (p.returncode or errors or findings) else ("warn" if warnings else "pass")
     return {"status": status, "seconds": round(time.time() - t0, 2), "exit": p.returncode, "errors": errors[:8], "warnings": warnings[:8],
-            "findings": findings, "max_displacement": umax, "fixed_nodes": int(len(fixed)), "workdir": str(work.relative_to(out))}
+            "findings": findings, "max_displacement": umax, "fixed_nodes": int(len(fixed)), "workdir": str(work.relative_to(out)), "solver": solver or "direct"}
+
+
+# ---- resume ------------------------------------------------------------------------------------------------------
+
+def git_commit() -> str | None:
+    return subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip() or None
+
+
+def file_sha256(f: Path) -> str:
+    h = hashlib.sha256()
+    with open(f, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def row_key(f: Path, a: argparse.Namespace, recipe: bool, commit: str | None) -> dict:
+    """What a finished row was made from: a row is taken over by --resume only when all of this is the same."""
+    opts = {k: getattr(a, k) for k in ("batch", "try_hex", "try_shell", "try_inflation", "import_budget_s", "mesh_budget_s", "ccx_timeout_s", "ccx_max_nodes", "ccx_iterative_above", "cap_min")}
+    return {"sha256": file_sha256(f), "commit": commit, "recipe": recipe, "set": sorted(a.set), "options": opts}
+
+
+def load_row(out: Path, mid: str, key: dict) -> dict | None:
+    """The finished row of an earlier run, or None (no row, a row cut short, or a row made from something else)."""
+    p = out / "rows" / f"{mid}.json"
+    try:
+        row = json.loads(p.read_text())
+    except (OSError, json.JSONDecodeError):
+        return None
+    return row if row.get("row_finished") and row.get("row_key") == key else None
+
+
+def save_row(out: Path, row: dict) -> None:
+    d = out / "rows"
+    d.mkdir(parents=True, exist_ok=True)
+    tmp = d / f"{row['id']}.json.part"
+    tmp.write_text(json.dumps(row, indent=1, default=str))
+    os.replace(tmp, d / f"{row['id']}.json")   # a killed run never leaves half a row
+
+
+def suite_table(folder: Path) -> dict[str, dict]:
+    """<folder>/suite.json (fetch_pilot_corpus.py): category, licence and source per model id; {} for any other folder."""
+    try:
+        return {m["id"]: m for m in json.loads((folder / "suite.json").read_text())["models"]}
+    except (OSError, json.JSONDecodeError, KeyError):
+        return {}
+
+
+def run_model(mid: str, f: Path, out: Path, a: argparse.Namespace, with_recipe: bool, key: dict) -> dict:
+    """One model: the session, the deck checks, the finished row on disk."""
+    row = run_session(mid, f, out, a, with_recipe)
+    row["inp_validate"] = validate_deck(row)
+    row["ccx"] = ccx_quick(row, out, a.ccx_timeout_s, a.ccx_max_nodes, a.ccx_iterative_above)
+    row["row_key"], row["row_finished"] = key, True
+    save_row(out, row)
+    return row
 
 
 # ---- main --------------------------------------------------------------------------------------------------------
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("folder", type=Path)
-    ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    ap.add_argument("folder", type=Path, nargs="?")
+    ap.add_argument("--out", type=Path, default=None, help="default: pilot-models/results (pilot-models/results/suite with --suite)")
     ap.add_argument("--only", default="", help="comma-separated model ids (file stem) or file names")
+    ap.add_argument("--suite", action="store_true", help="the benchmark of the fixed pilot suite: fetch what is missing into pilot-models/pilot-corpus, "
+                    "then --batch --resume on it, compared with docs/qa-audit/raw/pilot_baseline.json")
+    ap.add_argument("--batch", action="store_true", help="no browser and no screenshots: import, default mesh and deck through the job manager (batch_session.py)")
+    ap.add_argument("--resume", action="store_true", help="take over the finished rows of an earlier run into the same --out (same file, commit and options)")
+    ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE", help="batch mode: change one mesh setting of the default job, e.g. repair=off")
+    ap.add_argument("--baseline", type=Path, default=None, help="a pilot_benchmark.json to compare with (the 'rescued' column)")
+    ap.add_argument("--no-fetch", action="store_true", help="with --suite: do not fetch, run what is in the folder")
+    ap.add_argument("--gate", action="store_true", help="batch mode: exit 1 when gate C-PILOT does not pass (the default is to report it)")
     ap.add_argument("--try-hex", action="store_true")
     ap.add_argument("--try-shell", action="store_true")
     ap.add_argument("--try-inflation", action="store_true")
@@ -209,24 +313,49 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--stress-budget-s", type=int, default=300)
     ap.add_argument("--ccx-timeout-s", type=float, default=300.0)
     ap.add_argument("--ccx-max-nodes", type=int, default=400_000)
+    ap.add_argument("--ccx-iterative-above", type=int, default=ITERATIVE_ABOVE_NODES, help="nodes above which the quick check uses CalculiX's iterative solver")
     ap.add_argument("--recipe", default="", help="comma-separated model ids that get a second row '<id>_recipe': the same model with the automatic "
                     "preparation recipe applied after import (text / logo defeature step, then the virtual-topology suggestion accepted)")
     ap.add_argument("--title", default="")
-    ap.add_argument("--report-only", action="store_true", help="rebuild the report from <out>/pilot_results.json")
+    ap.add_argument("--report-only", action="store_true", help="rebuild the reports from <out>/pilot_results.json")
     a = ap.parse_args(argv)
-    out = a.out.resolve()
+    if a.suite:
+        a.folder = a.folder or SUITE_DIR
+        a.batch = a.resume = True
+        a.baseline = a.baseline or (SUITE_BASELINE if SUITE_BASELINE.exists() else None)
+    if a.folder is None:
+        ap.error("a folder of STEP files, or --suite")
+    if a.batch and (a.try_hex or a.try_shell or a.try_inflation or a.recipe):
+        ap.error("--batch runs the default mesh only (no --try-* and no --recipe: those need the browser session)")
+    if a.set and not a.batch:
+        ap.error("--set needs --batch")
+    out = (a.out or (SUITE_OUT if a.suite else DEFAULT_OUT)).resolve()
     out.mkdir(parents=True, exist_ok=True)
     folder = a.folder.resolve()
+    baseline = json.loads(a.baseline.read_text()) if a.baseline else None
     if a.report_only:
         data = json.loads((out / "pilot_results.json").read_text())
         report.write(out, data)
         print(f"wrote {out / 'PILOT_REPORT.md'}")
+        if data.get("mode") == "batch":
+            report.write_benchmark(out, data, baseline)
+            print(f"wrote {out / 'PILOT_BENCHMARK.md'} and pilot_benchmark.json")
         return 0
     only = {s.strip() for s in a.only.split(",") if s.strip()}
+    if a.suite and not a.no_fetch:
+        cmd = [sys.executable, "-I", str(HERE / "fetch_pilot_corpus.py"), "--out", str(folder)]   # the whole suite: suite.json and SOURCES.md stay whole
+        code = subprocess.run(cmd, cwd=ROOT).returncode
+        if code:
+            print("fetch_pilot_corpus.py skipped a file (see above): the benchmark is not run on an incomplete suite", file=sys.stderr)
+            return 2
     models = find_models(folder, only)
     if not models:
         print(f"no .step/.stp files in {folder}" + (f" matching {sorted(only)}" if only else ""), file=sys.stderr)
         return 2
+    suite = suite_table(folder)
+    if suite:   # the suite's own order (the first pilot's 8 models first), not the alphabet
+        order = {mid: k for k, mid in enumerate(suite)}
+        models.sort(key=lambda m: order.get(m[0], len(order)))
     sources = folder / "SOURCES.md"
     recipe = {s.strip() for s in a.recipe.split(",") if s.strip()}
     jobs = [(mid, f, False) for mid, f in models]
@@ -234,30 +363,51 @@ def main(argv: list[str] | None = None) -> int:
         if mid in recipe or f.name in recipe:
             jobs.insert(jobs.index((mid, f, False)) + 1, (f"{mid}_recipe", f, True))
     rows = []
+    commit = git_commit()
     t0 = time.time()
+    resumed = 0
     for k, (mid, f, with_recipe) in enumerate(jobs, 1):
         print(f"[{k}/{len(jobs)}] {mid} ({f.stat().st_size / 1e6:.2f} MB)", flush=True)
-        row = run_session(mid, f, out, a, with_recipe)
-        row["inp_validate"] = validate_deck(row)
-        row["ccx"] = ccx_quick(row, out, a.ccx_timeout_s, a.ccx_max_nodes)
+        key = row_key(f, a, with_recipe, commit)
+        row = load_row(out, mid, key) if a.resume else None
+        taken = row is not None
+        if taken:
+            resumed += 1
+        else:
+            row = run_model(mid, f, out, a, with_recipe, key)
+        meta = suite.get(mid.removesuffix("_recipe")) or {}
+        for field in ("category", "license", "repo", "first8"):
+            if meta.get(field) is not None:
+                row[field] = meta[field]
         rows.append(row)
         m = row.get("mesh") or {}
-        print(f"    import {(row.get('import') or {}).get('status', '-')}, mesh {m.get('status', '-')}, verdict {m.get('verdict', '-')}, "
+        print(f"    {'(taken over) ' if taken else ''}import {(row.get('import') or {}).get('status', '-')}, mesh {m.get('status', '-')}, verdict {m.get('verdict', '-')}, "
               f"elements {m.get('elements', '-')}, inp {(row['inp_validate'] or {}).get('status', '-')}, ccx {(row['ccx'] or {}).get('status', '-')}, "
               f"{row['session_seconds']:.0f} s", flush=True)
     data = {
-        "title": a.title or f"Pilot: {folder.name}",
+        "title": a.title or (f"Pilot suite benchmark ({len(rows)} models)" if a.suite else f"Pilot: {folder.name}"),
         "folder": str(folder.relative_to(ROOT)) if folder.is_relative_to(ROOT) else folder.name,
+        "mode": "batch" if a.batch else "browser",
+        "suite": "pilot" if suite and not only else None,
         "sources_md": sources.read_text() if sources.exists() else None,
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "options": {k: getattr(a, k) for k in ("try_hex", "try_shell", "try_inflation", "cap_min", "ccx_max_nodes")},
-        "git": subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True).stdout.strip() or None,
-        "total_seconds": round(time.time() - t0, 1),
+        "options": {**{k: getattr(a, k) for k in ("try_hex", "try_shell", "try_inflation", "cap_min", "ccx_max_nodes")}, **({"set": a.set} if a.set else {})},
+        "git": commit,
+        "total_seconds": round(sum(r.get("session_seconds") or 0 for r in rows) + sum((r.get("ccx") or {}).get("seconds") or 0 for r in rows), 1),
+        "wall_seconds_this_run": round(time.time() - t0, 1),
+        "resumed_rows": resumed,
         "models": rows,
     }
     (out / "pilot_results.json").write_text(json.dumps(data, indent=2, default=str))
     report.write(out, data)
-    print(f"wrote {out / 'PILOT_REPORT.md'} and pilot_results.json ({len(rows)} models, {data['total_seconds']:.0f} s)")
+    print(f"wrote {out / 'PILOT_REPORT.md'} and pilot_results.json ({len(rows)} models, {resumed} taken over, {data['wall_seconds_this_run']:.0f} s)")
+    if a.batch:
+        bench = report.write_benchmark(out, data, baseline)
+        print(f"wrote {out / 'PILOT_BENCHMARK.md'} and pilot_benchmark.json")
+        print(report.benchmark_line(bench))
+        if a.gate and not bench["gate"]["pass"]:
+            print("gate C-PILOT: not passed (see PILOT_BENCHMARK.md)", file=sys.stderr)
+            return 1
     return 0
 
 
