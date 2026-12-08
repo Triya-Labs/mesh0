@@ -25,18 +25,25 @@ RINGS = 2
 # an edge is "short" when it is below this fraction of the longest edge of its element (spike C4: the tetrahedra
 # standing on 0.03 mm strips under 5 mm elements are at 0.006)
 SHORT_EDGE_RATIO = 0.15
+# a boundary node is "on" the edge between two other boundary nodes of its element when its distance from that edge
+# is below this fraction of the edge and its foot falls inside it (PR-C2 spike: two CAD edges lying on top of each
+# other, each with its own row of nodes; the triangles between the rows have three nodes on one line)
+ON_EDGE_RATIO = 0.05
 INTERFACE = 0   # skin_face of an interface triangle (CAD face tags start at 1)
 
 # Why a straight-sided tetrahedron fails, in the order they are tested:
 #   short_boundary_edge              a short edge with both ends on the boundary, all four nodes on the boundary
 #                                    (an element standing on a strip or step far smaller than itself): collapse
 #   short_boundary_edge_apex_inside  a short edge with both ends on the boundary and a node inside the body: collapse
+#   overlapping_boundary_edges       no short edge, but a boundary node lies on the edge between two other boundary
+#                                    nodes of the element (two CAD edges on top of each other): snap
 #   boundary_feature                 all four nodes on the boundary, across three or more CAD faces, no short edge
 #                                    (features under the element size)
 #   interior                         at most two nodes on the boundary: a sliver inside the body
 #   other                            anything else (for example a flat element lying on one face)
 # An element that fails only once its edges are curved is counted after the quadratic step as "curved_only".
-CAUSES = ("short_boundary_edge", "short_boundary_edge_apex_inside", "boundary_feature", "interior", "other")
+CAUSES = ("short_boundary_edge", "short_boundary_edge_apex_inside", "overlapping_boundary_edges", "boundary_feature",
+          "interior", "other")
 CURVED_ONLY = "curved_only"
 
 
@@ -317,6 +324,8 @@ def causes(mesh: TetMesh, elements: np.ndarray, short_edge_ratio: float = SHORT_
     for i in range(len(elements)):
         if short_boundary[i]:
             out.append("short_boundary_edge" if n_boundary[i] == 4 else "short_boundary_edge_apex_inside")
+        elif n_boundary[i] >= 3 and _node_on_edge(mesh.xyz[tets[i][on_boundary[i]]]):
+            out.append("overlapping_boundary_edges")
         elif n_boundary[i] <= 2:
             out.append("interior")
         elif n_boundary[i] == 4:
@@ -326,6 +335,24 @@ def causes(mesh: TetMesh, elements: np.ndarray, short_edge_ratio: float = SHORT_
         else:
             out.append("other")
     return out
+
+
+def _node_on_edge(p: np.ndarray, ratio: float = ON_EDGE_RATIO) -> bool:
+    """True when one of the points lies on the edge between two others (within ratio x the edge, foot inside it)."""
+    k = len(p)
+    for b in range(k):
+        for a in range(k):
+            for c in range(a + 1, k):
+                if a == b or c == b:
+                    continue
+                ac = p[c] - p[a]
+                length2 = float(ac @ ac)
+                if length2 <= 0:
+                    continue
+                s = float((p[b] - p[a]) @ ac) / length2
+                if 0.0 < s < 1.0 and float(np.linalg.norm(p[a] + s * ac - p[b])) <= ratio * length2 ** 0.5:
+                    return True
+    return False
 
 
 def count_causes(names: list[str]) -> dict[str, int]:

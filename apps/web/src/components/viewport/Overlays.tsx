@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import * as THREE from 'three'
 import { sectionPlane } from '../../lib/plane'
+import { repairBoxes } from '../../lib/repair'
 import { blockColor, partitionOf } from '../../lib/sweep'
 import { useWorkspace } from '../../store/workspace'
 
@@ -45,6 +46,34 @@ export function WorstElements() {
           <meshBasicMaterial color={i < 5 ? '#f87171' : '#fbbf24'} depthTest={false} transparent opacity={0.95} />
         </mesh>
       ))}
+    </group>
+  )
+}
+
+/** The places where the repair stage rewrote elements (server, PR-C2): one box per repaired patch, filled lightly and
+ * outlined, drawn over the mesh. A strip repaired along its length is a long thin box. */
+export function RepairRegions() {
+  const mesh = useWorkspace((s) => s.meshes.find((m) => m.id === s.activeMeshId))
+  const show = useWorkspace((s) => !!s.display.showRepair && s.display.mode === 'mesh')
+  const diag = useWorkspace((s) => s.topology?.diagonal ?? 100)
+  const boxes = useMemo(() => repairBoxes(show ? mesh?.repair : null, diag * 0.004), [show, mesh, diag])
+  if (!boxes.length) return null
+  return (
+    <group renderOrder={11}>
+      {boxes.map(([x0, y0, z0, x1, y1, z1], i) => {
+        const box = new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0)
+        return (
+          <group key={i} position={[(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2]}>
+            <mesh geometry={box} renderOrder={11}>
+              <meshBasicMaterial color="#22d3ee" transparent opacity={0.18} depthWrite={false} depthTest={false} side={THREE.DoubleSide} />
+            </mesh>
+            <lineSegments renderOrder={12}>
+              <edgesGeometry args={[box]} />
+              <lineBasicMaterial color="#22d3ee" transparent opacity={0.95} depthTest={false} />
+            </lineSegments>
+          </group>
+        )
+      })}
     </group>
   )
 }
