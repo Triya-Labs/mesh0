@@ -12487,11 +12487,7 @@
       "end"
      ]
     },
-    "sweep_class": {
-     "step": [
-      "none"
-     ]
-    }
+    "sweep_class": {}
    },
    "budget_s": {
     "server": 30,

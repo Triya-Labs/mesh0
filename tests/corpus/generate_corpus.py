@@ -1953,7 +1953,7 @@ SWEEP_CLASS: dict[str, dict[str, list[str]]] = {
     "H01": {"step": [_STK]}, "H02": {"step": [_STK]},
     "H03": {"step": ["blocks"]}, "H04": {"step": ["blocks"]},   # sweepable after a partition into two blocks (PR-B4)
     "H05": {"step": [_STK]}, "H06": {"step": ["revolve"]}, "H07": {"step": ["none"]},
-    "I02": {"step": ["none"]},                        # overlapping faces: no sweep is claimed for a part that needs the wrap
+    "I02": {},                                        # overlapping faces: no class is declared for a body that is not valid
     "I03": {},                                        # STL only
 }
 PRIMARY_KEYS = ("step", "brep", "step_v1")

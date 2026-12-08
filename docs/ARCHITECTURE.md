@@ -267,7 +267,47 @@ operator, the curve guard, which works at the end of the quadratic step (below).
   one G03 patch (424 to 806 tetrahedra) takes about 1 s including the start of the child. mmgpy 0.18.0 (MIT bindings,
   MMG 5.8.0 inside, LGPL) adds 6 lock entries, the largest being scipy.
 * **Process rules.** The FastAPI process imports none of mmgpy, scipy, OCP (checked on `sys.modules` after a whole
-  import and mesh job through the service). gmsh, OCP and mmgpy load side by side in one worker process.
+  import and mesh job through the service). gmsh, OCP and mmgpy load side by side in one worker process. The wrap
+  (below) uses scipy inside the mesh worker, imported inside the functions that need it.
+
+### Watertight wrap (`repair/wrap.py`, `worker/wrap_stage.py`, Wave C PR-C4)
+
+"Wrap and mesh" is the fallback for a part whose surface cannot bound a volume mesh: an STL with holes, flipped or
+doubled triangles, a B-Rep whose faces cross or overlap. It runs **only when the job asks** (`global_settings.wrap`,
+default false; the recipe step `wrap`), and the mesh it gives says so in a banner that cannot be dismissed. The mesh
+follows a wrap of the source, not the source: sharp edges are rounded at about the element size.
+
+| module | what it does | imports |
+| --- | --- | --- |
+| `repair/wrap.py` | the engine on plain arrays (`WRAP_API = 1`): weld and `orient` the triangle soup (doubled triangles dropped, patches made consistent across manifold edges, inside-out shells turned unless the others enclose them: a cavity), generalised winding number with a tree (`WindingTree`, equal to the exact sum within 1e-6), signed distance to the triangles, a Kuhn background grid, the level set handed to MMG, the skin snapped back onto the source, labels of the skin by nearest source face, thin walls (`thin_walls`), distances and volume of what is delivered | numpy; scipy inside functions (k-d tree, connected components) |
+| `repair/mmg.py` | `levelset(...)`: MMG3D's level-set discretisation in the **child process** under a time budget (`WRAP_BUDGET_S`, the stage gives 300 s, `MESH0_WRAP_BUDGET_S`); overrun, crash or MMG error fail the job in plain words | as before |
+| `worker/wrap_stage.py` | the stage of the mesh job: the source triangles (the surface mesh gmsh can make of the CAD faces at a tessellation size tied to the job's size, or the triangles of a mesh file), the wrap, the wrapped body written into the gmsh model as discrete entities named after the source faces, the report, the banner | gmsh |
+
+* **Where it sits.** `mesh_worker._run` calls `wrap_stage.run` after the model is loaded and before any meshing. The
+  CAD bodies are hidden, the wrapped body takes their place, and the rest of the job (repair stage, quadratic step,
+  quality gates, named selections, deck, viewer buffers) reads it like a meshed body. `algorithm_3d_used` is
+  `mmg_levelset`. Bodies that touch are wrapped as one body (faces between two wrapped bodies are left out of the
+  source).
+* **Sizes.** The wrap takes the job's global size (the background cell is the size, MMG's `hmax` the size, `hmin`
+  the job's minimum). Local size controls, inflation layers and hex methods are not applied to a wrapped body and
+  the job says which (`wrap.not_applied`). Level-set values closer to a grid node than a fifth of the cell are moved
+  to that distance, so that MMG's cut leaves no edge a hundredth of an element long (bishop: min SICN 0.007 to 0.17).
+* **Quadratic meshes.** After `setOrder(2)` the mid-side nodes of the skin are put on the source where it is nearer
+  than 0.15 of the edge (a wrapped sphere with straight edges would lose 0.4 % of its volume); a tetrahedron that the
+  move takes under SICN 0.05 gets its nodes back (`wrap.midside.restored_by_guard`).
+* **What is stated.** `summary["wrap"]`: volume of the delivered mesh, the reference (volume of the CAD bodies, or
+  of the source triangles after `orient`, with `reference_exact` false when they do not close), `volume_delta_percent`
+  (null when the source has no volume), largest and mean distance of the skin from the source, faces of the source
+  that no skin triangle is nearest to (`faces.not_on_wrap`), thin walls, seconds, and the banner text, which is also
+  the first warning of the summary and five comment lines at the head of the deck. The recipe step `wrap` carries
+  the same numbers. Before the wrap runs, walls thinner than two elements are named by face (`thin_walls`): a wall
+  thinner than the element size does not survive a wrap, and a wrap that comes out empty fails the job with the
+  size that would do.
+* **The offer.** `jobs.wrap_offer` adds `diagnostics.wrap` to a **failed** mesh job when the volume mesher refused
+  the surface (crossing or overlapping faces, boundary recovery, open volume) or a mesh file encloses no volume. The
+  failure card shows it as a button; pressing it sets the flag and meshes again. No job sets the flag itself.
+* **Cost** (4 vCPU, default size): D05 leaky sphere 10 s (44,000 tetrahedra), F01 5 s, I02 8 s, I03 15 s, the pilot's
+  chess bishop 15 s. The tessellation of the source is the part that grows with the CAD (bishop: 57,000 triangles).
 
 ### Mesh pipeline (`sizing.py`, `mesh_worker.py`)
 

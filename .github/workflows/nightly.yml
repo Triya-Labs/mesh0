@@ -5,6 +5,9 @@
 # pilot-benchmark (Wave C, PR-C5): the fixed pilot suite of 62 open-licensed models (docs/qa-audit/PILOT_SUITE.md) in
 # batch mode, one job at a time: the benchmark table of gate C-PILOT in the job summary, pilot_benchmark.json as the
 # trend record in the artifact. The job reports the gate; it does not fail on it (the gate run of a wave does).
+# wrap-benchmark (Wave C, PR-C4): gate C-WRAP on the corpus rows (D05 leaky, F01, I02; I03 reported), one wrap run
+# each through the job manager with the deck checks and CalculiX. Like the pilot job it reports and does not fail on
+# the gate; the rows that must hold on every PR are in services/mesher/tests/test_wc4_wrap.py.
 name: Nightly server audit
 on:
   schedule:
@@ -142,5 +145,36 @@ jobs:
             ${{ runner.temp }}/pilot/PILOT_REPORT.md
             ${{ runner.temp }}/pilot/pilot_results.json
             ${{ runner.temp }}/pilot/logs/
+          if-no-files-found: warn
+          retention-days: 90
+
+  wrap-benchmark:
+    name: Wrap and mesh benchmark (C-WRAP corpus rows)
+    if: ${{ github.event_name == 'schedule' || github.event.inputs.pilot != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GMSH_LIBS: libglu1-mesa libgl1 libxrender1 libxcursor1 libxft2 libxinerama1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: services/mesher/requirements.lock }
+      - name: System libraries for gmsh, and CalculiX
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends $GMSH_LIBS calculix-ccx
+      - run: pip install --require-hashes -r services/mesher/requirements.lock
+      - name: Benchmark (without the wrap, with it, inp_validate, CalculiX)
+        run: |
+          set -o pipefail
+          python3 tests/agentic/pilot/bench_wave_c.py wrap --runs 1 --out "$RUNNER_TEMP/wrap" | tee "$RUNNER_TEMP/wrap.log" || echo "C-WRAP: a gated row failed (reported, see the table)"
+      - name: Benchmark table
+        if: ${{ !cancelled() }}
+        run: |
+          { echo '### Wrap and mesh (C-WRAP)'; echo '```'; cat "$RUNNER_TEMP/wrap.log" 2>/dev/null || echo "no benchmark was written"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      # the report only: no CAD file and no deck leaves the runner
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: nightly-wrap-benchmark
+          path: ${{ runner.temp }}/wrap/bench_wave_c_wrap.json
           if-no-files-found: warn
           retention-days: 90

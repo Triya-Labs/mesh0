@@ -198,12 +198,14 @@ def test_1_api_process_imports_none_of_mmgpy_scipy_ocp(runs):
 
 
 def test_1_mmgpy_is_imported_in_one_place_and_only_in_the_child():
-    """Static rule: `import mmgpy` appears only in repair/mmg.py, inside the child's function; scipy likewise; the
-    repair package imports neither gmsh nor OCP; requirements.txt pins the release the module names."""
+    """Static rule: `import mmgpy` appears only in repair/mmg.py, inside the child's function; scipy likewise, and
+    (PR-C4) inside functions of repair/wrap.py, which only a mesh worker calls (the wrap's k-d tree and connected
+    components); the repair package imports neither gmsh nor OCP; requirements.txt pins the release the module names."""
     imports = re.compile(r"^(\s*)(?:import|from)\s+(mmgpy|scipy)\b", re.M)
+    allowed = {"mmgpy": {PACKAGE / "repair" / "mmg.py"}, "scipy": {PACKAGE / "repair" / "mmg.py", PACKAGE / "repair" / "wrap.py"}}
     for path in PACKAGE.rglob("*.py"):
         for m in imports.finditer(path.read_text()):
-            assert path == PACKAGE / "repair" / "mmg.py" and m.group(1), f"{path.relative_to(ROOT)} imports {m.group(2)}"
+            assert path in allowed[m.group(2)] and m.group(1), f"{path.relative_to(ROOT)} imports {m.group(2)}"
     child = (PACKAGE / "repair" / "mmg.py").read_text().split("def _child(")[1].split("\nif __name__")[0]
     assert "import mmgpy" in child and "from scipy" in child
     for path in (PACKAGE / "repair").glob("*.py"):
