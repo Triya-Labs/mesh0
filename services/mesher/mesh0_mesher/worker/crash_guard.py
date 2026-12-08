@@ -95,6 +95,17 @@ def _flush() -> None:
         pass
 
 
+def _die_with_parent(parent: int) -> None:
+    """In a fork: be killed when the worker is (a cancelled job, the job's time limit), so no fork outlives its job.
+    Linux only (prctl PR_SET_PDEATHSIG); elsewhere the fork ends with its own work."""
+    try:
+        ctypes.CDLL(None).prctl(1, int(signal.SIGKILL), 0, 0, 0)
+        if os.getppid() != parent:   # the worker went away between the fork and the call
+            os._exit(1)
+    except Exception:  # noqa: BLE001
+        pass
+
+
 class Outcome:
     """How a fork ended: status "ok" (value = what fn returned), "error" (fn raised: error), "signal" (signal = its
     number), "timeout" (killed at its budget)."""
@@ -126,10 +137,12 @@ def in_child(fn: Callable[[], Any], budget_s: float | None = None, scratch: str 
         # Python warns that a fork of a process with threads can deadlock: the fork runs the mesher on one thread
         # (_one_thread) or optimisers that open no parallel region, and its time budget bounds it in any case
         warnings.simplefilter("ignore", DeprecationWarning)
+        parent = os.getpid()
         pid = os.fork()
     if pid == 0:
         code = 1
         try:
+            _die_with_parent(parent)
             try:
                 answer = {"value": fn()}
                 code = 0
