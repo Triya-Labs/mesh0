@@ -18,6 +18,8 @@ Added in Wave B (still version 1: a recipe without them reads exactly as before,
 rejects a recipe that has them by naming the unknown kind, never by half-understanding it):
   partition       cut a body into sweepable blocks with a plane through concave edges (MultiZone-lite, PR-B4)
   hex_method      how bodies are hex-meshed: the method, the source faces, the sweep axis, the layers (PR-B2, PR-B5)
+Added in Wave C (still version 1, by the same rule):
+  repair          the Mesh-to-Spec contract of the repair loop and what the loop did (schema in PR-C1, run by PR-C2)
 """
 from __future__ import annotations
 
@@ -25,9 +27,11 @@ from typing import Annotated, Any, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, field_validator
 
+from ..repair.spec import RepairMode, RepairSpec
+
 RECIPE_SCHEMA = "mesh0.prep-recipe"
 RECIPE_VERSION = 1
-STEP_KINDS = ("split", "defeature", "merge_faces", "collapse_edges", "instancing", "partition", "hex_method")
+STEP_KINDS = ("split", "defeature", "merge_faces", "collapse_edges", "instancing", "partition", "hex_method", "repair")
 HEX_METHODS = ("auto", "sweep", "stacked", "revolve", "blocks", "subdivision", "tet")
 
 
@@ -194,8 +198,28 @@ class HexMethodStep(_Step):
         return v
 
 
+class RepairStep(_Step):
+    """The repair stage of the mesh job (schema only in PR-C1; PR-C2 runs it and records the outcome). Unlike the
+    steps above it works on the finished mesh, not on the geometry: it is in the recipe so that a replay on revised
+    CAD repairs to the same contract. "auto": whenever the mesh has elements at or below the contract's target;
+    "off": never. The contract is validated as in the mesh settings: a target below the quality gate's fail line is
+    refused. The outcome's numbers are those of the repair report (failing_before, failing_after, largest_node_move,
+    volume_before, volume_after, ...)."""
+    kind: Literal["repair"] = "repair"
+    mode: RepairMode = "auto"
+    contract: RepairSpec = RepairSpec()
+    bodies: list[Signature] = []          # the bodies it applies to (empty: every body)
+
+    @field_validator("bodies")
+    @classmethod
+    def _bodies(cls, v: list[Signature]) -> list[Signature]:
+        if any(b.kind != "body" for b in v):
+            raise ValueError("every entry must be the signature of a body")
+        return v
+
+
 Step = Annotated[Union[SplitStep, DefeatureStep, MergeFacesStep, CollapseEdgesStep, InstancingStep, PartitionStep,
-                       HexMethodStep],
+                       HexMethodStep, RepairStep],
                  Field(discriminator="kind")]
 
 

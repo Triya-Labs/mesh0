@@ -17,7 +17,7 @@ from typing import Any
 import numpy as np
 
 from ..models import GlobalMeshSettings, MeshSettings
-from . import hex_sweep, high_order, instancing, intersect, ipc, part_cap
+from . import hex_sweep, high_order, instancing, intersect, ipc, part_cap, repair_stage
 from .binary import pack
 from .elements import CCX_SUPPORTED, FAMILY, GMSH_TYPES, PYRAMID_TYPES, WEDGE_QUADS, bilinear_centre_equation, diagonal_rotation, face_centre_equation, face_keys, hash_keys, hex_formulation_warning, solver_type, split_pyramids_centre, split_pyramids_quadratic, to_abaqus, unsupported_types
 from .geometry_io import init_gmsh, load_geometry, model_bbox
@@ -1478,6 +1478,9 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         # a flat linear tet makes ccx stop with "nonpositive jacobian" whatever the mid-side nodes do (impeller, 1 run
         # in 4 with HXT): repair pass, else ZeroVolumeError (main() retries once deterministically)
         high_order.guard_zero_volume(ipc.log, warnings, repair=order == 1 or quad_steps)
+    # repair stage (Wave C): on the linear mesh, before the quadratic step. PR-C1: it measures only (failing
+    # tetrahedra by cause) and changes nothing in the model; the report goes into the summary
+    repair_report = repair_stage.run(gs.repair, gs.repair_contract, ipc.log) if want_volume else None
     ho_summary = None
     if order == 2:
         ho_summary = _quadratic_step(sizes, stage_fb, 3 if want_volume else 2, quad_steps, warnings, retries)
@@ -1526,6 +1529,7 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     quality = summarize(arrays)
     worst = worst_elements(arrays, cent, type_names)
     gate_status, gate_rows = evaluate_gates(arrays, **gate_masks(type_blocks, order))
+    repair_stage.count_curved_only(repair_report, gs.repair_contract, blocks, coords, arrays["sicn"], order)
 
     ipc.progress(80, "skin", "Extracting surface skin")
     skin, face_elements = _skin(blocks, dim, coords, lut)
@@ -1695,6 +1699,8 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         "algorithm_3d_used": algorithm_3d_for(gs) if dim == 3 and not (sweep is not None and hex_summary and not hex_summary["tet_bodies"]) else None,
         "gmsh_version": gmsh.__version__, "retries": list(retries or []), "high_order": ho_summary,
     }
+    if repair_report is not None:       # volume meshes (Wave C): what the repair stage measured and did
+        summary["repair"] = repair_report
     if hex_summary is not None:         # hexahedral jobs only (PR-B2)
         summary["hex"] = hex_summary
     if notes.get("virtual_topology"):   # only when a merge_faces / collapse_edges operation ran (PR-A5)

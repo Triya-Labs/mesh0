@@ -480,7 +480,7 @@ def test_7_partition_and_hex_method_round_trip():
     assert [s["kind"] for s in data["steps"]] == ["defeature", "partition", "hex_method", "hex_method", "hex_method"]
     text = json.dumps(data)
     assert R.parse_recipe(data) == recipe and R.parse_recipe(text) == recipe and R.dump_recipe(R.parse_recipe(text)) == data
-    assert R.STEP_KINDS == WAVE_A_KINDS + ("partition", "hex_method")
+    assert R.STEP_KINDS[:7] == WAVE_A_KINDS + ("partition", "hex_method")      # Wave C appends "repair" (test_wc1)
     assert set(R.STEP_KINDS) == {s["properties"]["kind"]["const"] for s in R.recipe_json_schema()["$defs"].values()
                                  if "kind" in s.get("properties", {}) and "const" in s["properties"]["kind"]}
     # defaults: a hex_method step with nothing set means "auto on every body"

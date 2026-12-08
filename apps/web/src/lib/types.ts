@@ -472,6 +472,74 @@ export interface GlobalMeshSettings {
   quad_recombine_surface: boolean
   /** reproducible meshing (parity, audits): one thread for 1D/2D/3D and Delaunay for 3D tets (F-37, D6) */
   deterministic?: boolean
+  /** repair stage (server, Wave C): auto = work on failing elements and report it; off = the mesh as gmsh made it. Absent = auto */
+  repair?: RepairMode
+  /** the Mesh-to-Spec contract of the repair stage (server, Wave C); absent = the gate's own limits */
+  repair_contract?: RepairContract
+}
+
+export type RepairMode = 'auto' | 'off'
+
+/** Mesh-to-Spec contract (server, services/mesher/mesh0_mesher/repair/spec.py). The server refuses a target below
+ * the quality gate's fail line: a contract can be stricter than the gate, never looser. */
+export interface RepairContract {
+  /** an element at or below this SICN is a target of the repair loop (default: the gate's fail line, 0.01) */
+  min_sicn?: number
+  /** an element above this edge ratio is a target too (null: the edge ratio is not a target) */
+  max_edge_ratio?: number | null
+  /** the mesh may not grow beyond this many elements (null: the job's part cap) */
+  max_elements?: number | null
+  /** a boundary node moves at most this fraction of the local element size ... */
+  max_move_size_fraction?: number
+  /** ... and this fraction of the body's diagonal; 0 in either keeps the surface where it is */
+  max_move_diagonal_fraction?: number
+  max_volume_change_percent?: number
+}
+
+export type RepairCause = 'short_boundary_edge' | 'short_boundary_edge_apex_inside' | 'boundary_feature' | 'interior' | 'other'
+
+/** Tetrahedra at or below the contract's target, straight-sided, with the reason each one fails. */
+export interface RepairCounts {
+  tetrahedra: number
+  failing: number
+  min_sicn: number | null
+  by_cause: Record<RepairCause, number>
+}
+
+export interface RepairOperatorRow {
+  name: string
+  cause: string
+  elements_touched: number
+  failing_before: number
+  failing_after: number
+  largest_node_move: number
+  volume_before: number
+  volume_after: number
+  kept: boolean
+  seconds: number
+  note: string
+}
+
+/** What the repair stage of a mesh job measured and did (server, repair/report.py). PR-C1 measures only: status is
+ * never beyond "measured", operators is empty and before equals after. */
+export interface RepairReport {
+  api: number
+  mode: RepairMode
+  status: 'off' | 'no_tetrahedra' | 'clean' | 'measured' | (string & {})
+  contract: RepairContract
+  changed: boolean
+  before: RepairCounts | null
+  after: RepairCounts | null
+  operators: RepairOperatorRow[]
+  largest_node_move: number
+  volume_before: number | null
+  volume_after: number | null
+  /** elements of the finished mesh that fail only once their edges are curved (null for a linear mesh) */
+  curved_only: number | null
+  patches: { count: number; rings: number; tetrahedra: number; interface_triangles: number; cad_triangles: number; locked_triangles: number } | null
+  bodies: { body: number; failing: number; min_sicn: number; by_cause: Record<RepairCause, number> }[]
+  seconds: number
+  message: string
 }
 
 export interface SizingControl {
@@ -684,6 +752,8 @@ export interface MeshSummary {
   instancing?: MeshInstancing | null
   /** hexahedral jobs (server, PR-B2): what was swept; absent on other meshes and on older summaries */
   hex?: MeshHex | null
+  /** repair stage (server, Wave C): failing elements by cause, and what was done about them; absent on surface meshes and older summaries */
+  repair?: RepairReport | null
 }
 
 /** One body of a mesh summary. mesh_of: the body whose mesh this body carries a copy of (instanced meshing). The
