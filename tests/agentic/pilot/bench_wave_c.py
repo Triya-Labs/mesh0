@@ -19,14 +19,13 @@ operators, largest node move, volume change, time of the stage) and the deck's h
 
   untouched     a run in which the repair stage changed nothing gives, deterministically, the deck of `repair: "off"`
                 bit for bit (gated from PR-C1)
-  never_worse   failing and warned elements with repair are at most those without, deterministic pair (gated from PR-C1)
-  never_worse_sum  the same pair: the failing count, and the failing and warned counts together, are at most those
-                without repair. This is the rule the loop's patch operators keep since PR-C2 (a rescued element is, as
-                a rule, a warned one afterwards, so the warned count alone can rise while no element got worse: PR-C3's
-                finding)
-  never_worse_verdict  the same pair: no more failing elements and no worse verdict. The rule of the last operator: the
-                re-mesh with a finer local size may bring warned elements only when it takes the mesh from elements
-                that fail the gate to none (the FreeCAD blower of the pilot suite: 45 failing to 0, 200 warned to 529)
+  never_worse   the deterministic pair, as worded in decision D4 of the Wave D plan (PR-D7): the failing count with
+                repair is not higher, failing plus warned is not higher except where the re-mesh with a finer local
+                size was kept and takes the mesh from verdict FAIL to not FAIL (C02, the FreeCAD blower of the pilot
+                suite: 45 failing to 0, 200 warned to 529), and the verdict is not worse. Graded by
+                `mesh0_mesher.repair.report.never_worse`; its readings are in `never_worse_readings`, with the Wave C
+                plan's first wording (failing and warned each at most those without repair, false whenever a rescued
+                element becomes a warned one) as the reported column `as_first_worded`
   rescue        verdict FAIL without repair, PASS or WARN with it, in every run (gated: REPAIR_API >= 2)
   conformal     the deterministic repaired deck: no element face is used by more than two elements, and the faces
                 used once form closed surfaces (every edge of them is used an even number of times)
@@ -66,7 +65,7 @@ B-HEX protocol, and with `--krc` the krc_actuator row (PR-C7, finding B6-4): the
 the Wave A sizes (min 0.15, max 5.81, extend off) `--krc-runs` times normally and as often deterministically. A run
 passes when the job ends without a crash and every body is in the mesh or named with its reason (left out because its
 surface mesh crosses itself, or left without a mesh because the meshing engine failed on it). `--krc-control` adds the
-tetrahedral control (deterministic; Wave A and B: 1,488,501 C3D10). One krc job takes 10 to 15 minutes.
+tetrahedral control (deterministic, repair off; Wave A and B: 1,488,501 C3D10). One krc job takes 10 to 25 minutes.
 
 `stress` (PR-C7): crash containment under load. `--impeller`: the impeller with its whole Wave A recipe (text
 defeature + suggested virtual topology), `--jobs` mesh jobs with `--at-once` of them running at a time (the raw worker
@@ -210,18 +209,17 @@ def repair_part(svc: B.Service, path: Path, label: str, out: Path, runs: int, ti
     if len(det) == 2:
         if not det["auto"]["report"].get("changed"):
             gates["untouched"] = det["auto"]["deck_sha256"] == det["off"]["deck_sha256"]
-        gates["never_worse"] = det["auto"]["failed"] <= det["off"]["failed"] and det["auto"]["warned"] <= det["off"]["warned"]
-        # reported beside the row (PR-C3): an element lifted over the fail line is, as a rule, a warned one afterwards, so
-        # the warned count alone can rise while no element got worse; the sum of both says whether one did
-        part["never_worse_counts"] = {k: {"off": det["off"][k], "auto": det["auto"][k]} for k in ("failed", "warned")}
+        # "never worse" as worded in decision D4 of the Wave D plan (PR-D7; mesh0_mesher.repair.report.never_worse): the
+        # failing count never higher, failing plus warned never higher except where the finer re-mesh takes the mesh
+        # from FAIL to not FAIL, the verdict never worse. The readings are reported beside the row, with the Wave C
+        # plan's first wording as its own column (false whenever a rescued element becomes a warned one: PR-C3)
+        from mesh0_mesher.repair.report import never_worse
+
+        graded = never_worse(det["off"], det["auto"], det["auto"].get("report"))
+        gates["never_worse"] = graded["ok"]
+        part["never_worse_readings"] = graded
+        part["never_worse_counts"] = {k: {"off": det["off"][k], "auto": det["auto"][k]} for k in ("failed", "warned", "verdict")}
         part["never_worse_counts"]["failed_or_warned"] = {m: det[m]["failed"] + det[m]["warned"] for m in ("off", "auto")}
-        gates["never_worse_sum"] = (det["auto"]["failed"] <= det["off"]["failed"]
-                                    and det["auto"]["failed"] + det["auto"]["warned"] <= det["off"]["failed"] + det["off"]["warned"])
-        # the third reading, the rule of the last operator: the verdict is not worse and no more elements fail (the
-        # re-mesh with a finer local size may bring warned elements when it takes the mesh from FAIL to not FAIL)
-        order = ("pass", "warn", "fail")
-        gates["never_worse_verdict"] = (det["auto"]["failed"] <= det["off"]["failed"]
-                                        and order.index(det["auto"]["verdict"]) <= order.index(det["off"]["verdict"]))
         for key in ("conformal", "deck"):
             if key in det["auto"]:
                 gates[key] = bool(det["auto"][key]["ok"])
@@ -248,6 +246,8 @@ def repair_bench(argv: list[str]) -> int:
     ap.add_argument("--gate-files", action="store_true", help="gate the files of the command line as rescue parts")
     ap.add_argument("--all-corpus", action="store_true", help="every corpus part with a STEP file (never worse on the whole corpus: reported; use --runs 0)")
     ap.add_argument("--ccx-max-nodes", type=int, default=CCX_MAX_NODES, help="repaired decks above this are validated, not solved (the pilot run solves them)")
+    ap.add_argument("--table", type=Path, default=None, help="also write the never-worse counts of every part meshed both ways as one small "
+                    "JSON table (with --all-corpus --runs 0: services/mesher/tests/fixtures/wd7_never_worse_corpus.json, read by test_wd7_carried.py)")
     a = ap.parse_args(argv)
     a.out.mkdir(parents=True, exist_ok=True)
     globals()["CCX_MAX_NODES"] = a.ccx_max_nodes
@@ -281,25 +281,49 @@ def repair_bench(argv: list[str]) -> int:
     failed = [p["part"] for p in gated if not all(p["gates"].values())]
     not_gated_yet = [p["part"] for p in parts if p["expect"] == "rescue" and not p.get("rescue", {}).get("gated")]
     # never worse over everything that was run: the parts whose deterministic pair gave two meshes
-    pairs = [p for p in parts if "never_worse_sum" in p.get("gates", {})]
+    pairs = [p for p in parts if "never_worse" in p.get("gates", {})]
     sweep = {"parts": len(parts), "meshed_both_ways": len(pairs),
-             "never_worse": sum(bool(p["gates"]["never_worse"]) for p in pairs), "never_worse_sum": sum(bool(p["gates"]["never_worse_sum"]) for p in pairs),
+             "never_worse": sum(bool(p["gates"]["never_worse"]) for p in pairs),
+             "as_first_worded": sum(bool(p["never_worse_readings"]["as_first_worded"]) for p in pairs),
+             "remesh_exception": [p["part"] for p in pairs if p["never_worse_readings"]["remesh_exception"]],
              "changed": [p["part"] for p in pairs if "untouched" not in p["gates"]],
              "unchanged_bit_for_bit": sum(bool(p["gates"].get("untouched")) for p in pairs),
-             "not_never_worse_sum": [p["part"] for p in pairs if not p["gates"]["never_worse_sum"]],
+             "not_never_worse": [p["part"] for p in pairs if not p["gates"]["never_worse"]],
+             "not_as_first_worded": [p["part"] for p in pairs if not p["never_worse_readings"]["as_first_worded"]],
              "not_meshed_both_ways": [p["part"] for p in parts if p not in pairs]}
-    print(f"never worse: {sweep['never_worse_sum']} of {sweep['meshed_both_ways']} parts meshed both ways (failed, and failed + warned, not above repair off); "
+    print(f"never worse (decision D4): {sweep['never_worse']} of {sweep['meshed_both_ways']} parts meshed both ways"
+          f"{' (finer re-mesh exception: ' + ', '.join(sweep['remesh_exception']) + ')' if sweep['remesh_exception'] else ''}; "
+          f"as first worded (reported): {sweep['as_first_worded']}; "
           f"{sweep['unchanged_bit_for_bit']} decks bit for bit unchanged, changed: {', '.join(sweep['changed']) or 'none'}")
     out = {"benchmark": "wave-c repair", "commit": B.commit(),
            "gate": {"parts": len(gated), "failed": failed, "rescue_reported_not_gated": not_gated_yet,
-                    "rows_built": ["untouched", "never_worse", "never_worse_sum", "never_worse_verdict", "rescue", "conformal", "deck"],
+                    "rows_built": ["untouched", "never_worse", "rescue", "conformal", "deck"],
                     "rows_in_pytest": ["contract", "selections"]},
            "never_worse_sweep": sweep, "parts": parts}
     (a.out / "bench_wave_c_repair.json").write_text(json.dumps(out, indent=1, default=str) + "\n")
+    if a.table is not None:
+        a.table.write_text(json.dumps(never_worse_table(out), indent=1) + "\n")
     print(f"repair: {len(gated) - len(failed)} of {len(gated)} gated parts pass the rows built so far"
           + (f"; rescue reported, not gated: {', '.join(not_gated_yet)}" if not_gated_yet else "")
           + f"; {a.out / 'bench_wave_c_repair.json'}")
     return 1 if failed else 0
+
+
+def never_worse_table(result: dict[str, Any]) -> dict[str, Any]:
+    """The deterministic pairs of a repair benchmark as one small table: per part the gate counts without and with
+    repair and the operators the repair kept or refused (what repair/report.never_worse grades)."""
+    parts = {}
+    for p in result["parts"]:
+        det = {r["repair"]: r for r in p["runs"] if r["job"] == "succeeded" and r["deterministic"]}
+        if len(det) != 2:
+            continue
+        parts[p["part"]] = {**{m: {k: det[m][k] for k in ("failed", "warned", "verdict")} for m in ("off", "auto")},
+                            "operators": [{"name": o["name"], "kept": bool(o["kept"])} for o in det["auto"]["report"].get("operators") or []]}
+    sweep = result["never_worse_sweep"]
+    return {"from": "tests/agentic/pilot/bench_wave_c.py repair --all-corpus --runs 0 --table <this file>", "commit": result["commit"],
+            "settings": "the product's defaults (C3D10, fineness 0.5), deterministic, repair off and auto",
+            "changed": sweep["changed"], "remesh_exception": sweep["remesh_exception"], "not_as_first_worded": sweep["not_as_first_worded"],
+            "not_meshed_both_ways": sweep["not_meshed_both_ways"], "parts": parts}
 
 
 def deck_skin(inp: Path) -> dict[str, Any]:
@@ -482,6 +506,8 @@ def wrap_bench(argv: list[str]) -> int:
 KRC_SIZES = {"element_order": 2, "extend_size_from_boundary": False, "size_mode": "manual", "max_size": 5.81, "min_size": 0.15,
              "size_floor_from_defeature": False}      # the sizes of the Wave A full mesh (bench_instmesh.py)
 KRC_CONTROL_C3D10 = 1_488_501                         # the tetrahedral job at these sizes (Wave A, Wave B, plan 3.7)
+KRC_CONTROL_REPAIR = "off"                            # ... which was measured before the repair loop existed: the control
+#                                                       pins it off (finding C8-11); with "auto" the loop changes the count
 CROSSING = re.compile(r"^([\d,]+) bod(?:y was|ies were) left out of the volume mesh because")
 BARE_SIGNAL = re.compile(r"crashed \(signal \d+\)")
 
@@ -497,14 +523,18 @@ def containment_facts(summary: dict[str, Any]) -> dict[str, Any]:
             "unmeshed": [{k: u.get(k) for k in ("tag", "name", "reason")} | {"bodies": len(u.get("bodies") or [])} for u in c.get("unmeshed") or []]}
 
 
-def krc_run(svc: B.Service, pid: str, bodies: int, out: Path, element_type: str, deterministic: bool, timeout: float) -> dict[str, Any]:
+def krc_run(svc: B.Service, pid: str, bodies: int, out: Path, element_type: str, deterministic: bool, timeout: float,
+            repair: str | None = None) -> dict[str, Any]:
     """One krc_actuator job at the Wave A sizes. ok: the job ended without a crash and every body is in the mesh or
-    named with its reason."""
+    named with its reason. `repair`: the repair setting of the job (None: the product's default)."""
     gs = {**KRC_SIZES, "element_type": element_type, "deterministic": deterministic}
+    if repair is not None:
+        gs["repair"] = repair
     if element_type == "hexahedral":
         gs["hex_method"] = "auto"
     res = B.mesh_job(svc, pid, gs, out, timeout=timeout, keep_project_settings=True)
-    row: dict[str, Any] = {"element_type": element_type, "deterministic": deterministic, "job": res["status"], "seconds": round(res["seconds"], 1)}
+    row: dict[str, Any] = {"element_type": element_type, "deterministic": deterministic, "repair": gs.get("repair", "auto"),
+                           "job": res["status"], "seconds": round(res["seconds"], 1)}
     if res["status"] != "succeeded":
         row.update(why=res["error"], crashed=bool(BARE_SIGNAL.search(res["error"] or "")), ok=False)
         return row
@@ -524,11 +554,14 @@ def krc_run(svc: B.Service, pid: str, bodies: int, out: Path, element_type: str,
 
 
 def krc_bench(path: Path, out: Path, runs: int, control: bool, timeout: float) -> dict[str, Any]:
-    """The krc_actuator row of C-HEX: `runs` normal and `runs` deterministic hex jobs, and the tetrahedral control."""
-    # the service's time limit covers a whole job, relaunches included: three attempts on krc can pass its default 1800 s
-    os.environ.setdefault("MESH0_JOB_TIMEOUT_S", str(int(timeout)))
+    """The krc_actuator row of C-HEX: `runs` normal and `runs` deterministic hex jobs, and the tetrahedral control
+    (deterministic, repair off: the job that made 1,488,501 C3D10 in Wave A and Wave B).
+
+    The jobs run under the product's own time limit (Wave D decision D5 b: 30 minutes and 4 s per distinct body of an
+    instanced job, at most 2 hours; krc_actuator: 313 distinct bodies, 3,052 s), relaunches included. Set
+    MESH0_JOB_TIMEOUT_S to measure with another limit; `timeout` is only how long this script waits."""
     svc = B.Service(out / "krc_data")
-    row: dict[str, Any] = {"file": path.name, "job_timeout_s": int(os.environ["MESH0_JOB_TIMEOUT_S"]), "runs": []}
+    row: dict[str, Any] = {"file": path.name, "job_timeout_s": os.environ.get("MESH0_JOB_TIMEOUT_S") or "product rule (decision D5 b)", "runs": []}
     try:
         imp = svc.import_file(path, healing=B.LARGE, timeout=timeout)
         row.update({"import": imp["job"]["status"], "import_seconds": round(imp["seconds"], 1)})
@@ -539,7 +572,8 @@ def krc_bench(path: Path, out: Path, runs: int, control: bool, timeout: float) -
         row["bodies"] = bodies
         todo = [("hexahedral", d) for d in [False] * runs + [True] * runs] + ([("tetrahedral", True)] if control else [])
         for i, (et, det) in enumerate(todo):
-            r = krc_run(svc, imp["pid"], bodies, out / "krc_decks" / str(i), et, det, timeout)
+            r = krc_run(svc, imp["pid"], bodies, out / "krc_decks" / str(i), et, det, timeout,
+                        repair=KRC_CONTROL_REPAIR if et == "tetrahedral" else None)
             row["runs"].append(r)
             c = r.get("containment") or {}
             print(f"krc_actuator {et[:3]} {'det' if det else 'run'} {r['job']:9s} {r['seconds']:>7} s "

@@ -522,6 +522,41 @@ def test_solver_follows_the_deck_size():
     assert not P.no_answer({"status": "ran", "exit": 201, "errors": ["*ERROR in e_c3d: nonpositive jacobian"]})                      # CalculiX's own verdict: an answer
 
 
+def test_a_deck_of_tetrahedra_takes_the_direct_solver_while_its_estimated_memory_is_under_12_gb():
+    """Decision D5 (a) of the Wave D plan (PR-D7): by element type and estimated memory, not by size alone."""
+    assert P.DIRECT_MEMORY_LIMIT_GB == 12 and P.DIRECT_FALLBACK_MEMORY_GB == 12
+    assert P.tets_of({"C3D10": 82_712}) == 82_712 and P.tets_of({"C3D4": 80}) == 10 and P.tets_of({"C3D10": 5, "C3D20R": 5}) is None
+    # measured (4 vCPU): the thin-walled SO-ARM base, 145,797 nodes, 3.2 GB; the solid ODRI pulley, 150,006 nodes, 11.4 GB
+    assert 3.2 < P.direct_memory_gb(145_797, 82_712) < 4.3 and 11.4 < P.direct_memory_gb(150_006, 103_636) < 14
+    assert P.solver_plan(145_797, None, 82_712) == [None, "ITERATIVE CHOLESKY"]
+    assert P.solver_plan(275_400, None, 170_735) == [None, "ITERATIVE CHOLESKY"]            # 9.3 GB, 150 s with the direct solver
+    assert P.solver_plan(150_006, None, 103_636) == ["ITERATIVE CHOLESKY", None]
+    assert "under 12 GB, so it runs first" in P.solver_rule(145_797, None, 82_712)
+    # without a count of tetrahedra (any other deck) the node rule of decision D4 (b) stands
+    assert P.solver_plan(275_400) == ["ITERATIVE CHOLESKY", None] and "above 150,000 nodes" in P.solver_rule(275_400)
+
+
+def test_quick_check_of_a_deck_of_tetrahedra_holds_the_direct_solver_to_its_memory_limit(tmp_path, monkeypatch):
+    deck = tmp_path / "one.inp"
+    deck.write_text("*NODE\n1, 0., 0., 0.\n2, 1., 0., 0.\n3, 0., 1., 0.\n4, 0., 0., 1.\n*ELEMENT, TYPE=C3D4, ELSET=EALL\n1, 1, 2, 3, 4\n")
+    calls = []
+
+    def attempt(ccx, work, text, solver, timeout_s, memory_gb):
+        calls.append((solver or "direct", memory_gb))
+        (work / "job.frd").write_text("")
+        return {"solver": solver or "direct", "status": "ran", "seconds": 1.0, "exit": 0, "log": ""}
+
+    import tests.agentic.oracles.ccx_check as C
+    monkeypatch.setattr(C, "find_ccx", lambda: "ccx")
+    monkeypatch.setattr(P, "_ccx_attempt", attempt)
+    r = P.ccx_quick({"id": "one", "mesh": {"deck": str(deck), "nodes": 4}}, tmp_path, 300.0, 400_000)        # the default: decision D5 (a)
+    assert r["status"] == "pass" and calls == [("direct", 12)] and r["solver_rule"].startswith("tetrahedra only, 4 nodes")
+    calls.clear()
+    monkeypatch.setattr(P, "DIRECT_MEMORY_FIT", (1e9, 1.0, 0.0))
+    r = P.ccx_quick({"id": "one", "mesh": {"deck": str(deck), "nodes": 4}}, tmp_path, 300.0, 400_000)
+    assert calls == [("ITERATIVE CHOLESKY", None)] and "not under 12 GB" in r["solver_rule"]
+
+
 def quick_check_with(monkeypatch, tmp_path, nodes_over: bool, outcomes: dict) -> tuple[dict, list]:
     """ccx_quick on a one-element deck with the ccx runs replaced: `outcomes` maps a solver name to (status, exit, log)."""
     deck = tmp_path / "one.inp"

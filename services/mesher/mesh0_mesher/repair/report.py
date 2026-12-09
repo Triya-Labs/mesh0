@@ -109,3 +109,34 @@ def validate(report: dict[str, Any]) -> dict[str, Any]:
     if set(report["absorbed"]) != {"faces", "curves", "selections"}:
         raise ValueError("repair report: 'absorbed' needs faces, curves and selections")
     return report
+
+
+# ---- "never worse" (Wave D plan, decision D4) -----------------------------------------------------------------------
+VERDICT_ORDER = ("pass", "warn", "fail")
+REMESH_OPERATOR = "local_size"      # the loop's last operator: one re-mesh with a finer size around the targets left
+
+
+def remesh_kept(report: dict[str, Any] | None) -> bool:
+    """Whether the repair kept its re-mesh with a finer local size (the only operator that may trade warnings)."""
+    return any(o.get("name") == REMESH_OPERATOR and o.get("kept") for o in (report or {}).get("operators") or [])
+
+
+def never_worse(off: dict[str, Any], auto: dict[str, Any], report: dict[str, Any] | None = None) -> dict[str, bool]:
+    """Grade one deterministic pair of the same job, `off` without repair and `auto` with it, each {"failed", "warned",
+    "verdict"} (the summary's gate counts; verdict "pass", "warn" or "fail"); report: the repair report of `auto`.
+
+    As worded in decision D4 of the Wave D plan, "ok" is all of:
+      failing            the failing count is not higher with repair
+      failing_or_warned  failing plus warned is not higher with repair, except (remesh_exception) where the finer
+                         re-mesh was kept and takes the mesh from verdict FAIL to not FAIL
+      verdict            the verdict is not worse
+    "as_first_worded" is the Wave C plan's row, reported beside it: failing not higher and warned not higher (false
+    whenever a rescued element becomes a warned one)."""
+    f0, w0, f1, w1 = int(off["failed"]), int(off["warned"]), int(auto["failed"]), int(auto["warned"])
+    v0, v1 = VERDICT_ORDER.index(off["verdict"]), VERDICT_ORDER.index(auto["verdict"])
+    failing = f1 <= f0
+    total = f1 + w1 <= f0 + w0
+    exception = not total and remesh_kept(report) and off["verdict"] == "fail" and auto["verdict"] != "fail"
+    verdict = v1 <= v0
+    return {"failing": failing, "failing_or_warned": total or exception, "remesh_exception": exception, "verdict": verdict,
+            "ok": failing and (total or exception) and verdict, "as_first_worded": failing and w1 <= w0}
