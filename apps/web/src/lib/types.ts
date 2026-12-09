@@ -111,6 +111,71 @@ export interface BodyInfo {
   color?: number[] | null
   /** sweep class of the body (server, Wave B PR-B1); absent on reports made before it and in the browser engine */
   sweep?: SweepInfo | null
+  /** walls of the body (server, Wave D PR-D1); absent on reports made before it and in the browser engine */
+  thin_wall?: ThinWallInfo | null
+}
+
+/** A reason of the wall report: the code, the sentence to show, and the faces it names (report tags). */
+export interface ThinWallReason { code: string; text?: string; faces: number[]; count: number; numbers?: Record<string, number>; detail?: string }
+
+/** What the wall analysis found for one body (server, Wave D PR-D1): 'sheet' = made of walls, 'mixed' = walls and
+ * solid parts, 'solid' = no walls. `shell` says whether the body can be meshed as a shell on its mid-surface
+ * (`offered`), with the mid-surface the kernel built or the named reason it was refused. */
+export interface ThinWallInfo {
+  class: 'sheet' | 'mixed' | 'solid'
+  /** false when the body was not analysed (a mesh file, no kernel, the time budget); `reason` then says why */
+  analysed: boolean
+  /** one line for lists: "sheet, wall 1.5", "solid", "not analysed" */
+  summary?: string
+  /** the wall thickness when the body has one (model units) */
+  thickness?: number | null
+  walls?: { thickness: number; spread: number; pairs: number; area: number; exact: boolean }[]
+  /** pairs of opposite faces (report tags) with the measured distance between them */
+  pairs?: { faces: number[]; thickness: number; spread: number; exact: boolean; surface: string; area: number; width: number; radius: number | null }[]
+  paired_share?: number | null
+  wall_volume_share?: number | null
+  wall_over_diagonal?: number | null
+  /** faces across the wall thickness (the cut edges of the sheet) */
+  edge_faces?: number[]
+  /** faces without a partner */
+  unpaired_faces?: number[]
+  reason?: ThinWallReason | null
+  /** false when the faces could not be named in report tags */
+  entities_listed?: boolean
+  shell?: {
+    offered: boolean
+    status: 'shell' | 'refused' | 'not_built'
+    reason?: ThinWallReason | null
+    faces?: { index: number; type: string; thickness: number; area: number; origin_faces: number[] }[]
+    face_count?: number
+    edges?: number
+    free_edges?: number
+    junction_edges?: number
+    area?: number
+    thickness?: number | null
+    thickness_table?: { thickness: number; faces: number; area: number }[]
+    volume?: number | null
+    shell_volume?: number | null
+    /** mass of the shell (area x thickness) against the solid, percent */
+    mass_delta_percent?: number | null
+    digest?: string | null
+  } | null
+}
+
+/** Wall classes of an import (server, Wave D PR-D1): body counts; the walls of a body are in BodyInfo.thin_wall. */
+export interface ThinWallSummary {
+  status: 'done' | 'not_analysed'
+  classes: { sheet: number; mixed: number; solid: number }
+  analysed: number
+  not_analysed: number
+  shell_offered: number
+  shell_refused: number
+  entities_not_listed?: number
+  api?: number
+  engine?: string
+  prototypes?: number
+  budget_s?: number
+  reason?: string
 }
 
 /** What the sweep analyser found for one body (server): whether it can be meshed with swept hexahedra and how. A
@@ -275,6 +340,8 @@ export interface GeometryTopology {
   interface_status?: 'checking' | 'done' | 'failed' | null
   /** sweep classes of the bodies (server, Wave B PR-B1): the counts; the class of a body is in BodyInfo.sweep */
   sweep?: SweepSummary | null
+  /** wall classes of the bodies (server, Wave D PR-D1): the counts; the walls of a body are in BodyInfo.thin_wall */
+  thin_wall?: ThinWallSummary | null
 }
 
 export type DefeatureKind = 'holes' | 'fillets' | 'chamfers' | 'text'
@@ -668,6 +735,11 @@ export interface HexMethodChoice { id: string; name?: string; enabled?: boolean;
  * placed from again on changed geometry. */
 export interface PartitionChoice { id: string; name?: string; enabled?: boolean; body: EntityRef; point: number[]; normal: number[]; edges: EntityRef[]; outdated?: boolean; unresolved?: EntityRef[] }
 
+/** Solid or shell per body (server, Wave D; the Prep Recipe step "midsurface"). Recorded from PR-D1 on; a mesh job
+ * meshes a body set to 'shell' as a shell from PR-D3 on and says so in a warning until then. When two entries name a
+ * body, the later one counts. */
+export interface BodyMethodChoice { id?: string; name?: string; enabled?: boolean; method: 'solid' | 'shell'; bodies: EntityRef[]; outdated?: boolean; unresolved?: EntityRef[] }
+
 export interface MeshSettings {
   global_settings: GlobalMeshSettings
   healing: HealingSettings
@@ -689,6 +761,8 @@ export interface MeshSettings {
   hex_methods?: HexMethodChoice[]
   /** server only (PR-B4); absent = hex jobs search the cuts of every body that needs them */
   partitions?: PartitionChoice[]
+  /** server only (Wave D PR-D1); absent = every body is meshed as a solid */
+  body_methods?: BodyMethodChoice[]
 }
 
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
@@ -974,7 +1048,7 @@ export interface GeometryState {
 
 export type MappingStatus = 'kept' | 'remapped' | 'unmatched' | 'ambiguous'
 export interface MappingItem {
-  owner_kind: 'sizing' | 'inflation' | 'selection' | 'virtual' | 'bodies' | 'body_name' | 'operation' | 'body_group' | 'defeature' | 'instancing' | 'hex_method' | 'partition'
+  owner_kind: 'sizing' | 'inflation' | 'selection' | 'virtual' | 'bodies' | 'body_name' | 'operation' | 'body_group' | 'defeature' | 'instancing' | 'hex_method' | 'partition' | 'body_method'
   owner_id: string
   owner_name: string
   dim: number

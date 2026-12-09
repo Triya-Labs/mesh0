@@ -1,0 +1,661 @@
+{
+ "schema": "mesh0.prep-recipe",
+ "version": 1,
+ "units": "mm",
+ "steps": [
+  {
+   "id": "op_1",
+   "name": "",
+   "enabled": true,
+   "scale": 1.0,
+   "outcome": null,
+   "kind": "split",
+   "body": {
+    "kind": "body",
+    "type": "Solid",
+    "size": 124974.32079632679,
+    "centroid": [
+     25.00396506054802,
+     25.000000000000004,
+     24.995139622190376
+    ],
+    "normal": null,
+    "bbox": [
+     -1.0000000000693889e-07,
+     -1e-07,
+     -1.0000000002775557e-07,
+     50.0000001,
+     50.0000001,
+     50.0000001
+    ],
+    "adjacency": "",
+    "shape_key": "16608b3d1f5b239f",
+    "tag": 1
+   },
+   "point": [
+    1.0,
+    2.0,
+    3.0
+   ],
+   "normal": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "keep": "both"
+  },
+  {
+   "id": "df_1",
+   "name": "",
+   "enabled": true,
+   "scale": 1.0,
+   "outcome": null,
+   "kind": "defeature",
+   "feature": "fillets",
+   "max_size": 0.5,
+   "bodies": [
+    {
+     "kind": "body",
+     "type": "Solid",
+     "size": 124974.32079632679,
+     "centroid": [
+      25.00396506054802,
+      25.000000000000004,
+      24.995139622190376
+     ],
+     "normal": null,
+     "bbox": [
+      -1.0000000000693889e-07,
+      -1e-07,
+      -1.0000000002775557e-07,
+      50.0000001,
+      50.0000001,
+      50.0000001
+     ],
+     "adjacency": "",
+     "shape_key": "16608b3d1f5b239f",
+     "tag": 1
+    }
+   ],
+   "faces": [],
+   "engine": "auto",
+   "max_volume_change_percent": 0.5
+  },
+  {
+   "id": "df_2",
+   "name": "",
+   "enabled": true,
+   "scale": 1.0,
+   "outcome": {
+    "status": "partly_applied",
+    "message": "1 of 2 faces removed",
+    "engine": "ocp",
+    "numbers": {
+     "faces_removed": 1.0,
+     "volume_delta_percent": 0.004
+    },
+    "unresolved": [
+     {
+      "kind": "face",
+      "type": "Plane",
+      "size": 2485.0,
+      "centroid": [
+       24.95,
+       25.0,
+       0.0
+      ],
+      "normal": [
+       -2.792311430143863e-19,
+       -0.0,
+       -1.0
+      ],
+      "bbox": [
+       0.0999999,
+       -1e-07,
+       -1.0000000002775557e-07,
+       49.8000001,
+       50.0000001,
+       1e-07
+      ],
+      "adjacency": "154e0132a92b8e46",
+      "shape_key": "",
+      "tag": 2
+     }
+    ]
+   },
+   "kind": "defeature",
+   "feature": "faces",
+   "max_size": null,
+   "bodies": [],
+   "faces": [
+    {
+     "kind": "face",
+     "type": "Plane",
+     "size": 2499.4864159265358,
+     "centroid": [
+      25.003965060548015,
+      0.0,
+      24.995139622190376
+     ],
+     "normal": [
+      -0.0,
+      -1.0,
+      -0.0
+     ],
+     "bbox": [
+      -1.0000000000693889e-07,
+      -1e-07,
+      -1.0000000000693889e-07,
+      50.0000001,
+      1e-07,
+      50.0000001
+     ],
+     "adjacency": "b6bcb6e4ea7e4467",
+     "shape_key": "",
+     "tag": 1
+    },
+    {
+     "kind": "face",
+     "type": "Plane",
+     "size": 2485.0,
+     "centroid": [
+      24.95,
+      25.0,
+      0.0
+     ],
+     "normal": [
+      -2.792311430143863e-19,
+      -0.0,
+      -1.0
+     ],
+     "bbox": [
+      0.0999999,
+      -1e-07,
+      -1.0000000002775557e-07,
+      49.8000001,
+      50.0000001,
+      1e-07
+     ],
+     "adjacency": "154e0132a92b8e46",
+     "shape_key": "",
+     "tag": 2
+    }
+   ],
+   "engine": "ocp",
+   "max_volume_change_percent": 0.5
+  },
+  {
+   "id": "vt_1",
+   "name": "",
+   "enabled": true,
+   "scale": 1.0,
+   "outcome": null,
+   "kind": "merge_faces",
+   "groups": [
+    [
+     {
+      "kind": "face",
+      "type": "Plane",
+      "size": 2485.0,
+      "centroid": [
+       24.95,
+       25.0,
+       0.0
+      ],
+      "normal": [
+       -2.792311430143863e-19,
+       -0.0,
+       -1.0
+      ],
+      "bbox": [
+       0.0999999,
+       -1e-07,
+       -1.0000000002775557e-07,
+       49.8000001,
+       50.0000001,
+       1e-07
+      ],
+      "adjacency": "154e0132a92b8e46",
+      "shape_key": "",
+      "tag": 2
+     },
+     {
+      "kind": "face",
+      "type": "Plane",
+      "size": 7.071067811865476,
+      "centroid": [
+       0.05,
+       25.0,
+       0.05
+      ],
+      "normal": [
+       -0.7071067811865475,
+       0.0,
+       -0.7071067811865475
+      ],
+      "bbox": [
+       -1.0000000000693889e-07,
+       -1e-07,
+       -1.0000000000693889e-07,
+       0.10000010000000001,
+       50.0000001,
+       0.10000010000000001
+      ],
+      "adjacency": "b8cd277331a38fe9",
+      "shape_key": "",
+      "tag": 3
+     }
+    ]
+   ],
+   "max_width": 0.01
+  },
+  {
+   "id": "ce_1",
+   "name": "",
+   "enabled": true,
+   "scale": 1.0,
+   "outcome": null,
+   "kind": "collapse_edges",
+   "edges": [
+    {
+     "kind": "edge",
+     "type": "Line",
+     "size": 10.0,
+     "centroid": [
+      5.0,
+      0.0,
+      49.95
+     ],
+     "normal": [
+      -1.0,
+      -0.0,
+      -0.0
+     ],
+     "bbox": [
+      -1e-07,
+      -1e-07,
+      49.9499999,
+      10.0000001,
+      1e-07,
+      49.950000100000004
+     ],
+     "adjacency": "6ef82b2ce6d1334e",
+     "shape_key": "",
+     "tag": null
+    }
+   ],
+   "max_length": 0.002
+  },
+  {
+   "id": "in_1",
+   "name": "",
+   "enabled": true,
+   "scale": 1.0,
+   "outcome": null,
+   "kind": "instancing",
+   "mode": "auto",
+   "unique": [
+    {
+     "kind": "body",
+     "type": "Solid",
+     "size": 124974.32079632679,
+     "centroid": [
+      25.00396506054802,
+      25.000000000000004,
+      24.995139622190376
+     ],
+     "normal": null,
+     "bbox": [
+      -1.0000000000693889e-07,
+      -1e-07,
+      -1.0000000002775557e-07,
+      50.0000001,
+      50.0000001,
+      50.0000001
+     ],
+     "adjacency": "",
+     "shape_key": "16608b3d1f5b239f",
+     "tag": 1
+    }
+   ]
+  },
+  {
+   "id": "pt_1",
+   "name": "Cut into blocks",
+   "enabled": true,
+   "scale": 1.0,
+   "outcome": {
+    "status": "applied",
+    "message": "2 blocks",
+    "engine": "ocp",
+    "numbers": {
+     "blocks": 2.0,
+     "volume_delta_percent": 0.0
+    },
+    "unresolved": []
+   },
+   "kind": "partition",
+   "body": {
+    "kind": "body",
+    "type": "Solid",
+    "size": 20480.0,
+    "centroid": [
+     22.0,
+     10.0,
+     14.0
+    ],
+    "normal": null,
+    "bbox": [
+     0.0,
+     0.0,
+     0.0,
+     60.0,
+     20.0,
+     40.0
+    ],
+    "adjacency": "",
+    "shape_key": "b3c1",
+    "tag": 1
+   },
+   "point": [
+    8.0,
+    0.0,
+    8.0
+   ],
+   "normal": [
+    1.0,
+    0.0,
+    0.0
+   ],
+   "edges": [
+    {
+     "kind": "edge",
+     "type": "Line",
+     "size": 20.0,
+     "centroid": [
+      8.0,
+      10.0,
+      8.0
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ],
+     "bbox": [
+      8.0,
+      0.0,
+      8.0,
+      8.0,
+      20.0,
+      8.0
+     ],
+     "adjacency": "77aa",
+     "shape_key": "",
+     "tag": null
+    }
+   ],
+   "max_volume_change_percent": 0.01
+  },
+  {
+   "id": "pt_2",
+   "name": "",
+   "enabled": false,
+   "scale": 1.0,
+   "outcome": null,
+   "kind": "partition",
+   "body": {
+    "kind": "body",
+    "type": "Solid",
+    "size": 20480.0,
+    "centroid": [
+     22.0,
+     10.0,
+     14.0
+    ],
+    "normal": null,
+    "bbox": [
+     0.0,
+     0.0,
+     0.0,
+     60.0,
+     20.0,
+     40.0
+    ],
+    "adjacency": "",
+    "shape_key": "b3c1",
+    "tag": 1
+   },
+   "point": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "normal": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "edges": [],
+   "max_volume_change_percent": 0.02
+  },
+  {
+   "id": "hx_1",
+   "name": "Swept hexahedra",
+   "enabled": true,
+   "scale": 1.0,
+   "outcome": null,
+   "kind": "hex_method",
+   "bodies": [
+    {
+     "kind": "body",
+     "type": "Solid",
+     "size": 20480.0,
+     "centroid": [
+      22.0,
+      10.0,
+      14.0
+     ],
+     "normal": null,
+     "bbox": [
+      0.0,
+      0.0,
+      0.0,
+      60.0,
+      20.0,
+      40.0
+     ],
+     "adjacency": "",
+     "shape_key": "b3c1",
+     "tag": 1
+    }
+   ],
+   "method": "blocks",
+   "source_faces": [],
+   "axis": null,
+   "layers": null
+  },
+  {
+   "id": "hx_2",
+   "name": "",
+   "enabled": true,
+   "scale": 25.4,
+   "outcome": {
+    "status": "applied",
+    "message": "swept",
+    "engine": "gmsh",
+    "numbers": {
+     "layers": 6.0,
+     "hex_fraction": 1.0
+    },
+    "unresolved": []
+   },
+   "kind": "hex_method",
+   "bodies": [],
+   "method": "sweep",
+   "source_faces": [
+    {
+     "kind": "face",
+     "type": "Plane",
+     "size": 800.0,
+     "centroid": [
+      0.0,
+      10.0,
+      20.0
+     ],
+     "normal": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "bbox": [
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      20.0,
+      40.0
+     ],
+     "adjacency": "9f2a",
+     "shape_key": "",
+     "tag": 3
+    }
+   ],
+   "axis": [
+    0.0,
+    0.0,
+    2.0
+   ],
+   "layers": 6
+  },
+  {
+   "id": "hx_3",
+   "name": "",
+   "enabled": true,
+   "scale": 1.0,
+   "outcome": null,
+   "kind": "hex_method",
+   "bodies": [
+    {
+     "kind": "body",
+     "type": "Solid",
+     "size": 20480.0,
+     "centroid": [
+      22.0,
+      10.0,
+      14.0
+     ],
+     "normal": null,
+     "bbox": [
+      0.0,
+      0.0,
+      0.0,
+      60.0,
+      20.0,
+      40.0
+     ],
+     "adjacency": "",
+     "shape_key": "b3c1",
+     "tag": 1
+    }
+   ],
+   "method": "tet",
+   "source_faces": [],
+   "axis": null,
+   "layers": null
+  },
+  {
+   "id": "hx_4",
+   "name": "",
+   "enabled": true,
+   "scale": 1.0,
+   "outcome": null,
+   "kind": "hex_method",
+   "bodies": [],
+   "method": "subdivision",
+   "source_faces": [],
+   "axis": null,
+   "layers": null
+  },
+  {
+   "id": "repair",
+   "name": "Mesh repair",
+   "enabled": true,
+   "scale": 1.0,
+   "outcome": {
+    "status": "applied",
+    "message": "12 elements repaired",
+    "engine": "mmg",
+    "numbers": {
+     "failing_before": 12.0,
+     "failing_after": 0.0,
+     "largest_node_move": 0.0031,
+     "volume_before": 8000.0,
+     "volume_after": 8000.0
+    },
+    "unresolved": []
+   },
+   "kind": "repair",
+   "mode": "auto",
+   "contract": {
+    "min_sicn": 0.05,
+    "max_edge_ratio": null,
+    "max_elements": 200,
+    "max_move_size_fraction": 0.2,
+    "max_move_diagonal_fraction": 0.005,
+    "max_volume_change_percent": 0.5,
+    "local_remesh": true
+   },
+   "bodies": [
+    {
+     "kind": "body",
+     "type": "Solid",
+     "size": 8000.0,
+     "centroid": [
+      10.0,
+      10.0,
+      10.0
+     ],
+     "normal": null,
+     "bbox": [
+      0.0,
+      0.0,
+      0.0,
+      20.0,
+      20.0,
+      20.0
+     ],
+     "adjacency": "",
+     "shape_key": "",
+     "tag": 1
+    }
+   ]
+  },
+  {
+   "id": "wrap",
+   "name": "Wrap and mesh",
+   "enabled": true,
+   "scale": 1.0,
+   "outcome": {
+    "status": "applied",
+    "message": "Wrapped geometry: the mesh is made of a wrap",
+    "engine": "mmg",
+    "numbers": {
+     "volume": 7990.0,
+     "reference_volume": 8000.0,
+     "volume_delta_percent": -0.125,
+     "distance_max": 0.4,
+     "distance_mean": 0.05,
+     "tetrahedra": 12345.0,
+     "thin_walls": 0.0,
+     "faces_not_on_wrap": 1.0
+    },
+    "unresolved": []
+   },
+   "kind": "wrap",
+   "size": null,
+   "fineness": 0.75,
+   "bodies": []
+  }
+ ]
+}

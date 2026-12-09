@@ -272,7 +272,7 @@ def entry(gid: str, slug: str, files: dict[str, str], *, bodies: list[dict], are
                          "topology": topology_source, **extra.pop("truth_source", {})},
     })
     for k in list(extra):
-        if k in ("selection_sets", "scenarios", "solver", "formats", "stl", "expect_import", "notes", "line_contacts", "cad_names", "instancing", "defeature"):
+        if k in ("selection_sets", "scenarios", "solver", "formats", "stl", "expect_import", "notes", "line_contacts", "cad_names", "instancing", "defeature", "midsurface"):
             truth[k] = extra.pop(k)
     e = {
         "id": gid, "slug": slug, "tier": gid[0], "files": files, "source_unit": truth["units"]["source_unit"] or "mm",
@@ -2014,6 +2014,11 @@ SWEEP_CLASS: dict[str, dict[str, list[str]]] = {
     "I01": {"step": [_BOX]},                          # the rounded knife edge runs along the extrusion
     "I02": {},                                        # overlapping faces: no class is declared for a body that is not valid
     "I03": {},                                        # STL only
+    # tier J (Wave D): thin-walled parts. As solids the cut search finds blocks in the enclosure (the lip is one block,
+    # the box under it the other) and in the bracket (base, upright, two ribs); the tube is stacked along its axis
+    "J01": {"step": ["blocks"]},
+    "J02": {"step": ["blocks"]},
+    "J03": {"step": [_STK]},
 }
 PRIMARY_KEYS = ("step", "brep", "step_v1")
 
@@ -2115,6 +2120,139 @@ def I03(w: Writer) -> dict:
                  features=["import.stl", "mesh.failure_diagnosis", "mesh.wrap"])
 
 
+
+# ================================================================================================
+# Tier J (Wave D): thin-walled parts for the mid-surface, the shell mesher and the connections
+# ================================================================================================
+J_FEATURES = ["import.step", "topology", "mass", "inertia", "midsurface"]
+
+
+def midsurface_truth(volume: float, thickness: float, area: float, faces: int, free_edges: int, why: str) -> dict:
+    """truth.midsurface of a one-body sheet part, in closed form: the wall thickness, the area of the mid-surface (every
+    wall extended to the mid-surface of the wall it joins), its face and free-edge counts once faces of one surface are
+    merged, and the mass delta of the shell (area x thickness against the solid's volume: a T junction counts its
+    junction volume twice, an L junction and an end plate lose a corner). Never read back from the kernel;
+    services/mesher/tests/test_wd1_midsurface.py holds the kernel to it."""
+    return {"bodies": [{"class": "sheet", "thickness": thickness, "area": area, "faces": faces, "free_edges": free_edges,
+                        "shell_volume": area * thickness, "mass_delta_percent": 100.0 * (area * thickness - volume) / volume}],
+            "why": why}
+
+
+def J01(w: Writer) -> dict:
+    """Sheet-metal enclosure: an open box 120 x 80 x 40 with a 1.5 mm wall, a flange lip 10 mm wide around its rim, a
+    hole in the floor and a hole in one long wall. Every junction is flat and at 90 degrees: floor to wall, wall to
+    wall, wall to lip (the lip stands on the outside of the wall, so the wall's mid-surface ends at the lip's)."""
+    X, Y, Z, t, lip = 120.0, 80.0, 40.0, 1.5, 10.0
+    r1, c1 = 6.0, (40.0, 40.0)            # floor hole along z: radius, (x, y)
+    r2, c2 = 5.0, (60.0, 20.0)            # hole in the wall y = 0 along y: radius, (x, z)
+    occ = model("J01")
+    out, _ = occ.fuse([(3, occ.addBox(0, 0, 0, X, Y, Z))], [(3, occ.addBox(-lip, -lip, Z - t, X + 2 * lip, Y + 2 * lip, t))])
+    occ.cut(out, [(3, occ.addBox(t, t, t, X - 2 * t, Y - 2 * t, Z)), (3, occ.addCylinder(c1[0], c1[1], -1, 0, 0, t + 2, r1)),
+                  (3, occ.addCylinder(c2[0], -1, c2[1], 0, t + 2, 0, r2))])
+    sync()
+    files = {"step": w.step("J/J01_enclosure_lip_holes.step")}
+    done()
+    m = (mp.box(0, 0, 0, X, Y, Z) - mp.box(t, t, t, X - 2 * t, Y - 2 * t, Z - t)
+         + mp.box(-lip, -lip, Z - t, X + 2 * lip, Y + 2 * lip, t) - mp.box(0, 0, Z - t, X, Y, t)
+         - mp.cylinder("z", c1[0], c1[1], r1, 0, t) - mp.cylinder("y", c2[0], c2[1], r2, 0, t))
+    ix, iy, ox, oy = X - 2 * t, Y - 2 * t, X + 2 * lip, Y + 2 * lip
+    area = (X * Y - PI * r1 * r1 + ix * iy - PI * r1 * r1 + 2 * PI * r1 * t                       # floor: outside, inside, hole
+            + 2 * (X + Y) * (Z - t) - PI * r2 * r2 + 2 * (ix + iy) * (Z - t) - PI * r2 * r2 + 2 * PI * r2 * t   # walls
+            + (ox * oy - X * Y) + (ox * oy - ix * iy) + 2 * (ox + oy) * t)                        # lip: underside, top, rim
+    mx, my = X - t, Y - t                 # the floor's mid-surface runs between the mid-surfaces of the walls
+    mid_area = mx * my - PI * r1 * r1 + 2 * (mx + my) * (Z - t) - PI * r2 * r2 + (ox * oy - mx * my)
+    loc = {"body": F(3, [60, 40, 0.75]), "floor_outside": F(2, [80, 40, 0], [0, 0, -1]), "floor_inside": F(2, [80, 40, t], [0, 0, 1]),
+           "wall_outside": F(2, [30, 0, 20], [0, -1, 0]), "wall_inside": F(2, [30, t, 20], [0, 1, 0]),
+           "end_outside": F(2, [0, 40, 20], [-1, 0, 0]), "lip_top": F(2, [-5, 40, Z], [0, 0, 1]), "lip_underside": F(2, [-5, 40, Z - t], [0, 0, -1]),
+           "lip_rim": F(2, [-lip, 40, Z - t / 2], [-1, 0, 0]), "floor_hole": F(2, [c1[0] + r1, c1[1], t / 2], [-1, 0, 0]),
+           "wall_hole": F(2, [c2[0] + r2, t / 2, c2[1]], [-1, 0, 0])}
+    return entry("J01", "enclosure_lip_holes", files, bodies=[B(m, loc["body"], area, "enclosure")], area=area,
+                 topology=topo(1, 18, 42, 28), topology_source="occ", bbox=[-lip, -lip, 0, X + lip, Y + lip, Z], locators=loc,
+                 measurements=[{"name": "floor_thickness", "a": "floor_outside", "b": "floor_inside", "distance": t, "angle_deg": 0.0},
+                               {"name": "wall_thickness", "a": "wall_outside", "b": "wall_inside", "distance": t, "angle_deg": 0.0},
+                               {"name": "lip_thickness", "a": "lip_top", "b": "lip_underside", "distance": t, "angle_deg": 0.0}],
+                 midsurface=midsurface_truth(m.volume, t, mid_area, 6, 6,
+                                             "floor, four walls and the lip; free edges: the four sides of the lip's rim and the two holes"),
+                 features=J_FEATURES)
+
+
+def J02(w: Writer) -> dict:
+    """Ribbed bracket: a base 100 x 60 and an upright 60 x 80, both 3 mm, joined by two triangular ribs 3 mm thick
+    (legs 50), two holes in the base and one in the upright. The ribs end inside the base and inside the upright: T
+    junctions whose lines stop in the middle of a face."""
+    X, Y, Z, T, L = 100.0, 60.0, 80.0, 3.0, 50.0
+    ribs = [13.5, 43.5]                              # y0 of each rib (thickness T)
+    zh = [(25.0, 15.0, 4.0), (25.0, 45.0, 4.0)]      # base holes along z: x, y, radius
+    yh, zc, rx = 30.0, 55.0, 5.0                     # upright hole along x: y, z, radius
+    occ = model("J02")
+    parts = [(3, occ.addBox(X - T, 0, 0, T, Y, Z))]
+    for y0 in ribs:
+        p = [occ.addPoint(X - T - L, y0, T), occ.addPoint(X - T, y0, T), occ.addPoint(X - T, y0, T + L)]
+        loop = occ.addCurveLoop([occ.addLine(p[0], p[1]), occ.addLine(p[1], p[2]), occ.addLine(p[2], p[0])])
+        parts += [e for e in occ.extrude([(2, occ.addPlaneSurface([loop]))], 0, T, 0) if e[0] == 3]
+    out, _ = occ.fuse([(3, occ.addBox(0, 0, 0, X, Y, T))], parts)
+    occ.cut(out, [(3, occ.addCylinder(x, y, -1, 0, 0, T + 2, r)) for x, y, r in zh] + [(3, occ.addCylinder(X - T - 1, yh, zc, T + 2, 0, 0, rx))])
+    sync()
+    files = {"step": w.step("J/J02_ribbed_bracket_holes.step")}
+    done()
+    m = mp.box(0, 0, 0, X, Y, T) + mp.box(X - T, 0, T, T, Y, Z - T)
+    for y0 in ribs:
+        m = m + mp.prism(mp.right_triangle(X - T, T, L, L, -1, 1), "y", y0, y0 + T)     # section (u, v) = (x, z): right angle at the upright's foot
+    for x, y, r in zh:
+        m = m - mp.cylinder("z", x, y, r, 0, T)
+    m = m - mp.cylinder("x", yh, zc, rx, X - T, X)
+    n = len(ribs)
+    area = (X * Y - sum(PI * r * r for _, _, r in zh)                                         # base underside
+            + (X - T) * Y - n * L * T - sum(PI * r * r for _, _, r in zh)                     # base top around the ribs
+            + sum(2 * PI * r * T for _, _, r in zh) + Y * T                                   # base holes, base end
+            + 2 * (X * T + T * (Z - T))                                                       # the two L-shaped sides
+            + Y * Z - PI * rx * rx + Y * (Z - T) - n * L * T - PI * rx * rx + 2 * PI * rx * T + Y * T   # upright: outside, inside, hole, top
+            + n * (L * L + math.sqrt(2.0) * L * T))                                           # ribs: two sides and the slope
+    rib_mid = L * L / 2 + L * T / 2 + L * T / 2 + T * T / 4     # the triangle, extended half a wall into the base and into the upright
+    mid_area = (X - T / 2) * Y - sum(PI * r * r for _, _, r in zh) + (Z - T / 2) * Y - PI * rx * rx + n * rib_mid
+    loc = {"body": F(3, [10, 30, 1.5]), "base_underside": F(2, [10, 30, 0], [0, 0, -1]), "base_top": F(2, [10, 30, T], [0, 0, 1]),
+           "upright_outside": F(2, [X, 30, 70], [1, 0, 0]), "upright_inside": F(2, [X - T, 30, 70], [-1, 0, 0]),
+           "rib_1_side_a": F(2, [85, ribs[0], 10], [0, -1, 0]), "rib_1_side_b": F(2, [85, ribs[0] + T, 10], [0, 1, 0]),
+           "rib_2_side_a": F(2, [85, ribs[1], 10], [0, -1, 0]), "base_end": F(2, [0, 30, 1.5], [-1, 0, 0]),
+           "upright_top": F(2, [X - T / 2, 30, Z], [0, 0, 1]), "base_hole_1": F(2, [zh[0][0] + zh[0][2], zh[0][1], T / 2], [-1, 0, 0]),
+           "upright_hole": F(2, [X - T / 2, yh, zc - rx], [0, 0, 1])}
+    return entry("J02", "ribbed_bracket_holes", files, bodies=[B(m, loc["body"], area, "bracket")], area=area,
+                 topology=topo(1, 17, 45, 30), topology_source="occ", bbox=[0, 0, 0, X, Y, Z], locators=loc,
+                 measurements=[{"name": "base_thickness", "a": "base_underside", "b": "base_top", "distance": T, "angle_deg": 0.0},
+                               {"name": "upright_thickness", "a": "upright_outside", "b": "upright_inside", "distance": T, "angle_deg": 0.0},
+                               {"name": "rib_thickness", "a": "rib_1_side_a", "b": "rib_1_side_b", "distance": T, "angle_deg": 0.0}],
+                 midsurface=midsurface_truth(m.volume, T, mid_area, 4, 15,
+                                             "base, upright and two ribs; free edges: three sides of the base, three of the upright, "
+                                             "the slope and the two short ends of each rib, and the three holes. The shell is heavier "
+                                             "than the solid: every rib's foot is counted in the rib and in the wall it stands on"),
+                 features=J_FEATURES)
+
+
+def J03(w: Writer) -> dict:
+    """Cylindrical shell: a tube of mid radius 50 and wall 2, 200 long, closed at z = 0 by a welded end plate 2 thick.
+    The junction of the plate and the tube is a circle: the tube's mid-surface is extended along its axis into the
+    plate, the plate's mid-surface radially into the tube's wall."""
+    ro, ri, L, t = 51.0, 49.0, 200.0, 2.0
+    occ = model("J03")
+    occ.cut([(3, occ.addCylinder(0, 0, 0, 0, 0, L, ro))], [(3, occ.addCylinder(0, 0, t, 0, 0, L, ri))])
+    sync()
+    files = {"step": w.step("J/J03_tube_end_plate.step")}
+    done()
+    m = mp.prism(mp.disc(0, 0, ro) - mp.disc(0, 0, ri), "z", t, L) + mp.prism(mp.disc(0, 0, ro), "z", 0, t)
+    area = 2 * PI * ro * L + 2 * PI * ri * (L - t) + PI * ro * ro + PI * ri * ri + PI * (ro * ro - ri * ri)
+    rm = (ro + ri) / 2
+    mid_area = 2 * PI * rm * (L - t / 2) + PI * rm * rm
+    loc = {"body": F(3, [0, -rm, 100]), "outer": F(2, [0, -ro, 100], [0, -1, 0]), "inner": F(2, [0, -ri, 100], [0, 1, 0]),
+           "plate_outside": F(2, [10, 10, 0], [0, 0, -1]), "plate_inside": F(2, [10, 10, t], [0, 0, 1]), "open_end": F(2, [0, -rm, L], [0, 0, 1])}
+    return entry("J03", "tube_end_plate", files, bodies=[B(m, loc["body"], area, "tube")], area=area,
+                 topology=topo(1, 5, 6, 4), topology_source="occ", bbox=[-ro, -ro, 0, ro, ro, L], locators=loc,
+                 measurements=[{"name": "wall_thickness", "a": "outer", "b": "inner", "distance": t, "angle_deg": 0.0},
+                               {"name": "plate_thickness", "a": "plate_outside", "b": "plate_inside", "distance": t, "angle_deg": 0.0}],
+                 midsurface=midsurface_truth(m.volume, t, mid_area, 2, 1,
+                                             "the tube at radius 50 and the end plate; the only free edge is the circle of the open end"),
+                 features=J_FEATURES)
+
+
 GEOMETRIES: dict[str, Callable[[Writer], dict]] = {f.__name__: f for f in (
     A01, A02, A03, A04, A05, A06, B01, B02, B03, B04, B05, C01, C02, C03, C04, C05,
     D01, D02, D03, D04, D05, E01, E02, E03, E04, F01, F02, F03, F04, F05,
@@ -2124,7 +2262,8 @@ GEOMETRIES: dict[str, Callable[[Writer], dict]] = {f.__name__: f for f in (
     G02,
     H01, H02, H03, H04, H05, H06, H07,    # tier H (Wave B): hex sweep fixtures
     I01,                                  # tier I (Wave C): repair and wrap fixtures, generated last
-    I02, I03)}                            # wrap fixtures (PR-C4), after I01
+    I02, I03,                             # wrap fixtures (PR-C4), after I01
+    J01, J02, J03)}                       # tier J (Wave D): thin-walled parts, generated last
 
 
 # ================================================================================================
@@ -2575,7 +2714,7 @@ def main() -> int:
         return 0
     out = args.out.resolve()
     if out == HERE and not only:
-        for tier in "ABCDEFGHI":
+        for tier in "ABCDEFGHIJ":
             shutil.rmtree(out / tier, ignore_errors=True)
     m = generate(out, only, verify=not args.no_verify)
     if not only:

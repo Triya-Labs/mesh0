@@ -488,7 +488,7 @@ def test_9_f01_fails_with_the_offer_then_wraps_through_the_job_manager(service, 
 
 
 def test_9_the_wrap_step_of_the_recipe():
-    assert R.STEP_KINDS[-1] == "wrap" and R.RECIPE_VERSION == 1
+    assert R.STEP_KINDS[8] == "wrap" and R.RECIPE_VERSION == 1
     manual = R.wrap_step({"size_mode": "manual", "max_size": 2.5, "fineness": 0.5})
     auto = R.wrap_step({"size_mode": "auto", "fineness": 0.7}, {"banner": "WRAPPED GEOMETRY: ...", "volume": 99.0, "reference_volume": 100.0,
                                                                 "volume_delta_percent": -1.0, "distance": {"max": 0.3, "mean": 0.01}, "tetrahedra": 1200,
