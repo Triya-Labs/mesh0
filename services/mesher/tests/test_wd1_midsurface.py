@@ -328,7 +328,7 @@ def test_2_a_body_past_the_time_budget_says_so(sheets):
     from mesh0_mesher.worker import thinwall_report
 
     entries, summary = thinwall_report.run_contained([(g, sheets[g]["solid"], lambda j: j) for g in SHEETS], budget_s=0.0)
-    assert summary["budget_s"] == 0.0 and thinwall_report.BUDGET_S == 10.0 and list(entries) == list(SHEETS)
+    assert summary["budget_s"] == 0.0 and thinwall_report.BUDGET_S == 10.0 and sorted(entries) == sorted(SHEETS)
     for entry in entries.values():
         assert entry["analysed"] is False and entry["summary"] == "not analysed" and entry["reason"]["code"] == "budget"
         assert entry["shell"]["offered"] is False and entry["shell"]["status"] == "not_built" and entry["shell"]["reason"]["code"] == "budget"
@@ -345,7 +345,7 @@ def test_2_a_crash_or_a_hang_in_one_body_costs_only_that_body(sheets, monkeypatc
 
     real = T.analyse_solid
     j02 = sheets["J02"]["solid"]
-    jobs = [(g, sheets[g]["solid"], lambda j: j) for g in ("J03", "J02", "J01")]
+    jobs = [(g, sheets[g]["solid"], lambda j: j) for g in SHEETS]
 
     def crashing(solid, seconds_left):
         if solid is j02:
@@ -354,6 +354,7 @@ def test_2_a_crash_or_a_hang_in_one_body_costs_only_that_body(sheets, monkeypatc
 
     monkeypatch.setattr(T, "analyse_solid", crashing)
     entries, summary = T.run_contained(jobs)
+    # the bodies are taken by face count, fewest first: J03 (5 faces), J02 (17), J01 (18)
     assert summary["crashed"] == 1 and "budget_s" not in summary and list(entries) == ["J03", "J02", "J01"]
     assert entries["J02"]["analysed"] is False and entries["J02"]["reason"]["code"] == "crashed" and "left out" in entries["J02"]["reason"]["text"]
     for g in ("J01", "J03"):

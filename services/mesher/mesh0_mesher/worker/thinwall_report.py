@@ -12,7 +12,7 @@ Nothing here changes the model, and a failure never fails the import: the bodies
 shell deck is PR-D3; until a body is set to "shell" every mesh and every deck is what it was.
 
 Containment (`run_contained`): the kernel work of all bodies runs in a forked child that sends one entry per body
-as it finishes. A body whose analysis ends that child (OpenCASCADE can stop a process on bad geometry) is named as
+as it finishes, simplest bodies first. A body whose analysis ends that child (OpenCASCADE can stop a process on bad geometry) is named as
 such and the rest goes on in a fresh child; a child that overruns the budget is stopped and the bodies it did not
 reach say "budget". So neither a crash nor a hang in this analysis costs the import, the sweep classes or the
 other bodies.
@@ -302,11 +302,15 @@ def run_contained(jobs: list[tuple[Any, Any, Any]], budget_s: float = BUDGET_S, 
     """The `thin_wall` entry of every job (key, solid, face_tag(local) -> report tag or None), keyed by `key`, and
     {"seconds", "budget_s" when the budget ran out, "crashed": bodies that ended a helper process}. The kernel work
     runs in forked children (see the module text); where the platform cannot fork it runs here."""
-    from ..geometry_kernel import parallel
+    from ..geometry_kernel import parallel, shapes
 
     t0 = time.monotonic()
     entries: dict[Any, dict[str, Any]] = {}
     out: dict[str, Any] = {}
+    # bodies with few faces first (ties in the given order): in a large assembly the budget then reaches the many
+    # simple bodies, plates and covers among them, before the few free-form ones that take seconds each
+    faces = [shapes.count(solid, "face") for _, solid, _ in jobs]
+    jobs = [jobs[i] for i in sorted(range(len(jobs)), key=lambda i: (faces[i], i))]
     if not parallel.can_fork():
         clock = Clock(budget_s)
         for key, solid, face_tag in jobs:
