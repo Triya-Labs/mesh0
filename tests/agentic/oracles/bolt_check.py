@@ -48,8 +48,9 @@ BAD_PIVOT = re.compile(r"singular|zero pivot", re.I)
 
 def _steps(dat: Path) -> list[dict[str, Any]]:
     """Per step of a .dat file: {"u": {node: [ux, uy, uz]}, "rf": {node: [fx, fy, fz]}, "contact": {(slave, master):
-    [fx, fy, fz]}, "total": {set: [fx, fy, fz]}}. A new step starts when a block of a kind and set seen before comes
-    again."""
+    [fx, fy, fz]}, "total": {set: [fx, fy, fz]}}. A new block starts when a kind and set seen before comes again; of
+    several blocks at one time only the last is a step (CalculiX can end a contact step with one more increment of
+    1e-6 of the step time and prints both under the same time)."""
     lines = dat.read_text(errors="replace").splitlines()
     steps: list[dict[str, Any]] = []
     cur: dict[str, Any] | None = None
@@ -58,10 +59,12 @@ def _steps(dat: Path) -> list[dict[str, Any]]:
     chdr = re.compile(r"^\s*statistics for slave set\s+(\S+),\s*master set\s+(\S+)\s+and time", re.I)
     i = 0
 
-    def begin(key: tuple[str, str]) -> dict[str, Any]:
+    def begin(key: tuple[str, str], line: str) -> dict[str, Any]:
         nonlocal cur
         if cur is None or key in seen:
-            cur = {"u": {}, "rf": {}, "contact": {}, "total": {}}
+            cur = {"u": {}, "rf": {}, "contact": {}, "total": {}, "time": line.split()[-1]}
+            if steps and steps[-1]["time"] == cur["time"]:
+                steps.pop()
             steps.append(cur)
             seen.clear()
         seen.add(key)
@@ -70,7 +73,7 @@ def _steps(dat: Path) -> list[dict[str, Any]]:
     while i < len(lines):
         m, c = hdr.match(lines[i]), chdr.match(lines[i])
         if c:
-            step = begin(("contact", c.group(1).upper() + "/" + c.group(2).upper()))
+            step = begin(("contact", c.group(1).upper() + "/" + c.group(2).upper()), lines[i])
             j = i + 1
             while j < len(lines) and "total surface force" not in lines[j]:
                 j += 1
@@ -88,7 +91,7 @@ def _steps(dat: Path) -> list[dict[str, Any]]:
             i += 1
             continue
         kind, sname = m.group(1).lower(), m.group(2).upper()
-        step = begin((kind, sname))
+        step = begin((kind, sname), lines[i])
         i += 1
         while i < len(lines) and not hdr.match(lines[i]) and not chdr.match(lines[i]):
             tok = lines[i].split()
@@ -170,23 +173,32 @@ def run(args: dict[str, Any]) -> Report:
              + "\n".join(cl) + ("\n" if cl else "") + out + "*END STEP\n")
     work = Path(args["workdir"]) if args.get("workdir") else Path(tempfile.mkdtemp(prefix="bolt-oracle-"))
     work.mkdir(parents=True, exist_ok=True)
+    # "reuse": a work directory that already holds the results of this very deck is graded again without a solve
+    stored = (bool(args.get("reuse")) and all((work / f).exists() for f in ("job.inp", "job.dat", "ccx.log", "exit"))
+              and (work / "job.inp").read_text() == deck)
     (work / "job.inp").write_text(deck)
     timeout = float(args.get("timeout_s", 600))
     threads = str(args.get("threads", 2))
     env = {**os.environ, "OMP_NUM_THREADS": threads, "CCX_NPROC_EQUATION_SOLVER": threads}
     r.extra.update(workdir=str(work), nodes=int(len(nid)), bolts=len(bolts), contact_pairs=len(pairs), loaded=loaded, nlgeom=nlgeom)
-    try:
-        p = subprocess.run([ccx, "-i", "job"], cwd=work, capture_output=True, text=True, timeout=timeout, env=env)
-    except subprocess.TimeoutExpired:
-        r.check("ccx_finished", False, f"<= {timeout} s", "timeout")
-        return r
-    log = p.stdout + p.stderr
-    (work / "ccx.log").write_text(log)
+    if stored:
+        log, code = (work / "ccx.log").read_text(), int((work / "exit").read_text())
+        r.extra["reused"] = True
+    else:
+        (work / "exit").unlink(missing_ok=True)
+        try:
+            p = subprocess.run([ccx, "-i", "job"], cwd=work, capture_output=True, text=True, timeout=timeout, env=env)
+        except subprocess.TimeoutExpired:
+            r.check("ccx_finished", False, f"<= {timeout} s", "timeout")
+            return r
+        log, code = p.stdout + p.stderr, p.returncode
+        (work / "ccx.log").write_text(log)
+        (work / "exit").write_text(str(code))
     errors = [ln.strip() for ln in log.splitlines() if "*ERROR" in ln]
     dat = work / "job.dat"
     finished = log.count("Job finished") == 1
-    ok = r.check("solver_accepted", p.returncode == 0 and not errors and dat.exists() and finished, "exit 0, no *ERROR, job finished",
-                 {"exit": p.returncode, "errors": errors[:10], "finished": finished}, log[-1500:] if (p.returncode or errors or not finished) else "")
+    ok = r.check("solver_accepted", code == 0 and not errors and dat.exists() and finished, "exit 0, no *ERROR, job finished",
+                 {"exit": code, "errors": errors[:10], "finished": finished}, log[-1500:] if (code or errors or not finished) else "")
     pivots = sorted({ln.strip()[:100] for ln in log.splitlines() if BAD_PIVOT.search(ln)})
     r.check("no_singular_matrix", not pivots, "no 'singular' or 'zero pivot' message", pivots[:5])
     r.extra["iterations"] = len(re.findall(r"^ iteration \d+", log, re.M))

@@ -32,9 +32,10 @@ generator writes in closed form from how the part is built; nothing of it comes 
 Files given on the command line (the sheet bodies of the pilot ducts) go through the same run once and are reported:
 per body its class, the walls, whether a shell is offered, the mass delta, or the reason of the refusal.
 
-`conn` runs the recognition rows of D-CONN (PR-D5): it is `bench_fasteners.py` with the same arguments (`--no-pilot`,
-`--only`, `--gate`, `--models-dir`); the rows of the connection manager come with PR-D6. `shell` is built by PR-D3 /
-PR-D4: until then it stops with exit status 3.
+`conn` runs D-CONN: the recognition rows (PR-D5, `bench_fasteners.py`) and then the deck rows of the connection manager
+(PR-D6, `bench_connections.py`: bolts in the deck, preload and load step in CalculiX with the flanges in contact,
+replay on revised CAD), each with the arguments it knows (`--out`, `--no-pilot`, `--only`, `--gate`, `--models-dir`;
+`--no-solve` for the deck rows). `shell` is built by PR-D3 / PR-D4: until then it stops with exit status 3.
 Exit status: 0 every gated row passes, 1 a gated row fails, 2 usage, 3 not built yet.
 """
 from __future__ import annotations
@@ -235,13 +236,28 @@ def shell_bench(argv: list[str]) -> int:
 
 
 def conn_bench(argv: list[str]) -> int:
-    """D-CONN, the recognition rows (PR-D5): bench_fasteners.py with the same arguments (J07, G01 and the three pilot
-    assemblies). The rows of the connection manager (bolts in the deck, preload, contact) come with PR-D6."""
+    """D-CONN: the recognition rows (PR-D5, bench_fasteners.py: J07, G01 and the three pilot assemblies) and the deck
+    rows of the connection manager (PR-D6, bench_connections.py). --out is the directory of both; each takes the
+    arguments it knows."""
+    import bench_connections
     import bench_fasteners
 
-    status = bench_fasteners.main(argv)
-    print("D-CONN rows not built yet: the connection manager (PR-D6)")
-    return status
+    def only(flags: tuple[str, ...], valued: tuple[str, ...]) -> list[str]:
+        out, k = [], 0
+        while k < len(argv):
+            a = argv[k]
+            name = a.split("=", 1)[0]
+            if name in valued:
+                out += [a] if "=" in a else argv[k: k + 2]
+                k += 1 if "=" in a else 2
+                continue
+            if name in flags:
+                out.append(a)
+            k += 1
+        return out
+
+    status = bench_fasteners.main(only(("--no-pilot", "--gate"), ("--out", "--models-dir", "--only")))
+    return max(status, bench_connections.main(only(("--no-pilot", "--gate", "--no-solve"), ("--out", "--models-dir", "--pilot-timeout"))))
 
 
 BENCHMARKS = {"mid": mid_bench, "shell": shell_bench, "conn": conn_bench}

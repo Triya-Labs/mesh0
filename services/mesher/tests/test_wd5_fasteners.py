@@ -398,11 +398,14 @@ def test_5_name_classes(name, cls):
 
 # ---- 6. nothing changes by default ---------------------------------------------------------------------------------
 def test_6_only_the_geometry_job_asks_for_the_analysis():
-    """The report is read by nobody on the server: no mesh, export, measure, defeature or repair module mentions it, so
-    decks cannot depend on it; the one caller that asks for the analysis is the geometry job."""
+    """The report is read by the connection manager alone (PR-D6: worker/connections.py, through the mesh job's payload
+    when the user accepted a fastener, the settings remap and the recipe step): no export, measure, defeature or repair
+    module mentions it, so a deck depends on it only when something was accepted (test_wd6_connections.py, test 6); the
+    one caller that asks for the analysis is the geometry job."""
     knows = sorted(str(p.relative_to(PACKAGE)) for p in PACKAGE.rglob("*.py") if "fastener" in p.read_text())
-    assert knows == ["geometry_kernel/__init__.py", "geometry_kernel/fasteners.py", "models.py", "routers/projects.py",
-                     "worker/fastener_report.py", "worker/geometry_worker.py", "worker/sweep_report.py"]
+    assert knows == ["geometry_kernel/__init__.py", "geometry_kernel/fasteners.py", "geometry_kernel/recipe.py", "models.py", "remap.py",
+                     "routers/meshes.py", "routers/projects.py", "worker/connections.py", "worker/fastener_report.py",
+                     "worker/geometry_worker.py", "worker/mesh_worker.py", "worker/sweep_report.py"]
     callers = [str(p.relative_to(PACKAGE)) for p in PACKAGE.rglob("*.py") if re.search(r"GmshModelJob\([^)]*fasteners=True", p.read_text())]
     assert callers == ["worker/geometry_worker.py"]
     # worker/fastener_report.py is importable by the API process: neither gmsh nor the kernel at module level
