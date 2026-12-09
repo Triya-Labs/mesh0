@@ -97,11 +97,15 @@ def estimate(pid: str, body: MeshRequest) -> Job:
         # a hex job that sweeps (hex_method auto) has no subdivision step: its count is exact for the swept bodies
         # ... and a wrap is meshed with tetrahedra whatever the element shape
         etype = "tetrahedral" if (est.get("hex") or {}).get("method") == "auto" or est.get("wrap") else gs.element_type
+        if est.get("shell"):      # every body is a shell (PR-D3): a quad mesh of the mid-surface, no volume mesh
+            etype = "surface_quad"
         e = pricing.estimate(est.get("elements", 0), est.get("nodes", 0), est.get("surface_elements", 0), gs.threads,
                              gs.algorithm_3d, gs.element_order, etype, j.result.get("warnings"))
         e["hmax"], e["hmin"] = est.get("hmax"), est.get("hmin")
         if est.get("hex"):
             e["hex"] = est["hex"]
+        if est.get("shell"):
+            e["shell"] = est["shell"]
         if est.get("wrap"):
             e["wrap"] = True      # the estimate is of a wrapped mesh (a rough count; the wrap runs with the mesh job)
         j.result = {"estimate": e}
@@ -156,7 +160,7 @@ def create_mesh(pid: str, body: MeshRequest) -> Job:
                 geometry_hash=ghash, deterministic=s.get("deterministic"), threads_used=s.get("threads_used"),
                 algorithm_3d_used=s.get("algorithm_3d_used"), gmsh_version=s.get("gmsh_version"), retries=s.get("retries", []), high_order=s.get("high_order"), virtual_topology=s.get("virtual_topology"),
                 instancing=s.get("instancing"), hex=s.get("hex"), repair=s.get("repair"), containment=s.get("containment"),
-                wrap=s.get("wrap"),
+                wrap=s.get("wrap"), shell=s.get("shell"),
             )
             store.save_mesh_summary(summary)
             store.update_project(pid, lambda proj: proj.mesh_ids.append(mid))

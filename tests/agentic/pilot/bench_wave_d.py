@@ -32,9 +32,26 @@ generator writes in closed form from how the part is built; nothing of it comes 
 Files given on the command line (the sheet bodies of the pilot ducts) go through the same run once and are reported:
 per body its class, the walls, whether a shell is offered, the mass delta, or the reason of the refusal.
 
+`shell` (gate D-SHELL; the rows PR-D3 builds are graded, the others say which PR brings them). J01, J02 and J03 are
+meshed as shells 5 times with default settings and once deterministically, each run as a user makes it: import, every
+body set to "Shell", a named selection on the held face and one on the loaded face, a mesh job.
+
+  accuracy      the shell deck solved by CalculiX: deflection at the case's probes and von Mises stress at its gauge
+                points within 2 % of the solid reference, all runs. The reference is the same part with the same
+                named selections as swept C3D20R (C3D10 where it does not sweep) at two element sizes, and counts
+                only when no reading changes by more than 0.5 % between them (decision D1). Load cases: SHELL_CASES
+  mesh          at least 90 % quadrilaterals (counted in the deck), no inverted element, quality verdict PASS or WARN
+  deck          `inp_validate` passes with its shell checks; CalculiX solves
+  oracle        a plate strip as a shell cantilever within 1.5 % of beam theory (nu = 0; B01, which has a slot and
+                a hole, is reported)
+  thickness (J04)        PR-D2 brings the part: not built
+  shell to solid (J06)   PR-D4: not built
+
+`--control` adds the open box of the accuracy row at two wall thicknesses (reported); `--write-reference <file>`
+writes the cases and the converged references (the fixture of services/mesher/tests/test_wd3_shell_deck.py).
+
 `conn` runs the recognition rows of D-CONN (PR-D5): it is `bench_fasteners.py` with the same arguments (`--no-pilot`,
-`--only`, `--gate`, `--models-dir`); the rows of the connection manager come with PR-D6. `shell` is built by PR-D3 /
-PR-D4: until then it stops with exit status 3.
+`--only`, `--gate`, `--models-dir`); the rows of the connection manager come with PR-D6.
 Exit status: 0 every gated row passes, 1 a gated row fails, 2 usage, 3 not built yet.
 """
 from __future__ import annotations
@@ -230,8 +247,383 @@ def mid_bench(argv: list[str]) -> int:
     return 1 if failed else 0
 
 
+# ---- D-SHELL (PR-D3; the shell-to-solid row comes with PR-D4, the thickness row with PR-D2's J04) -----------------------
+SHELL_PARTS = ["J01", "J02", "J03"]
+SHELL_NOT_BUILT = {"thickness": "J04: per-region and nodal thickness against its closed form. The part comes with PR-D2; the "
+                                "nodal-thickness cards themselves are in PR-D3 (its pytest plants a taper)",
+                   "shell_to_solid": "J06: shells beside solids with their ties (PR-D4)"}
+ACCURACY_REL = 0.02        # shell against the solid reference, every probe and gauge (decision D1)
+REFERENCE_REL = 0.005      # the solid reference at two sizes: converged when every reading changes by no more
+QUAD_MIN = 0.90
+ORACLE_REL = 0.015
+FINER_FINENESS = 0.85      # the reported finer shell: about half the default element size (the default fineness is 0.5)
+STRIP = (100.0, 20.0, 2.0)                # the oracle's cantilever: length, width, thickness
+STEEL_NU0 = {"E": 210000.0, "nu": 0.0, "density": 7.85e-9}
+
+
+def _loc(point: list[float], normal: list[float]) -> dict[str, Any]:
+    return {"dim": 2, "point": point, "normal": normal}
+
+
+# The load cases of decision D1 (WAVE_D_PLAN.md): steel, linear static, a face held, a face load, deflection at named
+# probes on the surface of the solid, von Mises stress at gauge points at least three wall thicknesses from every
+# junction, hole and support. The same named selections go into the solid job and the shell job: on the shell they are
+# carried to the mid-surface (a wall face becomes the mid face, a rim becomes its edge).
+#   J01  the enclosure is held by the top face of its flange (bolted down on it); 100 N on the floor, outwards
+#   J02  the bracket is held by the end of its base (a cantilever bracket); 300 N on the upright, towards the base
+#   J03  the tube is held at its open end; 1,000 N across the axis on the end plate
+SHELL_CASES: dict[str, dict[str, Any]] = {
+    "J01": {"fixed": ["lip_top"], "load": ["floor_outside"], "force": [0.0, 0.0, -100.0], "reference_sizes": [2.0, 1.5],
+            "probes": {"floor_centre": [70, 40, 0], "floor_far": [100, 20, 0], "wall_mid": [60, 80, 20]},
+            "gauges": {"floor": [[85, 40, 0], 4.0], "floor_side": [[70, 60, 0], 4.0], "wall": [[30, 0, 20], 4.0]}},
+    "J02": {"fixed": ["base_end"], "load": ["upright_outside"], "force": [-300.0, 0.0, 0.0], "reference_sizes": [3.0, 2.0],
+            "probes": {"upright_top": [100, 30, 78], "upright_side": [100, 5, 60]},
+            "gauges": {"base": [[30, 30, 0], 5.0], "upright": [[100, 30, 30], 5.0]}},
+    "J03": {"fixed": ["open_end"], "load": ["plate_outside"], "force": [1000.0, 0.0, 0.0], "reference_sizes": [6.0, 4.0],
+            "probes": {"plate_centre": [0, 0, 0], "wall_mid": [0, -51, 100]},
+            "gauges": {"wall_tension": [[51, 0, 100], 6.0], "wall_side": [[0, -51, 100], 6.0]}},
+}
+# the control of the accuracy row (reported): an open box 120 x 80 x 40 held by its rim, 100 N on the floor, as a shell
+# and as a solid for two wall thicknesses. What a mid-surface leaves out at a junction is the size of the joint (spans
+# are measured between mid-surfaces), so the difference to the solid goes with wall thickness over span.
+CONTROL_BOX = (120.0, 80.0, 40.0)
+CONTROL_WALLS = (1.5, 0.75)
+
+_MAKE_STEP = """
+import sys, gmsh
+kind, path = sys.argv[1], sys.argv[2]
+v = [float(x) for x in sys.argv[3:]]
+gmsh.initialize(); gmsh.option.setNumber("General.Terminal", 0)
+occ = gmsh.model.occ
+if kind == "strip":
+    occ.addBox(0, 0, 0, v[0], v[1], v[2])
+else:
+    x, y, z, t = v
+    occ.cut([(3, occ.addBox(0, 0, 0, x, y, z))], [(3, occ.addBox(t, t, t, x - 2 * t, y - 2 * t, z))])
+occ.synchronize(); gmsh.write(path); gmsh.finalize()
+"""
+
+
+def make_step(kind: str, path: Path, *values: float) -> Path:
+    """A STEP file written by gmsh in a process of its own (kind "strip": a box; "box": an open box with wall t)."""
+    import subprocess
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    p = subprocess.run([sys.executable, "-c", _MAKE_STEP, kind, str(path), *map(str, values)], capture_output=True, text=True)
+    if p.returncode or not path.exists():
+        raise RuntimeError(f"gmsh did not write {path.name}: {p.stderr[-300:]}")
+    return path
+
+
+def face_tags(svc: B.Service, pid: str, topo: dict[str, Any], locators: dict[str, dict[str, Any]]) -> dict[str, int]:
+    """Face tags of the import at the locators, by the audit's locator rule on the viewport tessellation."""
+    _, common, _, _ = B.oracles()
+    from oracles import locate
+
+    tess = common.read_m0b(svc.client.get(f"/api/projects/{pid}/geometry/tessellation").content)
+    g = locate.Geometry(topo, tess)
+    out = {}
+    for name, loc in locators.items():
+        tag, info = g.resolve(loc)
+        if tag is None:
+            raise RuntimeError(f"locator {name}: {info.get('error')}")
+        out[name] = tag
+    return out
+
+
+def case_settings(case: dict[str, Any], tags: dict[str, int], shell_bodies: list[int] | None) -> dict[str, Any]:
+    """The mesh settings of a case: the named selections "fixed" and "load", and "Shell" on the bodies given."""
+    st: dict[str, Any] = {"named_selections": [{"id": f"sel_{k}", "name": k, "entities": [{"dim": 2, "tag": tags[n]} for n in case[k]]}
+                                               for k in ("fixed", "load")]}
+    if shell_bodies:
+        st["body_methods"] = [{"id": "shell", "method": "shell", "bodies": [{"dim": 3, "tag": b} for b in shell_bodies]}]
+    return st
+
+
+def case_solve(inp: Path, case: dict[str, Any], workdir: Path, material: dict[str, float] | None = None,
+               reference: dict[str, float] | None = None) -> dict[str, Any]:
+    """CalculiX on a deck of the case (solid or shell): {status, checks that failed, values: every probe and gauge}."""
+    ccx_check, _, _, _ = B.oracles()
+    spec: dict[str, Any] = {"inp": str(inp), "fixed": {"surface": "fixed"}, "load": {"on": {"surface": "load"}, "force": case["force"]},
+                            "probes": [{"name": k, "point": p} for k, p in case["probes"].items()],
+                            "gauges": [{"name": k, "point": p, "radius": r} for k, (p, r) in case["gauges"].items()],
+                            "workdir": str(workdir), "expect": {"max_displacement": 1e6}, "timeout_s": 900}
+    if material:
+        spec["material"] = material
+    if reference:
+        spec["reference"] = {"probes": {k: reference[k] for k in case["probes"]}, "gauges": {k: reference[k] for k in case["gauges"]}, "rel": ACCURACY_REL}
+    try:
+        rep = ccx_check.run(spec)
+    except Exception as e:                                   # a selection that is not in the deck, a deck ccx_check cannot load
+        return {"status": "error", "failed": [f"{type(e).__name__}: {e}"[:300]], "values": {}}
+    values = {**{k: v["u"] for k, v in (rep.extra.get("probes") or {}).items()}, **{k: v["mises"] for k, v in (rep.extra.get("gauges") or {}).items()}}
+    return {"status": rep.status, "failed": [c["name"] for c in rep.checks if c["status"] == "fail"], "values": values,
+            "solved": any(c["name"] == "solver_accepted" and c["status"] == "pass" for c in rep.checks)}
+
+
+def solid_reference(svc: B.Service, pid: str, case: dict[str, Any], tags: dict[str, int], out: Path, timeout: float) -> dict[str, Any]:
+    """The solid reference of decision D1: the part as swept C3D20R (C3D10 where it does not sweep) at the case's two
+    element sizes; converged when no reading changes by more than REFERENCE_REL from the coarser to the finer."""
+    ref: dict[str, Any] = {"meshes": [], "converged": False, "values": None}
+    for kind in ("hexahedral", "tetrahedral"):
+        meshes = []
+        for h in case["reference_sizes"]:
+            res = B.mesh_job(svc, pid, {"element_type": kind, "element_order": 2, "size_mode": "manual", "max_size": h}, out / f"{kind}_{h:g}",
+                             timeout=timeout, **case_settings(case, tags, None))
+            if res["status"] != "succeeded":
+                meshes.append({"size": h, "job": res["status"], "why": res["error"][:200]})
+                break
+            s = res["summary"]
+            swept = set(s["element_counts"]) == {"C3D20R"} and not s.get("ties")
+            if kind == "hexahedral" and not swept:
+                meshes.append({"size": h, "job": "not swept", "element_counts": s["element_counts"]})
+                break
+            sol = case_solve(res["inp"], case, out / f"{kind}_{h:g}" / "ccx")
+            meshes.append({"size": h, "job": res["status"], "element_counts": s["element_counts"], "nodes": s["num_nodes"],
+                           "seconds": round(res["seconds"], 1), "ccx": sol["status"], "failed": sol["failed"], "values": sol["values"]})
+            if sol["status"] != "pass":
+                break
+        ref["meshes"] += [{"elements": kind, **m} for m in meshes]
+        if len(meshes) == len(case["reference_sizes"]) and all(m.get("ccx") == "pass" for m in meshes):
+            coarse, fine = meshes[-2]["values"], meshes[-1]["values"]
+            change = {k: coarse[k] / fine[k] - 1.0 for k in fine}
+            ref.update(values=fine, change=change, elements=kind, converged=all(abs(v) <= REFERENCE_REL for v in change.values()))
+            return ref
+    return ref
+
+
+def shell_run(svc: B.Service, path: Path, case: dict[str, Any], locators: dict[str, Any], reference: dict[str, float] | None, out: Path,
+              gs: dict[str, Any], timeout: float, material: dict[str, float] | None = None) -> dict[str, Any]:
+    """One run as a user makes it: import, every body set to "Shell", the two named selections, a mesh job. Graded on
+    the rows of D-SHELL: mesh, deck and, with a reference, accuracy."""
+    _, _, _, inp_validate = B.oracles()
+    imp = svc.import_file(path, timeout)
+    run: dict[str, Any] = {"import": imp["job"]["status"], "mesh": False, "deck": False, "accuracy": None if reference is None else False, "why": []}
+    try:
+        topo = imp["topology"]
+        if topo is None:
+            run["why"].append(f"import: {str(imp['job'].get('error'))[:200]}")
+            return run
+        tags = face_tags(svc, imp["pid"], topo, {n: locators[n] for n in case["fixed"] + case["load"]})
+        res = B.mesh_job(svc, imp["pid"], gs, out, timeout=timeout, **case_settings(case, tags, [b["tag"] for b in topo["bodies"]]))
+        run.update(job=res["status"], seconds=round(res["seconds"], 2))
+        if res["status"] != "succeeded":
+            run["why"].append(f"mesh job: {res['error'][:200]}")
+            return run
+        s = res["summary"]
+        sh = s.get("shell") or {}
+        run.update(element_counts=s["element_counts"], nodes=s["num_nodes"], verdict=(s.get("gates") or {}).get("verdict"), warnings=s["warnings"],
+                   quad_fraction=sh.get("quad_fraction"), face_rules=sh.get("face_rules"), normals=sh.get("normals"),
+                   selections=sh.get("selections"), stage_seconds=sh.get("seconds"),
+                   mass_delta_percent=[b.get("mass_delta_percent") for b in sh.get("bodies") or []],
+                   sha256=__import__("hashlib").sha256(res["inp"].read_bytes()).hexdigest())
+        if not sh:
+            run["why"].append("the job did not mesh the body as a shell: " + "; ".join(s["warnings"])[:300])
+            return run
+        val = inp_validate.validate({"inp": str(res["inp"]), "summary": s, "expect": {"min_quad_fraction": QUAD_MIN}})
+        failed = [c["name"] for c in val.checks if c["status"] == "fail"]
+        stats = (val.extra.get("stats") or {}).get("shell") or {}
+        run["deck_stats"] = stats
+        run["mesh"] = (stats.get("quad_fraction", 0.0) >= QUAD_MIN and "shell_elements_not_inverted" not in failed
+                       and str(run["verdict"]).upper() in ("PASS", "WARN"))
+        if not run["mesh"]:
+            run["why"].append(f"mesh: quad fraction {stats.get('quad_fraction')}, verdict {run['verdict']}, {failed}")
+        sol = case_solve(res["inp"], case, out / "ccx", material, reference)
+        run.update(ccx=sol["status"], values=sol["values"])
+        solved = bool(sol.get("solved")) and not [f for f in sol["failed"] if not f.startswith(("probe[", "gauge["))]
+        run["deck"] = val.status == "pass" and solved
+        if not run["deck"]:
+            run["why"].append(f"deck: inp_validate {failed or val.status}; CalculiX {sol['failed'] or sol['status']}")
+        if reference is not None and sol["values"]:
+            run["error"] = {k: sol["values"][k] / reference[k] - 1.0 for k in reference if k in sol["values"]}
+            run["accuracy"] = len(run["error"]) == len(reference) and all(abs(v) <= ACCURACY_REL for v in run["error"].values())
+            if not run["accuracy"]:
+                worst = max(run["error"], key=lambda k: abs(run["error"][k])) if run["error"] else None
+                run["why"].append(f"accuracy: {worst} {100.0 * run['error'][worst]:+.2f} %" if worst else "accuracy: nothing read")
+        return run
+    finally:
+        svc.drop(imp["pid"])
+
+
+def strip_oracle(svc: B.Service, out: Path, timeout: float) -> dict[str, Any]:
+    """The oracle row: a plate strip 100 x 20 x 2 as a shell cantilever (held at one end, 10 N across the plate on the
+    edge of the other end) against beam theory, with Poisson's ratio 0: a plate that wide is a plate, not a beam, and
+    with nu = 0.3 no shell and no solid of it is within 1.5 % of the beam formula. B01 itself has a slot and a hole and
+    is reported next to it."""
+    ccx_check, _, _, _ = B.oracles()
+    L, W, T = STRIP
+    path = make_step("strip", out / "strip.step", L, W, T)
+    imp = svc.import_file(path, timeout)
+    row: dict[str, Any] = {"id": "strip", "status": "fail", "tolerance": ORACLE_REL}
+    try:
+        tags = face_tags(svc, imp["pid"], imp["topology"], {"fixed": _loc([0, W / 2, T / 2], [-1, 0, 0]), "load": _loc([L, W / 2, T / 2], [1, 0, 0])})
+        case = {"fixed": ["fixed"], "load": ["load"]}
+        res = B.mesh_job(svc, imp["pid"], {}, out / "strip", timeout=timeout, **case_settings(case, tags, [b["tag"] for b in imp["topology"]["bodies"]]))
+        if res["status"] != "succeeded" or not (res["summary"].get("shell")):
+            return {**row, "why": f"mesh job {res['status']}: {res['error'][:200]} {(res.get('summary') or {}).get('warnings')}"}
+        rep = ccx_check.run({"inp": str(res["inp"]), "material": STEEL_NU0, "fixed": {"surface": "fixed"}, "load": {"on": {"surface": "load"}, "force": [0, 0, -10.0]},
+                             "analytic": {"kind": "cantilever", "length": L, "width": W, "height": T, "axis": 2}, "expect": {"tip_rel": ORACLE_REL, "max_displacement": 1e6},
+                             "workdir": str(out / "strip" / "ccx")})
+        c = rep.extra.get("cantilever") or {}
+        row.update(element_counts=res["summary"]["element_counts"], reference=c.get("total"), tip=c.get("fe"), ratio=c.get("ratio"), ccx=rep.status,
+                   status="pass" if rep.status == "pass" and c.get("ratio") and abs(c["ratio"] - 1.0) <= ORACLE_REL else "fail")
+        return row
+    finally:
+        svc.drop(imp["pid"])
+
+
+def b01_reported(svc: B.Service, g: dict[str, Any], out: Path, timeout: float) -> dict[str, Any]:
+    """B01 (120 x 60 x 1 with a slot and a hole) as a shell cantilever against the beam formula of the plain plate,
+    nu = 0: reported. The difference is what the slot and the hole take from the plate, not an error of the shell."""
+    ccx_check, _, _, _ = B.oracles()
+    imp = svc.import_file(CORPUS / g["files"]["step"]["path"], timeout)
+    row: dict[str, Any] = {"id": "B01"}
+    try:
+        tags = face_tags(svc, imp["pid"], imp["topology"], {"fixed": _loc([0, 30, 0.5], [-1, 0, 0]), "load": _loc([120, 30, 0.5], [1, 0, 0])})
+        res = B.mesh_job(svc, imp["pid"], {}, out / "B01", timeout=timeout,
+                         **case_settings({"fixed": ["fixed"], "load": ["load"]}, tags, [b["tag"] for b in imp["topology"]["bodies"]]))
+        if res["status"] != "succeeded" or not res["summary"].get("shell"):
+            return {**row, "why": f"mesh job {res['status']}: {res['error'][:200]}"}
+        rep = ccx_check.run({"inp": str(res["inp"]), "material": STEEL_NU0, "fixed": {"surface": "fixed"}, "load": {"on": {"surface": "load"}, "force": [0, 0, -1.0]},
+                             "analytic": {"kind": "cantilever", "length": 120, "width": 60, "height": 1, "axis": 2}, "expect": {"tip_rel": 1.0, "max_displacement": 1e6},
+                             "workdir": str(out / "B01" / "ccx")})
+        c = rep.extra.get("cantilever") or {}
+        return {**row, "element_counts": res["summary"]["element_counts"], "reference": c.get("total"), "tip": c.get("fe"), "ratio": c.get("ratio"), "ccx": rep.status}
+    except Exception as e:
+        return {**row, "why": f"{type(e).__name__}: {e}"[:300]}
+    finally:
+        svc.drop(imp["pid"])
+
+
+def control_rows(svc: B.Service, out: Path, timeout: float) -> list[dict[str, Any]]:
+    """The open box as a solid (two sizes) and as a shell (half the default size), for each wall of CONTROL_WALLS."""
+    X, Y, Z = CONTROL_BOX
+    rows = []
+    for t in CONTROL_WALLS:
+        path = make_step("box", out / f"control_{t:g}" / f"open_box_t{t:g}.step", X, Y, Z, t)
+        locators = {"rim": _loc([X / 2, t / 2, Z], [0, 0, 1]), "floor": _loc([X / 2, Y / 2, 0], [0, 0, -1])}
+        case = {"fixed": ["rim"], "load": ["floor"], "force": [0.0, 0.0, -100.0], "reference_sizes": [2.0, 1.5],
+                "probes": {"floor_centre": [X / 2, Y / 2, 0], "floor_off_centre": [90, 25, 0]}, "gauges": {"floor": [[85, 40, 0], 4.0]}}
+        row: dict[str, Any] = {"wall": t, "span_over_wall": round((Y - t) / t, 1)}
+        imp = svc.import_file(path, timeout)
+        try:
+            tags = face_tags(svc, imp["pid"], imp["topology"], locators)
+            ref = solid_reference(svc, imp["pid"], case, tags, out / f"control_{t:g}" / "reference", timeout)
+        finally:
+            svc.drop(imp["pid"])
+        row["reference"] = {k: ref.get(k) for k in ("elements", "converged", "change", "values")}
+        if ref["values"]:
+            run = shell_run(svc, path, case, locators, ref["values"], out / f"control_{t:g}" / "shell", {"size_mode": "manual", "max_size": 2.5}, timeout)
+            row.update(shell={k: run.get(k) for k in ("element_counts", "error", "why")})
+        rows.append(row)
+    return rows
+
+
 def shell_bench(argv: list[str]) -> int:
-    raise B.NotBuilt("D-SHELL: the shell mesher and the shell deck come with PR-D3, shell to solid with PR-D4")
+    """D-SHELL, the rows PR-D3 builds: accuracy, mesh, deck on J01, J02, J03 (5 normal runs and 1 deterministic run
+    each, the deterministic run made twice to see that its deck repeats) and the cantilever oracle. The reference of
+    each part is made once: the solid at two sizes, proven converged. The graded runs use the default mesh settings
+    (the mesh a user gets). Reported: one shell per part at about half the element size (fineness FINER_FINENESS), to
+    show where the shell itself converges; B01; with --control the open box."""
+    ap = argparse.ArgumentParser(prog="bench_wave_d.py shell")
+    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--only", default="", help="comma-separated corpus ids")
+    ap.add_argument("--runs", type=int, default=5, help="normal runs per part (one deterministic run is added)")
+    ap.add_argument("--timeout", type=float, default=900.0)
+    ap.add_argument("--control", action="store_true", help="also run the open-box control of the accuracy row (about 4 minutes)")
+    ap.add_argument("--write-reference", type=Path, default=None,
+                    help="write the cases and the converged references as JSON (the fixture test_wd3_shell_deck.py reads)")
+    a = ap.parse_args(argv)
+    out = a.out.resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    reference_file = a.write_reference.resolve() if a.write_reference is not None else None     # the service changes directory
+    ccx_check, _, _, _ = B.oracles()
+    if not ccx_check.find_ccx():
+        print("D-SHELL needs CalculiX (ccx), which is not installed")
+        return 2
+    only = {x for x in a.only.split(",") if x}
+    geoms = {g["id"]: g for g in B.manifest()["geometries"]}
+    svc = B.Service(out / "data")
+    parts: list[dict[str, Any]] = []
+    reported: dict[str, Any] = {}
+    oracle: dict[str, Any] | None = None
+    try:
+        for gid in SHELL_PARTS:
+            if only and gid not in only:
+                continue
+            g, case = geoms[gid], SHELL_CASES[gid]
+            path = CORPUS / g["files"]["step"]["path"]
+            imp = svc.import_file(path, a.timeout)
+            try:
+                tags = face_tags(svc, imp["pid"], imp["topology"], {n: g["locators"][n] for n in case["fixed"] + case["load"]})
+                ref = solid_reference(svc, imp["pid"], case, tags, out / "decks" / gid / "reference", a.timeout)
+            finally:
+                svc.drop(imp["pid"])
+            part: dict[str, Any] = {"part": gid, "case": case, "reference": ref, "runs": []}
+            parts.append(part)
+            last = ref["meshes"][-1] if ref["meshes"] else {}
+            print(f"{gid:4s} reference: {ref.get('elements')} at sizes {case['reference_sizes']}, finest {sum((last.get('element_counts') or {}).values()):,} elements; "
+                  + (f"largest change from the coarser one {100.0 * max(abs(v) for v in ref['change'].values()):.2f} % "
+                     f"({'converged' if ref['converged'] else 'NOT converged'}, limit {100.0 * REFERENCE_REL:g} %)" if ref["values"] else "NOT made"), flush=True)
+            values = ref["values"] if ref["converged"] else None
+            for i in range(max(1, a.runs) + 2):
+                det = i >= max(1, a.runs)
+                run = shell_run(svc, path, case, g["locators"], values, out / "decks" / gid / f"run_{i}", {"deterministic": True} if det else {}, a.timeout)
+                run["deterministic"] = det
+                part["runs"].append(run)
+            graded = part["runs"][:-1]                 # the second deterministic run only shows that the deck repeats
+            part["gates"] = {k: all(r[k] is True for r in graded) for k in ("accuracy", "mesh", "deck")}
+            part["deterministic_repeats"] = part["runs"][-1].get("sha256") is not None and part["runs"][-1].get("sha256") == part["runs"][-2].get("sha256")
+            first = part["runs"][0]
+            if first.get("job") == "succeeded":
+                fine = shell_run(svc, path, case, g["locators"], values, out / "decks" / gid / "finer", {"fineness": FINER_FINENESS}, a.timeout)
+                part["finer_shell"] = {k: fine.get(k) for k in ("element_counts", "error", "quad_fraction")}
+            print(f"{gid:4s} shell: {first.get('element_counts')}, quads {100.0 * (first.get('quad_fraction') or 0.0):.1f} %, verdict {first.get('verdict')}, "
+                  f"{first.get('seconds')} s; " + ("against the reference: " + ", ".join(f"{k} {100.0 * v:+.2f} %" for k, v in (first.get('error') or {}).items())
+                                                   if first.get("error") else "no reference to compare with"), flush=True)
+            if part.get("finer_shell", {}).get("error"):
+                print(f"     finer shell {part['finer_shell']['element_counts']}: " + ", ".join(f"{k} {100.0 * v:+.2f} %" for k, v in part["finer_shell"]["error"].items()), flush=True)
+            n = len(graded)
+            print(f"{gid:4s} " + ", ".join(f"{k} {sum(1 for r in graded if r[k] is True)} of {n}" for k in ("accuracy", "mesh", "deck"))
+                  + f"; the deterministic deck {'repeats' if part['deterministic_repeats'] else 'DOES NOT repeat'}"
+                  + (f"; first failure: {next(r['why'] for r in graded if r['why'])[:2]}" if any(r["why"] for r in graded) else ""), flush=True)
+        if not only or "oracle" in only:
+            oracle = strip_oracle(svc, out / "decks" / "oracle", a.timeout)
+            print(f"oracle {oracle['status']}: plate strip as a shell cantilever {oracle.get('element_counts')}: tip {oracle.get('tip')} against {oracle.get('reference')} "
+                  f"(ratio {oracle.get('ratio')}, gate {100.0 * ORACLE_REL:g} %)" + (f"; {oracle['why']}" if oracle.get("why") else ""), flush=True)
+            reported["B01"] = b01_reported(svc, geoms["B01"], out / "decks" / "oracle", a.timeout)
+            b = reported["B01"]
+            print(f"B01 (reported): as a shell cantilever {b.get('element_counts')}: tip {b.get('tip')} against the plain plate's {b.get('reference')} "
+                  f"(ratio {b.get('ratio')})" + (f"; {b['why']}" if b.get("why") else ""), flush=True)
+        if a.control:
+            reported["control"] = control_rows(svc, out / "decks", a.timeout)
+            for r in reported["control"]:
+                err = (r.get("shell") or {}).get("error") or {}
+                print(f"control (reported): open box, wall {r['wall']:g} (span / wall {r['span_over_wall']}): reference {r['reference'].get('elements')} "
+                      f"{'converged' if r['reference'].get('converged') else 'not converged'}; shell " + ", ".join(f"{k} {100.0 * v:+.2f} %" for k, v in err.items()), flush=True)
+    finally:
+        svc.close()
+    rows = {k: [p["part"] for p in parts if not p["gates"][k]] for k in ("accuracy", "mesh", "deck")}
+    if oracle is not None:
+        rows["oracle"] = [] if oracle["status"] == "pass" else ["strip"]
+    failed = sorted({x for v in rows.values() for x in v})
+    result = {"benchmark": "wave-d shell", "commit": B.commit(), "runs_per_part": {"normal": a.runs, "deterministic": 1},
+              "limits": {"accuracy_rel": ACCURACY_REL, "reference_rel": REFERENCE_REL, "quad_min": QUAD_MIN, "oracle_rel": ORACLE_REL},
+              "gate": {"rows": {k: {"failed": v} for k, v in rows.items()}, "failed": failed, "not_built": SHELL_NOT_BUILT},
+              "parts": parts, "oracle": oracle, "reported": reported}
+    (out / "bench_wave_d_shell.json").write_text(json.dumps(result, indent=1, default=str) + "\n")
+    if reference_file is not None:
+        fixture = {"written_by": "tests/agentic/pilot/bench_wave_d.py shell --write-reference", "commit": B.commit(),
+                   "rule": f"solid reference at two element sizes, every reading within {100.0 * REFERENCE_REL:g} % (decision D1 of WAVE_D_PLAN.md)",
+                   "parts": {p["part"]: {"case": p["case"], "elements": p["reference"].get("elements"), "converged": p["reference"]["converged"],
+                                         "meshes": [{k: m.get(k) for k in ("elements", "size", "element_counts", "nodes")} for m in p["reference"]["meshes"]],
+                                         "change": p["reference"].get("change"), "values": p["reference"]["values"],
+                                         "shell_error_default_mesh": p["runs"][0].get("error")} for p in parts}}
+        reference_file.parent.mkdir(parents=True, exist_ok=True)
+        reference_file.write_text(json.dumps(fixture, indent=1) + "\n")
+    print("D-SHELL: " + "; ".join(f"{k} {'passes' if not v else 'FAILS on ' + ', '.join(v)}" for k, v in rows.items())
+          + f"; not built yet: {', '.join(SHELL_NOT_BUILT)}; {out / 'bench_wave_d_shell.json'}")
+    return 1 if failed else 0
 
 
 def conn_bench(argv: list[str]) -> int:

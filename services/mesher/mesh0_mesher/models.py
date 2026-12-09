@@ -757,6 +757,15 @@ class MeshSummary(BaseModel):
     # "thin_walls": [{"label", "thickness", "share"}], "faces": {"source", "on_wrap", "not_on_wrap",
     # "missing_from_source"}, "source": {...}, "not_applied", "seconds"}. None for every other mesh
     wrap: dict[str, Any] | None = None
+    # shell jobs (Wave D PR-D3, worker/shell_mesh.py), a job whose bodies are all set to "Shell" and all have a
+    # mid-surface: {"bodies": [{"tag", "name", "elements", "quads", "quad_fraction", "thickness", "sections": [{"elset",
+    # "thickness", "faces", "elements", "area", "nodal"}], "faces", "area", "volume", "shell_volume",
+    # "mass_delta_percent", "free_edges", "junction_edges", "thickness_table", "edge_faces", "unpaired_faces"}],
+    # "elements", "quads", "triangles", "quad_fraction", "rules": {"requested", "method", "mapped_faces",
+    # "curved_faces", "recombination", "quasi_structured"?: {"used", "reason" | "seconds"}}, "normals": {"patches",
+    # "faces_reversed", "conflicts", "rule"}, "face_rules", "material", "formulation", "selections": [{"name", "nodes",
+    # "elements", "surface", "unresolved"}], "nodal_thickness_nodes", "seconds"}. None for every other mesh
+    shell: dict[str, Any] | None = None
 
 
 # --------------------------------------------------------------------------------------
