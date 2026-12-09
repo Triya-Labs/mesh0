@@ -595,6 +595,10 @@ export type HexFormulation = 'default' | 'reduced' | 'full' | 'incompatible'
 export type HexMethod = 'auto' | 'subdivision'
 export type HighOrderOptimize = 'none' | 'optimization' | 'elastic' | 'elastic_optimization' | 'fast_curving'
 
+/** Shell element formulation (server, PR-D3): 'default' S8R / S4, 'reduced' S8R / S4R, 'full' S8 / S4. Triangles left
+ * by the quad mesher are S6 / S3 in all three. */
+export type ShellFormulation = 'default' | 'reduced' | 'full'
+
 export interface GlobalMeshSettings {
   element_type: ElementType
   element_order: 1 | 2
@@ -603,6 +607,8 @@ export interface GlobalMeshSettings {
   hex_formulation?: HexFormulation
   /** server only (PR-B2); absent = auto */
   hex_method?: HexMethod
+  /** shell elements in the deck (server, Wave D PR-D3): default = S8R (quadratic) / S4 (linear); absent = default */
+  shell_formulation?: ShellFormulation
   size_mode: 'auto' | 'manual'
   fineness: number
   max_size: number | null
@@ -1031,6 +1037,49 @@ export interface MeshSummary {
   containment?: MeshContainment | null
   /** the mesh is of a watertight wrap of the geometry (server, PR-C4): volume delta and distance from the source; absent on every other mesh */
   wrap?: WrapReport | null
+  /** the mesh is a shell mesh on mid-surfaces (server, Wave D PR-D3): walls, mass delta, quad share; absent on every other mesh */
+  shell?: MeshShell | null
+}
+
+/** One section of a shell body: the elements of one wall thickness (or of one tapered face, `nodal`). */
+export interface MeshShellSection { elset: string; thickness: number; thickness_min?: number; thickness_max?: number; faces: number; elements: number; area: number; nodal: boolean }
+
+/** A body meshed as a shell on its mid-surface (server, PR-D3). */
+export interface MeshShellBody {
+  tag: number
+  name: string
+  elements: number
+  quads: number
+  quad_fraction: number
+  thickness?: number | null
+  sections: MeshShellSection[]
+  faces: number
+  area: number
+  /** volume of the solid, and area x thickness of the shell that stands for it */
+  volume: number
+  shell_volume: number
+  /** mass of the shell against the solid, percent */
+  mass_delta_percent: number | null
+  free_edges: number
+  junction_edges: number
+}
+
+/** What a shell job did (server, Wave D PR-D3; services/mesher worker/shell_mesh.py). */
+export interface MeshShell {
+  bodies: MeshShellBody[]
+  elements: number
+  quads: number
+  triangles: number
+  quad_fraction: number
+  rules: { requested: string; method: 'mapped_then_frontal_quads' | 'quasi_structured' | (string & {}); mapped_faces: number; curved_faces: number; recombination: string; quasi_structured?: { used: boolean; reason?: string; seconds?: number } }
+  normals: { patches: number; faces_reversed: number; conflicts: number; rule: string }
+  face_rules?: Record<string, number>
+  /** the material name the *SHELL SECTION cards refer to: the solver setup defines it */
+  material: string
+  formulation: ShellFormulation
+  selections: { name: string; nodes: number; elements: number; surface: string[]; unresolved: number }[]
+  nodal_thickness_nodes: number
+  seconds?: Record<string, number>
 }
 
 /** A body the meshing engine failed on (server, large assemblies): left out of the mesh with the bodies that would have
@@ -1064,7 +1113,11 @@ export interface MeshBodyRow {
   name: string
   elements: number
   mesh_of?: number
-  method?: 'sweep' | 'tet'
+  /** 'shell' (PR-D3): meshed on its mid-surface; `thickness`, `mass_delta_percent` and `quad_fraction` are then set */
+  method?: 'sweep' | 'tet' | 'shell'
+  thickness?: number | null
+  mass_delta_percent?: number | null
+  quad_fraction?: number
   /** the sweep class the body was meshed as (PR-B3: stacked and revolve are swept too) */
   class?: 'one_to_one' | 'stacked' | 'revolve' | 'blocks' | 'none'
   hex_fraction?: number
@@ -1237,6 +1290,8 @@ export interface Estimate {
   hex?: MeshHex | null
   /** the estimate is of a wrapped mesh (server, PR-C4): a rough count */
   wrap?: boolean
+  /** the estimate is of a shell mesh on mid-surfaces (server, PR-D3): the quad mesh was made, the counts are exact */
+  shell?: { bodies: number; faces: number } | null
 }
 
 export interface Sample { id: string; name: string; file: string; description: string; difficulty: string; size_bytes: number }

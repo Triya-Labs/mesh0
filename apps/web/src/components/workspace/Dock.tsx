@@ -13,6 +13,7 @@ import type { MeshGates, QualityMetric } from '../../lib/types'
 import { DiagnosticsCard } from './Diagnostics'
 import { RepairReportCard } from './RepairReport'
 import { bodyHexLine, bodyHexWhy, tetByChoice } from '../../lib/hexMesh'
+import { bodyShellLine } from '../../lib/shell'
 
 export function Dock() {
   const open = useWorkspace((s) => s.dockOpen)
@@ -112,6 +113,7 @@ function StatsTab() {
             <div className="flex justify-between"><span className="text-fg-2 truncate">{b.name}</span><span className="mono">{fmtInt(b.elements)}</span></div>
             <div className="h-1 rounded bg-bg-5 overflow-hidden"><div className="h-full bg-violet" style={{ width: `${(b.elements / totalBody) * 100}%` }} /></div>
             {!isLocal && bodyHexLine(b) && <div className={clsx('text-[11px] mt-0.5', b.method === 'tet' && !tetByChoice(b) ? 'text-warning' : 'text-fg-4')} data-testid="body-hex" data-body={b.tag} data-method={b.method} data-chosen={b.method_chosen ?? ''} data-rung={b.source_rung ?? ''} title={bodyHexWhy(b)}>{bodyHexLine(b)}{b.method === 'tet' && !tetByChoice(b) && b.reason?.text ? `: ${b.reason.text}` : ''}</div>}
+            {!isLocal && bodyShellLine(b, fmtNum) && <div className="text-[11px] mt-0.5 text-fg-4" data-testid="body-shell-row" data-body={b.tag} data-thickness={b.thickness ?? ''} data-mass-delta={b.mass_delta_percent ?? ''}>{bodyShellLine(b, fmtNum)}</div>}
           </div>
         ))}
         {!m.per_body.length && <div className="text-fg-4">surface mesh</div>}

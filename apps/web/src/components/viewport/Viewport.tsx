@@ -6,6 +6,7 @@ import { useWorkspace } from '../../store/workspace'
 import { distanceForZoom, orthoZoomFor, viewDirection } from '../../lib/views'
 import { CadModel } from './CadModel'
 import { MeshSkin } from './MeshSkin'
+import { ShellThickness } from './ShellThickness'
 import { BlockPreview, ClipPlaneGizmo, RegionGizmos, RepairRegions, WorstElements } from './Overlays'
 import { SelectionMenu } from './SelectionMenu'
 import { BoxOverlay, useBoxSelect, ViewBridge } from './BoxSelect'
@@ -135,6 +136,7 @@ function Scene() {
       <Floor />
       {tessellation && topology && <CadModel tessellation={tessellation} topology={topology} />}
       {meshBuffers && <MeshSkin mesh={meshBuffers} />}
+      {meshBuffers && <ShellThickness mesh={meshBuffers} />}
       <RegionGizmos />
       <WorstElements />
       <RepairRegions />

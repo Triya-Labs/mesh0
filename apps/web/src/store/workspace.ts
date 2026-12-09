@@ -53,6 +53,8 @@ export interface DisplayState {
   showRepair?: boolean
   /** the body whose cuts into sweepable blocks are drawn (server, PR-B4); display only */
   blockPreview?: number | null
+  /** draw the two sides of every shell element at half its wall thickness (server, PR-D3); display only, on unless false */
+  showShellThickness?: boolean
   clip: { enabled: boolean; axis: ClipAxis; offset: number; flip: boolean; point?: number[] | null; normal?: number[] | null }
   hiddenBodies: number[]
   /** per-body display colour (null = default) and opacity (1 = opaque); display only, never sent to the mesher. Saved

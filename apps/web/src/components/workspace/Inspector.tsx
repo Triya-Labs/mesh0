@@ -26,6 +26,8 @@ import { VirtualTopologyPanel, VirtualTopologySuggestion } from './VirtualTopolo
 import { geometryOperations, isVirtualTopologyOp } from '../../lib/virtualTopology'
 import { GATE_METRIC, VERDICT_LABEL, VERDICT_TONE } from '../../lib/gates'
 import { WrapPanelNote } from './WrapBanner'
+import { ShellBody } from './ShellBody'
+import { meshShellLine, SHELL_FORMULATION_OPTIONS, shellBodies } from '../../lib/shell'
 
 /** Settings saved without curvature_auto keep an angle other than the old 36° default (models._curvature_auto_default). */
 const curvatureAuto = (gs: GlobalMeshSettings) => gs.curvature_auto ?? gs.curvature_normal_angle === 36
@@ -353,6 +355,7 @@ function BodyPanel({ tag }: { tag: number }) {
       <InstanceRows tag={tag} />
       {!isLocal && <SweepRows tag={tag} />}
       {!isLocal && <BodyMeshMethod tag={tag} />}
+      {!isLocal && <ShellBody tag={tag} />}
       <BodyDisplay tag={tag} />
       <div className="mt-3 flex flex-col gap-1">
         <Toggle checked={!hidden} onChange={() => toggleBodyHidden(tag)} label="Visible in viewport" />
@@ -699,6 +702,7 @@ function GlobalPanel() {
     void useWorkspace.getState().saveSettings()
   }
   const swept = isSwept(gs, isLocal)
+  const shells = useWorkspace((s) => shellBodies(s.settings).length)
   const units = topology?.units ?? 'mm'
   const diag = topology?.diagonal ?? 100
   const autoMax = diag * Math.exp(Math.log(0.08) + gs.fineness * (Math.log(0.012) - Math.log(0.08)))
@@ -790,6 +794,13 @@ function GlobalPanel() {
         {!isLocal && <Field label="Threads" hint={`CPU cores for the meshing job; billed per core-second. This server allows up to ${maxThreads}.`} inline><NumberField value={gs.threads} onChange={(v) => updateGlobal({ threads: Math.max(1, Math.min(maxThreads, Math.round(v))) })} step={1} min={1} max={maxThreads} width="w-28" /></Field>}
       </Collapsible>
       <MeshToSpec />
+      {!isLocal && shells > 0 && (
+        <Field label="Shell elements" hint="The element the deck names for the quadrilaterals of bodies meshed as shells. The triangles the quad mesher leaves are S6 (quadratic) or S3 (linear).">
+          <div data-testid="shell-formulation" data-value={gs.shell_formulation ?? 'default'}>
+            <Select value={gs.shell_formulation ?? 'default'} onChange={(v) => updateGlobal({ shell_formulation: v })} options={SHELL_FORMULATION_OPTIONS} />
+          </div>
+        </Field>
+      )}
       {!isLocal && gs.element_type === 'hexahedral' && (
         <Collapsible title={<span data-testid="advanced-section">Advanced</span>} defaultOpen={false}>
           <Field label="Hex method" hint="Swept: every body that can be swept gets hexahedra built layer by layer from a quad mesh of one end face or section; the others get tetrahedra. Subdivision (legacy): every tetrahedron of a tet mesh is cut into four hexahedra, on any body, at lower element quality.">
@@ -1157,6 +1168,7 @@ function MeshPanel({ id }: { id: string }) {
   const hexLine = isLocal ? null : meshHexLine(m, fmtInt)
   const containment = isLocal ? null : containmentLine(m, fmtInt)
   const repairLine = isLocal ? null : meshRepairLine(m, fmtInt)
+  const shellLine = isLocal ? null : meshShellLine(m, (v) => fmtNum(v))
   return (
     <div>
       <Header title={m.name} subtitle={isLocal ? `${timeAgo(m.created_at)} · ${fmtDuration(m.wall_seconds)} on this device` : `${timeAgo(m.created_at)} · ${fmtDuration(m.wall_seconds)} on ${m.cpu_cores} cores · ${fmtCredits(m.cost_credits)}`} icon={<Hexagon size={15} />}
@@ -1177,7 +1189,8 @@ function MeshPanel({ id }: { id: string }) {
           <Stat label="Nodes" value={fmtInt(m.num_nodes)} sub={gs.element_order === 2 ? 'quadratic' : 'linear'} />
           <Stat label="Min element quality" value={sicn ? fmtNum(sicn.min, 3) : '–'} sub={sicn ? `${fmtInt(sicn.below_threshold)} below ${sicn.threshold}` : ''} />
           {m.gates && <Stat label="Quality gates" value={<Badge tone={VERDICT_TONE[m.gates.verdict]}>{VERDICT_LABEL[m.gates.verdict]}</Badge>} sub={m.gates.verdict === 'pass' ? (m.gates.warned_elements ? `${fmtInt(m.gates.warned_elements)} warn, below threshold` : 'spec 4.3 checks') : `${fmtInt(m.gates.failed_elements)} fail · ${fmtInt(m.gates.warned_elements)} warn`} />}
-          {!!m.dof && <Stat label="Degrees of freedom" value={fmtInt(m.dof)} sub="3 per node" />}
+          {!!m.dof && <Stat label="Degrees of freedom" value={fmtInt(m.dof)} sub={m.shell ? '6 per node' : '3 per node'} />}
+          {shellLine && <div data-testid="mesh-shell" data-bodies={m.shell?.bodies.length} data-quad-fraction={m.shell?.quad_fraction} data-thickness={m.shell?.bodies[0]?.thickness ?? ''} data-mass-delta={m.shell?.bodies[0]?.mass_delta_percent ?? ''} title={`Shell elements on the mid-surface of the walls. The deck has one *SHELL SECTION per wall thickness and names the material ${m.shell?.material}: define it in the solver setup. The wall and the mass of each body are under Statistics, per body.`}><Stat label="Shell mesh" value={shellLine.value} sub={shellLine.sub} /></div>}
           {hexLine && <div data-testid="mesh-hex" data-swept={m.hex?.swept_bodies} data-tets={m.hex?.tet_bodies} data-fraction={m.hex?.hex_fraction} title="Bodies that can be swept got swept hexahedra; the others got tetrahedra. The method, the source mesh and the scaled Jacobian of each body are under Statistics, per body."><Stat label="Hex meshing" value={hexLine.value} sub={hexLine.sub} /></div>}
           {repairLine && <div data-testid="mesh-repair" data-status={m.repair?.status} title="Elements at or below the repair target before and after the repair loop. The operators, the largest node move and the volume change are in the quality report."><Stat label="Mesh repair" value={repairLine.value} sub={repairLine.sub} /></div>}
           {instancing && <div data-testid="mesh-instancing" data-meshed={m.instancing?.meshed_bodies} data-copied={m.instancing?.copied_bodies} title="Bodies with one shape were meshed once; the others carry that mesh moved to their place, with their own nodes, elements and element set."><Stat label="Instanced meshing" value={instancing.value} sub={instancing.sub} /></div>}
@@ -1191,6 +1204,7 @@ function MeshPanel({ id }: { id: string }) {
             <Select value={display.qualityMetric ?? ''} onChange={(v) => setDisplay({ qualityMetric: v || null })} options={[{ value: '', label: 'Plain shading' }, ...(m.gates ? [{ value: 'gate', label: GATE_METRIC.label }] : []), ...m.quality.map((q) => ({ value: q.name, label: q.label }))]} />
           </Field>
           <Toggle checked={display.showMeshEdges} onChange={(v) => setDisplay({ showMeshEdges: v })} label="Element edges" />
+          {!isLocal && m.shell && <div data-testid="mesh-shell-thickness" data-on={display.showShellThickness !== false}><Toggle checked={display.showShellThickness !== false} onChange={(v) => setDisplay({ showShellThickness: v })} label="Shell thickness" hint="Draw both sides of every wall at half its thickness from the mid-surface" /></div>}
           <Toggle checked={display.showWorst} onChange={(v) => setDisplay({ showWorst: v })} label="Mark 25 worst elements" />
           <button className="btn-secondary btn-sm w-full mt-1" onClick={() => setDock(true, 'quality')}>Open quality report</button>
         </div>
@@ -1206,10 +1220,10 @@ function MeshPanel({ id }: { id: string }) {
         <div>
           <div className="section-title mb-1.5">Settings snapshot</div>
           <div className="flex flex-wrap gap-1">
-            <span className="chip capitalize">{gs.element_type.replace('_', ' ')}</span>
+            {m.shell ? <span className="chip">Shell</span> : <span className="chip capitalize">{gs.element_type.replace('_', ' ')}</span>}
             <span className="chip">{gs.element_order === 2 ? 'Quadratic' : 'Linear'}</span>
             <span className="chip">{gs.size_mode === 'auto' ? `Fineness ${Math.round(gs.fineness * 100)}%` : `max ${fmtNum(gs.max_size ?? 0)}`}</span>
-            {m.wrap ? <span className="chip">Wrap and mesh</span> : <span className="chip">{gs.algorithm_3d.toUpperCase()}</span>}
+            {m.wrap ? <span className="chip">Wrap and mesh</span> : m.shell ? <span className="chip">{m.shell.rules.method === 'quasi_structured' ? 'Quasi-structured quads' : 'Mapped + frontal quads'}</span> : <span className="chip">{gs.algorithm_3d.toUpperCase()}</span>}
             {gs.capture_curvature && <span className="chip">Curvature {Number(effectiveCurvatureAngle(gs).toPrecision(3))}°{curvatureAuto(gs) ? ' (auto)' : ''}</span>}
             {gs.capture_proximity && <span className="chip">Proximity {gs.proximity_cells_across} across</span>}
             {m.settings.sizing_controls.length > 0 && <span className="chip">{m.settings.sizing_controls.length} sizing</span>}
