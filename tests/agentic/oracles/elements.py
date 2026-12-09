@@ -205,7 +205,10 @@ def gate_status(t: ElementTable, thresholds: dict[str, float] | None = None, rel
     rout = m.get("outer_radius", nan)
     with np.errstate(divide="ignore", invalid="ignore"):
         skew_tet = np.clip(1.0 - vol / ((8.0 * math.sqrt(3.0) / 27.0) * rout ** 3), 0.0, 1.0)
-    skew = np.where(tet, skew_tet, np.nan)  # triangles: equi-area skewness needs area; shells are graded by the service only
+        tri = t.family == "tri"
+        skew_tri = np.clip(1.0 - vol / ((3.0 * math.sqrt(3.0) / 4.0) * rout ** 2), 0.0, 1.0)
+    # triangles (shell decks): equi-area skewness, as the service grades S3 / S6 (PR-D4)
+    skew = np.where(tet, skew_tet, np.where(tri, skew_tri, np.nan))
     shape = np.where(tet, 1.0 - skew_tet, np.nan)
     lo = np.where(simplex, th["simplex_min_angle"], th["other_min_angle"])
     hi = np.where(simplex, th["simplex_max_angle"], th["other_max_angle"])

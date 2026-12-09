@@ -208,7 +208,7 @@ def _tie_node_set(d: Deck, t: E.ElementTable) -> np.ndarray:
         for nm in (tie["slave"], tie["master"]):
             s = d.surfaces.get(nm)
             if s and s["type"] == "ELEMENT":
-                parts.append(_surface_nodes(d, t, s["faces"], lookup)[0])
+                parts.append(_tie_surface(d, t, s["faces"], lookup, {})[0])     # shell sides and edges too (PR-D4)
     return np.unique(np.concatenate(parts)) if parts else np.zeros(0, dtype=np.int64)
 
 
@@ -292,6 +292,54 @@ def _surface_nodes(d: Deck, t: E.ElementTable, faces: list[tuple[int, int]], loo
     return np.unique(np.asarray(nodes, dtype=np.int64)), (np.asarray(tris).reshape(-1, 3, 3))
 
 
+def _element_half_thickness(d: Deck) -> dict[int, float]:
+    """{element id: half its shell thickness} of the shell elements in a *SHELL SECTION (a section with nodal
+    thickness: half the largest thickness of its nodes, else of the card)."""
+    nodal = nodal_thickness(d)
+    lookup = d.element_lookup()
+    out: dict[int, float] = {}
+    for sec in shell_sections(d):
+        ids = d.elsets.get(sec["elset"])
+        if ids is None:
+            continue
+        for e in ids.tolist():
+            t = sec["thickness"] or 0.0
+            if sec["nodal"] and int(e) in lookup:
+                bi, row = lookup[int(e)]
+                t = max([nodal.get(int(n), t) for n in d.blocks[bi].conn[row]] + [t])
+            out[int(e)] = 0.5 * float(t)
+    return out
+
+
+def _tie_surface(d: Deck, t: E.ElementTable, faces: list[tuple[int, int]], lookup: dict, half: dict[int, float]) -> tuple[np.ndarray, np.ndarray, float]:
+    """(node indices, (T,3,3) triangles, offset) of a tie surface. Solid faces as _surface_nodes. A shell side (S1, S2,
+    PR-D4) is its element's mid-plane (every node, triangles of the corners) and may lie half the shell's thickness
+    off what it is tied to (the offset); a shell edge (S3 onwards) is its edge's nodes, without triangles."""
+    from .common import EDGES
+
+    solid = [(e, k) for e, k in faces if e in lookup and d.blocks[lookup[e][0]].type.upper() not in SHELL_TYPES]
+    nodes, tris = _surface_nodes(d, t, solid, lookup)
+    nodes, tris = [nodes], [tris]
+    offset = 0.0
+    for eid, k in faces:
+        if eid not in lookup or (eid, k) in solid:
+            continue
+        bi, row = lookup[eid]
+        f, n, nc, _ = ELEMENTS[d.blocks[bi].type]
+        idx = t.full[bi][row]
+        if k <= 2:
+            nodes.append(np.asarray(idx, dtype=np.int64))
+            p = d.coords[list(idx[:nc])]
+            tris.append(p[[0, 1, 2]][None])
+            if nc == 4:
+                tris.append(p[[0, 2, 3]][None])
+            offset = max(offset, half.get(int(eid), 0.0))
+        elif k - 3 < len(EDGES[f]):
+            a, b = EDGES[f][k - 3]
+            nodes.append(np.asarray([idx[a], idx[b]] + ([idx[nc + k - 3]] if n > nc else []), dtype=np.int64))
+    return np.unique(np.concatenate(nodes)), np.concatenate([x.reshape(-1, 3, 3) for x in tris]), offset
+
+
 def distance_to_triangles(pts: np.ndarray, tris: np.ndarray, k: int = 8, chunk: int = 512) -> np.ndarray:
     if len(tris) == 0:
         return np.full(len(pts), np.inf)
@@ -354,6 +402,7 @@ def check_surfaces_and_ties(r: Report, d: Deck, t: E.ElementTable, expect: dict[
             r.skip("ties", "no *TIE in the deck")
         return
     tie_rows = []
+    half: dict[int, float] | None = None
     for tie in d.ties:
         name = tie["name"] or f"line {tie['line']}"
         s, m = d.surfaces.get(tie["slave"]), d.surfaces.get(tie["master"])
@@ -365,21 +414,40 @@ def check_surfaces_and_ties(r: Report, d: Deck, t: E.ElementTable, expect: dict[
         ns, nm = len(s["faces"]), len(m["faces"])
         if not r.check(f"tie[{name}].non_empty", ns > 0 and nm > 0, "> 0 faces each", {"slave": ns, "master": nm}):
             continue
-        snodes, stris = _surface_nodes(d, t, s["faces"], lookup)
-        mnodes, mtris = _surface_nodes(d, t, m["faces"], lookup)
+        if half is None:
+            half = _element_half_thickness(d)
+        snodes, stris, s_off = _tie_surface(d, t, s["faces"], lookup, half)
+        mnodes, mtris, m_off = _tie_surface(d, t, m["faces"], lookup, half)
         shared = np.intersect1d(snodes, mnodes)
         r.check(f"tie[{name}].no_shared_nodes", len(shared) == 0, 0, int(len(shared)),
                 "slave and master of a tie must be separate node sets (shared topology needs no tie)")
         edge = float(np.mean(np.linalg.norm(mtris[:, 0] - mtris[:, 1], axis=1))) if len(mtris) else 0.0
         span = float(np.linalg.norm(d.coords.max(axis=0) - d.coords.min(axis=0)))
         tol = tie_tol if tie_tol is not None else max(1e-6 * span, 0.05 * edge)
-        dist = distance_to_triangles(d.coords[snodes], mtris)
+        # a shell's side lies on its mid-plane, half its thickness off the face it is tied to (PR-D4); the slave's own
+        # side is measured on its mid-plane too, and a shell edge (rim) on another shell sits half that shell's wall off
+        tol += s_off + m_off
+        # a shell side tied face on face is measured at its elements' centres: the slave is the elements whose centre
+        # lies on the master face, and an element on the rim of the master face reaches past it with its outer nodes
+        # (CalculiX leaves those untied)
+        side = [(e, k) for e, k in s["faces"] if k <= 2 and e in lookup and d.blocks[lookup[e][0]].type.upper() in SHELL_TYPES]
+        points = d.coords[snodes]
+        if side:
+            centres = []
+            for e, _ in side:
+                bi, row = lookup[e]
+                nc = ELEMENTS[d.blocks[bi].type][2]
+                centres.append(d.coords[list(t.full[bi][row][:nc])].mean(axis=0))
+            rest = [(e, k) for e, k in s["faces"] if (e, k) not in set(side)]
+            points = np.concatenate([np.asarray(centres), d.coords[_tie_surface(d, t, rest, lookup, half)[0]]]) if rest else np.asarray(centres)
+        dist = distance_to_triangles(points, mtris)
         within = float(np.mean(dist <= tol)) if len(dist) else 0.0
         r.check(f"tie[{name}].coincident", within >= 0.99, f">= 99% of slave nodes within {tol:.3g}",
-                round(within, 4), f"max slave-to-master distance {float(dist.max()):.3g}, mean {float(dist.mean()):.3g}")
+                round(within, 4), f"max slave-to-master distance {float(dist.max()) if len(dist) else float('nan'):.3g}, "
+                                  f"mean {float(dist.mean()) if len(dist) else float('nan'):.3g}")
         area = lambda tr: float(0.5 * np.linalg.norm(np.cross(tr[:, 1] - tr[:, 0], tr[:, 2] - tr[:, 0]), axis=1).sum())  # noqa: E731
         tie_rows.append({"name": name, "slave": tie["slave"], "master": tie["master"], "slave_faces": ns, "master_faces": nm,
-                         "slave_area": area(stris), "master_area": area(mtris), "max_distance": float(dist.max()), "tol": tol})
+                         "slave_area": area(stris), "master_area": area(mtris), "max_distance": float(dist.max()) if len(dist) else None, "tol": tol})
     r.extra.setdefault("stats", {})["ties"] = tie_rows
 
 

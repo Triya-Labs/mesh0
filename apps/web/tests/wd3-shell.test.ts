@@ -52,7 +52,8 @@ test('a job makes a shell mesh only when every body it meshes is a shell', () =>
   assert.equal(shellJobNote(both, topo(sheet(1), sheet(2))), null)
   assert.equal(isShellJob(both, topo(sheet(1), sheet(2))), true)
   const one = { body_methods: [{ method: 'shell' as const, bodies: [ref(1)] }], bodies: [] }
-  assert.match(shellJobNote(one, topo(sheet(1), solid(2)))!, /Shell and solid bodies in one mesh come in a later version.*the solid body/)
+  // a shell beside a solid (PR-D4): no note, a mixed job, not a shell-only job
+  assert.equal(shellJobNote(one, topo(sheet(1), solid(2))), null)
   assert.equal(isShellJob(one, topo(sheet(1), solid(2))), false)
   // the solid body left out of the mesh: a shell job
   assert.equal(isShellJob({ ...one, bodies: [1] }, topo(sheet(1), solid(2))), true)

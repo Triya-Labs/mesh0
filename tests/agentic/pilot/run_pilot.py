@@ -286,20 +286,49 @@ def ccx_quick(row: dict, out: Path, timeout_s: float, max_nodes: int, iterative_
     if (mesh.get("nodes") or 0) > max_nodes:
         return {"status": "skip", "reason": f"{mesh.get('nodes')} nodes > --ccx-max-nodes {max_nodes}"}
     d = parse(deck)
-    if not d.blocks or any(ELEMENTS[b.type][3] != 3 for b in d.blocks):
-        return {"status": "skip", "reason": "not a solid-only deck"}
+    dims = [ELEMENTS[b.type][3] for b in d.blocks]
+    shells = any(x == 2 for x in dims) and "*SHELL SECTION" in Path(deck).read_text().upper()
+    if not d.blocks or any(x != 3 and not (x == 2 and shells) for x in dims):
+        return {"status": "skip", "reason": "not a solid-only deck" if not shells else "not a solid, shell or mixed deck"}
     nodes = len(d.node_ids)
     diagonal = float(math.dist(d.coords.min(axis=0), d.coords.max(axis=0)))
     z = d.coords[:, 2]
     zmin, dz = float(z.min()), float(z.max() - z.min())
-    fixed = d.node_ids[z <= zmin + 0.02 * max(dz, 1e-12)]
+    low = z <= zmin + 0.02 * max(dz, 1e-12)
+    fixed = d.node_ids[low]
     work = out / "ccx" / row["id"]
     work.mkdir(parents=True, exist_ok=True)
-    rows = [", ".join(str(int(v)) for v in fixed[i:i + 16]) for i in range(0, len(fixed), 16)]
+
+    def id_rows(ids) -> str:
+        return "\n".join(", ".join(str(int(v)) for v in ids[i:i + 16]) for i in range(0, len(ids), 16))
+
     text = Path(deck).read_text().rstrip() + "\n** ---- appended by tests/agentic/pilot/run_pilot.py (ccx_quick) ----\n"
-    text += "*NSET, NSET=PILOT_FIX\n" + "\n".join(rows) + "\n"
-    text += ("*MATERIAL, NAME=PILOT_STEEL\n*ELASTIC\n210000., 0.3\n*DENSITY\n7.85e-9\n"
-             "*SOLID SECTION, ELSET=EALL, MATERIAL=PILOT_STEEL\n*BOUNDARY\nPILOT_FIX, 1, 3, 0.\n")
+    text += "*NSET, NSET=PILOT_FIX\n" + id_rows(fixed) + "\n"
+    if not shells:
+        text += ("*MATERIAL, NAME=PILOT_STEEL\n*ELASTIC\n210000., 0.3\n*DENSITY\n7.85e-9\n"
+                 "*SOLID SECTION, ELSET=EALL, MATERIAL=PILOT_STEEL\n*BOUNDARY\nPILOT_FIX, 1, 3, 0.\n")
+    else:
+        # a shell or mixed deck (Wave D PR-D3, PR-D4): its shell sections name a material the deck does not define;
+        # the solids get steel through a set of their own, and the held shell nodes their rotations too
+        import re
+
+        import numpy as np
+
+        names = sorted({m.group(1).upper() for m in re.finditer(r"^\*SHELL SECTION[^\n]*MATERIAL=([^,\s]+)", text, re.I | re.M)})
+        solid_ids = np.concatenate([b.ids for b, x in zip(d.blocks, dims) if x == 3]) if any(x == 3 for x in dims) else []
+        index = {int(v): i for i, v in enumerate(d.node_ids)}
+        on_shell = np.zeros(nodes, dtype=bool)
+        for b, x in zip(d.blocks, dims):
+            if x == 2:
+                on_shell[[index[int(v)] for v in np.unique(b.conn)]] = True
+        held_rot = d.node_ids[low & on_shell]
+        for name in ["PILOT_STEEL"] + [n for n in names if n != "PILOT_STEEL"]:
+            text += f"*MATERIAL, NAME={name}\n*ELASTIC\n210000., 0.3\n*DENSITY\n7.85e-9\n"
+        if len(solid_ids):
+            text += "*ELSET, ELSET=PILOT_SOLID\n" + id_rows(np.sort(solid_ids)) + "\n*SOLID SECTION, ELSET=PILOT_SOLID, MATERIAL=PILOT_STEEL\n"
+        text += "*BOUNDARY\nPILOT_FIX, 1, 3, 0.\n"
+        if len(held_rot):
+            text = text.replace("*BOUNDARY\nPILOT_FIX, 1, 3, 0.\n", "*NSET, NSET=PILOT_FIX_ROT\n" + id_rows(held_rot) + "\n*BOUNDARY\nPILOT_FIX, 1, 3, 0.\nPILOT_FIX_ROT, 4, 6, 0.\n")
     t0 = time.time()
     attempts: list[dict] = []
     counts: dict[str, int] = {}

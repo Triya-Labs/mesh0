@@ -122,7 +122,8 @@ def refusal_message(kept: float, volume: float, ref: float, ref_from: str, units
         shown = ", ".join(str(r["label"]) for r in thin[:8]) + (" ..." if len(thin) > 8 else "")
         why = (f"Walls or gaps thinner than two elements (thinnest about {least:.3g} {units} at face{'s' if len(thin) != 1 else ''} "
                f"{shown}; element size {size:.3g} {units}) are not resolved by a wrap: "
-               + ("such a wall vanishes." if lost else "such a wall comes out thicker, and a gap closes."))
+               + ("such a wall vanishes." if lost else "such a wall comes out thicker, and a gap closes.")
+               + " A thin-walled body can be meshed as a shell on its mid-surface instead (Mesh as: Shell, in the body's inspector).")
     elif bodies > 1:
         why = (f"The {bodies} bodies are wrapped as one body, and what is smaller than an element ({size:.3g} {units}) is "
                + ("not on the wrap." if lost else "filled."))

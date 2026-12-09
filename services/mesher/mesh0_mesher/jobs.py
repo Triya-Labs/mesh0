@@ -106,15 +106,67 @@ NO_VOLUME_MARK = "has no volume to fill"   # worker/mesh_worker.no_volume_messag
 def wrap_offer(error: str | None, diagnostics: dict[str, Any], payload: dict[str, Any] | None) -> dict[str, Any] | None:
     """The offer for a failed mesh job, or None: a solid mesh was asked, the job did not wrap already, and either the
     volume mesher failed (crossing or overlapping faces, boundary recovery, an open volume) or a mesh file has no
-    closed surface. Not for a part over its cap, and not for failures of the surface or curve mesh."""
+    closed surface. Not for a part over its cap, and not for failures of the surface or curve mesh. Not either when the
+    job meshes thin bodies that can be shells (PR-D4, finding C8-6: a wrap of a thin wall keeps a fraction of its
+    volume): shell_offer makes the offer then."""
     gs = ((payload or {}).get("settings") or {}).get("global_settings") or {}
     if (payload or {}).get("mode", "mesh") != "mesh" or gs.get("wrap") or gs.get("element_type", "tetrahedral") not in ("tetrahedral", "hexahedral"):
+        return None
+    if shell_candidates(payload):
         return None
     if error and NO_VOLUME_MARK in error:
         return {"offered": True, "reason": "open_surface", "text": WRAP_OFFER_TEXT}
     if diagnostics.get("category") in WRAP_OFFER_CATEGORIES:
         return {"offered": True, "reason": "volume_mesh_failed", "text": WRAP_OFFER_TEXT}
     return None
+
+
+# PR-D4 (finding C8-6): a failed volume mesh of a model with thin bodies is offered shells for those bodies, not the
+# wrap. The mesh payload names the bodies the import offers a mid-surface for (routers/meshes._payload, "shell_offered"
+# from the wall report); the offer lists those that the job meshes as solids.
+SHELL_OFFER_TEXT = ("Mesh the thin bodies as shells: {names} {are} thin-walled, and a shell on the mid-surface of the walls "
+                    "needs no volume mesh there. The other bodies stay solids, tied to the shells where they touch. A wrap "
+                    "is not offered: it cannot keep walls thinner than two elements.")
+
+
+def shell_candidates(payload: dict[str, Any] | None) -> list[int]:
+    """Bodies of the job that the import offers as shells and that the job meshes as solids."""
+    p = payload or {}
+    offered = [int(t) for t in p.get("shell_offered") or []]
+    if not offered:
+        return []
+    st = p.get("settings") or {}
+    chosen: dict[int, str] = {}
+    for c in st.get("body_methods") or []:
+        if c.get("enabled") is False:
+            continue
+        for e in c.get("bodies") or []:
+            if int(e.get("dim", 3)) == 3:
+                chosen[int(e["tag"])] = str(c.get("method"))
+    meshed = {int(t) for t in st.get("bodies") or []}
+    return [t for t in offered if chosen.get(t) != "shell" and (not meshed or t in meshed)]
+
+
+def shell_offer(error: str | None, diagnostics: dict[str, Any], payload: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The shell offer for a failed mesh job, or None: the failures the wrap is offered for, on a job that meshes
+    bodies the import offers as shells as solids."""
+    gs = ((payload or {}).get("settings") or {}).get("global_settings") or {}
+    if (payload or {}).get("mode", "mesh") != "mesh" or gs.get("wrap") or gs.get("element_type", "tetrahedral") not in ("tetrahedral", "hexahedral"):
+        return None
+    bodies = shell_candidates(payload)
+    if not bodies:
+        return None
+    if error and NO_VOLUME_MARK in error:
+        reason = "open_surface"
+    elif diagnostics.get("category") in WRAP_OFFER_CATEGORIES:
+        reason = "volume_mesh_failed"
+    else:
+        return None
+    names = (payload or {}).get("body_names") or {}
+    shown = [names.get(str(t), f"Body {t}") for t in bodies]
+    listed = ", ".join(f"'{n}'" for n in shown[:6]) + (f" and {len(shown) - 6} more" if len(shown) > 6 else "")
+    return {"offered": True, "reason": reason, "bodies": bodies,
+            "text": SHELL_OFFER_TEXT.format(names=listed, are="is" if len(bodies) == 1 else "are")}
 
 
 # PR-D7: the bodies of the file overlap and came in unmerged (geometry_io.merge_refused_warning, which the worker
@@ -499,6 +551,9 @@ class JobManager:
                     offer = wrap_offer(job.error, diag, launch[2] if launch else None)
                     if offer:
                         diag = {**diag, "wrap": offer}
+                    shells = shell_offer(job.error, diag, launch[2] if launch else None)
+                    if shells:
+                        diag = {**diag, "shell": shells}
                     if diag.get("category") in OVERLAP_HINT_CATEGORIES and any(MERGE_REFUSED_MARK in l.text for l in job.log):
                         diag = {**diag, "hint": OVERLAP_HINT, "overlapping_bodies": True}
                     job.result = {**(job.result or {}), "diagnostics": diag}

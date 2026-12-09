@@ -52,7 +52,7 @@ from typing import Any
 import numpy as np
 
 from . import elements as E
-from .common import ELEMENTS, FACE_MIDS, FACES, Report, cli
+from .common import EDGES, ELEMENTS, FACE_MIDS, FACES, Report, cli
 from .inp_parse import Deck, parse, shell_sections
 
 STEEL = {"E": 210000.0, "nu": 0.3, "density": 7.85e-9}
@@ -189,8 +189,16 @@ def free_faces(d: Deck, t: E.ElementTable) -> list[tuple[int, int, np.ndarray]]:
 
 def face_nodes(d: Deck, t: E.ElementTable, lookup: dict, eid: int, k: int) -> np.ndarray:
     bi, row = lookup[eid]
-    f, n, _, _ = ELEMENTS[d.blocks[bi].type]
+    f, n, nc, dim = ELEMENTS[d.blocks[bi].type]
     idx = t.full[bi][row]
+    if dim == 2:
+        # a shell (PR-D4 mixed decks): S1 / S2 are its two sides (every node), S3 onwards its edges (two ends, then the
+        # mid node of a quadratic edge)
+        if k <= 2:
+            return np.asarray(idx, dtype=np.int64)
+        a, b = EDGES[f][k - 3]
+        nodes = [idx[a], idx[b]] + ([idx[nc + k - 3]] if n > nc else [])
+        return np.asarray(nodes, dtype=np.int64)
     nodes = [idx[i] for i in FACES[f][k - 1]]
     if (f, n) in FACE_MIDS:
         nodes += [idx[i] for i in FACE_MIDS[(f, n)][k - 1]]
@@ -459,14 +467,18 @@ def run(args: dict[str, Any]) -> Report:
     shell_types = [b.type for b in d.blocks if ELEMENTS[b.type][3] == 2]
     sections = shell_sections(d)
     shell_deck = bool(shell_types) and not solid_types and len(shell_types) == len(d.blocks)
-    if shell_deck:
+    # PR-D4: shells beside solids in one deck (solid elements get the oracle's section, the shells their own)
+    mixed = bool(shell_types) and bool(solid_types) and len(shell_types) + len(solid_types) == len(d.blocks)
+    shell_ids = np.concatenate([b.ids for b in d.blocks if ELEMENTS[b.type][3] == 2]) if shell_types else np.zeros(0, dtype=np.int64)
+    if shell_deck or mixed:
         covered = np.unique(np.concatenate([d.elsets.get(s["elset"], np.zeros(0, dtype=np.int64)) for s in sections])) if sections else np.zeros(0)
-        if not r.check("shell_sections", len(covered) == len(t.ids) and all(s["material"] for s in sections), "every shell element in a section that names a material",
-                       {"sections": len(sections), "elements_in_sections": int(len(covered)), "elements": int(len(t.ids))}):
+        if not r.check("shell_sections", len(np.intersect1d(covered, shell_ids)) == len(shell_ids) and all(s["material"] for s in sections),
+                       "every shell element in a section that names a material",
+                       {"sections": len(sections), "elements_in_sections": int(len(covered)), "elements": int(len(shell_ids))}):
             return r
     elif not solid_types or len(solid_types) != len(d.blocks):
-        r.check("solid_deck", False, "solid elements only, or shell elements only", sorted({b.type for b in d.blocks}),
-                "ccx_check supports solid meshes and shell meshes, not the two in one deck")
+        r.check("solid_deck", False, "solid elements, shell elements, or the two side by side", sorted({b.type for b in d.blocks}),
+                "ccx_check supports solid, shell and mixed meshes of these element types only")
         return r
     mat = {**STEEL, **(args.get("material") or {})}
     expect = args.get("expect") or {}
@@ -529,7 +541,7 @@ def run(args: dict[str, Any]) -> Report:
                 tie_sets.append((k, role, nodes))
                 if role == "master":
                     master_faces[k] = faces
-    solid_ids = t.ids if not shell_deck else np.zeros(0, dtype=np.int64)
+    solid_ids = (np.setdiff1d(t.ids, shell_ids) if mixed else t.ids) if not shell_deck else np.zeros(0, dtype=np.int64)
     eall = [", ".join(str(int(v)) for v in solid_ids[i:i + 16]) for i in range(0, len(solid_ids), 16)]
     cl = []
     for n in load_nodes.tolist():
@@ -553,11 +565,19 @@ def run(args: dict[str, Any]) -> Report:
         deck += (f"*MATERIAL, NAME=ORACLE_STEEL\n*ELASTIC\n{mat['E']:.12g}, {mat['nu']:.12g}\n*DENSITY\n{mat['density']:.12g}\n"
                  "*SOLID SECTION, ELSET=ORACLE_SOLID, MATERIAL=ORACLE_STEEL\n"
                  "*BOUNDARY\nORACLE_FIX, 1, 3, 0.\n")
+        if mixed:
+            for name in sorted({str(s["material"]) for s in sections} - {"ORACLE_STEEL"}):
+                deck += f"*MATERIAL, NAME={name}\n*ELASTIC\n{mat['E']:.12g}, {mat['nu']:.12g}\n*DENSITY\n{mat['density']:.12g}\n"
+            # a held node of a shell holds its rotations too
+            on_shell = np.intersect1d(fixed_nodes, np.unique(np.concatenate([t.full[bi].ravel() for bi, b in enumerate(d.blocks)
+                                                                            if ELEMENTS[b.type][3] == 2])))
+            if len(on_shell):
+                deck += nset("ORACLE_FIX_ROT", on_shell) + "*BOUNDARY\nORACLE_FIX_ROT, 4, 6, 0.\n"
     deck += ("*STEP\n*STATIC" + (f", SOLVER={solver}" if solver else "") + "\n*CLOAD\n" + "\n".join(cl) + "\n"
              "*NODE PRINT, NSET=ORACLE_LOAD\nU\n*NODE PRINT, NSET=ORACLE_FIX, TOTALS=ONLY\nRF\n")
     deck += "".join(f"*NODE PRINT, NSET=ORACLE_T{k}{role[0].upper()}\nU\n" for k, role, _ in tie_sets)
     # a shell is read as the solid CalculiX expands it into, so that points on the solid's surface are result nodes
-    out3d = ", OUTPUT=3D" if shell_deck else ""
+    out3d = ", OUTPUT=3D" if shell_deck or mixed else ""
     deck += f"*NODE FILE{out3d}\nU\n" + (f"*EL FILE{out3d}\nS\n" if gauges else "") + "*END STEP\n"
     (work / "job.inp").write_text(deck)
     timeout = float(args.get("timeout_s", 300))
@@ -596,6 +616,8 @@ def run(args: dict[str, Any]) -> Report:
                 (-force).tolist(), rf, f"|RF + F| / |F| = {resid / max(fnorm, 1e-30):.3g}")
     if shell_deck:
         r.extra["shell"] = {"sections": len(sections), "types": sorted(set(shell_types)), "load": "faces" if load_faces else "edges"}
+    elif mixed:
+        r.extra["shell"] = {"sections": len(sections), "types": sorted(set(shell_types)), "mixed": True, "solid_types": sorted(set(solid_types))}
     if probes or gauges:
         frd = parse_frd(work / "job.frd")
         got_p, got_g = read_probes(frd, probes, gauges)
@@ -646,6 +668,14 @@ def run(args: dict[str, Any]) -> Report:
                                         [np.array([md[int(d.node_ids[i])] for i in f]) for f in faces])
         diffs = np.linalg.norm(su - um, axis=1)
         scale = max(float(np.abs(np.array(list(md.values()))).max()), float(np.abs(su).max()), 1e-30)
+        shell_slave = any(ELEMENTS[d.blocks[lookup[e][0]].type][3] == 2 for e, _ in (d.surfaces.get(tie["slave"]) or {}).get("faces", [])[:1]
+                          if e in lookup)
+        if shell_slave and U:
+            # PR-D4: a shell's edge or side tied to a face. Its nodes are the mid-surface's: they carry the shell's
+            # rotation through the wall, which the face does not, and where a tie sits at a clamped root both sides
+            # move by round-off. The jump is judged against the largest displacement of the model there; a tie
+            # that does not hold moves its shell by a share of that (the wrong side of a plate: 0.83 of it)
+            scale = max(scale, umax)
         r.check(f"tie[{tie['name']}].continuity", float(np.mean(diffs)) <= rel * scale, f"mean |u_s - u_m| <= {rel} x max|u|",
                 float(np.mean(diffs)) / scale, f"max {float(np.max(diffs)) / scale:.3g} x max|u|; master displacement interpolated on the "
                                                f"master face (slave nodes up to {float(dist.max()):.3g} from it)")

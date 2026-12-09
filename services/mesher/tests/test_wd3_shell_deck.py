@@ -20,8 +20,8 @@ under test:
   5. Algorithm 11 on request: used where it finishes; with a budget it cannot meet the job falls back to the default
      rule in bounded time, gives the default mesh and says why. Never in a deterministic job.
   6. (UI lane, server: `ui/server/shell/J01` in tests/agentic/audit.)
-Further: the deterministic deck repeats; linear order writes S4 / S4R; a shell beside a solid is meshed as solids
-with a warning (PR-D4 meshes them together); the estimate knows a shell job; the service's mesh summary carries the
+Further: the deterministic deck repeats; linear order writes S4 / S4R; a shell beside a solid is meshed beside it (PR-D4)
+the estimate knows a shell job; the service's mesh summary carries the
 shell block and its API process loads none of OCP, mmgpy, scipy. That decks without a shell choice are the decks of
 `main` is pinned by sha256 in test_wd1_midsurface.py (test 7), which this PR keeps green.
 Every worker job, service process and CalculiX run is started by one fixture, four at a time (time budget of the
@@ -516,12 +516,15 @@ def test_linear_shell_job_writes_s4r(runs):
     assert rep.status == "pass", [c for c in rep.checks if c["status"] == "fail"]
 
 
-def test_a_shell_beside_a_solid_is_meshed_as_solids_and_the_job_says_so(runs):
+def test_a_shell_beside_a_solid_is_meshed_beside_it(runs):
+    """Since PR-D4 a shell beside a solid is meshed as a shell next to the solid's tetrahedra (in PR-D3 the job meshed
+    both as solids and said so). The plate and the block do not touch: no interface, no tie (test_wd4_mixed.py ties)."""
     run = runs["beside a solid"]
-    assert set(run["summary"]["element_counts"]) == {"C3D10"} and run["summary"].get("shell") is None
-    said = [w for w in run["warnings"] if "\"Shell\"" in w]
-    assert len(said) == 1 and "Shell and solid bodies in one mesh are not in this version yet" in said[0] and "is meshed as a solid" in said[0]
-    assert all(b.get("method") != "shell" for b in run["summary"]["per_body"])
+    s = run["summary"]
+    assert set(s["element_counts"]) == {"C3D10", "S8R"} and s["shell"]["mixed"] is True
+    assert s["shell"]["interfaces"] == [] and s["shell"]["ties"] == 0 and s["shell"]["solid_bodies"] == 1
+    assert not [w for w in run["warnings"] if "\"Shell\"" in w]
+    assert sorted(b.get("method", "solid") for b in s["per_body"]) == ["shell", "solid"]
 
 
 def test_the_estimate_knows_a_shell_job(runs):

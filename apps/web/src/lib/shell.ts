@@ -1,11 +1,11 @@
 /** Shell meshing of thin-walled bodies (server, Wave D PR-D3): what the body panel offers and what a shell mesh says.
  * The import's wall report (BodyInfo.thin_wall, PR-D1) says whether a body has a mid-surface the kernel could build
  * (`shell.offered`); only then the panel shows the choice "Shell". The choice is stored in settings.body_methods and
- * recorded as a `midsurface` step of the Prep Recipe. A mesh job meshes shells when every body it meshes is set to
- * "Shell" (shells beside solids come with PR-D4): the mesh summary's `shell` entry then has the walls, the mass of
- * the shell against the solid and the share of quadrilaterals. Reports and meshes from before Wave D, and the
+ * recorded as a `midsurface` step of the Prep Recipe. A mesh job meshes the bodies set to "Shell" as shells; the
+ * other bodies stay solids, tied to the shells where they touch (PR-D4): the mesh summary's `shell` entry then has the
+ * walls, the mass of the shell against the solid, the share of quadrilaterals and the ties. Reports and meshes from before Wave D, and the
  * in-browser engine, have none of this: nothing is shown for them. */
-import type { BodyInfo, BodyMethodChoice, EntityRef, GeometryTopology, MeshSettings, MeshSummary, ShellFormulation, ThinWallInfo } from './types.ts'
+import type { BodyInfo, BodyMethodChoice, EntityRef, GeometryTopology, JobDiagnostics, MeshSettings, MeshSummary, ShellFormulation, ShellOffer, ThinWallInfo } from './types.ts'
 
 export type ShellChoice = 'solid' | 'shell'
 
@@ -68,23 +68,51 @@ export function massDeltaText(percent: number | null | undefined): string {
   return `${percent > 0 ? '+' : '−'}${Math.abs(percent).toFixed(digits)} %`
 }
 
-/** Why a job with this choice will not make a shell mesh, or null when it will: a shell mesh needs every meshed
- * body to be a shell (PR-D3). `bodies`: the tags the job meshes (settings.bodies, or every body when empty). */
+/** Why a job with this choice will not mesh a body set to "Shell" as a shell, or null when it will. `bodies`: the
+ * tags the job meshes (settings.bodies, or every body when empty). Solid bodies beside the shells are meshed as solids
+ * and tied to the shells where they touch (PR-D4). */
 export function shellJobNote(settings: Pick<MeshSettings, 'body_methods' | 'bodies'>, topology: Pick<GeometryTopology, 'bodies'>): string | null {
   const shells = new Set(shellBodies(settings))
   if (!shells.size) return null
-  const meshed = settings.bodies?.length ? topology.bodies.filter((b) => settings.bodies!.includes(b.tag)) : topology.bodies
-  const solids = meshed.filter((b) => !shells.has(b.tag))
+  const meshed = meshedBodies(settings, topology)
   const refused = meshed.filter((b) => shells.has(b.tag) && !shellOffer(b))
-  if (refused.length) return `${refused.length === 1 ? `"${refused[0].name}" has` : `${refused.length} bodies have`} no mid-surface: the mesh job keeps every body solid and says so.`
-  if (solids.length) return `Shell and solid bodies in one mesh come in a later version. To get the shell mesh, switch off "Include in mesh" on the ${solids.length === 1 ? 'solid body' : `${solids.length} solid bodies`}; otherwise every body is meshed as a solid.`
+  if (refused.length) return `${refused.length === 1 ? `"${refused[0].name}" has` : `${refused.length} bodies have`} no mid-surface: the mesh job keeps ${refused.length === 1 ? 'it' : 'them'} solid and says so.`
   return null
 }
 
-/** True when a mesh job with these settings makes a shell mesh: a body is set to "Shell" and nothing stands in the way. */
+function meshedBodies(settings: Pick<MeshSettings, 'bodies'>, topology: Pick<GeometryTopology, 'bodies'>) {
+  return settings.bodies?.length ? topology.bodies.filter((b) => settings.bodies!.includes(b.tag)) : topology.bodies
+}
+
+/** True when a mesh job with these settings makes a shell mesh: every body it meshes is set to "Shell" and has a mid-surface. */
 export function isShellJob(settings: Pick<MeshSettings, 'body_methods' | 'bodies'>, topology: Pick<GeometryTopology, 'bodies'> | null | undefined): boolean {
-  return !!topology && shellBodies(settings).length > 0 && shellJobNote(settings, topology) === null
-    && (settings.bodies?.length ? topology.bodies.filter((b) => settings.bodies!.includes(b.tag)) : topology.bodies).length > 0
+  if (!topology) return false
+  const shells = new Set(shellBodies(settings))
+  const meshed = meshedBodies(settings, topology)
+  return meshed.length > 0 && meshed.every((b) => shells.has(b.tag) && shellOffer(b))
+}
+
+/** True when a mesh job with these settings meshes shells beside solids (PR-D4): some meshed bodies are shells with a
+ * mid-surface, the others solids. */
+export function isMixedJob(settings: Pick<MeshSettings, 'body_methods' | 'bodies'>, topology: Pick<GeometryTopology, 'bodies'> | null | undefined): boolean {
+  if (!topology) return false
+  const shells = new Set(shellBodies(settings))
+  const meshed = meshedBodies(settings, topology)
+  const asShell = meshed.filter((b) => shells.has(b.tag) && shellOffer(b))
+  return asShell.length > 0 && asShell.length < meshed.length
+}
+
+/** The server's shell offer on a failed job, or null (not offered, or the frozen browser engine). */
+export function shellOfferOnFailure(d: Pick<JobDiagnostics, 'shell'> | null | undefined, local: boolean): ShellOffer | null {
+  if (local || !d?.shell?.offered || !d.shell.bodies?.length) return null
+  return d.shell
+}
+
+/** The body_methods list with these bodies set to "Shell" (the offer on a failed volume mesh, PR-D4). */
+export function withShells(settings: Pick<MeshSettings, 'body_methods'>, refs: EntityRef[]): BodyMethodChoice[] {
+  let out = settings.body_methods ?? []
+  for (const r of refs) out = withShellChoice({ body_methods: out }, r.tag, r)
+  return out
 }
 
 /** The element the deck names for a shell quadrilateral and what is left as triangles. */
@@ -111,8 +139,17 @@ export function meshShellLine(m: Pick<MeshSummary, 'shell'>, fmtNum: (v: number)
   const pct = 100 * sh.quad_fraction
   return {
     value: `${pct >= 99.95 ? '100' : pct.toFixed(1)} % quads`,
-    sub: `wall ${walls.slice(0, 3).join(', ')}${walls.length > 3 ? ', …' : ''} · mass ${massDeltaText(delta)}${sh.bodies.length > 1 ? ` · ${sh.bodies.length} bodies` : ''}`,
+    sub: `wall ${walls.slice(0, 3).join(', ')}${walls.length > 3 ? ', …' : ''} · mass ${massDeltaText(delta)}${sh.bodies.length > 1 ? ` · ${sh.bodies.length} bodies` : ''}${tieText(sh)}`,
   }
+}
+
+/** " · 2 ties, 1 contact not tied" for a mixed job (PR-D4); "" otherwise. */
+export function tieText(sh: Pick<NonNullable<MeshSummary['shell']>, 'mixed' | 'interfaces'>): string {
+  if (!sh.mixed && !sh.interfaces?.length) return ''
+  const rows = sh.interfaces ?? []
+  const tied = rows.filter((r) => r.tied).length
+  const loose = rows.length - tied
+  return ` · ${tied} tie${tied === 1 ? '' : 's'}${loose ? `, ${loose} contact${loose === 1 ? '' : 's'} not tied` : ''}`
 }
 
 /** One line per shell body for the statistics list: "shell, wall 1.5, 1,149 quads of 1,157 (99.3 %), mass 0 %". */
