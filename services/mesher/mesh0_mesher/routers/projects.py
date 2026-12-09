@@ -230,10 +230,19 @@ def _interfaces_unfinished(topo_path: Path, why: str) -> None:
         topo = json.loads(topo_path.read_text())
     except (OSError, ValueError):
         return
-    if topo.get("interface_status") != "checking":
+    first = why.strip().splitlines()[0][:300]
+    changed = False
+    if topo.get("interface_status") == "checking":
+        topo["interface_status"] = "failed"
+        topo.setdefault("warnings", []).append(INTERFACES_NOT_FINISHED.format(why=first))
+        changed = True
+    if (topo.get("fasteners") or {}).get("status") == "checking":   # found in the same follow-on stage (Wave D PR-D5)
+        from ..worker import fastener_report
+
+        topo["fasteners"] = fastener_report.not_analysed("unfinished", first)
+        changed = True
+    if not changed:
         return
-    topo["interface_status"] = "failed"
-    topo.setdefault("warnings", []).append(INTERFACES_NOT_FINISHED.format(why=why.strip().splitlines()[0][:300]))
     tmp = topo_path.with_name(topo_path.name + ".tmp")
     tmp.write_text(json.dumps(topo))
     tmp.replace(topo_path)

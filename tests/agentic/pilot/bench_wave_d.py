@@ -32,7 +32,9 @@ generator writes in closed form from how the part is built; nothing of it comes 
 Files given on the command line (the sheet bodies of the pilot ducts) go through the same run once and are reported:
 per body its class, the walls, whether a shell is offered, the mass delta, or the reason of the refusal.
 
-`shell` and `conn` are built by PR-D3 / PR-D4 and PR-D5 / PR-D6: until then they stop with exit status 3.
+`conn` runs the recognition rows of D-CONN (PR-D5): it is `bench_fasteners.py` with the same arguments (`--no-pilot`,
+`--only`, `--gate`, `--models-dir`); the rows of the connection manager come with PR-D6. `shell` is built by PR-D3 /
+PR-D4: until then it stops with exit status 3.
 Exit status: 0 every gated row passes, 1 a gated row fails, 2 usage, 3 not built yet.
 """
 from __future__ import annotations
@@ -233,7 +235,13 @@ def shell_bench(argv: list[str]) -> int:
 
 
 def conn_bench(argv: list[str]) -> int:
-    raise B.NotBuilt("D-CONN: fastener recognition comes with PR-D5, the connection manager with PR-D6")
+    """D-CONN, the recognition rows (PR-D5): bench_fasteners.py with the same arguments (J07, G01 and the three pilot
+    assemblies). The rows of the connection manager (bolts in the deck, preload, contact) come with PR-D6."""
+    import bench_fasteners
+
+    status = bench_fasteners.main(argv)
+    print("D-CONN rows not built yet: the connection manager (PR-D6)")
+    return status
 
 
 BENCHMARKS = {"mid": mid_bench, "shell": shell_bench, "conn": conn_bench}

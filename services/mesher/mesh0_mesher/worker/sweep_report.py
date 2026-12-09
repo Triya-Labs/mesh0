@@ -334,12 +334,17 @@ class GmshModelJob:
 
     def __init__(self, rows: dict[str, list[dict[str, Any]]], diag: float, notes: dict[str, Any], log: Any = None,
                  helper: Helper | None = None, budget_s: float = BUDGET_S, sections: bool = False,
-                 cuts: dict[int, list[dict[str, Any]]] | None = None, block_for: list[int] | None = None, thin_wall: bool = False):
+                 cuts: dict[int, list[dict[str, Any]]] | None = None, block_for: list[int] | None = None, thin_wall: bool = False,
+                 fasteners: bool = False):
         """cuts (hex mesh jobs): {body tag: recorded cuts [{"point", "normal", "edges": edge tags}]} to apply instead of
         searching. block_for (hex mesh jobs): the bodies that touch another body: each also gets its section as a
         block beside its neighbours (entry "block"). thin_wall (the geometry job, Wave D PR-D1): the same pass also
         analyses the walls of every body (worker/thinwall_report.py); finish() then gives every body row its
-        `thin_wall` entry and leaves the summary in `self.walls`."""
+        `thin_wall` entry and leaves the summary in `self.walls`. fasteners (the geometry job, Wave D PR-D5): the same
+        read of the model also looks for fasteners (worker/fastener_report.py); the report entry is in self.fasteners
+        after finish(), its seconds in self.fastener_seconds."""
+        from . import fastener_report
+
         self.bodies = rows["bodies"]
         self.log = log
         self.helper = helper
@@ -347,14 +352,18 @@ class GmshModelJob:
         self.early: dict[str, Any] | None = None
         self.thin_wall = thin_wall
         self.walls: dict[str, Any] | None = None
+        self.fasteners: dict[str, Any] | None = None
+        self.fastener_seconds = 0.0
         t0 = time.monotonic()
         if notes.get("source_kind") != "cad":
             _all_not_analysed(self.bodies, "mesh_source")
             self.early = summarize(self.bodies, 0.0, "not_analysed", reason=NOT_ANALYSED["mesh_source"])
             self._no_walls("mesh_source")
+            self.fasteners = fastener_report.not_analysed("mesh_source") if fasteners else None
         elif not self.bodies:
             self.early = summarize(self.bodies, 0.0)
             self._no_walls("error")
+            self.fasteners = fastener_report.not_analysed("single_body") if fasteners else None
         else:
             from .. import geometry_kernel as gk
 
@@ -362,6 +371,9 @@ class GmshModelJob:
                 _all_not_analysed(self.bodies, "no_kernel")
                 self.early = summarize(self.bodies, 0.0, "not_analysed", reason=NOT_ANALYSED["no_kernel"])
                 self._no_walls("no_kernel")
+                self.fasteners = fastener_report.not_analysed("no_kernel") if fasteners else None
+            elif fasteners and len(self.bodies) < 2:
+                self.fasteners = fastener_report.not_analysed("single_body")
         if self.early is not None:
             if helper is not None:
                 helper.cancel()
@@ -379,16 +391,21 @@ class GmshModelJob:
             if helper is not None:
                 helper.cancel()
             self.early = self._failed(f"{type(e).__name__}: {e}")
+            if fasteners and self.fasteners is None:
+                self.fasteners = fastener_report.not_analysed("error", f"{type(e).__name__}: {e}")
             return
         finally:
             gmsh.option.setNumber("Geometry.OCCScaling", scaling)
         # the child gets only what the matching reads
-        slim = {"bodies": [{k: b[k] for k in ("tag", "volume", "centroid", "face_tags", "edge_tags")} for b in rows["bodies"]],
+        self.want_fasteners = bool(fasteners and self.fasteners is None)
+        slim = {"bodies": [{k: b.get(k) for k in ("tag", "volume", "centroid", "face_tags", "edge_tags", "name")} for b in rows["bodies"]],
                 "faces": [{k: f.get(k) for k in ("tag", "area", "centroid")} for f in rows["faces"]],
                 "edges": [{k: e.get(k) for k in ("tag", "length", "centroid")} for e in rows["edges"]]}
         self.request = {"path": path, "rows": slim, "diag": diag, "budget_s": budget_s, "export_s": time.monotonic() - t0}
         if thin_wall:
             self.request["thin_wall"] = True
+        if self.want_fasteners:
+            self.request["fasteners"] = True
         if sections:   # a hex mesh job: the plane sections the stacked and revolve sweeps start from
             self.request["sections"] = True
             if cuts:
@@ -420,9 +437,19 @@ class GmshModelJob:
                 got = analyse_brep(**self.request)
             entries, summary = got
         except Exception as e:
+            if getattr(self, "want_fasteners", False):
+                from . import fastener_report
+
+                self.fasteners = fastener_report.not_analysed("error", f"{type(e).__name__}: {e}")
             return self._failed(f"{type(e).__name__}: {e}")
         finally:
             _unlink(self.request["path"])
+        found = summary.pop("fasteners", None)
+        if getattr(self, "want_fasteners", False):
+            from . import fastener_report
+
+            self.fasteners = found or fastener_report.not_analysed("error", "no result")
+            self.fastener_seconds = float(summary.pop("fastener_seconds", 0.0))
         for b in self.bodies:
             b["sweep"] = entries.get(b["tag"]) or not_analysed("body_not_found")
         walls = summary.pop("thin_wall", None)
@@ -442,9 +469,33 @@ def _unlink(path: str | None) -> None:
             pass
 
 
+class _FaceTags:
+    """The report's tag of a kernel face of one body (found by area and centre, once), for uses after the body loop."""
+
+    def __init__(self, solid: Any, body: dict[str, Any], finder: _Finder):
+        self.solid, self.tags, self.finder = solid, sorted(body["face_tags"]), finder
+        self.faces: list[Any] | None = None
+        self.taken: set[int] = set()
+        self.map: dict[int, int | None] = {}
+
+    def __call__(self, j: int) -> int | None:
+        from ..geometry_kernel import shapes
+
+        if self.faces is None:
+            self.faces = shapes.subshapes(self.solid, "face")
+        if j not in self.map:
+            m = shapes.mass_properties(self.faces[j - 1], 2)
+            guess = self.tags[j - 1] if len(self.tags) == len(self.faces) else None
+            self.map[j] = self.finder.find(self.tags, guess, m["mass"], m["centroid"], self.taken)
+            if self.map[j] is not None:
+                self.taken.add(self.map[j])
+        return self.map[j]
+
+
 def analyse_brep(path: str, rows: dict[str, list[dict[str, Any]]], diag: float, budget_s: float = BUDGET_S,
                  export_s: float = 0.0, sections: bool = False, cuts: dict[int, list[dict[str, Any]]] | None = None,
-                 block_for: list[int] | None = None, thin_wall: bool = False) -> tuple[dict[int, dict[str, Any]], dict[str, Any]]:
+                 block_for: list[int] | None = None, thin_wall: bool = False,
+                 fasteners: bool = False) -> tuple[dict[int, dict[str, Any]], dict[str, Any]]:
     """Read the BREP export of the model with the kernel, analyse its bodies and put the result in the report's tags:
     ({body tag: sweep entry}, {"seconds", "engine", "read_seconds", "budget_s" when it ran out}). Loads OCP; no gmsh.
     sections (hex mesh jobs): every stacked or revolve body's entry also carries its plane section
@@ -454,7 +505,9 @@ def analyse_brep(path: str, rows: dict[str, list[dict[str, Any]]], diag: float, 
     to apply instead. block_for: bodies that also get their section as a block beside their neighbours ("block":
     {"class", "axis", "section"} or "block_error"). thin_wall: the walls of every body are analysed too, after its
     sweep class and on a time budget of their own (worker/thinwall_report.py); the summary then carries "thin_wall":
-    {"entries": {body tag: thin_wall entry}, "seconds", "engine", "budget_s" when it ran out}."""
+    {"entries": {body tag: thin_wall entry}, "seconds", "engine", "budget_s" when it ran out}.
+    fasteners (geometry jobs): the bodies are also searched for fasteners (worker/fastener_report.py); the report entry
+    is summary["fasteners"], its seconds summary["fastener_seconds"]. They do not count against budget_s."""
     t0 = time.monotonic()
     from ..geometry_kernel import _ocp as K
     from ..geometry_kernel import shapes, sweep
@@ -477,6 +530,7 @@ def analyse_brep(path: str, rows: dict[str, list[dict[str, Any]]], diag: float, 
     out_of_time = False
     cut_seconds = 0.0
     as_block = set(block_for or [])
+    matched: list[tuple[int, Any, dict[str, Any]]] = []   # (body tag, solid, mass properties) of the bodies found again
     for k, solid in enumerate(solids):
         mp = shapes.mass_properties(solid, 3)
         tag = body_finder.find(all_tags, all_tags[k] if k < len(all_tags) else None, mp["mass"], mp["centroid"], taken)
@@ -484,6 +538,7 @@ def analyse_brep(path: str, rows: dict[str, list[dict[str, Any]]], diag: float, 
             continue
         taken.add(tag)
         body = by_tag[tag]
+        matched.append((tag, solid, mp))
         if thin_wall:
             w_faces = shapes.subshapes(solid, "face")
             w_tags = sorted(body["face_tags"])
@@ -583,6 +638,19 @@ def analyse_brep(path: str, rows: dict[str, list[dict[str, Any]]], diag: float, 
         # nothing that happens in the wall analysis can cost a body its sweep class
         wall_entries, wall_summary = thinwall_report.run_contained(wall_jobs)
         summary["thin_wall"] = {"entries": wall_entries, "engine": f"ocp {K.ocp_version()}", **wall_summary}
+    if fasteners:
+        from . import fastener_report
+
+        try:
+            if len(matched) < 2:
+                summary["fasteners"] = fastener_report.not_analysed("single_body")
+            else:
+                maps = [_FaceTags(solid, by_tag[tag], face_finder) for tag, solid, _ in matched]
+                summary["fasteners"], summary["fastener_seconds"] = fastener_report.analyse(
+                    [solid for _, solid, _ in matched], [by_tag[tag].get("name") or "" for tag, _, _ in matched],
+                    lambda i: matched[i][0], lambda i, j: maps[i](j), mass={i: m[2] for i, m in enumerate(matched)})
+        except Exception as e:   # a report: never a failed import, and never the sweep classes with it
+            summary["fasteners"] = fastener_report.not_analysed("error", f"{type(e).__name__}: {e}")
     return entries, summary
 
 
