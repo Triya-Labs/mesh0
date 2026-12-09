@@ -272,7 +272,7 @@ def entry(gid: str, slug: str, files: dict[str, str], *, bodies: list[dict], are
                          "topology": topology_source, **extra.pop("truth_source", {})},
     })
     for k in list(extra):
-        if k in ("selection_sets", "scenarios", "solver", "formats", "stl", "expect_import", "notes", "line_contacts", "cad_names", "instancing", "defeature", "midsurface"):
+        if k in ("selection_sets", "scenarios", "solver", "formats", "stl", "expect_import", "notes", "line_contacts", "cad_names", "instancing", "defeature", "midsurface", "fasteners"):
             truth[k] = extra.pop(k)
     e = {
         "id": gid, "slug": slug, "tier": gid[0], "files": files, "source_unit": truth["units"]["source_unit"] or "mm",
@@ -2019,6 +2019,9 @@ SWEEP_CLASS: dict[str, dict[str, list[str]]] = {
     "J01": {"step": ["blocks"]},
     "J02": {"step": ["blocks"]},
     "J03": {"step": [_STK]},
+    # two flanges (disc, hub, holes: stacked), 8 bolts (hexagon head on a round shank: stacked), 16 washers, 8 nuts,
+    # the stud and its nut (one section from end to end)
+    "J07": {"step": [_STK] * 2 + [_STK] * 8 + [_BOX] * 16 + [_BOX] * 8 + [_BOX] * 2},
 }
 PRIMARY_KEYS = ("step", "brep", "step_v1")
 
@@ -2253,6 +2256,177 @@ def J03(w: Writer) -> dict:
                  features=J_FEATURES)
 
 
+# ---- tier J, fasteners and connections (Wave D PR-D5) ----
+def J07(w: Writer) -> dict:
+    """Bolted flange pair, the fixture of fastener recognition (Wave D PR-D5) and of the bolted-joint gate:
+
+    * two flanges (disc of radius 70 and 12 thick with a hub and a bore) face to face at z = 0, eight clearance holes
+      of radius 6 (the coarse series for M10) on a circle of radius 56;
+    * eight M10 x 40 hexagon bolts through them, each with a washer under the head, a washer under the nut and a
+      hexagon nut; the file places ONE bolt, ONE washer and ONE nut (STEP instances). Every second bolt is put in
+      from the other side, and every bolt is turned by another angle about its own axis, its nut with it;
+    * one stud between two bolts: it ends in a blind hole of flange A drawn at the stud's own diameter (the "threaded
+      hole" of a CAD model with no thread drawn), passes a clearance hole of flange B and carries a nut, no washer.
+
+    36 bodies, 9 bolted joints (8 bolt + nut, 1 stud + nut), 34 fastener bodies. Bodies touch where a real joint
+    bears (head on washer, washer on flange, flange on flange, nut on washer, stud in its hole), so the default
+    import, which fragments touching bodies, keeps the 36 bodies and makes their contact faces shared. Clearances are
+    1 mm on the radius and the washer's bore is the hole's, so the fixture has no ring face narrower than that and no
+    short edge (a nut is turned with its bolt: the seams of the two round faces that share the thread coincide). The
+    parts are built with gmsh; the assembly file is written by the OCP kernel, like G01."""
+    sys.path.insert(0, str(HERE.parents[1] / "services" / "mesher"))
+    from mesh0_mesher.geometry_kernel import assembly as kernel_assembly
+
+    tmp = Path(tempfile.mkdtemp(prefix="j07_"))
+    RF, TF, RH, LH, RB = 70.0, 12.0, 32.0, 20.0, 16.0      # flange radius and thickness, hub radius and length, bore
+    RC, rc, rs = 56.0, 6.0, 5.0                            # bolt circle, clearance hole, shank (M10)
+    AF, HK, LB, HN = 16.0, 6.4, 40.0, 8.0                  # across flats, head height, bolt length, nut height
+    RW, rw, TW = 10.0, 6.0, 2.0                            # washer outer and inner radius, thickness
+    LS, DT = 33.0, 10.0                                    # stud length, depth of its threaded hole in flange A
+    bolt_xy = [(RC * math.cos(math.radians(45.0 * k)), RC * math.sin(math.radians(45.0 * k))) for k in range(8)]
+    stud_xy = (RC * math.cos(math.radians(22.5)), RC * math.sin(math.radians(22.5)))
+    hexagon = [(AF / math.sqrt(3.0) * math.cos(math.radians(60.0 * k)), AF / math.sqrt(3.0) * math.sin(math.radians(60.0 * k))) for k in range(6)]
+
+    def part(name: str, build: Callable[[Any], None]) -> str:
+        occ = model(name)
+        build(occ)
+        sync()
+        if len(gmsh.model.getEntities(3)) != 1:
+            raise RuntimeError(f"J07 part {name}: {len(gmsh.model.getEntities(3))} solids")
+        path = tmp / f"{name}.brep"
+        gmsh.write(str(path))
+        done()
+        return str(path)
+
+    def hex_prism(occ: Any, z0: float, h: float) -> int:
+        pts = [occ.addPoint(x, y, z0) for x, y in hexagon]
+        loop = occ.addCurveLoop([occ.addLine(pts[k], pts[(k + 1) % 6]) for k in range(6)])
+        return next(t for d, t in occ.extrude([(2, occ.addPlaneSurface([loop]))], 0, 0, h) if d == 3)
+
+    def flange(side: int) -> Callable[[Any], None]:
+        def build(occ: Any) -> None:   # side -1: flange A (z from -12 to 0, hub below), +1: flange B
+            body = occ.addCylinder(0, 0, 0, 0, 0, side * TF, RF)
+            occ.fuse([(3, body)], [(3, occ.addCylinder(0, 0, side * TF, 0, 0, side * LH, RH))])
+            cuts = [occ.addCylinder(0, 0, -side, 0, 0, side * (TF + LH + 2), RB)]
+            cuts += [occ.addCylinder(x, y, -side, 0, 0, side * (TF + 2), rc) for x, y in bolt_xy]
+            cuts.append(occ.addCylinder(*stud_xy, -DT, 0, 0, DT + 1, rs) if side < 0 else occ.addCylinder(*stud_xy, -1, 0, 0, TF + 2, rc))
+            occ.cut([(3, body)], [(3, c) for c in cuts])
+        return build
+
+    def bolt(occ: Any) -> None:          # under the head at z = 0, the shank towards -z
+        occ.fuse([(3, hex_prism(occ, 0.0, HK))], [(3, occ.addCylinder(0, 0, -LB, 0, 0, LB, rs))])
+
+    def washer(occ: Any) -> None:
+        occ.cut([(3, occ.addCylinder(0, 0, 0, 0, 0, TW, RW))], [(3, occ.addCylinder(0, 0, -1, 0, 0, TW + 2, rw))])
+
+    def nut(occ: Any) -> None:
+        occ.cut([(3, hex_prism(occ, 0.0, HN))], [(3, occ.addCylinder(0, 0, -1, 0, 0, HN + 2, rs))])
+
+    def stud(occ: Any) -> None:
+        occ.addCylinder(0, 0, 0, 0, 0, LS, rs)
+
+    steel, zinc, dark = [0.55, 0.57, 0.6], [0.8, 0.78, 0.6], [0.25, 0.25, 0.28]
+    parts = [{"name": "Flange_A", "brep": part("flange_a", flange(-1)), "color": steel, "faces": []},
+             {"name": "Flange_B", "brep": part("flange_b", flange(1)), "color": steel, "faces": []},
+             {"name": "Hex_bolt_M10x40", "brep": part("bolt", bolt), "color": dark, "faces": []},
+             {"name": "Washer_M10", "brep": part("washer", washer), "color": zinc, "faces": []},
+             {"name": "Hex_nut_M10", "brep": part("nut", nut), "color": zinc, "faces": []},
+             {"name": "Stud_M10x33", "brep": part("stud", stud), "color": dark, "faces": []}]
+
+    hex_sec = mp.polygon(hexagon)
+    a_hex = 1.5 * math.sqrt(3.0) * (AF / math.sqrt(3.0)) ** 2
+    side_hex = 6.0 * AF / math.sqrt(3.0)                    # perimeter of the hexagon
+    m_bolt = mp.prism(hex_sec, "z", 0.0, HK) + mp.cylinder("z", 0, 0, rs, -LB, 0)
+    m_washer = mp.cylinder("z", 0, 0, RW, 0, TW) - mp.cylinder("z", 0, 0, rw, 0, TW)
+    m_nut = mp.prism(hex_sec, "z", 0.0, HN) - mp.cylinder("z", 0, 0, rs, 0, HN)
+    m_stud = mp.cylinder("z", 0, 0, rs, 0, LS)
+    a_bolt = 2 * a_hex + side_hex * HK + 2 * PI * rs * LB
+    a_washer = 2 * PI * (RW * RW - rw * rw) + 2 * PI * (RW + rw) * TW
+    a_nut = 2 * (a_hex - PI * rs * rs) + side_hex * HN + 2 * PI * rs * HN
+    a_stud = 2 * PI * rs * rs + 2 * PI * rs * LS
+
+    def m_flange(side: int) -> mp.MP:
+        lo, hi = (-TF, 0.0) if side < 0 else (0.0, TF)
+        hub = (-TF - LH, -TF) if side < 0 else (TF, TF + LH)
+        m = mp.cylinder("z", 0, 0, RF, lo, hi) + mp.cylinder("z", 0, 0, RH, *hub) - mp.cylinder("z", 0, 0, RB, min(lo, *hub), max(hi, *hub))
+        for x, y in bolt_xy:
+            m = m - mp.cylinder("z", x, y, rc, lo, hi)
+        return m - (mp.cylinder("z", *stud_xy, rs, -DT, 0.0) if side < 0 else mp.cylinder("z", *stud_xy, rc, lo, hi))
+
+    a_revolved = 2 * PI * RF * TF + PI * (RF * RF - RH * RH) + 2 * PI * RH * LH + PI * (RH * RH - RB * RB) + 2 * PI * RB * (TF + LH) + PI * (RF * RF - RB * RB)
+    a_through = 2 * PI * rc * TF - 2 * PI * rc * rc         # one clearance hole: its wall, less the two openings
+    a_flange_a = a_revolved + 8 * a_through + 2 * PI * rs * DT   # the blind hole: its wall (the floor replaces the opening)
+    a_flange_b = a_revolved + 9 * a_through
+
+    loc: dict[str, dict] = {"flange_a": F(3, [0, 24, -20]), "flange_b": F(3, [0, 24, 20])}
+    bodies = [B(m_flange(-1), loc["flange_a"], a_flange_a, "Flange_A"), B(m_flange(1), loc["flange_b"], a_flange_b, "Flange_B")]
+    instances: list[dict] = [{"part": 0, "matrix": None}, {"part": 1, "matrix": None}]
+    order = ["flange_a", "flange_b"]
+
+    def place(part_index: int, key: str, m: mp.MP, area: float, name: str, R: np.ndarray, t: list[float], inside: list[float]) -> None:
+        tv = np.array(t, dtype=float)
+        instances.append({"part": part_index, "matrix": [float(v) for v in np.hstack([R, tv.reshape(3, 1)]).ravel()]})
+        loc[key] = F(3, R @ np.array(inside, dtype=float) + tv)
+        bodies.append(B(m.transformed(R, tv), loc[key], area, name))
+        order.append(key)
+
+    zw = TF + TW                                            # the bearing plane of a head or a nut on its washer
+    groups = []
+    for k, (x, y) in enumerate(bolt_xy):                    # all bolts, then all washers, then all nuts
+        up = k % 2 == 0                                     # head below flange A, shank towards +z
+        place(2, f"bolt_{k + 1}", m_bolt, a_bolt, "Hex_bolt_M10x40", mp.rot_z(15.0 * k) @ (_rot_x180() if up else np.eye(3)),
+              [x, y, -zw if up else zw], [0.0, 0.0, -LB / 2])
+    for k, (x, y) in enumerate(bolt_xy):
+        place(3, f"washer_{k + 1}a", m_washer, a_washer, "Washer_M10", np.eye(3), [x, y, -zw], [7.5, 0.0, TW / 2])
+        place(3, f"washer_{k + 1}b", m_washer, a_washer, "Washer_M10", np.eye(3), [x, y, TF], [7.5, 0.0, TW / 2])
+    for k, (x, y) in enumerate(bolt_xy):
+        up = k % 2 == 0
+        place(4, f"nut_{k + 1}", m_nut, a_nut, "Hex_nut_M10", mp.rot_z(15.0 * k), [x, y, zw if up else -zw - HN], [6.5, 0.0, HN / 2])
+        groups.append({"kind": "bolt_nut", "bolt": f"bolt_{k + 1}", "nut": f"nut_{k + 1}",
+                       "washers": [f"washer_{k + 1}a", f"washer_{k + 1}b"], "clamped": ["flange_a", "flange_b"], "threaded": None,
+                       "axis": {"point": [x, y, -zw if up else zw], "direction": [0.0, 0.0, 1.0 if up else -1.0]},
+                       "shank_radius": rs, "grip_length": 2 * TF, "head_side": "flange_a" if up else "flange_b",
+                       "bearing_outer_radius": RW})
+    place(5, "stud", m_stud, a_stud, "Stud_M10x33", np.eye(3), [*stud_xy, -DT], [0.0, 0.0, LS / 2])
+    place(4, "stud_nut", m_nut, a_nut, "Hex_nut_M10", np.eye(3), [*stud_xy, TF], [6.5, 0.0, HN / 2])
+    groups.append({"kind": "stud_nut", "bolt": "stud", "nut": "stud_nut", "washers": [], "clamped": ["flange_b"], "threaded": "flange_a",
+                   "axis": {"point": [*stud_xy, TF], "direction": [0.0, 0.0, -1.0]}, "shank_radius": rs, "grip_length": TF,
+                   "thread_length": DT, "head_side": "flange_b", "bearing_outer_radius": AF / math.sqrt(3.0)})
+
+    rel = "J/J07_bolted_flange_pair.step"
+    p = w.path(rel)
+    kernel_assembly.write_step_assembly(str(p), "J07_bolted_flange_pair", parts, instances)
+    p.write_text(canonical_step_styles(normalize_step(p.read_text(encoding="latin-1"))), encoding="latin-1", newline="\n")
+    shutil.rmtree(tmp, ignore_errors=True)
+
+    reach = RC + AF / math.sqrt(3.0)
+    return entry("J07", "bolted_flange_pair", {"step": rel},
+                 bodies=bodies, area=a_flange_a + a_flange_b + 8 * a_bolt + 16 * a_washer + 9 * a_nut + a_stud,
+                 topology=None, topology_source="occ", bbox=[-RF, -RF, -TF - LH, RF, RF, TF + LH], locators=loc,
+                 instancing={
+                     "prototypes": 6,
+                     "families": [{"name": "Hex_bolt_M10x40", "count": 8, "bodies": [f"bolt_{k + 1}" for k in range(8)], "placed_by": "file"},
+                                  {"name": "Washer_M10", "count": 16, "bodies": [f"washer_{k + 1}{s}" for k in range(8) for s in "ab"], "placed_by": "file"},
+                                  {"name": "Hex_nut_M10", "count": 9, "bodies": [f"nut_{k + 1}" for k in range(8)] + ["stud_nut"], "placed_by": "file"}],
+                     "unique": ["flange_a", "flange_b", "stud"],
+                     "note": "read on the instanced import path (large-assembly mode, OCP kernel)",
+                 },
+                 fasteners={
+                     "order": order,
+                     "groups": groups,
+                     "counts": {"groups": 9, "bolt_nut": 8, "stud_nut": 1, "fastener_bodies": 34, "bolts": 8, "studs": 1, "nuts": 9, "washers": 16},
+                     "not_fasteners": ["flange_a", "flange_b"],
+                     "conventions": {
+                         "bodies": "locator keys; `order` lists them as the file writes the bodies (= body_list order)",
+                         "axis": "point: the centre of the bearing plane under the head (a stud: under its nut); direction: from there along the shank",
+                         "grip_length": "between the two bearing faces on the clamped bodies, washers not counted (a stud: from the face under its nut to the mouth of the threaded hole)",
+                         "bearing_outer_radius": "what bears on the clamped body: the washer, or the nut's corners where there is no washer",
+                     },
+                     "reach": reach,
+                 },
+                 features=["import.step", "import.assembly_instances", "connections.fasteners"])
+
+
 GEOMETRIES: dict[str, Callable[[Writer], dict]] = {f.__name__: f for f in (
     A01, A02, A03, A04, A05, A06, B01, B02, B03, B04, B05, C01, C02, C03, C04, C05,
     D01, D02, D03, D04, D05, E01, E02, E03, E04, F01, F02, F03, F04, F05,
@@ -2263,7 +2437,8 @@ GEOMETRIES: dict[str, Callable[[Writer], dict]] = {f.__name__: f for f in (
     H01, H02, H03, H04, H05, H06, H07,    # tier H (Wave B): hex sweep fixtures
     I01,                                  # tier I (Wave C): repair and wrap fixtures, generated last
     I02, I03,                             # wrap fixtures (PR-C4), after I01
-    J01, J02, J03)}                       # tier J (Wave D): thin-walled parts, generated last
+    J01, J02, J03,                        # tier J (Wave D): thin-walled parts (PR-D1)
+    J07)}                                 # J07 bolted flange pair (PR-D5), written by the OCP kernel; generated last
 
 
 # ================================================================================================

@@ -342,6 +342,95 @@ export interface GeometryTopology {
   sweep?: SweepSummary | null
   /** wall classes of the bodies (server, Wave D PR-D1): the counts; the walls of a body are in BodyInfo.thin_wall */
   thin_wall?: ThinWallSummary | null
+  /** fasteners found in the assembly (server, Wave D PR-D5): candidates with their evidence and the groups that are
+   * pre-selected for the Connections panel. A report only: nothing is idealised. Absent on reports made before it and
+   * in the browser engine. */
+  fasteners?: FastenerReport | null
+}
+
+export type FastenerClass = 'bolt' | 'pin' | 'nut' | 'washer' | 'insert' | 'sleeve' | 'rivet' | 'standoff'
+/** bolt_nut, screw (ends in a threaded hole, an insert or the material), stud_nut: joints. seated_screw: a screw that
+ * sits in one body and clamps nothing in this model (pre-selected to be left out, never a connection). */
+export type FastenerGroupKind = 'bolt_nut' | 'screw' | 'stud_nut' | 'seated_screw'
+
+/** Where the load of a joint enters a body: a ring under the head or the nut, the cone of a countersunk head, the wall
+ * of the threaded hole, or the material around a shank end that has no hole drawn. */
+export interface FastenerBearing {
+  side: 'head' | 'nut' | 'thread'
+  kind: 'ring' | 'cone' | 'wall' | 'embedded'
+  body: number
+  faces: number[]
+  centre: number[]
+  normal: number[]
+  inner_radius: number
+  outer_radius: number
+  length: number
+}
+
+export interface FastenerGroup {
+  id: number
+  kind: FastenerGroupKind
+  /** false: the screw holds nothing in this model */
+  joint: boolean
+  label: string
+  bolt: number
+  washers: number[]
+  /** the washers under the head (a stud: under its nut) */
+  washers_head?: number[]
+  nut: number | null
+  insert: number | null
+  clamped: number[]
+  threaded: number | null
+  /** bodies that sit loose on the shank in a gap the screw spans */
+  loose: number[]
+  /** the fastener bodies an idealisation would take out */
+  bodies: number[]
+  axis: { point: number[]; direction: number[] }
+  shank_radius: number
+  shank_length: number
+  head_radius: number
+  grip_length: number
+  gap: number
+  countersunk: boolean
+  drive: boolean
+  bearing: FastenerBearing[]
+  preselected: boolean
+  /** one sentence per kind of evidence */
+  evidence: { name: string; shape: string; context: string }
+}
+
+export interface FastenerCandidate {
+  body: number
+  name: string
+  class: FastenerClass | null
+  name_class: FastenerClass | null
+  shape_class: FastenerClass | null
+  by_name: boolean
+  by_shape: boolean
+  /** passed: the bolt of a group; member: a part of a group; failed: listed with the reason */
+  context: 'passed' | 'member' | 'failed' | 'not_analysed'
+  reason: { code: string; text: string } | null
+  group: number | null
+  preselected: boolean
+  axis: { point: number[]; direction: number[] } | null
+  shank_radius: number | null
+  length: number | null
+}
+
+export interface FastenerReport {
+  status: 'done' | 'not_analysed' | 'checking'
+  /** why not, when not analysed */
+  reason?: string
+  code?: string
+  summary: {
+    bodies: number; prototypes: number; candidates: number; groups: number; joints: number; seated: number
+    preselected_bodies: number; named: number; not_preselected: number
+    by_class: Record<string, number>; by_kind: Record<string, number>; budget_s?: number
+  } | null
+  groups: FastenerGroup[]
+  candidates: FastenerCandidate[]
+  engine?: string
+  api?: number
 }
 
 export type DefeatureKind = 'holes' | 'fillets' | 'chamfers' | 'text'

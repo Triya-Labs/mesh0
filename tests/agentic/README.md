@@ -48,6 +48,11 @@ Change this file only from the coordinating thread (integration branch `claude/p
   one entry per body in file order. `area` is the area of the mid-surface with every wall carried to the mid plane of
   the wall it joins; `free_edges` counts the edges that belong to one face (ends of walls and holes; a full circle is
   one edge); `shell_volume` is area × thickness and `mass_delta_percent` compares it with `truth.volume`.
+* `fasteners` (J07, Wave D): `{order, groups: [{kind, bolt, nut, washers, clamped, threaded, axis: {point, direction},
+  shank_radius, grip_length, head_side, bearing_outer_radius, thread_length?}], counts, not_fasteners, conventions,
+  reach}`. Bodies are locator keys and `order` lists them as the file writes them. The axis point is the centre of the
+  bearing plane under the head (a stud: under its nut) and the direction runs from there along the shank; the grip
+  length is measured between the bearing faces on the clamped bodies, washers not counted.
 
 ### Locator format (used by manifest, settings files and every suite)
 

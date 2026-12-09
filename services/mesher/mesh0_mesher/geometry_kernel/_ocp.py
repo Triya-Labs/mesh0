@@ -59,7 +59,7 @@ from OCP.XCAFDoc import XCAFDoc_ColorTool, XCAFDoc_ColorType, XCAFDoc_DocumentTo
 
 __all__ = [
     "BOPAlgo_Builder", "BRepAlgoAPI_Common", "BRepAlgoAPI_Splitter", "List_TopoDS_Shape", "BRepBuilderAPI_MakeFace", "BRepClass3d_SolidClassifier", "TopAbs_OUT",
-    "gp_Ax1", "gp_Ax3", "gp_Dir", "gp_Pln",
+    "gp_Ax1", "gp_Ax3", "gp_Dir", "gp_Lin", "gp_Pln", "IntCurvesFace_ShapeIntersector",
     "BRepAdaptor_Curve", "BRepAdaptor_Curve2d", "BRepAdaptor_Surface", "BRepAlgoAPI_Check",
     "BRepAlgoAPI_Defeaturing", "BRepBndLib", "BRepBuilderAPI_MakeVertex",
     "BRepBuilderAPI_Transform", "BRepCheck_Analyzer", "BRepCheck_Shell", "BRepClass_FaceClassifier",
