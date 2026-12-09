@@ -11,6 +11,17 @@ gmsh log stream into the **Log** dock.
 * The **inspector** (right) shows file, units (read from the STEP header), bounding box, volume, area, counts,
   suggested global sizing and small-feature warnings. The **Issues** dock lists short edges, sliver/small
   faces and tiny bodies with a *Locate* button.
+* **Shell** (server mesher, thin-walled bodies): when the import finds that a body is made of walls of one thickness, the
+  body inspector offers **Mesh as: Solid / Shell** with the wall table (thickness, faces, area) and the mass of the
+  shell against the solid. "Shell" meshes the mid-surface with quadrilateral shell elements (S8R, or S4 for linear
+  elements; **Shell elements** in the global settings changes the formulation) and writes one `*SHELL SECTION` per
+  wall thickness, naming the material `MESH0_SHELL_MATERIAL` for you to define. Named selections made on the solid
+  keep their meaning: a wall face becomes a surface on that side of the shell, a rim becomes shell edges. The viewer
+  draws the wall thickness around the mesh (**Shell thickness** in the mesh panel). A body with no offer is not thin
+  enough or not supported yet, and the wall report says which. Shell and solid bodies in one mesh come later: switch
+  off "Include in mesh" on the solid bodies to get the shell mesh. A shell on the mid-surface is softer than the solid
+  where thick walls meet over short spans (a few per cent at a span of 50 walls): compare with a solid mesh when that
+  matters.
 * **Connections** (server mesher, assemblies): the geometry inspector lists the bolts, screws, studs, nuts and washers
   the import found, grouped into joints, each with its evidence (name, shape, what it passes through). Screws that
   hold nothing in the model and bodies that only look like fasteners are listed apart, with the reason. Nothing is

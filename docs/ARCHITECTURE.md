@@ -87,7 +87,8 @@ own terminal log lines (`Info : Meshing 3D...`) are relayed and parsed by the se
 The server is built around three engines with one direction of flow: the **geometry kernel** prepares the geometry,
 **gmsh** meshes it, **MMG** repairs the mesh (Wave C). The kernel is OpenCASCADE 8.0.1 through `cadquery-ocp-novtk`
 (pinned exactly). `KERNEL_API = 4` (Wave B PR-B1: sweep reports, recipe steps `partition` and `hex_method`; PR-B4: sweep class `blocks`;
-Wave D PR-D1: wall reports, mid-surfaces, recipe step `midsurface`; PR-D5: fastener candidates and groups); only plain
+Wave D PR-D1: wall reports, mid-surfaces, recipe step `midsurface`; PR-D5: fastener candidates and groups; PR-D3: the map
+from a body to its mid-surface, same number); only plain
 data crosses the package boundary.
 
 | module | what it does | imports OCP |
@@ -111,6 +112,7 @@ data crosses the package boundary.
 | `decompose.py` | MultiZone-lite (Wave B PR-B4): plane cuts at the straight concave edges of a body with no sweep direction, the search for the cuts that leave only sweepable pieces, the partition with shared faces (general fuse), and per block its sweep report, plane section and the place of its faces, edges and vertices on the body | yes |
 | `thinwall.py` | walls of a body (Wave D PR-D1): pairs of opposite faces found by inward rays from a fixed lattice on the exact surface, the exact distance of each pair, and the class `sheet`, `mixed` or `solid` with the reason and the faces without a partner | yes |
 | `midsurface.py` | mid-surface of a sheet body (Wave D PR-D1): each wall pair moved half the wall inward and overlapped, junction strips and corner patches where walls meet at 90 degrees, one general fuse, sewing, and the checks (one connected shell, every free edge expected, origin faces, mass delta); any other body is refused by the name of the reason and nothing is built | yes |
+| `shell_map.py` | what the shell mesher needs of a mid-surface beside its faces (Wave D PR-D3): the size and centre of every face, edge and vertex in kernel order (the proof that gmsh numbers them alike), the side of each mid face its origin faces lie on and which is the larger, and where the body's other entities went (a rim or hole wall becomes mid edges, an edge the mid edge half a wall away, a vertex the nearest mid vertex) | yes |
 | `fasteners.py` | fastener recognition in assemblies (Wave D PR-D5): candidates by product name and by shape (bolt, pin, nut, washer, sleeve), the context test along the shank, groups (bolt or stud, washers, nut or insert, clamped bodies) with axis, shank radius, grip length and the faces the joint bears on; shapes judged once per prototype, context per instance, under a time budget | yes |
 
 * **Lazy import.** OCP costs 0.6 to 1 s and about 230 MB of resident memory per process. Modules that import it are
@@ -279,8 +281,8 @@ data crosses the package boundary.
 ### Thin walls and mid-surfaces (`geometry_kernel/thinwall.py`, `midsurface.py`, Wave D PR-D1)
 
 Every import says for every body whether it is made of thin walls, and whether it can be meshed as a shell on its
-mid-surface. PR-D1 builds the surface and reports it; meshing it as a shell and writing a shell deck is PR-D3, so a
-mesh job gives the mesh and the deck it gave before.
+mid-surface. PR-D1 builds the surface and reports it; a mesh job uses it only for the bodies set to "Shell" (next
+section), so every other job gives the mesh and the deck it gave before.
 
 * **Wall pairs** (`thinwall.analyse_body`). From a fixed lattice of points on the exact surface of each face (never
   on display triangles) a ray goes into the body along the inward normal. Two faces are a pair when the ray of one
@@ -324,7 +326,71 @@ mesh job gives the mesh and the deck it gave before.
 * **Settings and recipe.** `MeshSettings.body_methods` records "shell" or "solid" per body (references follow a
   replaced geometry like every other control). The project's Prep Recipe gets a `midsurface` step per "shell"
   choice: the bodies by signature, the walls built, and an outcome with the numbers above, or the reason per body.
-  Until PR-D3 a mesh job meshes such a body as a solid and says so in a warning.
+  The mesh job reads the choice (next section).
+
+### Shell meshes and shell decks (`worker/shell_mesh.py`, `geometry_kernel/shell_map.py`, Wave D PR-D3)
+
+A body set to "Shell" is meshed with shell elements on its mid-surface, and the deck carries the wall thickness. No
+setting is "Shell" unless the user chose it, so every other deck is the one of before, bit for bit.
+
+* **When a job is a shell job.** Only when every body of the job is set to "Shell" and the kernel builds every
+  mid-surface. A body it refuses stays a solid, by the name of the reason; a job with shell and solid bodies, an
+  instanced job, a wrapped job and a mesh-file source are meshed as solids and say so in the first warning (shells
+  beside solids, with their ties, are PR-D4). There is no partly shelled body and no silently shelled one.
+* **Hand-over** (`prepare`). The model in gmsh is written as BREP; a child process reads it with OCP, builds the
+  mid-surface of every chosen body and the map of `shell_map.py`, and writes one BREP per body. The mesh worker
+  imports them into a model of their own and checks every face, edge and vertex against the kernel's numbering
+  (size, and centre within 1e-6 of the diagonal). The worker process itself never imports OCP.
+* **What follows the solid.** Named selections and sizing controls keep meaning what they meant: a wall face gives
+  its mid face, a rim or a hole wall gives mid edges, an edge gives the mid edge half a wall away, a vertex the
+  nearest mid vertex. What has no counterpart is named in a warning; nothing is dropped silently.
+* **Quad rules** (`set_rules`). A four-sided face with corners between 40 and 140
+  degrees and opposite edges within a factor 2 is mapped (transfinite; the division counts are settled per chain
+  of opposite edges so that neighbouring mapped faces agree). Other planar faces get frontal quads (gmsh Algorithm
+  8) recombined with Blossom; curved faces get frontal triangles (Algorithm 6) recombined with Blossom, because
+  Algorithm 8 left elements several times the asked size on cylinders. gmsh's quasi-structured mesher (Algorithm
+  11) runs only when `algorithm_2d` is `quasi_structured_quad`: in a forked child, on one thread with its size
+  map off, under a budget of 60 s (`MESH0_SHELL_ALG11_BUDGET_S`), never in a deterministic job; when it does not finish or fails, the
+  default rules mesh the shell and the first warning says why.
+* **Normals** (`orient`). Elements are turned so that the normal is continuous across every edge shared by exactly
+  two faces, and points to the larger of the two sides of the wall (the outside of an enclosure). A junction of
+  three walls ends a patch. The quadratic nodes lie on the mid-surface (gmsh's own second-order step on the mid
+  faces).
+* **Deck** (`deck`, `inp_writer`). Quadrilaterals are `S8R` (quadratic) or `S4` (linear) by default; `S4R` and
+  `S8` by `GlobalMeshSettings.shell_formulation` (`reduced`, `full`); the triangles the quad mesher leaves are
+  `S6` / `S3`. One `*SHELL SECTION, ELSET=SHELL_<body>_T<k>, MATERIAL=MESH0_SHELL_MATERIAL` per body and wall
+  thickness. The mesh deck defines no material: the solver setup defines one under that name (CalculiX reads
+  materials before sections wherever they stand). A wall whose thickness varies by more than 1 % gets
+  `SHELL_<body>_N<k>` with `NODAL THICKNESS` and a `*NODAL THICKNESS` block. PR-D1 builds no such wall, so the
+  path is proven by a planted taper. A mid face of the kernel's report states a taper as
+  `thickness_field` (`kind: linear`, the value at a `point`, the `gradient`, `min` and `max`: the form of the
+  general junctions of PR-D2), or as `thickness_samples: [[x, y, z, t], ...]`, read as a linear field by least
+  squares and by the nearest sample when the samples are not linear.
+* **Named selections.** A wall face gives a node set, an element set and a surface on the side of the shell that
+  face is on (`S1` negative, `S2` positive side of the normal), so a pressure on the outside of the solid lands on
+  the outside of the shell. A rim or a hole wall gives a node set and a surface of shell edges (`S3` to `S6`).
+  The header states the idealisation: bodies, walls, mass of the shell against the solid.
+* **Report.** `MeshSummary.shell`: `bodies` (tag, name, thickness, sections with their element set, elements,
+  quad fraction, area, solid volume, shell volume, mass delta, free and junction edges), `elements`, `quads`,
+  `triangles`, `quad_fraction`, `rules` (method, mapped and curved faces, the Algorithm 11 outcome), `normals`
+  (patches, faces reversed, conflicts), `face_rules`, `material`, `formulation`, `selections`,
+  `nodal_thickness_nodes`. Degrees of
+  freedom are 6 per node. The viewer gets the thickness per skin element (`elemThickness`) and draws both sides
+  of every wall as a translucent slab (`lib/shellSlab.ts`, `viewport/ShellThickness.tsx`).
+* **Checks** (`tests/agentic/oracles`). `inp_validate` checks a shell deck for: every shell element in exactly one
+  section, the section's set and material, positive thickness, no inverted element, consistent normals across
+  manifold edges, thickness against the radius of curvature, body sets covering the shells, and on request the
+  area against the manifest and the share of quadrilaterals. `ccx_check` solves shell decks (material per
+  section, 6 degrees of freedom at a fixed selection, edge and face loads) and reads deflection at named probes
+  and stress at gauge points through a least-squares fit over the nearest nodes, for a shell against a solid
+  reference that is first proven converged (decision D1 of the Wave D plan).
+* **What a mid-surface shell is not.** A shell on the mid-surface ignores the size of the joints: every span is
+  measured between mid-surfaces and every corner is a hinge line of no width. On parts that carry their load in
+  bending across folded walls the shell is softer than the solid by an amount that grows with wall thickness over
+  span. Measured on an open box held by its rim with the load on the floor: +5.5 % deflection at span / wall 52,
+  +2.3 % at 106; J01 and J02 are in that range (+2.5 to +4.3 % at the probes). A strip in bending matches beam
+  theory to 0.004 % and the tube J03 is within 1 % of its solid, so the elements, sections and loads are right;
+  the difference is the idealisation. `bench_wave_d.py shell` measures it; the gate reading is PR-D8's.
 
 ### Repair engine (`repair/`, Wave C)
 

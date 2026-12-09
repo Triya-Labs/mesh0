@@ -1,0 +1,287 @@
+{
+ "written_by": "tests/agentic/pilot/bench_wave_d.py shell --write-reference",
+ "commit": "6b95e46",
+ "rule": "solid reference at two element sizes, every reading within 0.5 % (decision D1 of WAVE_D_PLAN.md)",
+ "parts": {
+  "J01": {
+   "case": {
+    "fixed": [
+     "lip_top"
+    ],
+    "load": [
+     "floor_outside"
+    ],
+    "force": [
+     0.0,
+     0.0,
+     -100.0
+    ],
+    "reference_sizes": [
+     2.0,
+     1.5
+    ],
+    "probes": {
+     "floor_centre": [
+      70,
+      40,
+      0
+     ],
+     "floor_far": [
+      100,
+      20,
+      0
+     ],
+     "wall_mid": [
+      60,
+      80,
+      20
+     ]
+    },
+    "gauges": {
+     "floor": [
+      [
+       85,
+       40,
+       0
+      ],
+      4.0
+     ],
+     "floor_side": [
+      [
+       70,
+       60,
+       0
+      ],
+      4.0
+     ],
+     "wall": [
+      [
+       30,
+       0,
+       20
+      ],
+      4.0
+     ]
+    }
+   },
+   "elements": "hexahedral",
+   "converged": true,
+   "meshes": [
+    {
+     "elements": "hexahedral",
+     "size": 2.0,
+     "element_counts": {
+      "C3D20R": 7204
+     },
+     "nodes": 51245
+    },
+    {
+     "elements": "hexahedral",
+     "size": 1.5,
+     "element_counts": {
+      "C3D20R": 13243
+     },
+     "nodes": 93798
+    }
+   ],
+   "change": {
+    "floor_centre": -0.0017344085393949937,
+    "floor_far": -0.002172006736458121,
+    "wall_mid": 0.0008826002337560812,
+    "floor": -0.0003132297364238923,
+    "floor_side": -0.004540764381961826,
+    "wall": 0.0038159078625834564
+   },
+   "values": {
+    "floor_centre": 0.020871865806884396,
+    "floor_far": 0.006345916887027038,
+    "wall_mid": 0.0023139142455526817,
+    "floor": 5.675568990391562,
+    "floor_side": 3.5679376037945185,
+    "wall": 1.207011885431909
+   },
+   "shell_error_default_mesh": {
+    "floor_centre": 0.038887702158977966,
+    "floor_far": 0.04348188579660173,
+    "wall_mid": 0.030978647410194293,
+    "floor": 0.03433811104940143,
+    "floor_side": 0.03150362519649863,
+    "wall": 0.008251854401587044
+   }
+  },
+  "J02": {
+   "case": {
+    "fixed": [
+     "base_end"
+    ],
+    "load": [
+     "upright_outside"
+    ],
+    "force": [
+     -300.0,
+     0.0,
+     0.0
+    ],
+    "reference_sizes": [
+     3.0,
+     2.0
+    ],
+    "probes": {
+     "upright_top": [
+      100,
+      30,
+      78
+     ],
+     "upright_side": [
+      100,
+      5,
+      60
+     ]
+    },
+    "gauges": {
+     "base": [
+      [
+       30,
+       30,
+       0
+      ],
+      5.0
+     ],
+     "upright": [
+      [
+       100,
+       30,
+       30
+      ],
+      5.0
+     ]
+    }
+   },
+   "elements": "hexahedral",
+   "converged": true,
+   "meshes": [
+    {
+     "elements": "hexahedral",
+     "size": 3.0,
+     "element_counts": {
+      "C3D20R": 1607
+     },
+     "nodes": 11748
+    },
+    {
+     "elements": "hexahedral",
+     "size": 2.0,
+     "element_counts": {
+      "C3D20R": 7510
+     },
+     "nodes": 42535
+    }
+   ],
+   "change": {
+    "upright_top": -0.003784406808097329,
+    "upright_side": -0.0037973961531123646,
+    "base": -0.002760796214618888,
+    "upright": -0.00020762041537869536
+   },
+   "values": {
+    "upright_top": 2.3405335039205117,
+    "upright_side": 2.061472635967951,
+    "base": 134.8651288678144,
+    "upright": 2.2057310351208104
+   },
+   "shell_error_default_mesh": {
+    "upright_top": 0.02616239914984808,
+    "upright_side": 0.025325864954723443,
+    "base": 0.025688216425623578,
+    "upright": 0.01961881580067426
+   }
+  },
+  "J03": {
+   "case": {
+    "fixed": [
+     "open_end"
+    ],
+    "load": [
+     "plate_outside"
+    ],
+    "force": [
+     1000.0,
+     0.0,
+     0.0
+    ],
+    "reference_sizes": [
+     6.0,
+     4.0
+    ],
+    "probes": {
+     "plate_centre": [
+      0,
+      0,
+      0
+     ],
+     "wall_mid": [
+      0,
+      -51,
+      100
+     ]
+    },
+    "gauges": {
+     "wall_tension": [
+      [
+       51,
+       0,
+       100
+      ],
+      6.0
+     ],
+     "wall_side": [
+      [
+       0,
+       -51,
+       100
+      ],
+      6.0
+     ]
+    }
+   },
+   "elements": "hexahedral",
+   "converged": true,
+   "meshes": [
+    {
+     "elements": "hexahedral",
+     "size": 6.0,
+     "element_counts": {
+      "C3D20R": 2324
+     },
+     "nodes": 16411
+    },
+    {
+     "elements": "hexahedral",
+     "size": 4.0,
+     "element_counts": {
+      "C3D20R": 4960
+     },
+     "nodes": 34923
+    }
+   ],
+   "change": {
+    "plate_centre": -0.00013970494316006832,
+    "wall_mid": 1.6555182843935867e-05,
+    "wall_tension": 0.00020004380552007817,
+    "wall_side": -0.0001533630455212709
+   },
+   "values": {
+    "plate_centre": 0.0250528,
+    "wall_mid": 0.008845969278186577,
+    "wall_tension": 6.493155671999866,
+    "wall_side": 5.409003174284386
+   },
+   "shell_error_default_mesh": {
+    "plate_centre": -0.0021503708284494882,
+    "wall_mid": -0.0027374684869616583,
+    "wall_tension": -0.01033218733325636,
+    "wall_side": -0.000661320650751418
+   }
+  }
+ }
+}

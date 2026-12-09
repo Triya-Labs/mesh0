@@ -101,6 +101,18 @@ the contact pairs carrying the sum, no singular matrix; `skip` without ccx), `me
 (from `.msh`: volume sum, Jacobians, cells across a locator ray, min edge), `parity` (two driver results → diff),
 `locate` (locators → tags). Each has unit tests in `tests/agentic/oracles/tests/` runnable with `pytest`.
 
+Shell decks (Wave D PR-D3). `inp_validate` runs its shell checks whenever the deck has shell elements with a
+`*SHELL SECTION`: `shell_section_sets_exist`, `shell_elements_in_one_section`, `shell_section_material`,
+`shell_thickness_positive` (sections and `*NODAL THICKNESS`), `shell_elements_not_inverted`,
+`shell_normals_consistent` (across every edge of exactly two elements that is not a fold of more than 60 degrees),
+`shell_thickness_vs_curvature`, `body_elsets_cover_shells`, and with `expect.shell_area` (+ `shell_area_rel`) /
+`expect.min_quad_fraction` the area and the share of quadrilaterals; `stats.shell` has the counts. `ccx_check`
+takes a shell deck as it takes a solid one (the material goes to every section, a fixed selection holds all 6
+degrees of freedom, face loads on S1 / S2 and edge loads on S3 to S6) and, for a comparison of a shell with a solid,
+`probes: [{name, point}]`, `gauges: [{name, point, radius}]` and
+`reference: {probes: {name: value}, gauges: {name: value}, rel}`: the displacement magnitude and the von Mises
+stress are read at the points by a least-squares fit over the 16 nearest nodes, never at the nearest node.
+
 ## Harness (`tests/agentic/harness/`, TypeScript, `node --test`)
 
 Playwright and Vite are loaded from `apps/web/node_modules` via `createRequire`; no new dependencies.

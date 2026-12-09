@@ -76,7 +76,9 @@ def write_inp(path: str, *, heading: str, nodes: np.ndarray, blocks: list[dict[s
               surfaces: dict[str, list[tuple[int, int]]], units: str = "mm",
               ties: list[dict[str, Any]] | None = None,
               equations: list[list[tuple[int, float]]] | None = None,
-              comments: list[str] | None = None, connections: Any | None = None) -> dict[str, Any]:
+              comments: list[str] | None = None,
+              shell_sections: list[dict[str, Any]] | None = None,
+              nodal_thickness: list[tuple[int, float]] | None = None, connections: Any | None = None) -> dict[str, Any]:
     """
     nodes: (N,3) float, node id = row index + 1
     blocks: [{ccx: 'C3D10', conn: (E,n) int 1-based node ids in Abaqus order, elset: str, first_id: int}]
@@ -86,6 +88,10 @@ def write_inp(path: str, *, heading: str, nodes: np.ndarray, blocks: list[dict[s
     equations: [[(node id, coefficient), ...]] linear constraints, the first node is the dependent one; written for
         each of the 3 translational dofs
     comments: extra comment lines for the head of the deck (instanced meshing says how the mesh was made)
+    shell_sections (Wave D PR-D3): [{elset: an entry of `element_sets`, thickness, material, nodal: the thickness comes
+        from `nodal_thickness`, offset (optional), comment}], written as *SHELL SECTION in list order. The material is
+        named, never defined here: the deck has no materials
+    nodal_thickness: [(node id, thickness)] for the nodes of the sections with `nodal`, written as *NODAL THICKNESS
     connections: the connection block of worker/connections.py (a Deck), or None. Its keyword lines (reference, cut and
         pre-tension nodes, beam and spring elements, placeholder material and sections, couplings, pre-tension
         sections, contact pairs) are written after the ties, naming the deck's surfaces as they were written; its
@@ -163,6 +169,19 @@ def write_inp(path: str, *, heading: str, nodes: np.ndarray, blocks: list[dict[s
                     f.write(f"*EQUATION\n{len(terms)}\n")
                     cells = [f"{int(n)}, {dof}, {c:.17g}" for n, c in terms]
                     f.writelines(", ".join(cells[i:i + 4]) + "\n" for i in range(0, len(cells), 4))
+        for sec in shell_sections or []:
+            elset = names["elset"].get(sec["elset"])
+            if not elset:
+                continue
+            if sec.get("comment"):
+                f.write(f"** {sec['comment']}\n")
+            f.write(f"*SHELL SECTION, ELSET={elset}, MATERIAL={sec['material']}"
+                    + (f", OFFSET={float(sec['offset']):.10g}" if sec.get("offset") else "")
+                    + (", NODAL THICKNESS" if sec.get("nodal") else "") + "\n")
+            f.write(f"{float(sec['thickness']):.10g}\n")
+        if nodal_thickness:
+            f.write("*NODAL THICKNESS\n")
+            f.writelines(f"{int(n)}, {float(t):.10g}\n" for n, t in nodal_thickness)
         if connections is not None:
             f.writelines(line + "\n" for line in connections.lines(names["surface"]))
         f.write("** End of mesh. Material, steps and boundary conditions are appended by the solver setup.\n")

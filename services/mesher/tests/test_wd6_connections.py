@@ -104,7 +104,10 @@ def runs(tmp_path_factory) -> dict:
         empty = mesh_job(root / "c01_empty", path, topo, {"global_settings": gs, "connections": {"fasteners": [], "interfaces": []}})
         off = mesh_job(root / "c01_off", path, topo, {"global_settings": gs, "connections": {"fasteners": [{"bolts": [{"dim": 3, "tag": 1}], "enabled": False}],
                                                                                               "interfaces": [{**pair, "enabled": False}]}})
-        return {"topo": topo, "contact": contact, "merged": merged, "plain": plain, "empty": empty, "off": off}
+        # a job with bodies set to "Shell" (PR-D3): connections are for solids, shells beside solids are PR-D4
+        shell = mesh_job(root / "c01_shell", path, topo, {"global_settings": gs, "connections": {"interfaces": [pair]},
+                                                          "body_methods": [{"method": "shell", "bodies": [{"dim": 3, "tag": 1}, {"dim": 3, "tag": 2}]}]})
+        return {"topo": topo, "contact": contact, "merged": merged, "plain": plain, "empty": empty, "off": off, "shell": shell}
 
     with ThreadPoolExecutor(2) as pool:
         a, b = pool.submit(j07), pool.submit(c01)
@@ -406,6 +409,14 @@ def test_6_with_nothing_accepted_the_job_is_the_job_without_the_setting(runs):
     src = (ROOT / "mesh0_mesher" / "geometry_kernel" / "recipe.py").read_text() + (ROOT / "mesh0_mesher" / "models.py").read_text()
     assert not any(re.search(rf"^\s*(import|from) {b}\b", src, re.M) for b in banned)
     assert not re.search(r"^\s*(import|from) (OCP|mmgpy|scipy|gmsh)\b", (ROOT / "mesh0_mesher" / "worker" / "connections.py").read_text(), re.M)
+
+
+def test_6_a_job_with_shell_bodies_writes_no_connections_and_says_so(runs):
+    shell = runs["c01"]["shell"]
+    assert shell["summary"].get("connections") is None and "*CONTACT PAIR" not in shell["inp"].read_text()
+    said = [w for w in shell["summary"]["warnings"] if w.startswith("Connections are not written in a job with bodies set to Shell")]
+    assert len(said) == 1 and "the fasteners stay bodies of the mesh" in said[0]
+    assert sorted(b["name"] for b in shell["summary"]["per_body"]) == sorted(b["name"] for b in runs["c01"]["plain"]["summary"]["per_body"])   # nothing left out
 
 
 def test_6_a_fastener_that_cannot_be_idealised_is_named_and_stays(runs):

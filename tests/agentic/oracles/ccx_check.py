@@ -20,6 +20,23 @@ Input (stdin JSON):
             | {"surface": "NAME"} | {"locator": {"dim": 2, "point": [...], "normal": [...]}}   (a planar-face locator)
 A plane selector takes the free faces of the solid mesh whose nodes all lie on the plane (optionally only faces of
 elements in `elset`).
+
+Shell decks (Wave D PR-D3: S3, S6, S4, S4R, S8, S8R with the deck's own *SHELL SECTION): the oracle defines the
+material every section names, holds the six dofs of the fixed nodes and reads the results of the expanded shell
+(`OUTPUT=3D`), so that a point on the surface of the solid the shell stands for is a node of the result. Selectors on
+a shell deck: {"surface": NAME} takes the shell faces (S1, S2) and the shell edges (S3 to S6) of the surface, as the
+shell mesher writes them for a named selection; {"nset": NAME} the nodes (for `fixed` only); a plane the nodes on it
+(`fixed`) or the shell elements whose nodes all lie on it (`load`).
+
+Shell against solid (decision D1 of WAVE_D_PLAN.md), optional for any deck:
+      "probes": [{"name": "tip", "point": [x, y, z]}],                 # displacement magnitude at the point
+      "gauges": [{"name": "wall", "point": [x, y, z], "radius": 4.0}], # von Mises stress at the point
+Both are read from an affine least-squares fit through the nearest nodes (`fit_at`: at least FIT_NODES, and every node
+within the gauge's radius), never from the nearest node, whose distance to the point changes with the mesh.
+      "reference": {"probes": {"tip": 0.1234}, "gauges": {"wall": 56.7}, "rel": 0.02}
+The values read are in the report's extra ("probes", "gauges"); with a reference every one of them is a check
+`probe[name]` / `gauge[name]` within `rel`. The reference is the caller's: this oracle does not judge whether it is
+converged (bench_wave_d.py shell does, with two sizes of the solid mesh).
 Status is `skip` (never `pass`) when `ccx` is not installed.
 """
 from __future__ import annotations
@@ -36,7 +53,7 @@ import numpy as np
 
 from . import elements as E
 from .common import ELEMENTS, FACE_MIDS, FACES, Report, cli
-from .inp_parse import Deck, parse
+from .inp_parse import Deck, parse, shell_sections
 
 STEEL = {"E": 210000.0, "nu": 0.3, "density": 7.85e-9}
 # Decision D4 (b) of docs/qa-audit/WAVE_C_PLAN.md: above this many nodes the solver check uses CalculiX's iterative
@@ -244,6 +261,159 @@ def parse_dat(path: Path) -> dict[str, Any]:
     return out
 
 
+def parse_frd(path: Path) -> dict[str, Any]:
+    """Nodes, displacements and stresses of a .frd file (the last step): {"ids", "xyz" (n, 3), "u" (n, 3) or None,
+    "s" (n, 6: xx, yy, zz, xy, yz, zx) or None}, rows in the order of the node block."""
+    nodes: dict[int, list[float]] = {}
+    disp: dict[int, list[float]] = {}
+    stress: dict[int, list[float]] = {}
+    mode = None
+    if not path.exists():
+        return {"ids": np.zeros(0, dtype=np.int64), "xyz": np.zeros((0, 3)), "u": None, "s": None}
+    for line in path.read_text(errors="replace").splitlines():
+        if line.startswith("    2C"):
+            mode = "nodes"
+            continue
+        if line.startswith(" -4"):
+            name = line.split()[1] if len(line.split()) > 1 else ""
+            mode = {"DISP": "disp", "STRESS": "stress"}.get(name)
+            continue
+        if line.startswith(" -3"):
+            mode = None
+            continue
+        if line.startswith(" -1") and mode:
+            try:
+                nid = int(line[3:13])
+                vals = [float(line[13 + 12 * i: 25 + 12 * i]) for i in range((len(line.rstrip()) - 13) // 12)]
+            except ValueError:
+                continue
+            {"nodes": nodes, "disp": disp, "stress": stress}[mode][nid] = vals
+    ids = np.array(sorted(nodes), dtype=np.int64)
+    out: dict[str, Any] = {"ids": ids, "xyz": np.array([nodes[i][:3] for i in ids.tolist()]).reshape(-1, 3), "u": None, "s": None}
+    if disp and all(i in disp for i in ids.tolist()):
+        out["u"] = np.array([disp[i][:3] for i in ids.tolist()])
+    if stress and all(i in stress and len(stress[i]) >= 6 for i in ids.tolist()):
+        out["s"] = np.array([stress[i][:6] for i in ids.tolist()])
+    return out
+
+
+def von_mises(s: np.ndarray) -> np.ndarray:
+    sx, sy, sz, sxy, syz, szx = s.T
+    return np.sqrt(0.5 * ((sx - sy) ** 2 + (sy - sz) ** 2 + (sz - sx) ** 2) + 3.0 * (sxy ** 2 + syz ** 2 + szx ** 2))
+
+
+FIT_NODES = 16      # a probe or gauge reads the affine least-squares fit through at least this many nearest nodes
+
+
+def fit_at(X: np.ndarray, V: np.ndarray, point: Any, radius: float = 0.0) -> tuple[np.ndarray, int, float]:
+    """(the value at `point` of the affine least-squares fit of the nodal field V through the nodes within `radius`,
+    and never fewer than the FIT_NODES nearest; nodes used; distance to the nearest node). A node at the point itself
+    is read directly. The fit makes the reading independent of where a mesh happens to put its nodes: the nearest
+    node alone is up to half an element away, which on a cantilever is a few percent of the deflection."""
+    point = np.asarray(point, dtype=float)
+    dist = np.linalg.norm(X - point, axis=1)
+    i = int(np.argmin(dist))
+    scale = float(np.ptp(X, axis=0).max()) or 1.0
+    if dist[i] <= 1e-9 * scale:
+        return np.asarray(V[i], dtype=float), 1, float(dist[i])
+    near = np.nonzero(dist <= float(radius))[0]
+    if len(near) < FIT_NODES:
+        near = np.argsort(dist, kind="stable")[:FIT_NODES]
+    A = np.hstack([np.ones((len(near), 1)), X[near] - point])
+    sol, *_ = np.linalg.lstsq(A, np.asarray(V[near], dtype=float), rcond=None)
+    return sol[0], int(len(near)), float(dist[i])
+
+
+def read_probes(frd: dict[str, Any], probes: list[dict[str, Any]], gauges: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """({probe name: {"u": |u| at the point, "u_vector", "nodes", "distance": to the nearest node}}, {gauge name:
+    {"mises": von Mises stress of the stress tensor at the point, "mises_mean": mean von Mises of the nodes used,
+    "nodes", "distance"}}). Both read the fit of `fit_at`; a gauge fits the six stress components through the nodes
+    within its radius."""
+    X = frd["xyz"]
+    got_p: dict[str, Any] = {}
+    got_g: dict[str, Any] = {}
+    if not len(X):
+        return got_p, got_g
+    for p in probes:
+        if frd["u"] is not None:
+            u, n, dist = fit_at(X, frd["u"], p["point"], float(p.get("radius", 0.0)))
+            got_p[p["name"]] = {"u": float(np.linalg.norm(u)), "u_vector": [float(v) for v in u], "nodes": n, "distance": dist}
+    for g in gauges:
+        if frd["s"] is not None:
+            radius = float(g.get("radius", 0.0))
+            s, n, dist = fit_at(X, frd["s"], g["point"], radius)
+            d = np.linalg.norm(X - np.asarray(g["point"], dtype=float), axis=1)
+            near = np.nonzero(d <= radius)[0] if (d <= radius).sum() >= FIT_NODES else np.argsort(d, kind="stable")[:FIT_NODES]
+            got_g[g["name"]] = {"mises": float(von_mises(np.asarray(s)[None, :])[0]), "mises_mean": float(von_mises(frd["s"][near]).mean()),
+                                "nodes": n, "distance": dist}
+    return got_p, got_g
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# shell decks
+
+SHELL_EDGES = {3: ((0, 1), (1, 2), (2, 0)), 4: ((0, 1), (1, 2), (2, 3), (3, 0))}     # the edge of face label S(k + 3)
+
+
+def shell_selection(d: Deck, t: E.ElementTable, sel: dict[str, Any], what: str) -> tuple[list[np.ndarray], list[np.ndarray], np.ndarray]:
+    """(faces, edges, nodes) of a selector on a shell deck: node-index arrays of shell faces (corners, then mid-side
+    nodes), of shell edges (the two ends, then the mid node of a quadratic edge), and all nodes selected."""
+    lookup = d.element_lookup()
+    faces: list[np.ndarray] = []
+    edges: list[np.ndarray] = []
+    loose = np.zeros(0, dtype=np.int64)
+    if "surface" in sel:
+        s = d.surfaces.get(str(sel["surface"]).upper())
+        if not s:
+            raise ValueError(f"surface {sel['surface']} is not in the deck")
+        for e, k in s["faces"]:
+            if e not in lookup:
+                continue
+            bi, row = lookup[e]
+            _, n, c, dim = ELEMENTS[d.blocks[bi].type]
+            idx = t.full[bi][row]
+            if dim != 2:
+                continue
+            if k in (1, 2):
+                faces.append(np.asarray(idx, dtype=np.int64))
+            elif 3 <= k <= c + 2:
+                a, b = SHELL_EDGES[c][k - 3]
+                edges.append(np.asarray([idx[a], idx[b]] + ([idx[c + k - 3]] if n > c else []), dtype=np.int64))
+    elif "nset" in sel:
+        ids = d.nsets.get(str(sel["nset"]).upper())
+        if ids is None:
+            raise ValueError(f"node set {sel['nset']} is not in the deck")
+        index = d.node_index()
+        loose = np.array([index[int(i)] for i in ids.tolist() if int(i) in index], dtype=np.int64)
+    else:
+        plane = sel.get("plane") or ({"point": sel["locator"]["point"], "normal": sel["locator"]["normal"]} if "locator" in sel else None)
+        if not plane:
+            raise ValueError(f"unknown selector {sel}")
+        p0 = np.asarray(plane["point"], dtype=float)
+        nrm = np.asarray(plane["normal"], dtype=float)
+        nrm = nrm / np.linalg.norm(nrm)
+        span = float(np.linalg.norm(d.coords.max(axis=0) - d.coords.min(axis=0)))
+        on = np.abs((d.coords - p0) @ nrm) <= float(plane.get("tol", 1e-6 * span))
+        if what == "fixed":
+            used = np.unique(np.concatenate([f.ravel() for f in t.full])) if t.full else np.zeros(0, dtype=np.int64)
+            loose = used[on[used]]
+        else:
+            for bi, b in enumerate(d.blocks):
+                if ELEMENTS[b.type][3] == 2:
+                    faces += [np.asarray(row, dtype=np.int64) for row in t.full[bi][on[t.full[bi]].all(axis=1)]]
+    parts = [f for f in faces] + [e for e in edges] + [loose]
+    nodes = np.unique(np.concatenate(parts)) if parts else loose
+    return faces, edges, nodes
+
+
+def edge_weights(xyz: np.ndarray) -> np.ndarray:
+    """Integral of each shape function along an edge with nodes (end, end[, middle])."""
+    if len(xyz) == 2:
+        return np.full(2, 0.5 * float(np.linalg.norm(xyz[1] - xyz[0])))
+    length = float(np.linalg.norm(xyz[2] - xyz[0]) + np.linalg.norm(xyz[1] - xyz[2]))
+    return np.array([length / 6.0, length / 6.0, 4.0 * length / 6.0])
+
+
 def parse_frd_disp(path: Path) -> dict[int, list[float]]:
     disp: dict[int, list[float]] = {}
     if not path.exists():
@@ -286,29 +456,53 @@ def run(args: dict[str, Any]) -> Report:
     d = parse(src)
     t = E.build(d)
     solid_types = [b.type for b in d.blocks if ELEMENTS[b.type][3] == 3]
-    if not solid_types or len(solid_types) != len(d.blocks):
-        r.check("solid_deck", False, "solid elements only", sorted({b.type for b in d.blocks}), "ccx_check supports solid meshes")
+    shell_types = [b.type for b in d.blocks if ELEMENTS[b.type][3] == 2]
+    sections = shell_sections(d)
+    shell_deck = bool(shell_types) and not solid_types and len(shell_types) == len(d.blocks)
+    if shell_deck:
+        covered = np.unique(np.concatenate([d.elsets.get(s["elset"], np.zeros(0, dtype=np.int64)) for s in sections])) if sections else np.zeros(0)
+        if not r.check("shell_sections", len(covered) == len(t.ids) and all(s["material"] for s in sections), "every shell element in a section that names a material",
+                       {"sections": len(sections), "elements_in_sections": int(len(covered)), "elements": int(len(t.ids))}):
+            return r
+    elif not solid_types or len(solid_types) != len(d.blocks):
+        r.check("solid_deck", False, "solid elements only, or shell elements only", sorted({b.type for b in d.blocks}),
+                "ccx_check supports solid meshes and shell meshes, not the two in one deck")
         return r
     mat = {**STEEL, **(args.get("material") or {})}
     expect = args.get("expect") or {}
     cache: dict = {}
-    fixed_faces = select_faces(d, t, args["fixed"], cache)
-    if not r.check("fixed_selection", len(fixed_faces) > 0, "> 0 faces", len(fixed_faces)):
-        return r
-    fixed_nodes = np.unique(np.concatenate(fixed_faces))
     load = args.get("load") or {}
     force = np.asarray(load.get("force", [0, 0, 0]), dtype=float)
-    load_faces = select_faces(d, t, load["on"], cache) if load.get("on") else []
-    if not r.check("load_selection", len(load_faces) > 0, "> 0 faces", len(load_faces)):
-        return r
-    # consistent nodal forces of a uniform traction F / A
     weights: dict[int, float] = {}
     area = 0.0
-    for nodes in load_faces:
-        w = face_weights(d.coords[nodes])
-        area += float(w.sum())
-        for nidx, wi in zip(nodes.tolist(), w.tolist()):
-            weights[nidx] = weights.get(nidx, 0.0) + wi
+    if shell_deck:
+        _, _, fixed_nodes = shell_selection(d, t, args["fixed"], "fixed")
+        if not r.check("fixed_selection", len(fixed_nodes) > 0, "> 0 nodes", int(len(fixed_nodes))):
+            return r
+        load_faces, load_edges, _ = shell_selection(d, t, load["on"], "load") if load.get("on") else ([], [], None)
+        if not r.check("load_selection", len(load_faces) + len(load_edges) > 0, "> 0 shell faces or edges", len(load_faces) + len(load_edges)):
+            return r
+        # a uniform traction over the faces (force per area), or a uniform line load along the edges when the
+        # selection has no faces (force per length)
+        for nodes in (load_faces or load_edges):
+            w = face_weights(d.coords[nodes]) if load_faces else edge_weights(d.coords[nodes])
+            area += float(w.sum())
+            for nidx, wi in zip(nodes.tolist(), w.tolist()):
+                weights[nidx] = weights.get(nidx, 0.0) + wi
+    else:
+        fixed_faces = select_faces(d, t, args["fixed"], cache)
+        if not r.check("fixed_selection", len(fixed_faces) > 0, "> 0 faces", len(fixed_faces)):
+            return r
+        fixed_nodes = np.unique(np.concatenate(fixed_faces))
+        load_faces = select_faces(d, t, load["on"], cache) if load.get("on") else []
+        if not r.check("load_selection", len(load_faces) > 0, "> 0 faces", len(load_faces)):
+            return r
+        # consistent nodal forces of a uniform traction F / A
+        for nodes in load_faces:
+            w = face_weights(d.coords[nodes])
+            area += float(w.sum())
+            for nidx, wi in zip(nodes.tolist(), w.tolist()):
+                weights[nidx] = weights.get(nidx, 0.0) + wi
     traction = force / area
     load_nodes = np.array(sorted(weights), dtype=np.int64)
 
@@ -335,7 +529,7 @@ def run(args: dict[str, Any]) -> Report:
                 tie_sets.append((k, role, nodes))
                 if role == "master":
                     master_faces[k] = faces
-    solid_ids = t.ids
+    solid_ids = t.ids if not shell_deck else np.zeros(0, dtype=np.int64)
     eall = [", ".join(str(int(v)) for v in solid_ids[i:i + 16]) for i in range(0, len(solid_ids), 16)]
     cl = []
     for n in load_nodes.tolist():
@@ -346,14 +540,25 @@ def run(args: dict[str, Any]) -> Report:
     solver, solver_rule = solver_for(len(d.node_ids), args.get("solver"))
     deck = src.read_text()
     deck = deck.rstrip() + "\n** ---- appended by tests/agentic/oracles/ccx_check.py ----\n"
-    deck += "*ELSET, ELSET=ORACLE_SOLID\n" + "\n".join(eall) + "\n"
+    if not shell_deck:
+        deck += "*ELSET, ELSET=ORACLE_SOLID\n" + "\n".join(eall) + "\n"
     deck += nset("ORACLE_FIX", fixed_nodes) + nset("ORACLE_LOAD", load_nodes) + "".join(extra)
-    deck += (f"*MATERIAL, NAME=ORACLE_STEEL\n*ELASTIC\n{mat['E']:.12g}, {mat['nu']:.12g}\n*DENSITY\n{mat['density']:.12g}\n"
-             "*SOLID SECTION, ELSET=ORACLE_SOLID, MATERIAL=ORACLE_STEEL\n"
-             "*BOUNDARY\nORACLE_FIX, 1, 3, 0.\n*STEP\n*STATIC" + (f", SOLVER={solver}" if solver else "") + "\n*CLOAD\n" + "\n".join(cl) + "\n"
+    probes, gauges = list(args.get("probes") or []), list(args.get("gauges") or [])
+    if shell_deck:
+        # the sections are the deck's own; the oracle defines the materials they name, and holds all six dofs
+        for name in sorted({str(s["material"]) for s in sections}):
+            deck += f"*MATERIAL, NAME={name}\n*ELASTIC\n{mat['E']:.12g}, {mat['nu']:.12g}\n*DENSITY\n{mat['density']:.12g}\n"
+        deck += "*BOUNDARY\nORACLE_FIX, 1, 6, 0.\n"
+    else:
+        deck += (f"*MATERIAL, NAME=ORACLE_STEEL\n*ELASTIC\n{mat['E']:.12g}, {mat['nu']:.12g}\n*DENSITY\n{mat['density']:.12g}\n"
+                 "*SOLID SECTION, ELSET=ORACLE_SOLID, MATERIAL=ORACLE_STEEL\n"
+                 "*BOUNDARY\nORACLE_FIX, 1, 3, 0.\n")
+    deck += ("*STEP\n*STATIC" + (f", SOLVER={solver}" if solver else "") + "\n*CLOAD\n" + "\n".join(cl) + "\n"
              "*NODE PRINT, NSET=ORACLE_LOAD\nU\n*NODE PRINT, NSET=ORACLE_FIX, TOTALS=ONLY\nRF\n")
     deck += "".join(f"*NODE PRINT, NSET=ORACLE_T{k}{role[0].upper()}\nU\n" for k, role, _ in tie_sets)
-    deck += "*NODE FILE\nU\n*END STEP\n"
+    # a shell is read as the solid CalculiX expands it into, so that points on the solid's surface are result nodes
+    out3d = ", OUTPUT=3D" if shell_deck else ""
+    deck += f"*NODE FILE{out3d}\nU\n" + (f"*EL FILE{out3d}\nS\n" if gauges else "") + "*END STEP\n"
     (work / "job.inp").write_text(deck)
     timeout = float(args.get("timeout_s", 300))
     env = {**os.environ, "OMP_NUM_THREADS": str(args.get("threads", 2)), "CCX_NPROC_EQUATION_SOLVER": str(args.get("threads", 2))}
@@ -389,6 +594,20 @@ def run(args: dict[str, Any]) -> Report:
         resid = float(np.linalg.norm(np.asarray(rf) + force))
         r.check("reaction_balance", resid <= float(expect.get("balance_rel", 1e-3)) * max(fnorm, 1e-30),
                 (-force).tolist(), rf, f"|RF + F| / |F| = {resid / max(fnorm, 1e-30):.3g}")
+    if shell_deck:
+        r.extra["shell"] = {"sections": len(sections), "types": sorted(set(shell_types)), "load": "faces" if load_faces else "edges"}
+    if probes or gauges:
+        frd = parse_frd(work / "job.frd")
+        got_p, got_g = read_probes(frd, probes, gauges)
+        r.extra["probes"], r.extra["gauges"] = got_p, got_g
+        r.check("probes_read", len(got_p) == len(probes) and len(got_g) == len(gauges), f"{len(probes)} probes, {len(gauges)} gauges",
+                f"{len(got_p)} probes, {len(got_g)} gauges")
+        ref = args.get("reference") or {}
+        rel_ref = float(ref.get("rel", 0.02))
+        for name, want in (ref.get("probes") or {}).items():
+            r.close(rel_ref, float(want), (got_p.get(name) or {}).get("u"), f"probe[{name}]", "displacement against the reference")
+        for name, want in (ref.get("gauges") or {}).items():
+            r.close(rel_ref, float(want), (got_g.get(name) or {}).get("mises"), f"gauge[{name}]", "von Mises stress against the reference")
     U = parse_frd_disp(work / "job.frd")
     if U:
         umax = float(max(np.linalg.norm(v) for v in U.values()))

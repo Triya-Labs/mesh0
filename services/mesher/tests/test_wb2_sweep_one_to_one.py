@@ -642,11 +642,17 @@ def test_12_algorithm_11_runs_in_a_child_process_on_one_thread(jobs, tmp_path):
 def test_12_algorithm_11_is_only_asked_for_in_the_child():
     package = ROOT / "mesh0_mesher" / "worker"
     asks = [p.name for p in package.glob("*.py") if '"Mesh.Algorithm", 11' in p.read_text()]
-    assert asks == ["quad_source.py"]
+    assert sorted(asks) == ["quad_source.py", "shell_mesh.py"]
     text = (package / "quad_source.py").read_text()
     child = text[text.index("def _child_main"):text.index("# the ladder")]
     assert '"Mesh.Algorithm", 11' in child and '"Mesh.Algorithm", 11' not in text.replace(child, "")
     assert "init_gmsh(threads=1" in child and all(f'"{k}"' in child for k in ("General.NumThreads", "Mesh.MaxNumThreads2D"))
+    # the shell mesher (Wave D PR-D3) asks for it on request only, and by the same rule: in the function a forked child
+    # runs, on one thread, under a time budget
+    text = (package / "shell_mesh.py").read_text()
+    child = text[text.index("        def child() -> dict[str, Any]:"):text.index("        out = crash_guard.in_child(child, budget, scratch)")]
+    assert '"Mesh.Algorithm", 11' in child and '"Mesh.Algorithm", 11' not in text.replace(child, "")
+    assert "crash_guard._one_thread()" in child and child.index("crash_guard._one_thread()") < child.index('"Mesh.Algorithm", 11')
 
 
 def test_12_a_source_over_its_budget_falls_to_the_next_rung_and_says_so(tmp_path):

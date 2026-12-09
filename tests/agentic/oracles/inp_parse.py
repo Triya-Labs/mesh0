@@ -17,6 +17,7 @@ MODEL_KEYWORDS = {"HEADING", "NODE", "ELEMENT", "ELSET", "NSET", "SURFACE", "TIE
                   "SOLID SECTION", "SHELL SECTION", "BOUNDARY", "STEP", "STATIC", "CLOAD", "DLOAD", "NODE PRINT", "EL PRINT",
                   "NODE FILE", "EL FILE", "END STEP", "INCLUDE", "EQUATION", "CONTACT PAIR", "SURFACE INTERACTION",
                   "AMPLITUDE", "ORIENTATION", "FREQUENCY", "BUCKLE", "CONTACT PRINT", "SPRING", "MASS", "BEAM SECTION",
+                  "NODAL THICKNESS",
                   # connections (Wave D PR-D6)
                   "COUPLING", "KINEMATIC", "PRE-TENSION SECTION", "SURFACE BEHAVIOR", "FRICTION"}
 # element types that are connections, not mesh: a deck's mesh checks (ids, quality, counts, free nodes) do not see
@@ -372,3 +373,37 @@ def parse(path: str | Path) -> Deck:
         nsets={k: np.asarray(v, dtype=np.int64) for k, v in nsets.items()},
         surfaces=surfaces, ties=ties, errors=errors, long_lines=long_lines, set_lines=set_lines, connections=cx,
     )
+
+
+SHELL_TYPES = ("S3", "S6", "S4", "S4R", "S8", "S8R")
+
+
+def shell_sections(d: Deck) -> list[dict[str, Any]]:
+    """The *SHELL SECTION cards of the deck: [{"elset", "material", "nodal", "thickness", "line"}]. `nodal` is the
+    NODAL THICKNESS parameter: the thickness of the card is then only the default of nodes with no entry."""
+    out = []
+    for k in d.keywords:
+        if k.name == "SHELL SECTION":
+            t = None
+            if k.data and k.data[0][1]:
+                try:
+                    t = float(k.data[0][1][0])
+                except ValueError:
+                    t = None
+            out.append({"elset": (k.params.get("ELSET") or "").upper(), "material": k.params.get("MATERIAL"),
+                        "nodal": "NODAL THICKNESS" in k.params, "thickness": t, "line": k.line})
+    return out
+
+
+def nodal_thickness(d: Deck) -> dict[int, float]:
+    """{node id: thickness} of the *NODAL THICKNESS cards (a line that does not read as `node, thickness` is nan)."""
+    out: dict[int, float] = {}
+    for k in d.keywords:
+        if k.name == "NODAL THICKNESS":
+            for _, tok in k.data:
+                try:
+                    out[int(tok[0])] = float(tok[1])
+                except (ValueError, IndexError):
+                    if tok:
+                        out[-len(out) - 1] = float("nan")
+    return out
