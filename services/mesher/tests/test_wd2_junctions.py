@@ -28,7 +28,9 @@ under test:
   7. The shell job of PR-D3 on these parts (J04 and J05 set to "Shell", the mesh worker, the audit's deck validator):
      J05 gets one shell section per wall thickness; on J04 every node of the tapered face carries, on its
      *NODAL THICKNESS card, the closed form's thickness at its own abscissa to 1e-6, and the two constant walls keep
-     plain sections.
+     plain sections. Named selections on J04 resolve where the taper is: its sloping top (the elements of the tapered
+     face, on the side that looks up), the underside it shares with the 4 mm wall (both faces), its end (an edge); a
+     pick on the face of the step has no counterpart on the mid-surface and is left out by name.
 OCP is imported only inside test functions, through the kernel package, as the product does. The parts of tests 3 and
 4 are built by gmsh in one child process. Time budget of the file: 15 s.
 """
@@ -42,6 +44,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from mesh0_mesher.geometry_kernel import recipe as R
@@ -135,17 +138,21 @@ def runs(tmp_path_factory) -> dict:
         made = pool.submit(python, PARTS, str(parts))
         f = {("topo", g): pool.submit(geometry_job, base / f"topo_{g}", corpus(g)) for g in GENERAL}
         made.result()
-        f.update({("shell", g): pool.submit(shell_job, base / f"shell_{g}", corpus(g)) for g in GENERAL})
+        f.update({("shell", g): pool.submit(shell_job, base / f"shell_{g}", corpus(g), J04_PICKS if g == "J04" else None) for g in GENERAL})
         f["digests"] = pool.submit(python, DIGESTS, *(str(corpus(g)) for g in GENERAL), *(str(parts / f"{n}.brep") for n in DETERMINISTIC),
                                    env={"PYTHONHASHSEED": "4711"})
         return {"parts": parts, **{k: v.result() for k, v in f.items()}}
 
 
-def shell_job(job_dir: Path, source: Path) -> dict:
+# faces of J04 picked for test 7, by their number in the file; the test checks on the deck that each lies where its name says
+J04_PICKS = {"taper_top": 5, "underside": 3, "taper_end": 4, "step_up": 2}
+
+
+def shell_job(job_dir: Path, source: Path, picks: dict | None = None) -> dict:
     """The mesh worker with the body set to "Shell" (the helper of the shell tests of PR-D3)."""
     import test_wd3_shell_deck as S
 
-    return S.worker(job_dir, source, S.shell_settings())
+    return S.worker(job_dir, source, S.shell_settings(picks))
 
 
 def built(solid) -> dict:
@@ -387,7 +394,7 @@ def test_7_shell_decks_of_j04_and_j05_carry_the_thickness_of_every_wall(runs):
     decks = {}
     for g in GENERAL:
         run = runs[("shell", g)]
-        assert not run["warnings"], run["warnings"]
+        assert len(run["warnings"]) == (1 if g == "J04" else 0), run["warnings"]
         rep = inp_validate.validate({"inp": str(run["out"] / "mesh.inp"), "summary": run["summary"]})
         assert rep.status == "pass", [c for c in rep.checks if c["status"] == "fail"]
         decks[g] = (run["summary"]["shell"], S.deck_of(run), rep.extra["stats"]["shell"])
@@ -416,6 +423,20 @@ def test_7_shell_decks_of_j04_and_j05_carry_the_thickness_of_every_wall(runs):
         assert got == pytest.approx(2.0 * (taper["apex_x"] - x) * math.tan(taper["half_angle"]) / math.cos(taper["half_angle"]), abs=1e-6)
     assert min(xs) == pytest.approx(taper["x_from"], abs=1e-6) and max(xs) == pytest.approx(taper["x_to"], abs=1e-6)
     assert max(nodal.values()) > 1.9 * min(nodal.values())                 # and it is a taper, 4 to 2
+    # named selections: the sloping top is the tapered face, picked on the side that looks up (S1 is the side against
+    # the element normal); the underside runs under the 4 mm wall and the taper; the end of the taper is an edge
+    said = {x["name"]: x for x in shell["selections"]}
+    assert set(said) == {"taper_top", "underside", "taper_end"} and all(x["unresolved"] == 0 for x in said.values())
+    assert "'step_up'" in runs[("shell", "J04")]["warnings"][0] and "no counterpart on the mid-surface" in runs[("shell", "J04")]["warnings"][0]
+    normals = S.element_normals(d)
+    top = S.nodes_of(d, "taper_top")
+    assert sorted(top[:, 0].round(9).tolist()) == sorted(round(x, 9) for x in xs) and said["taper_top"]["elements"] == by_node["elements"]
+    assert all((normals[e][2] < -0.99) == (k == 1) and k in (1, 2) for e, k in d.surfaces["TAPER_TOP"]["faces"])
+    under = S.nodes_of(d, "underside")
+    assert under[:, 0].min() == pytest.approx(40.0) and under[:, 0].max() == pytest.approx(taper["x_to"], abs=1e-6)
+    assert all((normals[e][2] < -0.99) == (k == 2) and k in (1, 2) for e, k in d.surfaces["UNDERSIDE"]["faces"])
+    end = S.nodes_of(d, "taper_end")
+    assert np.allclose(end[:, 0], taper["x_to"], atol=1e-6) and all(3 <= k <= 6 for _, k in d.surfaces["TAPER_END"]["faces"])
 
 
 def test_corpus_files_of_this_pr_are_listed():

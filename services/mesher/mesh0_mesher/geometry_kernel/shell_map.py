@@ -1,4 +1,4 @@
-"""What the shell mesher needs to know of a mid-surface beside its faces (KERNEL_API 4, Wave D PR-D3). Imports OCP:
+"""What the shell mesher needs to know of a mid-surface beside its faces (KERNEL_API 4, Wave D PR-D3; tapered faces PR-D2). Imports OCP:
 worker processes only.
 
 midsurface.build gives the mid-surface of a sheet body and, per mid face, its thickness and the faces of the body it
@@ -122,8 +122,10 @@ def describe(solid: Any, mid: Any, report: dict[str, Any], walls: dict[str, Any]
             if n is None:
                 continue
             d = float(np.dot(q - foot, n))
-            # the face of the body is half a wall from the mid-surface; anything else is another sheet of the surface
-            if abs(abs(d) - 0.5 * float(r["thickness"])) <= 0.1 * float(r["thickness"]) + tol:
+            # the face of the body is half a wall from the mid-surface; anything else is another sheet of the surface.
+            # On a tapered face (PR-D2) the wall is the field's value at that foot, not the mean of the face
+            t_here = midsurface.thickness_at(r, foot) if r.get("thickness_field") else float(r["thickness"])
+            if abs(abs(d) - 0.5 * t_here) <= 0.1 * t_here + tol:
                 sides[int(o)] = 1 if d > 0 else -1
         ranked = sorted(sides, key=lambda o: (-round(s_area[o - 1] / max(diag * diag, 1e-300), 9), o))
         rows.append({"index": i + 1, "point": [float(x) for x in point], "normal": [float(x) for x in normal] if normal is not None else None,
