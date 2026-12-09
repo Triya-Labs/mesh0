@@ -17,7 +17,7 @@ from typing import Any
 import numpy as np
 
 from ..models import GlobalMeshSettings, MeshSettings
-from . import crash_guard, hex_sweep, high_order, instancing, intersect, ipc, part_cap, repair_stage, wrap_stage
+from . import crash_guard, hex_sweep, high_order, instancing, intersect, ipc, part_cap, repair_stage, shell_mesh, wrap_stage
 from .binary import pack
 from .elements import CCX_SUPPORTED, FAMILY, GMSH_TYPES, PYRAMID_TYPES, WEDGE_QUADS, bilinear_centre_equation, diagonal_rotation, face_centre_equation, face_keys, hash_keys, hex_formulation_warning, solver_type, split_pyramids_centre, split_pyramids_quadratic, to_abaqus, unsupported_types
 from .geometry_io import init_gmsh, load_geometry, model_bbox
@@ -1478,14 +1478,19 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     if solid and not gmsh.model.getEntities(3):
         warnings.append("No solid body available; generating a surface mesh instead.")
 
-    # shell per body (Wave D): the setting is recorded from PR-D1 on and meshed from PR-D3 on. Until then a body set to
-    # "shell" is meshed as the solid it is, and the job says so: a choice is never dropped silently
-    shells = settings.shell_bodies()
-    if shells:
-        labels = _body_labels(body_names)
-        named = ", ".join(labels.get(t, f"Body {t}") for t in shells[:5]) + (f" and {len(shells) - 5} more" if len(shells) > 5 else "")
-        warnings.append(f"Shell meshing on the mid-surface is not in this version yet: {named} {'is' if len(shells) == 1 else 'are'} "
-                        f"set to \"Shell\" and {'is' if len(shells) == 1 else 'are'} meshed as {'a solid' if len(shells) == 1 else 'solids'}.")
+    # shell per body (Wave D PR-D3): when every body of the job is set to "Shell" and the kernel gives each its
+    # mid-surface, the model of solids is replaced by the mid-surfaces here, the settings are carried onto them, and
+    # everything below meshes and writes a surface model (worker/shell_mesh.py). Otherwise the bodies are meshed as
+    # the solids they are and the job says why: a choice is never dropped silently
+    shell: shell_mesh.Plan | None = None
+    if settings.shell_bodies():
+        ipc.progress(4, "shell", "Extracting the mid-surface of the shell bodies")
+        shell, settings = shell_mesh.prepare(settings, notes, _body_labels(body_names), diag, warnings, ipc.log, str(out_dir),
+                                             instanced=inst is not None or bool(notes.get("instances")), wrapped=wrapped is not None)
+        if shell is not None:
+            gs = settings.global_settings
+            solid = want_volume = False
+            hidden = None
 
     # swept hexahedra (Wave B PR-B2): under "Hex" every body that can be swept is swept and the others get tetrahedra,
     # with the reason per body (decision D2). gmsh is asked for tetrahedra only from here on; the swept bodies are
@@ -1546,6 +1551,8 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     isolated: dict[str, Any] | None = None
     sizes = apply_global(gs, diag, want_volume, settings, compounds=len(compounds), mesh_source=notes.get("source_kind") == "mesh",
                          recombination_fallback=fallback)
+    if shell is not None:
+        shell.set_rules(settings, sizes, ipc.log)
     if sizes["recombination"]:
         # tells the job manager that a crash from here on may be Blossom's (M3-N1): it then relaunches once with
         # recombination_fallback set
@@ -1640,9 +1647,14 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         # the estimate's surface mesh crashes like the mesh job's (krc_actuator: SIGSEGV after 1D intersections in a
         # parallel run): same crash guard, relaunched once deterministically
         announce("mesh_2d", crash_guard.ladder("mesh_2d", stage_fbs, runs_deterministic(gs)))
-        gmsh.model.mesh.generate(2)
+        if shell is not None:
+            shell.generate(settings, ipc.log, warnings, str(out_dir))
+        else:
+            gmsh.model.mesh.generate(2)
         est = _estimate(diag, sizes["hmax"], settings, inst, sweep)
         est["hmax"], est["hmin"] = sizes["hmax"], sizes["hmin"]
+        if shell is not None:
+            est["shell"] = {"bodies": len(shell.bodies), "faces": len(shell.faces)}
         if want_volume:
             try:
                 part_cap.check_surface(cap_tets, gs.element_order, gs.element_type, sizes["hmax"], sizes["effective_min"],
@@ -1686,6 +1698,8 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     warnings += [n for n in notes_f if n not in warnings]
 
     groups = _physical_groups(settings, body_names, replaced, warnings)
+    if shell is not None:
+        shell.physical_groups()
 
     ipc.progress(10, "meshing", "Meshing")
     t_mesh = time.time()
@@ -1713,7 +1727,11 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
                 # fail fast on a large assembly: the riskiest bodies are surface-meshed and checked first
                 part_cap.precheck(cap_tets, order, gs.element_type, sizes["hmax"], sizes["effective_min"], names, ipc.log,
                                   gs.growth_rate, instances=skip)
-            gmsh.model.mesh.generate(2)
+            if shell is not None:
+                shell.generate(settings, ipc.log, warnings, str(out_dir))
+                shell.orient(ipc.log, warnings)     # on the linear mesh, before the quadratic step
+            else:
+                gmsh.model.mesh.generate(2)
         if want_volume and not isolate:
             # per-part cap (PR-P3): from the surface mesh before the volume mesh, and on the real linear count before
             # the quadratic step (the RAM-heavy setOrder(2)). Layered meshes take gmsh's own straight order-2 pass:
@@ -1869,6 +1887,8 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         warnings.append(hex_warning)
     for b in blocks:  # solver formulation (C3D20R / C3D8 ...) names the block everywhere: deck, counts, viewer
         b["ccx"] = solver_type(b["ccx"], gs.hex_formulation, swept=sweep is not None)
+        if shell is not None:   # S8R / S4 ... (PR-D3)
+            b["ccx"] = shell_mesh.solver_type(b["ccx"], gs.shell_formulation)
     if not blocks:
         raise RuntimeError("Mesher produced no elements")
     type_blocks = [{"gmsh_type": b["gmsh_type"], "tags": b["tags"], "dim": b["dim"], "corners": b["conn"][:, : b["corners"]]} for b in blocks]
@@ -1910,6 +1930,13 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
             per_body.append({"tag": g["tag"], "name": g["name"], "elements": count})
             if inst is not None and inst.source.get(g["tag"], g["tag"]) != g["tag"]:
                 per_body[-1]["mesh_of"] = inst.source[g["tag"]]   # this body carries a copy of that body's mesh
+    shell_deck: dict[str, Any] | None = None
+    if shell is not None:
+        # shell jobs (PR-D3): the body, the thickness and the section of every element, the sets and surfaces of the
+        # named selections on the shell, and the rows of the bodies
+        shell_deck = shell.deck(blocks, coords, lut, groups, _body_labels(body_names), gs.shell_formulation)
+        elem_body = shell_deck["elem_body"]
+        per_body = shell_deck["per_body"]
     # hex jobs: how every body was meshed (method, hex fraction, source rung, scaled Jacobian, or the reason)
     hex_summary: dict[str, Any] | None = {"method": "subdivision"} if hex_job and dim == 3 else None
     if sweep is not None and dim == 3:
@@ -1974,12 +2001,18 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
             sel_idx = [bi for bi, g in enumerate(groups["bodies"]) if g["tag"] in tags_set or any(v in tags_set for v in g["volumes"])]
             if sel_idx:
                 elsets[s["name"]] = np.nonzero(np.isin(elem_body, sel_idx))[0] + 1
+    if shell_deck is not None:
+        elsets.update(shell_deck["element_sets"])
+        node_sets.update(shell_deck["node_sets"])
+        surfaces.update(shell_deck["surfaces"])
     skipped = unsupported_types(b["ccx"] for b in blocks)
     if skipped:
         # a deck with holes is a wrong result: fail instead of writing it (C-3)
         n_skip = sum(len(b["tags"]) for b in blocks if b["ccx"] in skipped)
         raise RuntimeError(f"The CalculiX deck would leave out {n_skip:,} element(s) of type {', '.join(skipped)}, which CalculiX cannot read.")
     all_ties = list(notes.get("ties") or []) + (sweep.ties if sweep is not None else [])
+    if shell is not None:
+        all_ties = []       # the ties of the import name faces of the solids; shells beside other bodies are PR-D4
     ties = _tie_surfaces(all_ties, face_elements, groups, surfaces, dim, warnings, elem_body)
     if hex_summary is not None and sweep is not None and sweep.ties:
         hex_summary["ties"] = sum(1 for t in ties if t["shared"])
@@ -2003,8 +2036,11 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     info = write_inp(str(out_dir / EXPORTS["inp"]), heading=f"mesh0 - {inp.get('mesh_name', 'mesh')} - {inp['filename']}",
                      nodes=coords, blocks=inp_blocks, node_sets=node_sets, element_sets=elsets, surfaces=surfaces,
                      units=settings.healing.target_unit, ties=ties,
-                     comments=_deck_comments(inst, guard) + (wrapped.deck_comments() if wrapped is not None else []),
-                     equations=[[(int(_ids(lut, n)) + 1, c) for n, c in eq] for eq in pyramid_equations])
+                     comments=_deck_comments(inst, guard) + (wrapped.deck_comments() if wrapped is not None else [])
+                     + (shell_deck["comments"] if shell_deck is not None else []),
+                     equations=[[(int(_ids(lut, n)) + 1, c) for n, c in eq] for eq in pyramid_equations],
+                     shell_sections=shell_deck["sections"] if shell_deck is not None else None,
+                     nodal_thickness=shell_deck["nodal_thickness"] if shell_deck is not None else None)
     exports.append("inp")
     warnings += solver_name_warnings(info["names"], groups)
     if info["skipped_types"]:
@@ -2032,6 +2068,8 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     # gate status as a colour-by value: 1 pass, 0.5 warn, 0 fail (higher is better)
     buffers["q_gate"] = np.choose(gate_status, [1.0, 0.5, 0.0]).astype(np.float32)
     buffers["elemBody"] = elem_body
+    if shell_deck is not None:
+        buffers["elemThickness"] = shell_deck["elem_thickness"]   # the wall of every shell element, for the viewer
     buffers["skinTris"] = skin["tris"]
     buffers["skinFace"] = skin["face"]
     buffers["skinElem"] = skin["elem"]
@@ -2047,7 +2085,7 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     (out_dir / "mesh.m0b").write_bytes(pack(buffers, meta))
     summary = {
         "num_nodes": int(len(coords)), "num_elements": int(n_elem), "element_counts": element_counts, "per_body": per_body,
-        "quality": quality, "gates": gates, "dof": 3 * int(len(coords)), "worst_elements": worst, "wall_seconds": round(wall, 3), "mesh_seconds": round(mesh_seconds, 3),
+        "quality": quality, "gates": gates, "dof": (6 if shell is not None else 3) * int(len(coords)), "worst_elements": worst, "wall_seconds": round(wall, 3), "mesh_seconds": round(mesh_seconds, 3),
         "cpu_cores": threads_for(gs), "exports": exports, "warnings": warnings, "bbox": [float(v) for v in bbox],
         "dim": dim, "order": order, "sizes": sizes, "skin_triangles": int(len(skin["tris"])),
         "selections": [{"name": s["name"], "dim": s["dim"], "count": len(s["tags"])} for s in groups["selections"]],
@@ -2069,6 +2107,8 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         summary["repair"] = repair_report
     if hex_summary is not None:         # hexahedral jobs only (PR-B2)
         summary["hex"] = hex_summary
+    if shell_deck is not None:          # shell jobs only (PR-D3): bodies, thickness, mass delta, quad share, normals
+        summary["shell"] = shell_deck["summary"]
     if notes.get("virtual_topology"):   # only when a merge_faces / collapse_edges operation ran (PR-A5)
         summary["virtual_topology"] = notes["virtual_topology"]
     if inst is not None:                # instanced imports only (PR-A3)
