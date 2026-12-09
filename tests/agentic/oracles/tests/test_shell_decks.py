@@ -165,3 +165,13 @@ def test_shell_cantilever_matches_beam_theory(tmp_path):
     spec["workdir"] = str(tmp_path / "run2")
     out, code = run_oracle("ccx_check", spec)
     assert out["status"] == "fail" and checks(out)["probe[tip]"]["status"] == "fail"
+
+
+def test_mesh_only_surface_deck_is_not_graded_as_a_shell_deck(tmp_path):
+    """A surface mesh exported as it always was (S3 / S6 / S4 / S8 with no *SHELL SECTION and no material) is not a
+    shell deck: the shell checks are skipped, as before Wave D (gate run PR-D8, audit row quality_export/D04)."""
+    p = deck(tmp_path, "surface.inp", etype="S8R", section="")
+    out, code = run_oracle("inp_validate", {"inp": str(p)})
+    ck = checks(out)
+    assert out["status"] == "pass" and code == 0, [c for c in out["checks"] if c["status"] == "fail"]
+    assert "shell_elements_in_one_section" not in ck and ck["shell_sections"]["status"] == "skip"
