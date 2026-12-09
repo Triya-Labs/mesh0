@@ -21,8 +21,9 @@ code under test:
      refused by name: they are solid); on J02 the outcome carries the numbers of the truth. Every Wave A, B and C
      recipe fixture parses and is written back unchanged.
   7. With no shell body chosen the decks of A06, C04 and G01 are bit for bit the decks of `main` before this PR
-     (sha256 measured on `main` 24eff1d, see DECKS_OF_MAIN). A body set to "Shell" is still meshed as the solid it is,
-     with a warning that says so, and gives the same deck (PR-D3 meshes shells).
+     (sha256 measured on `main` 24eff1d, see DECKS_OF_MAIN). A body set to "Shell" whose mid-surface the kernel
+     refuses (A06 is solid) is still meshed as the solid it is, with a warning that names the reason, and gives the
+     same deck (shells themselves: test_wd3_shell_deck.py).
 OCP is imported only inside test functions, through the kernel package, as the product does. Every worker job and
 child process is started by one fixture, four at a time (time budget of the file: 20 s).
 """
@@ -594,11 +595,13 @@ def test_7_decks_are_bit_for_bit_the_decks_of_main(runs, part):
 
 
 def test_7_a_body_set_to_shell_is_meshed_as_a_solid_and_the_job_says_so(runs):
-    """Schema only in this PR: the choice is recorded, the mesh is the solid's, and the choice is not dropped silently."""
+    """A06 is a solid block: the kernel refuses its mid-surface, so the body keeps its solid mesh (the deck of `main`)
+    and the job names the body and the kernel's reason. Since PR-D3 a body the kernel can turn into a shell is meshed
+    as one (test_wd3_shell_deck.py); in PR-D1 the warning said that shell meshing was not built yet."""
     run = runs[("deck", "A06 shell")]
     assert run["sha256"] == DECKS_OF_MAIN["A06"]
-    said = [w for w in run["warnings"] if "Shell meshing on the mid-surface is not in this version yet" in w]
-    assert len(said) == 1 and "Main is set to \"Shell\" and is meshed as a solid" in said[0]
+    said = [w for w in run["warnings"] if "\"Shell\"" in w]
+    assert len(said) == 1 and "Main' is set to \"Shell\" and stays a solid: The body is solid" in said[0], run["warnings"]
     s = MeshSettings.model_validate({"body_methods": [{"method": "shell", "bodies": [{"dim": 3, "tag": 2}, {"dim": 3, "tag": 5}]},
                                                       {"method": "solid", "bodies": [{"dim": 3, "tag": 5}]},
                                                       {"method": "shell", "enabled": False, "bodies": [{"dim": 3, "tag": 7}]}]})

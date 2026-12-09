@@ -291,6 +291,9 @@ ElementType = Literal["tetrahedral", "hexahedral", "surface_tri", "surface_quad"
 Algorithm2D = Literal["auto", "meshadapt", "delaunay", "frontal_delaunay", "frontal_quads", "packing_parallelograms", "quasi_structured_quad"]
 Algorithm3D = Literal["delaunay", "frontal", "hxt"]
 HexFormulation = Literal["default", "reduced", "full", "incompatible"]
+# shell elements of a body meshed on its mid-surface (Wave D PR-D3): "default" writes S8R (quadratic) and S4 (linear),
+# "reduced" S8R and S4R, "full" S8 and S4; the triangles left are S6 / S3 (worker/shell_mesh.SHELL_TYPES)
+ShellFormulation = Literal["default", "reduced", "full"]
 # how "hexahedral" is meshed (Wave B PR-B2): "auto" sweeps every body that can be swept and meshes the others with
 # tetrahedra, with the reason per body; "subdivision" is the legacy method (every tet cut into 4 hexes)
 HexMethod = Literal["auto", "subdivision"]
@@ -304,6 +307,7 @@ class GlobalMeshSettings(BaseModel):
     # hex formulation in the deck: default = C3D20R (quadratic) / C3D8I (linear); see worker/elements.HEX_FORMULATIONS
     hex_formulation: HexFormulation = "default"
     hex_method: HexMethod = "auto"
+    shell_formulation: ShellFormulation = "default"
     size_mode: Literal["auto", "manual"] = "auto"
     # auto: 0 = coarse ... 1 = very fine. Maps to max size = diag * lerp(0.08, 0.012) and min = max/10
     fineness: float = Field(default=0.5, ge=0, le=1)
@@ -759,6 +763,15 @@ class MeshSummary(BaseModel):
     # "thin_walls": [{"label", "thickness", "share"}], "faces": {"source", "on_wrap", "not_on_wrap",
     # "missing_from_source"}, "source": {...}, "not_applied", "seconds"}. None for every other mesh
     wrap: dict[str, Any] | None = None
+    # shell jobs (Wave D PR-D3, worker/shell_mesh.py), a job whose bodies are all set to "Shell" and all have a
+    # mid-surface: {"bodies": [{"tag", "name", "elements", "quads", "quad_fraction", "thickness", "sections": [{"elset",
+    # "thickness", "faces", "elements", "area", "nodal"}], "faces", "area", "volume", "shell_volume",
+    # "mass_delta_percent", "free_edges", "junction_edges", "thickness_table", "edge_faces", "unpaired_faces"}],
+    # "elements", "quads", "triangles", "quad_fraction", "rules": {"requested", "method", "mapped_faces",
+    # "curved_faces", "recombination", "quasi_structured"?: {"used", "reason" | "seconds"}}, "normals": {"patches",
+    # "faces_reversed", "conflicts", "rule"}, "face_rules", "material", "formulation", "selections": [{"name", "nodes",
+    # "elements", "surface", "unresolved"}], "nodal_thickness_nodes", "seconds"}. None for every other mesh
+    shell: dict[str, Any] | None = None
 
 
 # --------------------------------------------------------------------------------------

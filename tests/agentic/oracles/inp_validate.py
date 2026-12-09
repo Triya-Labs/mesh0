@@ -8,13 +8,19 @@ Input (stdin JSON):
         "order": 1 | 2, "hex_formulation": "default" | "full" | "reduced" | "incompatible",
         "ties": 2,                                     # number of *TIE
         "volume": 1e6, "body_volumes": {"BODY_MAIN": 1e6}, "volume_rel": 0.03,
-        "mesh_only": true                              # no *STEP / *MATERIAL in a mesh0 export (default true)
+        "mesh_only": true,                             # no *STEP / *MATERIAL in a mesh0 export (default true)
+        "shell_area": 28977.36, "shell_area_rel": 0.005, "min_quad_fraction": 0.9      # shell decks (Wave D)
       },
       "thresholds": {...},                             # override gate thresholds (elements.THRESHOLDS)
       "quality": true,                                 # recompute metrics and grade QUALITY_FAIL / QUALITY_WARN
       "tie_tol": 0.01                                  # absolute slave-to-master distance tolerance (default: see below)
     }
 Output: the common report; `stats` adds counts and the computed volumes.
+
+Shell decks (S3, S6, S4, S4R, S8, S8R; Wave D PR-D3) get the checks of `check_shells`: every shell element in exactly
+one *SHELL SECTION that names a material, thickness positive (per section and, with NODAL THICKNESS, per node), no
+inverted element, normals consistent across every edge of two elements, no element thicker than the smallest radius
+of its wall. `stats.shell` has the counts, the area, area x thickness, free and junction edges.
 """
 from __future__ import annotations
 
@@ -24,7 +30,7 @@ import numpy as np
 
 from . import elements as E
 from .common import CCX_TYPES, ELEMENTS, MIDSIDE, Report, cli, load_json_arg, point_triangle_distance
-from .inp_parse import Deck, parse
+from .inp_parse import SHELL_TYPES, Deck, nodal_thickness, parse, shell_sections
 
 # hex element name for (order, hex_formulation): CalculiX has no 20-node incompatible-mode brick, so it maps to C3D20R.
 # Linear subdivision hexes default to C3D8: C3D8I is 8-11 % too flexible on them (F-3), so it is only written on request.
@@ -33,6 +39,9 @@ HEX_TYPES = {
     (2, "default"): "C3D20R", (2, "incompatible"): "C3D20R", (2, "full"): "C3D20", (2, "reduced"): "C3D20R",
 }
 LIST_MAX = 20
+# shells: two elements across an edge whose normals differ by more than this meet at a junction (a fold or a corner of
+# the part), not on a curved wall, and say nothing about its radius
+KINK_DEG = 60.0
 
 
 def _first(a: Any) -> list:
@@ -287,7 +296,13 @@ def check_surfaces_and_ties(r: Report, d: Deck, t: E.ElementTable, expect: dict[
             if eid not in lookup:
                 unknown.setdefault(name, []).append(eid)
                 continue
-            f = ELEMENTS[d.blocks[lookup[eid][0]].type][0]
+            etype = d.blocks[lookup[eid][0]].type
+            f = ELEMENTS[etype][0]
+            if etype in SHELL_TYPES:
+                # a shell: S1 the negative side, S2 the positive side, S3 onwards its edges (CalculiX's labels)
+                if not (1 <= k <= 2 + ELEMENTS[etype][2]):
+                    bad_label.setdefault(name, []).append([eid, k])
+                continue
             if f not in FACES or not (1 <= k <= len(FACES[f])):
                 bad_label.setdefault(name, []).append([eid, k])
             elif face_count.get((eid, k), 0) != 1:
@@ -363,12 +378,144 @@ def check_bodies(r: Report, d: Deck, t: E.ElementTable, expect: dict[str, Any]) 
     covered = np.isin(t.ids[solid], allm)
     r.check("body_elsets_cover_solids", bool(covered.all()), int(solid.sum()), int(covered.sum()), "every solid element is in a BODY_ set")
     for n, ids in bodies.items():
-        per[n] = float(sum(vol[pos[int(e)]] for e in ids if int(e) in pos))
+        per[n] = float(sum(vol[pos[int(e)]] for e in ids if int(e) in pos and solid[pos[int(e)]]))
     stats["body_volumes"] = per
     r.close(1e-9, total, float(sum(per.values())), "body_volumes_sum_to_total")
     for n, v in (expect.get("body_volumes") or {}).items():
         key = n.upper() if n.upper() in per else ("BODY_" + n.upper())
         r.close(rel, float(v), per.get(key), f"body_volume[{key}]")
+
+
+def check_shells(r: Report, d: Deck, t: E.ElementTable, expect: dict[str, Any]) -> None:
+    """Shell elements (Wave D): every one in exactly one *SHELL SECTION that names a material, thickness positive
+    (the card's and, with NODAL THICKNESS, the entry of every node), not inverted, normals consistent across every
+    edge two elements share, and no element thicker than the smallest radius its wall bends with. The radius is read
+    from the mesh: on a quadratic element from how far a mid-side node stands off its chord along the element normal
+    (chord^2 / 8 x offset), and for every order from the angle between the normals of two neighbours and the distance
+    of their centres. Two neighbours more than KINK_DEG apart meet at a junction and are left out."""
+    shell = np.isin(t.types, list(SHELL_TYPES))
+    if not shell.any():
+        r.skip("shell_sections", "no shell elements in the deck")
+        return
+    pos = {int(e): i for i, e in enumerate(t.ids)}
+    n_el = len(t.ids)
+    count = np.zeros(n_el, dtype=np.int64)
+    thick = np.full(n_el, np.nan)
+    by_node = nodal_thickness(d)
+    node_pos = d.node_index()
+    node_t = np.full(len(d.node_ids), np.nan)
+    for nid, v in by_node.items():
+        if nid in node_pos:
+            node_t[node_pos[nid]] = v
+    sections = shell_sections(d)
+    unknown, no_material, bad_thickness, not_shell = [], [], [], []
+    nodal_missing = 0
+    nodal_el = np.zeros(n_el, dtype=bool)
+    for s in sections:
+        members = d.elsets.get(s["elset"])
+        if members is None:
+            unknown.append(s["elset"])
+            continue
+        if not s["material"]:
+            no_material.append(s["elset"])
+        if s["thickness"] is None or not s["thickness"] > 0:
+            bad_thickness.append([s["elset"], s["thickness"]])
+        idx = np.array([pos[int(e)] for e in members if int(e) in pos], dtype=np.int64)
+        if len(idx) and not shell[idx].all():
+            not_shell.append(s["elset"])
+        count[idx] += 1
+        thick[idx] = s["thickness"] if s["thickness"] is not None else np.nan
+        nodal_el[idx] = bool(s["nodal"])
+    # geometry of every shell element: corner points, normal, centre, thickness at its nodes
+    normal = np.zeros((n_el, 3))
+    centre = np.zeros((n_el, 3))
+    inverted = np.zeros(n_el, dtype=bool)
+    radius = np.full(n_el, np.inf)
+    ea, eb, ee = [], [], []
+    for bi, b in enumerate(d.blocks):
+        if b.type not in SHELL_TYPES or not len(b.ids):
+            continue
+        rows = np.array([pos[int(e)] for e in b.ids], dtype=np.int64)
+        c = t.corners[bi]
+        P = d.coords[c][:, :, :3]
+        k = c.shape[1]
+        corner_n = np.stack([np.cross(P[:, (i + 1) % k] - P[:, i], P[:, (i - 1) % k] - P[:, i]) for i in range(k)], axis=1)
+        nrm = corner_n.sum(axis=1)
+        length = np.linalg.norm(nrm, axis=1)
+        nrm = nrm / np.where(length > 0, length, 1.0)[:, None]
+        normal[rows], centre[rows] = nrm, P.mean(axis=1)
+        inverted[rows] = (np.einsum("ecj,ej->ec", corner_n, nrm) <= 0).any(axis=1) | (length <= 0)
+        for i in range(k):
+            ea.append(c[:, i]); eb.append(c[:, (i + 1) % k]); ee.append(rows)
+        full = t.full[bi]
+        if nodal_el[rows].any():
+            tn = node_t[full]
+            sel = nodal_el[rows]
+            nodal_missing += int((~(tn[sel] > 0)).sum())
+            with np.errstate(invalid="ignore"):
+                thick[rows[sel]] = np.nanmax(np.where(np.isfinite(tn[sel]), tn[sel], -np.inf), axis=1)
+        table = MIDSIDE.get((ELEMENTS[b.type][0], ELEMENTS[b.type][1])) or {}
+        for mid, (a, cc) in table.items():
+            pa, pc, pm = d.coords[full[:, a], :3], d.coords[full[:, cc], :3], d.coords[full[:, mid], :3]
+            chord = np.linalg.norm(pc - pa, axis=1)
+            sag = np.abs(np.einsum("ej,ej->e", pm - 0.5 * (pa + pc), nrm))
+            with np.errstate(divide="ignore", invalid="ignore"):
+                rad = np.where(sag > 1e-9 * chord, chord ** 2 / (8.0 * sag), np.inf)
+            radius[rows] = np.minimum(radius[rows], rad)
+    r.check("shell_section_sets_exist", not unknown, [], unknown[:LIST_MAX], "the ELSET of every *SHELL SECTION is defined")
+    once = count[shell] == 1
+    r.check("shell_elements_in_one_section", bool(once.all()) and not not_shell, int(shell.sum()), int(once.sum()),
+            f"in none: {_first(t.ids[shell][count[shell] == 0])}; in several: {_first(t.ids[shell][count[shell] > 1])}"
+            + (f"; sections with other elements: {not_shell[:LIST_MAX]}" if not_shell else ""))
+    r.check("shell_section_material", not no_material, [], no_material[:LIST_MAX], "every *SHELL SECTION names a material")
+    with np.errstate(invalid="ignore"):
+        thin = shell & (count >= 1) & ~(thick > 0)
+    r.check("shell_thickness_positive", not bad_thickness and nodal_missing == 0 and not thin.any(), "thickness > 0",
+            {"sections": bad_thickness[:LIST_MAX], "nodes_without_positive_thickness": nodal_missing, "elements": _first(t.ids[thin])},
+            "the thickness of every section and, with NODAL THICKNESS, of every node of its elements")
+    r.check("shell_elements_not_inverted", not inverted[shell].any(), 0, int(inverted[shell].sum()),
+            f"a corner turns against the element normal: {_first(t.ids[inverted])}")
+    # edges: two elements must run along a shared edge in opposite directions
+    A, B, EL = np.concatenate(ea), np.concatenate(eb), np.concatenate(ee)
+    lo, hi = np.minimum(A, B), np.maximum(A, B)
+    key = lo.astype(np.int64) * (int(len(d.node_ids)) + 1) + hi
+    order = np.argsort(key, kind="stable")
+    key, forward, EL = key[order], (A < B)[order], EL[order]
+    _, start, cnt = np.unique(key, return_index=True, return_counts=True)
+    two = start[cnt == 2]
+    flipped = forward[two] == forward[two + 1]
+    e1, e2 = EL[two], EL[two + 1]
+    r.check("shell_normals_consistent", not flipped.any(), 0, int(flipped.sum()),
+            f"edges of exactly two shell elements that run the same way in both (the normals flip there): elements {_first(t.ids[e1[flipped]])}")
+    cos = np.clip(np.einsum("ej,ej->e", normal[e1], normal[e2]) * np.where(flipped, -1.0, 1.0), -1.0, 1.0)
+    angle = np.arccos(cos)
+    smooth = (angle > 1e-9) & (angle <= np.radians(KINK_DEG))
+    rad = np.linalg.norm(centre[e1] - centre[e2], axis=1)[smooth] / angle[smooth]
+    np.minimum.at(radius, e1[smooth], rad)
+    np.minimum.at(radius, e2[smooth], rad)
+    with np.errstate(invalid="ignore"):
+        thick_el = shell & (thick > radius)
+        ratio = np.where(shell & np.isfinite(radius) & (thick > 0), thick / radius, 0.0)
+    r.check("shell_thickness_vs_curvature", not thick_el.any(), "thickness <= smallest radius of the wall", int(thick_el.sum()),
+            f"worst thickness / radius {float(ratio.max()) if ratio.size else 0.0:.3g}; elements: {_first(t.ids[thick_el])}")
+    area = np.where(np.isfinite(t.metrics.get("volume_iso", np.full(n_el, np.nan))), np.abs(t.metrics.get("volume_iso", np.zeros(n_el))), 0.0) \
+        if t.gmsh_ok else np.zeros(n_el)
+    quads = shell & (t.family == "quad")
+    stats = r.extra.setdefault("stats", {})
+    stats["shell"] = {"elements": int(shell.sum()), "quads": int(quads.sum()), "quad_fraction": float(quads.sum() / shell.sum()),
+                      "sections": len(sections), "nodal_thickness_nodes": len(by_node),
+                      "area": float(area[shell].sum()), "volume": float(np.nansum(area[shell] * np.where(thick[shell] > 0, thick[shell], 0.0))),
+                      "free_edges": int((cnt == 1).sum()), "junction_edges": int((cnt > 2).sum()), "kinks": int((angle > np.radians(KINK_DEG)).sum()),
+                      "thickness_over_radius_max": float(ratio.max()) if ratio.size else 0.0}
+    bodies = [v for n, v in d.elsets.items() if n.startswith("BODY_")]
+    if bodies:
+        r.check("body_elsets_cover_shells", bool(np.isin(t.ids[shell], np.concatenate(bodies)).all()), int(shell.sum()),
+                int(np.isin(t.ids[shell], np.concatenate(bodies)).sum()), "every shell element is in a BODY_ set")
+    if "shell_area" in expect and t.gmsh_ok:
+        r.close(float(expect.get("shell_area_rel", 0.005)), float(expect["shell_area"]), stats["shell"]["area"], "shell_area_vs_truth")
+    if "min_quad_fraction" in expect:
+        r.check("shell_quad_fraction", stats["shell"]["quad_fraction"] >= float(expect["min_quad_fraction"]),
+                f">= {expect['min_quad_fraction']}", stats["shell"]["quad_fraction"])
 
 
 def validate(args: dict[str, Any]) -> Report:
@@ -390,6 +537,7 @@ def validate(args: dict[str, Any]) -> Report:
     check_nodes(r, d, t, summary)
     check_surfaces_and_ties(r, d, t, expect, args.get("tie_tol"))
     check_bodies(r, d, t, expect)
+    check_shells(r, d, t, expect)
     if summary:
         r.check("element_count_vs_summary", int(summary.get("num_elements", -1)) == len(t.ids), summary.get("num_elements"), len(t.ids))
         r.check("node_count_vs_summary", int(summary.get("num_nodes", -1)) == len(d.node_ids), summary.get("num_nodes"), len(d.node_ids))

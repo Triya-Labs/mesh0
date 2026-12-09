@@ -4,6 +4,7 @@ import { meshStaleness } from '../../lib/meshStatus'
 import { solverType } from '../../engine/elements'
 import { isLocal } from '../../lib/api'
 import { estimateHexLine, isSwept, sweptSolverType } from '../../lib/hexMesh'
+import { isShellJob, shellSolverTypes } from '../../lib/shell'
 import { fmtCredits, fmtDuration, fmtInt, fmtUsd } from '../../lib/format'
 import { activeJob, operationsPending, useWorkspace } from '../../store/workspace'
 import { ProgressBar, Tooltip } from '../ui'
@@ -30,6 +31,7 @@ export function GenerateCard() {
   const settings = useWorkspace((s) => s.settings)
   const stale = useMemo(() => (activeMesh ? meshStaleness(activeMesh, currentHash, settings) : null), [activeMesh, currentHash, settings])
   const canGenerate = ready && !estimate?.too_large && !overBalance
+  const shellJob = !isLocal && isShellJob(settings, topology)      // every meshed body is set to "Shell" (PR-D3)
   const rebuilding = useWorkspace((s) => s.project?.geometry?.status === 'processing' || operationsPending(s))
 
   // auto-estimate once the geometry is ready or settings changed (debounced)
@@ -79,7 +81,7 @@ export function GenerateCard() {
       ) : (
         <button className="btn-primary w-full h-9 text-[13px]" data-testid="generate-mesh" disabled={!canGenerate} onClick={() => generateMesh()}>
           <Hexagon size={14} /> Generate mesh
-          <span className="ml-1 text-[11px] opacity-80 font-normal">{gs.element_type === 'tetrahedral' ? (gs.element_order === 2 ? 'C3D10' : 'C3D4') : gs.element_type === 'hexahedral' ? (isSwept(gs, isLocal) ? sweptSolverType(gs.element_order, gs.hex_formulation) : solverType(gs.element_order === 2 ? 'C3D20' : 'C3D8', gs.hex_formulation ?? 'default')) : 'shell'}</span>
+          <span className="ml-1 text-[11px] opacity-80 font-normal" data-testid="generate-element">{shellJob ? shellSolverTypes(gs.element_order, gs.shell_formulation).quad : gs.element_type === 'tetrahedral' ? (gs.element_order === 2 ? 'C3D10' : 'C3D4') : gs.element_type === 'hexahedral' ? (isSwept(gs, isLocal) ? sweptSolverType(gs.element_order, gs.hex_formulation) : solverType(gs.element_order === 2 ? 'C3D20' : 'C3D8', gs.hex_formulation ?? 'default')) : 'shell'}</span>
         </button>
       )}
     </div>
