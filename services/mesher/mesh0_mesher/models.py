@@ -130,6 +130,19 @@ class BodyInfo(BaseModel):
     # matched to this report, "reason": None or {"code", "text", "axis", "face", "faces", "count", "face_type"}}.
     # The analyser's verdict only: a mesh job may still refuse the source face. None: imported before PR-B1.
     sweep: dict[str, Any] | None = None
+    # Walls of the body (Wave D PR-D1, geometry_kernel/thinwall.py and midsurface.py through worker/thinwall_report.py),
+    # in the tags of this report: {"class": "sheet" | "mixed" | "solid", "analysed": bool, "summary": one line ("sheet,
+    # wall 1.5"), "thickness": the one wall thickness or None, "walls": [{"thickness", "spread", "pairs", "area",
+    # "exact"}], "pairs": [{"faces": [a, b], "thickness", "spread", "exact", "surface", "area", "width", "radius"}],
+    # "paired_share", "wall_volume_share", "wall_over_diagonal", "edge_faces" (rims and hole walls), "unpaired_faces"
+    # (every other face without a partner), "reason": None for a sheet or {"code", "text", "faces", "count"},
+    # "entities_listed", "shell": {"offered": the mid-surface comes out as one stitched shell, "status": "shell" |
+    # "refused" | "not_built", "reason": None or {"code", "text", "faces", "count", "numbers"}, "faces": [{"index",
+    # "type", "thickness", "area", "origin_faces": the faces of the body it lies between}], "face_count", "edges",
+    # "free_edges", "junction_edges", "area", "thickness", "thickness_table", "shell_volume", "mass_delta_percent"
+    # (area x thickness against the solid's volume), "digest": sha256 of the mid-surface as BREP}}.
+    # A report only: nothing is meshed as a shell unless the body is set to "shell". None: imported before PR-D1.
+    thin_wall: dict[str, Any] | None = None
 
 
 class FaceInfo(BaseModel):
@@ -252,6 +265,11 @@ class GeometryTopology(BaseModel):
     # "stacked", "revolve", "none": body counts}, "analysed", "not_analysed", "sweepable", "entities_not_listed",
     # "seconds", "engine", "api", "reason" when nothing was analysed}; the classes are in BodyInfo.sweep.
     sweep: dict[str, Any] | None = None
+    # Wall analysis of the bodies (Wave D PR-D1): {"status": "done" | "not_analysed", "classes": {"sheet", "mixed",
+    # "solid": body counts}, "analysed", "not_analysed", "shell_offered", "shell_refused", "entities_not_listed",
+    # "engine", "api", "budget_s" when the time ran out, "reason" when nothing was analysed}; the walls are in
+    # BodyInfo.thin_wall.
+    thin_wall: dict[str, Any] | None = None
     # Fasteners (Wave D PR-D5, geometry_kernel/fasteners.py through worker/fastener_report.py): the bodies that are
     # bolts, screws, studs, nuts, washers or inserts by name or by shape ("candidates", each with its evidence), and the
     # groups the context test pre-selects for the Connections panel ("groups": bolt + washers + nut, the clamped bodies,
@@ -533,6 +551,21 @@ class HexMethodChoice(BaseModel):
     unresolved: list[EntityRef] = []
 
 
+class BodyMethodChoice(BaseModel):
+    """Whether single bodies are meshed as solids or as shells on their mid-surface (Wave D; the Prep Recipe step
+    "midsurface"). Schema only in PR-D1: the import job already says for every body whether a shell can be offered
+    (`BodyInfo.thin_wall`), the recipe records the choice with what the kernel built, and a mesh job still meshes
+    every body as a solid and says so in a warning. PR-D3 meshes the chosen bodies as shells. When two entries name
+    a body, the later one counts. Not part of the geometry hash: the imported geometry is the same either way."""
+    id: str = Field(default_factory=lambda: new_id("bdm"))
+    name: str = ""
+    enabled: bool = True
+    method: Literal["solid", "shell"] = "shell"
+    bodies: list[EntityRef] = []
+    outdated: bool = False
+    unresolved: list[EntityRef] = []
+
+
 class PartitionChoice(BaseModel):
     """One recorded cut of a body into sweepable blocks (Wave B PR-B4; the Prep Recipe step "partition"). A hex job
     finds the cuts of a body with no sweep direction by itself; a recorded cut is applied instead of that search, so
@@ -574,6 +607,18 @@ class MeshSettings(BaseModel):
     hex_methods: list[HexMethodChoice] = []
     # recorded cuts of bodies into sweepable blocks, applied by hex jobs instead of the cut search (see PartitionChoice)
     partitions: list[PartitionChoice] = []
+    # solid or shell per body (see BodyMethodChoice); empty: every body is a solid, as before Wave D
+    body_methods: list[BodyMethodChoice] = []
+
+    def shell_bodies(self) -> list[int]:
+        """The tags of the bodies set to "shell" (the later entry counts when two name a body), sorted."""
+        chosen: dict[int, str] = {}
+        for c in self.body_methods:
+            if c.enabled:
+                for e in c.bodies:
+                    if e.dim == 3:
+                        chosen[int(e.tag)] = c.method
+        return sorted(t for t, m in chosen.items() if m == "shell")
 
     def recorded_cuts(self) -> dict[int, list[dict[str, Any]]]:
         """{body tag: its recorded cuts [{"point", "normal", "edges": edge tags}]}, in list order (worker/hex_sweep.analyse)."""
@@ -727,7 +772,7 @@ class GeometryState(BaseModel):
 
 
 class MappingItem(BaseModel):
-    owner_kind: Literal["sizing", "inflation", "selection", "virtual", "bodies", "body_name", "operation", "body_group", "defeature", "instancing", "hex_method", "partition"]
+    owner_kind: Literal["sizing", "inflation", "selection", "virtual", "bodies", "body_name", "operation", "body_group", "defeature", "instancing", "hex_method", "partition", "body_method"]
     owner_id: str
     owner_name: str
     dim: int

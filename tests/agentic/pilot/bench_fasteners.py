@@ -215,14 +215,14 @@ def table(rows: list[dict]) -> str:
     return "\n".join(out) + "\n"
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", type=Path, default=REPO / "pilot-models" / "results" / "wave-d" / "fasteners")
     ap.add_argument("--models-dir", type=Path, default=REPO / "pilot-models" / "pilot-corpus")
     ap.add_argument("--no-pilot", action="store_true", help="corpus rows only")
     ap.add_argument("--only", help="comma-separated pilot models (default: all three)")
     ap.add_argument("--gate", action="store_true", help="exit code 1 when a gated row misses (a missing model file is a miss)")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     args.out.mkdir(parents=True, exist_ok=True)
     listed = json.loads(NAME_LIST.read_text())["models"]
     rows = []

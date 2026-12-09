@@ -70,8 +70,9 @@ own terminal log lines (`Info : Meshing 3D...`) are relayed and parsed by the se
 
 The server is built around three engines with one direction of flow: the **geometry kernel** prepares the geometry,
 **gmsh** meshes it, **MMG** repairs the mesh (Wave C). The kernel is OpenCASCADE 8.0.1 through `cadquery-ocp-novtk`
-(pinned exactly). `KERNEL_API = 4` (3, Wave B PR-B1: sweep reports, recipe steps `partition` and `hex_method`; PR-B4: sweep class `blocks`;
-4, Wave D: fastener candidates and groups, PR-D5); only plain data crosses the package boundary.
+(pinned exactly). `KERNEL_API = 4` (Wave B PR-B1: sweep reports, recipe steps `partition` and `hex_method`; PR-B4: sweep class `blocks`;
+Wave D PR-D1: wall reports, mid-surfaces, recipe step `midsurface`; PR-D5: fastener candidates and groups); only plain
+data crosses the package boundary.
 
 | module | what it does | imports OCP |
 | --- | --- | --- |
@@ -92,6 +93,8 @@ The server is built around three engines with one direction of flow: the **geome
 | `sweep.py` | sweep class of a body (Wave B PR-B1): `one_to_one`, `stacked`, `revolve` or `none` with the reason and the faces in the way; axis, source / target / side faces, linking edges, cap levels | yes |
 | `arrangement.py` | plane section of a stacked or revolved body for the swept mesher (Wave B PR-B3): the fuse of its caps on one plane or its meridian section, as vertices, line / circle edges and faces in plane coordinates, with the body entity (or inside / outside) each lies on at every station of the sweep | yes |
 | `decompose.py` | MultiZone-lite (Wave B PR-B4): plane cuts at the straight concave edges of a body with no sweep direction, the search for the cuts that leave only sweepable pieces, the partition with shared faces (general fuse), and per block its sweep report, plane section and the place of its faces, edges and vertices on the body | yes |
+| `thinwall.py` | walls of a body (Wave D PR-D1): pairs of opposite faces found by inward rays from a fixed lattice on the exact surface, the exact distance of each pair, and the class `sheet`, `mixed` or `solid` with the reason and the faces without a partner | yes |
+| `midsurface.py` | mid-surface of a sheet body (Wave D PR-D1): each wall pair moved half the wall inward and overlapped, junction strips and corner patches where walls meet at 90 degrees, one general fuse, sewing, and the checks (one connected shell, every free edge expected, origin faces, mass delta); any other body is refused by the name of the reason and nothing is built | yes |
 | `fasteners.py` | fastener recognition in assemblies (Wave D PR-D5): candidates by product name and by shape (bolt, pin, nut, washer, sleeve), the context test along the shank, groups (bolt or stud, washers, nut or insert, clamped bodies) with axis, shank radius, grip length and the faces the joint bears on; shapes judged once per prototype, context per instance, under a time budget | yes |
 
 * **Lazy import.** OCP costs 0.6 to 1 s and about 230 MB of resident memory per process. Modules that import it are
@@ -231,6 +234,56 @@ The server is built around three engines with one direction of flow: the **geome
   (Stokes), so it does not depend on the surface parametrisation; the mean normals of a closed body sum to zero,
   which the tests use as the invariant. A body's `shape_key` holds only what a rigid motion keeps, plus a chirality
   number that flips under a mirror; equal keys are a candidate for instancing, never a proof.
+
+### Thin walls and mid-surfaces (`geometry_kernel/thinwall.py`, `midsurface.py`, Wave D PR-D1)
+
+Every import says for every body whether it is made of thin walls, and whether it can be meshed as a shell on its
+mid-surface. PR-D1 builds the surface and reports it; meshing it as a shell and writing a shell deck is PR-D3, so a
+mesh job gives the mesh and the deck it gave before.
+
+* **Wall pairs** (`thinwall.analyse_body`). From a fixed lattice of points on the exact surface of each face (never
+  on display triangles) a ray goes into the body along the inward normal. Two faces are a pair when the ray of one
+  ends on the other and the normals there are opposite within 20 degrees. The thickness of a plane, cylinder, cone,
+  sphere or torus pair is taken from the two surfaces (exact); only other surfaces use the ray lengths, with their
+  spread. A pair is a wall when it is thin against its own extent (thickness at most half of twice the overlap area
+  over the perimeter of the smaller face). The lattice is fixed and the ray budget is 3,000 per body, so the result
+  repeats.
+* **Class.** `sheet`: the walls make up the body (at least 75 % of its volume); `mixed`: walls and solid parts;
+  `solid`: no wall, with the reason. Faces across the thickness (the cut edges of the sheet) and faces without a
+  partner are listed.
+* **Mid-surface** (`midsurface.build`). For a sheet body with one wall thickness: both faces of each pair are moved
+  half the wall inward (planes by a translation, other surfaces by an offset) and overlapped. Each boundary edge of
+  the result is traced back to the body: a convex edge is a free end; where the wall runs into another wall at 90
+  degrees the mid face is extended by half the neighbour's wall with a junction strip, and corner patches close
+  the corners where two strips meet; a smooth continuation needs nothing. All pieces go through one general fuse
+  (`BOPAlgo_Builder`, ordered by face index, fuzzy value 1e-8 of the diagonal, not parallel), are sewn
+  (non-manifold, so a rib keeps its T junction) and unified per surface. A strip on a cylinder is built on the
+  wall's own cylinder, so that it merges with it.
+* **Checks, or nothing.** The result is kept only when it is one connected shell, every free edge is one the
+  builder expects (an end of a wall or a hole), every mid face names its origin faces, and area times thickness is
+  within 5 % of the body's volume. Otherwise, and for every body this version does not support, the report names
+  the reason and no surface is returned: `thick` (wall over 3 % of the diagonal), `thick_for_curvature` (wall over
+  a fifth of the radius), `several_thicknesses`, `variable_thickness`, `junction_not_supported` (walls that do not
+  meet at 90 degrees: PR-D2), `attached_solid` (a boss on a plate), `not_a_sheet`, `no_wall_pair`, and the failure
+  codes of the build itself. There is no partial shell.
+* **Honest numbers.** The report carries the thickness per mid face, the free and junction edge counts, the area,
+  and the mass delta: area times thickness against the body's volume. A box corner is neutral; a rib foot is
+  counted in the rib and in the wall it stands on, so corpus J02 is 2.35 % heavier as a shell.
+* **In the product** (`worker/thinwall_report.py`). The analysis rides on the sweep analysis of the import job: the
+  same BREP export, the same helper process, the same matching of faces to report tags; on the instanced path the
+  prototypes are analysed once. `BodyInfo.thin_wall` holds the class, the walls and pairs in report tags, and
+  `shell`: `offered`, the mid-surface's numbers and a digest of its BREP, or the reason. `GeometryTopology.thin_wall`
+  holds the counts. The whole analysis has a budget of 10 s per import; bodies past it say "not analysed". Its time
+  is in `stats.stage_seconds.thin_wall`, so two imports give the same report.
+* **Contained** (`thinwall_report.run_contained`). The kernel work of the walls runs after the sweep classes, in a
+  forked child that sends one entry per body as it finishes. A body that ends the child is reported as such
+  ("crashed") and a fresh child goes on with the rest (at most three times); a child still inside one body 5 s
+  after the budget is stopped and the bodies it did not reach say "budget". A crash or a hang in this analysis
+  therefore costs neither the import nor the sweep classes nor the other bodies.
+* **Settings and recipe.** `MeshSettings.body_methods` records "shell" or "solid" per body (references follow a
+  replaced geometry like every other control). The project's Prep Recipe gets a `midsurface` step per "shell"
+  choice: the bodies by signature, the walls built, and an outcome with the numbers above, or the reason per body.
+  Until PR-D3 a mesh job meshes such a body as a solid and says so in a warning.
 
 ### Repair engine (`repair/`, Wave C)
 

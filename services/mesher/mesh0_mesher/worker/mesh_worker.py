@@ -1472,6 +1472,15 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     if solid and not gmsh.model.getEntities(3):
         warnings.append("No solid body available; generating a surface mesh instead.")
 
+    # shell per body (Wave D): the setting is recorded from PR-D1 on and meshed from PR-D3 on. Until then a body set to
+    # "shell" is meshed as the solid it is, and the job says so: a choice is never dropped silently
+    shells = settings.shell_bodies()
+    if shells:
+        labels = _body_labels(body_names)
+        named = ", ".join(labels.get(t, f"Body {t}") for t in shells[:5]) + (f" and {len(shells) - 5} more" if len(shells) > 5 else "")
+        warnings.append(f"Shell meshing on the mid-surface is not in this version yet: {named} {'is' if len(shells) == 1 else 'are'} "
+                        f"set to \"Shell\" and {'is' if len(shells) == 1 else 'are'} meshed as {'a solid' if len(shells) == 1 else 'solids'}.")
+
     # swept hexahedra (Wave B PR-B2): under "Hex" every body that can be swept is swept and the others get tetrahedra,
     # with the reason per body (decision D2). gmsh is asked for tetrahedra only from here on; the swept bodies are
     # hidden from it and written into the model after it has meshed the rest. hex_method "subdivision" is the old path.

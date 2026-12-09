@@ -273,7 +273,8 @@ def _for_wrap(settings: MeshSettings, kept_faces: set[int], body_tags: set[int],
         aside.append("hexahedral elements (a wrap is meshed with tetrahedra)")
     for name, label in (("sizing_controls", "local sizing"), ("inflation_controls", "inflation layers"),
                         ("refinement_regions", "refinement regions"), ("virtual_topology", "virtual topology"),
-                        ("hex_methods", "mesh methods of single bodies"), ("partitions", "cuts into blocks")):
+                        ("hex_methods", "mesh methods of single bodies"), ("partitions", "cuts into blocks"),
+                        ("body_methods", "shell or solid of single bodies")):
         active = [c for c in getattr(settings, name) if getattr(c, "enabled", True)]
         if active:
             aside.append(f"{label} ({len(active)})")

@@ -21,6 +21,9 @@ rejects a recipe that has them by naming the unknown kind, never by half-underst
 Added in Wave C (still version 1, by the same rule):
   repair          the Mesh-to-Spec contract of the repair loop and what the loop did (schema in PR-C1, run by PR-C2)
   wrap            mesh a watertight wrap of the geometry instead of the geometry (the fallback the user asks for, PR-C4)
+Added in Wave D (still version 1, by the same rule):
+  midsurface      mesh thin-walled bodies as a shell on their mid-surface: the bodies, the walls found, and what the
+                  kernel built with its mass delta (recorded by PR-D1, which builds the surface; meshed from PR-D3 on)
 """
 from __future__ import annotations
 
@@ -32,7 +35,8 @@ from ..repair.spec import RepairMode, RepairSpec
 
 RECIPE_SCHEMA = "mesh0.prep-recipe"
 RECIPE_VERSION = 1
-STEP_KINDS = ("split", "defeature", "merge_faces", "collapse_edges", "instancing", "partition", "hex_method", "repair", "wrap")
+STEP_KINDS = ("split", "defeature", "merge_faces", "collapse_edges", "instancing", "partition", "hex_method", "repair", "wrap",
+              "midsurface")
 HEX_METHODS = ("auto", "sweep", "stacked", "revolve", "blocks", "subdivision", "tet")
 
 
@@ -255,8 +259,86 @@ def wrap_step(gs: dict[str, Any], report: dict[str, Any] | None = None, scale: f
                     fineness=None if manual else float(gs.get("fineness", 0.5)), outcome=done)
 
 
+class MidsurfaceWall(_Strict):
+    """One wall thickness of the mid-surface as it was built when the step was recorded: a replay on revised CAD shows
+    next to it what it builds now."""
+    thickness: float = Field(gt=0)
+    faces: int = Field(ge=0)              # mid-surface faces that carry this thickness
+    area: float = Field(ge=0)
+
+
+class MidsurfaceStep(_Step):
+    """Mesh these bodies as a shell on their mid-surface (geometry_kernel/midsurface.py, Wave D). The geometry itself
+    is not changed: the kernel builds the mid-surface of each body next to it, and the step records the walls it was
+    built from. A replay on revised CAD finds the bodies again by signature and builds again; a body that is no longer
+    a sheet is refused by the name of the reason and stays a solid, never a partial shell. The outcome's numbers:
+    bodies, shells, faces, free_edges, junction_edges, area, volume, shell_volume and mass_delta_percent (the mass of
+    the shells against the mass of the solids they stand for)."""
+    kind: Literal["midsurface"] = "midsurface"
+    bodies: list[Signature] = Field(min_length=1)   # the bodies to mesh as shells
+    walls: list[MidsurfaceWall] = []                # as built when recorded (empty: nothing was built)
+
+    @field_validator("bodies")
+    @classmethod
+    def _bodies(cls, v: list[Signature]) -> list[Signature]:
+        if any(b.kind != "body" for b in v):
+            raise ValueError("every entry must be the signature of a body")
+        return v
+
+
+def midsurface_step(step_id: str, name: str, enabled: bool, scale: float, bodies: list[tuple[Signature, str, dict[str, Any] | None]],
+                    unresolved: list[Signature] | None = None) -> MidsurfaceStep:
+    """The recipe step of one "Shell" choice of the mesh settings. bodies: (signature, name, the body's `thin_wall`
+    entry of the topology report or None when the walls were not analysed) for every body the choice still finds;
+    unresolved: the bodies it lost. The outcome says what the import built: "applied" when every body has its shell,
+    "partly_applied" when some were refused, "failed" when all were, "not_found" when no body is left, "skipped" when
+    the walls were not analysed. The refused bodies are named with their reason, which is the report's wording."""
+    unresolved = list(unresolved or [])
+    built: list[dict[str, Any]] = []
+    refused: list[str] = []
+    unknown = 0
+    for _, label, entry in bodies:
+        shell = (entry or {}).get("shell") or {}
+        if entry is None or not entry.get("analysed"):
+            unknown += 1
+        elif shell.get("status") == "shell":
+            built.append(shell)
+        else:
+            refused.append(f"{label}: {(shell.get('reason') or {}).get('text') or 'no shell'}")
+    table: dict[float, list[float]] = {}
+    for shell in built:
+        for row in shell.get("thickness_table") or []:
+            got = table.setdefault(float(row["thickness"]), [0, 0.0])
+            got[0] += int(row["faces"])
+            got[1] += float(row["area"])
+    numbers: dict[str, float] = {"bodies": float(len(bodies) + len(unresolved)), "shells": float(len(built))}
+    if built:
+        volume = sum(float(s["volume"]) for s in built)
+        shell_volume = sum(float(s["shell_volume"]) for s in built)
+        numbers.update(faces=float(sum(s["face_count"] for s in built)), free_edges=float(sum(s["free_edges"] for s in built)),
+                       junction_edges=float(sum(s["junction_edges"] for s in built)), area=sum(float(s["area"]) for s in built),
+                       volume=volume, shell_volume=shell_volume,
+                       mass_delta_percent=100.0 * (shell_volume - volume) / volume if volume > 0 else 0.0)
+    if not bodies:
+        status, message = "not_found", "none of the bodies was found in this geometry"
+    elif unknown == len(bodies):
+        status, message = "skipped", "the walls of this geometry were not analysed"
+    elif len(built) == len(bodies) and not unresolved:
+        status, message = "applied", ""
+    elif built:
+        status, message = "partly_applied", "; ".join(refused)
+    else:
+        status, message = "failed", "; ".join(refused)
+    if unresolved and bodies:
+        message = "; ".join(x for x in (message, f"{len(unresolved)} bodies not found") if x)
+    return MidsurfaceStep(id=step_id, name=name or "Shell on the mid-surface", enabled=enabled, scale=scale, bodies=[b for b, _, _ in bodies] + unresolved,
+                          walls=[MidsurfaceWall(thickness=t, faces=int(n), area=a) for t, (n, a) in sorted(table.items())],
+                          outcome=StepOutcome(status=status, message=message[:2000], engine="ocp" if built or refused else "", numbers=numbers,
+                                              unresolved=unresolved))
+
+
 Step = Annotated[Union[SplitStep, DefeatureStep, MergeFacesStep, CollapseEdgesStep, InstancingStep, PartitionStep,
-                       HexMethodStep, RepairStep, WrapStep],
+                       HexMethodStep, RepairStep, WrapStep, MidsurfaceStep],
                  Field(discriminator="kind")]
 
 

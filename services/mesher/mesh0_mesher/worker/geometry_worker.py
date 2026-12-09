@@ -365,6 +365,7 @@ def topology_report(filename: str, fmt: str, healing: HealingSettings, notes: di
         "defeature": notes.get("defeature"),
         "virtual_topology": notes.get("virtual_topology"),
         "sweep": None,   # filled by the geometry job (worker/sweep_report.py) once the bodies have their sweep classes
+        "thin_wall": None,   # the same for the walls of the bodies (worker/thinwall_report.py)
         "fasteners": None,   # filled by the geometry job (worker/fastener_report.py): candidates and pre-selected groups
     }
 
@@ -762,10 +763,12 @@ def main(job_dir: str) -> None:
         # the model changes
         with stages("sweep_export", "Writing the bodies for the sweep analysis (BREP)"):
             try:
-                sweep_job = sweep_report.GmshModelJob(topo, topo["diagonal"], notes, ipc.log, sweep_helper, fasteners=True)
+                sweep_job = sweep_report.GmshModelJob(topo, topo["diagonal"], notes, ipc.log, sweep_helper, thin_wall=True,
+                                                      fasteners=True)
             except Exception as e:
                 sweep_job = None
                 topo["sweep"] = sweep_failed(topo["bodies"], e)
+                topo["thin_wall"] = walls_failed(topo["bodies"], e)
                 topo["fasteners"] = fastener_report.not_analysed("error", f"{type(e).__name__}: {e}")
         ipc.progress(55, "tessellate", "Tessellating for display")
         fb = inp.get("stage_fallback") or {}
@@ -790,10 +793,13 @@ def main(job_dir: str) -> None:
             with stages("sweep", "Finding sweepable bodies (OCP kernel)"):
                 try:
                     topo["sweep"] = sweep_job.finish()
+                    topo["thin_wall"] = sweep_job.walls
                 except Exception as e:
                     topo["sweep"] = sweep_failed(topo["bodies"], e)
+                    topo["thin_wall"] = walls_failed(topo["bodies"], e)
             log_sweep(topo["sweep"])
             sweep_timings(topo["sweep"], stages)
+            log_walls(topo["thin_wall"], stages)
             topo["fasteners"] = sweep_job.fasteners
             fastener_timings(topo["fasteners"], sweep_job.fastener_seconds, stages)
         (out_dir / "tess.m0b").write_bytes(pack(buffers, meta))
@@ -841,6 +847,30 @@ def sweep_timings(summary: dict, stages: Stages) -> None:
         value = summary.pop(key, None)
         if value is not None and stage is not None:
             stages.seconds[stage] = value
+
+
+def log_walls(summary: dict | None, stages: Stages, where: str = "") -> None:
+    """One log line for the wall analysis; its time leaves the summary for the stage table (`thin_wall`), so that two
+    imports of one file give the same report apart from stats.stage_seconds."""
+    if not summary:
+        return
+    seconds = summary.pop("seconds", None)
+    if seconds is not None:
+        stages.seconds["thin_wall"] = seconds
+    if summary.get("analysed"):
+        c = summary["classes"]
+        ipc.log(f"Walls: {c['sheet']} sheet bodies ({summary['shell_offered']} can be meshed as a shell), {c['mixed']} with walls and solid parts, "
+                f"{c['solid']} solid" + (f", {summary['not_analysed']} not analysed" if summary["not_analysed"] else "")
+                + (f" ({seconds:.2f} s{where})" if seconds is not None else ""))
+
+
+def walls_failed(bodies: list[dict], e: Exception) -> dict:
+    """The wall classes are a report too: a failure there is a warning, never a failed import."""
+    from . import thinwall_report
+
+    why = f"{type(e).__name__}: {e}"
+    ipc.log(f"Wall analysis failed: {why}", "warning")
+    return thinwall_report.none_analysed(bodies, "error", why)
 
 
 def sweep_failed(bodies: list[dict], e: Exception) -> dict:
@@ -944,6 +974,14 @@ def instanced_job(inp: dict, healing: HealingSettings, notes: dict, stages: Stag
             f"{s['small_features']} small features flagged")
     log_sweep(topo["sweep"], " on the prototypes")
     sweep_timings(topo["sweep"], stages)
+    with stages("thin_wall", "Finding thin walls (prototypes, OCP kernel)"):
+        from . import thinwall_report
+
+        try:
+            topo["thin_wall"] = thinwall_report.analyse_prototypes(prep, rows)
+        except Exception as e:
+            topo["thin_wall"] = walls_failed(rows["bodies"], e)
+    log_walls(topo["thin_wall"], stages, " on the prototypes")
     with stages("prepared", "Writing the prepared bodies (BREP)"):
         prepared = instanced.write_prepared(prep, str(out_dir), names)
         notes["kernel"]["prepared"] = "written"

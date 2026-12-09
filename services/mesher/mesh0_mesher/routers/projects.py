@@ -19,7 +19,7 @@ from .. import store
 from ..config import settings
 from ..jobs import manager
 from ..models import DefeaturePreviewRequest, EntityRef, GeometryState, HealingSettings, Job, MappingReport, MeasureRequest, Measurement, MeshSettings, NamedSelection, Project, ProjectCreate, ProjectUpdate, utcnow
-from ..remap import fingerprint_of, geometry_hash, match_fingerprint, remap_settings
+from ..remap import fingerprint_of, fingerprints, geometry_hash, match_fingerprint, remap_settings
 from ..worker.geometry_io import KERNEL_FORMATS, SUPPORTED, detect_format
 from ..worker.instanced import PREPARED_FILES
 from ..worker.prepare import DEFEATURED_FILES, META_NAME
@@ -461,7 +461,7 @@ def prep_recipe(pid: str) -> dict[str, Any]:
         for e in h.bodies:
             fp = e.fingerprint.model_dump() if e.fingerprint is not None else (fingerprint_of(topo, 3, e.tag) if topo else None)
             if e.dim == 3 and fp:
-                bodies.append(R.Signature(kind="body", type="Solid", size=fp["size"], centroid=list(fp["centroid"]),
+                bodies.append(R.Signature(kind="body", type="Solid", size=abs(fp["size"]), centroid=list(fp["centroid"]),
                                           bbox=list(fp.get("bbox") or []) or None, tag=e.tag or None))
         if bodies:
             steps.append(R.HexMethodStep(id=h.id, name=h.name or ("Tetrahedra" if h.method == "tet" else "Swept hexahedra"), enabled=h.enabled,
@@ -471,7 +471,7 @@ def prep_recipe(pid: str) -> dict[str, Any]:
         fp = e.fingerprint.model_dump() if e.fingerprint is not None else (fingerprint_of(topo, e.dim, e.tag) if topo else None)
         if not fp:
             return None
-        return R.Signature(kind=kind, type=fp.get("type") or ("Solid" if kind == "body" else "Line"), size=fp["size"],
+        return R.Signature(kind=kind, type=fp.get("type") or ("Solid" if kind == "body" else "Line"), size=abs(fp["size"]),
                            centroid=list(fp["centroid"]), bbox=list(fp.get("bbox") or []) or None, tag=e.tag or None)
 
     for c in p.mesh_settings.partitions:
@@ -481,6 +481,30 @@ def prep_recipe(pid: str) -> dict[str, Any]:
         steps.append(R.PartitionStep(id=c.id, name=c.name or "Cut into blocks", enabled=c.enabled, scale=float(topo.get("scale_applied") or 1.0),
                                      body=body, point=list(c.point), normal=list(c.normal),
                                      edges=[s for s in (signature(e, "edge") for e in c.edges if e.dim == 1) if s is not None]))
+    # bodies set to "Shell" (Wave D PR-D1): each choice with the walls and the mid-surface the import built for its
+    # bodies (the topology report's `thin_wall` entries); a body that is not a sheet is named with its reason
+    shell_choices = [c for c in p.mesh_settings.body_methods if c.method == "shell"]
+    if shell_choices:
+        walls_of = {int(b["tag"]): b for b in topo.get("bodies") or []}
+        body_fp = fingerprints(topo, 3)     # once: a choice can name every body of a large assembly
+
+        def body_signature(e: Any, known: bool) -> Any:
+            fp = e.fingerprint.model_dump() if e.fingerprint is not None else (body_fp.get(int(e.tag)) if known else None)
+            if e.dim != 3 or not fp:
+                return None
+            # abs: a solid that is inside out in the file has a negative volume in the report
+            return R.Signature(kind="body", type=fp.get("type") or "Solid", size=abs(fp["size"]), centroid=list(fp["centroid"]),
+                               bbox=list(fp.get("bbox") or []) or None, tag=e.tag or None)
+
+        for c in shell_choices:
+            found = []
+            for e in c.bodies:
+                sig, row = body_signature(e, True), walls_of.get(int(e.tag))
+                if sig is not None and row is not None:
+                    found.append((sig, str(row.get("name") or f"Body {e.tag}"), row.get("thin_wall")))
+            lost = [x for x in (body_signature(e, False) for e in c.unresolved) if x is not None]
+            if found or lost:
+                steps.append(R.midsurface_step(c.id, c.name, c.enabled, float(topo.get("scale_applied") or 1.0), found, lost))
     # the repair stage of the mesh job (PR-C2): its mode and contract, with the outcome of the project's latest mesh.
     # Written once the project has a mesh with a repair report, or settings other than the defaults
     gs = p.mesh_settings.global_settings
