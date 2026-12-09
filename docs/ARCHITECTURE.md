@@ -408,7 +408,10 @@ rule above).
 * **Report.** `thickness` is null for a body with several thicknesses or a taper; `thickness_table` has one row per
   thickness (`tapered: true` on the row of a taper, by its mean); a tapered face carries `thickness_field`
   (`kind: "linear"`, a point, the value there, the gradient, min, max and the value at every vertex;
-  `midsurface.thickness_at(face_row, point)` evaluates it for a node).
+  `midsurface.thickness_at(face_row, point)` evaluates it for a node). The faces of one row carry the row's number
+  exactly, so the shell job (PR-D3) writes one section per wall thickness; a tapered face gets its nodes on a
+  `*NODAL THICKNESS` card from the field (J04: 747 nodes within 2e-9 of the closed form; as a cantilever held at
+  either end within 0.1 % of the beam integral of its outline, `bench_wave_d.py shell --only J04`).
 
 ### Repair engine (`repair/`, Wave C)
 

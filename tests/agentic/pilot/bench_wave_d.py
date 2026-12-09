@@ -49,7 +49,12 @@ body set to "Shell", a named selection on the held face and one on the loaded fa
   deck          `inp_validate` passes with its shell checks; CalculiX solves
   oracle        a plate strip as a shell cantilever within 1.5 % of beam theory (nu = 0; B01, which has a slot and
                 a hole, is reported)
-  thickness (J04)        PR-D2 brings the part: not built
+  thickness     J04 (PR-D2), a plate 2 thick, then 4 thick, then tapered from 4 to 2: the deck has one plain section
+                per constant wall with the manifest's thickness and area, and every node of the tapered face carries on
+                its *NODAL THICKNESS card the closed form's thickness at its abscissa to 1e-6; the plate held at one
+                end and loaded at the other, either way round, deflects within 2 % of the closed form (the beam
+                integral of the solid's own outline, nu = 0). One run with default settings and one deterministic
+                run. Held at the end of the taper CalculiX 2.21 prints a wrong total reaction (J04_REACTION_NOT_READ)
   shell to solid (J06)   PR-D4: not built
 
 `--control` adds the open box of the accuracy row at two wall thicknesses (reported); `--write-reference <file>`
@@ -310,11 +315,9 @@ def mid_bench(argv: list[str]) -> int:
     return 1 if failed else 0
 
 
-# ---- D-SHELL (PR-D3; the shell-to-solid row comes with PR-D4, the thickness row with PR-D2's J04) -----------------------
+# ---- D-SHELL (PR-D3; the thickness row on J04 since PR-D2; the shell-to-solid row comes with PR-D4) --------------------
 SHELL_PARTS = ["J01", "J02", "J03"]
-SHELL_NOT_BUILT = {"thickness": "J04: per-region and nodal thickness against its closed form. The part comes with PR-D2; the "
-                                "nodal-thickness cards themselves are in PR-D3 (its pytest plants a taper)",
-                   "shell_to_solid": "J06: shells beside solids with their ties (PR-D4)"}
+SHELL_NOT_BUILT = {"shell_to_solid": "J06: shells beside solids with their ties (PR-D4)"}
 ACCURACY_REL = 0.02        # shell against the solid reference, every probe and gauge (decision D1)
 REFERENCE_REL = 0.005      # the solid reference at two sizes: converged when every reading changes by no more
 QUAD_MIN = 0.90
@@ -535,6 +538,95 @@ def strip_oracle(svc: B.Service, out: Path, timeout: float) -> dict[str, Any]:
         svc.drop(imp["pid"])
 
 
+def j04_closed_form(g: dict[str, Any], force: float, material: dict[str, float], held: str) -> float:
+    """J04 as a beam held at one end ("taper_end", x = 140, or "thin_end", x = 0) and loaded across the plate at the
+    other: the deflection of the loaded end, the integral of force arm(x)^2 / (E I(x)) with I = width t(x)^3 / 12 and
+    the thickness of the solid's own outline (2, then 4, then from 4 down to 2 measured across the plate). It does not
+    use the kernel's thickness field."""
+    width, x1, x2, x3, t1, t2 = 100.0, 40.0, 80.0, 140.0, 2.0, 4.0      # the outline of generate_corpus.J04
+    assert abs(g["truth"]["midsurface"]["bodies"][0]["taper"]["x_to"] - x3) < 1e-9
+    stretches = ((0.0, x1, lambda x: t1), (x1, x2, lambda x: t2), (x2, x3, lambda x: t2 - (t2 - t1) * (x - x2) / (x3 - x2)))
+    total = 0.0
+    for lo, hi, t in stretches:                                         # Simpson on each stretch (the thickness jumps between them)
+        n = 2000
+        h = (hi - lo) / n
+        f = [((lo + i * h) if held == "taper_end" else (x3 - lo - i * h)) ** 2 / t(lo + i * h) ** 3 for i in range(n + 1)]
+        total += h / 3.0 * (f[0] + f[-1] + 4.0 * sum(f[1:-1:2]) + 2.0 * sum(f[2:-1:2]))
+    return 12.0 * force * total / (material["E"] * width)
+
+
+J04_CASES = (("taper_end", "thin_end"), ("thin_end", "taper_end"))      # (held, loaded)
+# CalculiX 2.21 prints a wrong total reaction for a clamped edge whose nodes carry *NODAL THICKNESS (1.66 N of 10 N on
+# J04 held at the end of its taper) while the displacements are those of the closed form; held at the other end the
+# same deck balances. The row therefore reads the deflection in both cases and the balance where the solver prints it.
+J04_REACTION_NOT_READ = {"taper_end": ("reaction_balance",), "thin_end": ()}
+
+
+def thickness_row(svc: B.Service, g: dict[str, Any], out: Path, timeout: float) -> dict[str, Any]:
+    """The thickness row on J04: per-region and nodal thickness of the deck against the manifest, and the deflection of
+    the stepped and tapered cantilever against its closed form, held at either end. Two jobs (default settings,
+    deterministic), two load cases on each deck."""
+    ccx_check, _, inp_parse, inp_validate = B.oracles()
+    t = g["truth"]["midsurface"]["bodies"][0]
+    taper = t["taper"]
+    plain = sorted((w["thickness"], w["area"]) for w in t["walls"] if not w.get("tapered"))
+    force = 10.0
+    want = {held: j04_closed_form(g, force, STEEL_NU0, held) for held, _ in J04_CASES}
+    row: dict[str, Any] = {"id": "J04", "status": "fail", "tolerance": ACCURACY_REL, "reference": want, "runs": []}
+    for i, gs in enumerate(({}, {"deterministic": True})):
+        imp = svc.import_file(CORPUS / g["files"]["step"]["path"], timeout)
+        run: dict[str, Any] = {"deterministic": bool(gs), "sections": False, "nodal": False, "deck": False, "deflection": False, "why": []}
+        row["runs"].append(run)
+        try:
+            tags = face_tags(svc, imp["pid"], imp["topology"], {n: g["locators"][n] for n in ("taper_end", "thin_end")})
+            res = B.mesh_job(svc, imp["pid"], gs, out / f"run_{i}", timeout=timeout,
+                             **case_settings({"fixed": ["taper_end"], "load": ["thin_end"]}, tags, [b["tag"] for b in imp["topology"]["bodies"]]))
+            sh = (res.get("summary") or {}).get("shell") or {}
+            if res["status"] != "succeeded" or not sh:
+                run["why"].append(f"mesh job {res['status']}: {res['error'][:200]} {(res.get('summary') or {}).get('warnings')}")
+                continue
+            d = inp_parse.parse(str(res["inp"]))
+            sections = sh["bodies"][0]["sections"]
+            got = sorted((x["thickness"], x["area"]) for x in sections if not x["nodal"])
+            run["sections"] = (len(got) == len(plain) and all(abs(a[0] - b[0]) <= THICKNESS_TOL and abs(a[1] - b[1]) <= 1e-6 * b[1] for a, b in zip(got, plain))
+                               and sorted(x["thickness"] for x in inp_parse.shell_sections(d) if not x["nodal"]) == [p[0] for p in plain])
+            nodal, index = inp_parse.nodal_thickness(d), d.node_index()
+            worst = max((abs(v - taper_thickness(taper, float(d.coords[index[n]][0]))) for n, v in nodal.items()), default=None)
+            xs = [float(d.coords[index[n]][0]) for n in nodal]
+            run.update(nodal_thickness_nodes=len(nodal), nodal_worst=worst, element_counts=res["summary"]["element_counts"],
+                       sha256=__import__("hashlib").sha256(res["inp"].read_bytes()).hexdigest())
+            run["nodal"] = (worst is not None and worst <= FIELD_TOL and len(nodal) == sh.get("nodal_thickness_nodes")
+                            and abs(min(xs) - taper["x_from"]) <= FIELD_TOL and abs(max(xs) - taper["x_to"]) <= FIELD_TOL
+                            and sum(1 for x in sections if x["nodal"]) == 1)
+            val = inp_validate.validate({"inp": str(res["inp"]), "summary": res["summary"], "expect": {"min_quad_fraction": QUAD_MIN}})
+            run["cases"] = {}
+            solved = True
+            for held, loaded in J04_CASES:
+                names = {"taper_end": "fixed", "thin_end": "load"}          # the selections the job carried to the mid-surface
+                rep = ccx_check.run({"inp": str(res["inp"]), "material": STEEL_NU0, "fixed": {"surface": names[held]},
+                                     "load": {"on": {"surface": names[loaded]}, "force": [0, 0, -force]},
+                                     "analytic": {"kind": "cantilever", "length": 140, "width": 100, "height": 2, "axis": 2},
+                                     "expect": {"tip_rel": 1e3, "max_displacement": 1e6}, "workdir": str(out / f"run_{i}" / f"ccx_{held}")})
+                tip = (rep.extra.get("cantilever") or {}).get("fe")
+                failed = [c["name"] for c in rep.checks if c["status"] == "fail"]
+                run["cases"][held] = {"tip": tip, "reference": want[held], "ratio": tip / want[held] if tip else None, "ccx": rep.status, "failed": failed}
+                solved = solved and not [f for f in failed if f not in J04_REACTION_NOT_READ[held]]
+            run["deck"] = val.status == "pass" and solved
+            run["deflection"] = all(c["ratio"] is not None and abs(c["ratio"] - 1.0) <= ACCURACY_REL for c in run["cases"].values())
+            for k, text in (("sections", f"sections {got} against {plain}"), ("nodal", f"nodal thickness: {len(nodal)} nodes, worst {worst}"),
+                            ("deck", f"inp_validate {[c['name'] for c in val.checks if c['status'] == 'fail'] or val.status}; CalculiX "
+                                     f"{ {h: c['failed'] or c['ccx'] for h, c in run['cases'].items()} }"),
+                            ("deflection", f"deflection { {h: c['ratio'] for h, c in run['cases'].items()} } of the closed form")):
+                if not run[k]:
+                    run["why"].append(text)
+        except Exception as e:
+            run["why"].append(f"{type(e).__name__}: {e}"[:300])
+        finally:
+            svc.drop(imp["pid"])
+    row["status"] = "pass" if all(r[k] for r in row["runs"] for k in ("sections", "nodal", "deck", "deflection")) else "fail"
+    return row
+
+
 def b01_reported(svc: B.Service, g: dict[str, Any], out: Path, timeout: float) -> dict[str, Any]:
     """B01 (120 x 60 x 1 with a slot and a hole) as a shell cantilever against the beam formula of the plain plate,
     nu = 0: reported. The difference is what the slot and the hole take from the plate, not an error of the shell."""
@@ -610,6 +702,7 @@ def shell_bench(argv: list[str]) -> int:
     parts: list[dict[str, Any]] = []
     reported: dict[str, Any] = {}
     oracle: dict[str, Any] | None = None
+    thickness: dict[str, Any] | None = None
     try:
         for gid in SHELL_PARTS:
             if only and gid not in only:
@@ -658,6 +751,14 @@ def shell_bench(argv: list[str]) -> int:
             b = reported["B01"]
             print(f"B01 (reported): as a shell cantilever {b.get('element_counts')}: tip {b.get('tip')} against the plain plate's {b.get('reference')} "
                   f"(ratio {b.get('ratio')})" + (f"; {b['why']}" if b.get("why") else ""), flush=True)
+        if not only or "J04" in only:
+            thickness = thickness_row(svc, geoms["J04"], out / "decks" / "J04", a.timeout)
+            r0 = thickness["runs"][0]
+            print(f"thickness {thickness['status']}: J04 {r0.get('element_counts')}: {r0.get('nodal_thickness_nodes')} nodes with a thickness of their own, "
+                  f"worst against the closed form {r0.get('nodal_worst')}; deflection against the closed form: "
+                  + ", ".join(f"held at {h} {c['tip']} of {c['reference']:.6g} (ratio {c['ratio']}{', not read: ' + ', '.join(c['failed']) if c['failed'] else ''})"
+                              for h, c in (r0.get("cases") or {}).items())
+                  + f" (gate {100.0 * ACCURACY_REL:g} %)" + "".join(f"; {w}" for r in thickness["runs"] for w in r["why"][:2]), flush=True)
         if a.control:
             reported["control"] = control_rows(svc, out / "decks", a.timeout)
             for r in reported["control"]:
@@ -669,11 +770,13 @@ def shell_bench(argv: list[str]) -> int:
     rows = {k: [p["part"] for p in parts if not p["gates"][k]] for k in ("accuracy", "mesh", "deck")}
     if oracle is not None:
         rows["oracle"] = [] if oracle["status"] == "pass" else ["strip"]
+    if thickness is not None:
+        rows["thickness"] = [] if thickness["status"] == "pass" else ["J04"]
     failed = sorted({x for v in rows.values() for x in v})
     result = {"benchmark": "wave-d shell", "commit": B.commit(), "runs_per_part": {"normal": a.runs, "deterministic": 1},
               "limits": {"accuracy_rel": ACCURACY_REL, "reference_rel": REFERENCE_REL, "quad_min": QUAD_MIN, "oracle_rel": ORACLE_REL},
               "gate": {"rows": {k: {"failed": v} for k, v in rows.items()}, "failed": failed, "not_built": SHELL_NOT_BUILT},
-              "parts": parts, "oracle": oracle, "reported": reported}
+              "parts": parts, "oracle": oracle, "thickness": thickness, "reported": reported}
     (out / "bench_wave_d_shell.json").write_text(json.dumps(result, indent=1, default=str) + "\n")
     if reference_file is not None:
         fixture = {"written_by": "tests/agentic/pilot/bench_wave_d.py shell --write-reference", "commit": B.commit(),

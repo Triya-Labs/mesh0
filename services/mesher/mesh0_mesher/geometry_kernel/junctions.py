@@ -754,6 +754,8 @@ def _build(solid: Any, walls: dict[str, Any], budget_s: float, fuzzy: float, gro
             table.append(row)
         row["faces"] += 1
         row["area"] += r["area"]
+        if not tapered:
+            r["thickness"] = row["thickness"]       # one number per row: walls measured 1e-13 apart share a shell section
     one = len(table) == 1 and not table[0].get("tapered")
     return result, {"status": "shell", "reason": None, "method": "general", "faces": rows, "face_count": len(rows), "edges": n_edges,
                     "free_edges": n_free, "junction_edges": n_junction, "area": total, "thickness": table[0]["thickness"] if one else None,

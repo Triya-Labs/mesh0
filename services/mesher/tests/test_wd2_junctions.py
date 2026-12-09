@@ -25,6 +25,10 @@ under test:
      thickness field and no single thickness; the recipe step of a "Shell" choice is "applied" with the walls. The
      general method has an allowance of its own: without it a body keeps its walls and says that the time ran out,
      and a hang or a crash inside it costs that body its shell only.
+  7. The shell job of PR-D3 on these parts (J04 and J05 set to "Shell", the mesh worker, the audit's deck validator):
+     J05 gets one shell section per wall thickness; on J04 every node of the tapered face carries, on its
+     *NODAL THICKNESS card, the closed form's thickness at its own abscissa to 1e-6, and the two constant walls keep
+     plain sections.
 OCP is imported only inside test functions, through the kernel package, as the product does. The parts of tests 3 and
 4 are built by gmsh in one child process. Time budget of the file: 15 s.
 """
@@ -131,9 +135,17 @@ def runs(tmp_path_factory) -> dict:
         made = pool.submit(python, PARTS, str(parts))
         f = {("topo", g): pool.submit(geometry_job, base / f"topo_{g}", corpus(g)) for g in GENERAL}
         made.result()
+        f.update({("shell", g): pool.submit(shell_job, base / f"shell_{g}", corpus(g)) for g in GENERAL})
         f["digests"] = pool.submit(python, DIGESTS, *(str(corpus(g)) for g in GENERAL), *(str(parts / f"{n}.brep") for n in DETERMINISTIC),
                                    env={"PYTHONHASHSEED": "4711"})
         return {"parts": parts, **{k: v.result() for k, v in f.items()}}
+
+
+def shell_job(job_dir: Path, source: Path) -> dict:
+    """The mesh worker with the body set to "Shell" (the helper of the shell tests of PR-D3)."""
+    import test_wd3_shell_deck as S
+
+    return S.worker(job_dir, source, S.shell_settings())
 
 
 def built(solid) -> dict:
@@ -365,6 +377,45 @@ def test_6_the_general_method_runs_on_an_allowance_of_its_own(sheets, monkeypatc
     assert e["class"] == "sheet" and e["analysed"] and e["shell"]["offered"] is False and e["shell"]["reason"]["code"] == "error"
     assert "stopped its helper process" in e["shell"]["reason"]["text"] and e["shell"]["reason"]["first"] == "variable_thickness"
     assert entries["J03"]["shell"]["offered"] and entries["J05"]["shell"]["offered"] and entries["J05"]["shell"]["method"] == "general"
+
+
+# ---- 7. the shell job on these parts -----------------------------------------------------------------------------------------
+def test_7_shell_decks_of_j04_and_j05_carry_the_thickness_of_every_wall(runs):
+    import test_wd3_shell_deck as S
+
+    _, inp_parse, inp_validate = S.oracles()
+    decks = {}
+    for g in GENERAL:
+        run = runs[("shell", g)]
+        assert not run["warnings"], run["warnings"]
+        rep = inp_validate.validate({"inp": str(run["out"] / "mesh.inp"), "summary": run["summary"]})
+        assert rep.status == "pass", [c for c in rep.checks if c["status"] == "fail"]
+        decks[g] = (run["summary"]["shell"], S.deck_of(run), rep.extra["stats"]["shell"])
+    # J05: a section per wall thickness, with the area of the truth's row
+    shell, d, stats = decks["J05"]
+    sections = shell["bodies"][0]["sections"]
+    walls = truth("J05")["walls"]
+    assert [(s["thickness"], s["nodal"]) for s in sections] == [(w["thickness"], False) for w in walls] and shell["nodal_thickness_nodes"] == 0
+    assert [s["area"] for s in sections] == pytest.approx([w["area"] for w in walls], rel=1e-9)
+    assert sorted(s["thickness"] for s in inp_parse.shell_sections(d)) == [w["thickness"] for w in walls]
+    assert shell["quad_fraction"] >= 0.9 and shell["normals"]["conflicts"] == 0
+    # J04: two plain sections and the tapered wall by node
+    shell, d, stats = decks["J04"]
+    t = truth("J04")
+    taper, tapered = t["taper"], next(w for w in t["walls"] if w.get("tapered"))
+    sections = {s["elset"]: s for s in shell["bodies"][0]["sections"]}
+    assert sorted((s["thickness"], s["nodal"]) for s in sections.values() if not s["nodal"]) == [(2.0, False), (4.0, False)]
+    by_node = next(s for s in sections.values() if s["nodal"])
+    assert by_node["thickness_min"] == pytest.approx(tapered["min"], abs=1e-6) and by_node["thickness_max"] == pytest.approx(tapered["max"], abs=1e-6)
+    nodal, index = inp_parse.nodal_thickness(d), d.node_index()
+    assert len(nodal) == shell["nodal_thickness_nodes"] == stats["nodal_thickness_nodes"] > 100
+    xs = []
+    for n, got in nodal.items():
+        x = float(d.coords[index[n]][0])
+        xs.append(x)
+        assert got == pytest.approx(2.0 * (taper["apex_x"] - x) * math.tan(taper["half_angle"]) / math.cos(taper["half_angle"]), abs=1e-6)
+    assert min(xs) == pytest.approx(taper["x_from"], abs=1e-6) and max(xs) == pytest.approx(taper["x_to"], abs=1e-6)
+    assert max(nodal.values()) > 1.9 * min(nodal.values())                 # and it is a taper, 4 to 2
 
 
 def test_corpus_files_of_this_pr_are_listed():
