@@ -29,7 +29,9 @@ interface WrapSummary {
   warnings: string[]
   gates?: { verdict: string; failed_elements: number }
   settings: { global_settings: { wrap?: boolean } }
-  wrap?: { banner: string; volume: number; reference_volume: number; reference: string; volume_delta_percent: number | null; distance: { max: number; mean: number }; units: string } | null
+  wrap?: { banner: string; volume: number; reference_volume: number; reference: string; reference_exact?: boolean; reference_note?: string | null
+    volume_delta_percent: number | null; distance: { max: number; mean: number; max_in_element_sizes?: number | null }; units: string
+    proposal?: { element_size: number } | null } | null
 }
 interface JobEnd { status: string; error: string | null; mesh: string | null; diagnostics: { category: string; wrap?: { offered: boolean; reason: string; text: string } } | null }
 
@@ -47,7 +49,7 @@ async function meshJob(click: () => Promise<void>): Promise<JobEnd> {
   }`, n0, 180_000, 400)
 }
 
-const sig = (v: number) => String(Number(v.toPrecision(3)))
+const sig = (v: number, digits = 3) => String(Number(v.toPrecision(digits)))
 function delta(d: number): string {
   const r = Number(d.toFixed(2))
   return `${r > 0 ? '+' : r < 0 ? '-' : ''}${Math.abs(r).toFixed(2)} %`
@@ -114,14 +116,19 @@ T('ui/server/wrap/F01', async () => {
     await page.locator(`${tid('mesh-row')}[data-mesh-id="${job.mesh}"]`).click()
     const panel = page.locator(tid('mesh-wrap'))
     await panel.waitFor({ state: 'visible', timeout: 10_000 })
-    const inPanel = { volume_delta: Number(await panel.getAttribute('data-volume-delta')), distance_max: Number(await panel.getAttribute('data-distance-max')), text: clean(await panel.textContent()) }
+    const inPanel = { volume_delta: Number(await panel.getAttribute('data-volume-delta')), distance_max: Number(await panel.getAttribute('data-distance-max')), text: clean(await panel.textContent()),
+      proposal: await page.locator(tid('wrap-proposal')).count() }
     const ev2 = await shot(page, 'server-F01-wrap-mesh-panel')
     const expected = {
       summary: { elements: 'C3D10 only', verdict: 'pass or warn', first_warning: 'the banner sentence', wrap_setting: true, delta_is: '(volume - reference) / reference' },
       banner: { mesh: job.mesh, volume_delta: w.volume_delta_percent, distance_max: w.distance.max, title_starts: 'Wrapped geometry',
-        volume: `Volume ${delta(w.volume_delta_percent)} against the ${w.reference}`, distance: `Largest distance from the source ${sig(w.distance.max)} ${w.units} (mean ${sig(w.distance.mean)})` },
+        // PR-D7: a source whose faces cross (F01) has its volume called approximate, with the reason the report gives;
+        // the largest distance is also given in element sizes
+        volume: `Volume ${delta(w.volume_delta_percent)} against the ${w.reference}${w.reference_exact === false ? ` (approximate: ${w.reference_note ?? 'the source does not close'})` : ''}`,
+        distance: `Largest distance from the source ${sig(w.distance.max)} ${w.units} (${w.distance.max_in_element_sizes != null ? `${sig(w.distance.max_in_element_sizes, 2)} element sizes; ` : ''}mean ${sig(w.distance.mean)})` },
       generate_card_says_wrap_is_on: 1, failure_card_gone: 0,
-      mesh_panel: { volume_delta: w.volume_delta_percent, distance_max: w.distance.max, text: ['Wrapped geometry', delta(w.volume_delta_percent), sig(w.distance.max)] },
+      mesh_panel: { volume_delta: w.volume_delta_percent, distance_max: w.distance.max, text: ['Wrapped geometry', delta(w.volume_delta_percent), sig(w.distance.max)],
+        proposal: w.proposal ? 1 : 0 },      // a finer size is proposed only where the report carries one (PR-D7)
     }
     const summaryOk = Object.keys(m.element_counts).join() === 'C3D10' && ['pass', 'warn'].includes(m.gates?.verdict ?? '') && m.gates?.failed_elements === 0
       && m.warnings[0] === w.banner && m.settings.global_settings.wrap === true && Math.abs(computed - w.volume_delta_percent) < 1e-9 && w.distance.max > w.distance.mean && w.distance.mean > 0
@@ -129,6 +136,7 @@ T('ui/server/wrap/F01', async () => {
       && shown.title.startsWith('Wrapped geometry') && shown.volume === expected.banner.volume && shown.distance === expected.banner.distance
       && shown.on_note === 1 && shown.card === 0
       && inPanel.volume_delta === w.volume_delta_percent && inPanel.distance_max === w.distance.max && expected.mesh_panel.text.every((t) => inPanel.text.includes(t))
+      && inPanel.proposal === expected.mesh_panel.proposal
     return {
       status: ok ? 'pass' : 'fail', expected,
       actual: { summary: { element_counts: m.element_counts, gates: m.gates, first_warning: m.warnings[0], wrap: w, computed_delta: computed }, banner: shown, mesh_panel: inPanel },

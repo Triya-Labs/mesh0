@@ -18,6 +18,7 @@ import sys
 import time
 import traceback
 from pathlib import Path
+from typing import Callable
 
 import numpy as np
 
@@ -396,14 +397,23 @@ def build_interfaces(notes: dict, faces: list[dict], bodies: list[dict], diag: f
                 return tag
         return None
 
-    def final(t: int) -> int:
+    untraced: set[int] = set()
+
+    def final(t: int) -> int | None:
         info = inter["bodies"].get(t) or inter["bodies"].get(str(t)) or {}
         for fp in info.get("pieces", []):
             m = match(fp)
             if m is not None:
                 return m
         m = match(info["full"]) if info.get("full") else None
-        return m if m is not None else t
+        if m is not None:
+            return m
+        if t in faces_of:
+            return t
+        # PR-D7: the body was merged away and none of its pieces is a final body (a merge that changed it beyond its
+        # fingerprints). Its old tag names nothing now ("Unknown model region with tag 1" on a pilot duct).
+        untraced.add(int(t))
+        return None
 
     interfaces: list[dict] = []
     gaps: list[dict] = []
@@ -413,6 +423,8 @@ def build_interfaces(notes: dict, faces: list[dict], bodies: list[dict], diag: f
     unmeasured: list[tuple[int, int]] = []
     for p in inter["pairs"]:
         a, b = final(p["a"]), final(p["b"])
+        if a is None or b is None:
+            continue
         if p["kind"] == "overlap":
             shared = sorted({m for m in (match(fp) for fp in p["region"]) if m is not None and m not in (a, b)})
             overlap_bodies.update(shared)
@@ -460,6 +472,12 @@ def build_interfaces(notes: dict, faces: list[dict], bodies: list[dict], diag: f
     for a, b in sorted(set(unmeasured)):
         interfaces.append({"id": f"contact-{a}-{b}", "kind": "contact", "body_a": a, "body_b": b, "face_tags": [],
                            "area": 0.0, "volume": 0.0, "overlap_bodies": [], "faces_a": [], "faces_b": []})
+    if untraced and warnings is not None:
+        n = sum(1 for p in inter["pairs"] if int(p["a"]) in untraced or int(p["b"]) in untraced)
+        warnings.append(f"{n} overlap, contact or gap pair{'s' if n != 1 else ''} found before the bodies were merged "
+                        f"could not be followed into the merged model ({len(untraced)} "
+                        f"bod{'ies' if len(untraced) != 1 else 'y'} of the file changed beyond recognition in the merge) "
+                        f"and {'are' if n != 1 else 'is'} not listed under Interfaces.")
     if unmeasured and warnings is not None:
         warnings.append(f"Contact faces and areas were found for {len(set(touching)) - len(set(unmeasured))} of "
                         f"{len(set(touching))} touching body pairs (large-assembly mode: {budget:g} s budget); the "
@@ -481,20 +499,124 @@ def build_interfaces(notes: dict, faces: list[dict], bodies: list[dict], diag: f
     return interfaces, gaps
 
 
-def _generate_display_mesh(faces: list[int], retry: bool = True) -> tuple[set[int], list[str]]:
-    """generate(2), skipping the faces gmsh cannot mesh: an error names the face ("Impossible to mesh periodic surface
-    1"), which is hidden (Mesh.MeshOnlyVisible) before the next try. Returns the skipped faces and the errors.
+# Wave D PR-D7 (finding C8-3, the import crash of fc_duct_circular_bend_reduction): gmsh's surface mesher repairs a
+# face whose boundary polygon crosses itself (a ring or strip narrower than the chord error of its own curves: the
+# 0.4 mm end ring of that duct's insulation, 850 mm across) by splitting the 1D mesh of the curves around it
+# ("intersections in the 1D mesh", "splitting those edges and trying again"). The faces on the other side of those
+# curves read the same 1D mesh on other threads at that moment: a data race that ends with a face without triangles
+# or with signal 11 (4 of 6 imports on two threads, 0 of 8 on one). So the narrow faces are meshed first, on one
+# thread, and the rest in parallel on what is then a settled 1D mesh (Mesh.MeshOnlyEmpty); a parallel pass in which
+# gmsh still reports the repair is thrown away and done again on one thread.
+ONE_D_REPAIR_MARK = "intersections in the 1D mesh"
+NARROW_MARGIN = 2.0
+
+
+def narrow_face_limit(per_circle: float) -> float:
+    """Area / perimeter^2 under which a face counts as narrow for a tessellation of per_circle segments per turn. A
+    curve of length L meshed with at least two segments has a chord error of at most pi L / (8 per_circle); a face
+    whose mean width 2 A / P is under NARROW_MARGIN times that, with L = P / 2, may have a boundary polygon that
+    crosses itself. A strip longer than 51 widths at 40 per turn."""
+    return NARROW_MARGIN * math.pi / (32.0 * max(float(per_circle), 1.0))
+
+
+def narrow_faces(faces: list[int], per_circle: float) -> list[int]:
+    """The CAD faces of `faces` under narrow_face_limit: area and boundary length by the kernel. A face that cannot be
+    measured (not an OpenCASCADE entity) is not listed."""
+    import gmsh
+
+    limit = narrow_face_limit(per_circle)
+    lengths: dict[int, float] = {}
+    out = []
+    for f in faces:
+        try:
+            area = float(gmsh.model.occ.getMass(2, f))
+            perimeter = 0.0
+            for _, e in gmsh.model.getBoundary([(2, f)], combined=False, oriented=False, recursive=False):
+                e = abs(int(e))
+                if e not in lengths:
+                    lengths[e] = float(gmsh.model.occ.getMass(1, e))
+                perimeter += lengths[e]
+        except Exception:
+            continue
+        if perimeter > 0 and area < limit * perimeter ** 2:
+            out.append(f)
+    return out
+
+
+def _generate_display_mesh(faces: list[int], retry: bool = True, per_circle: float | None = None,
+                           log: Callable[..., None] | None = None) -> tuple[set[int], list[str]]:
+    """generate(2) on `faces`, skipping the faces gmsh cannot mesh: an error names the face ("Impossible to mesh
+    periodic surface 1"), which is hidden (Mesh.MeshOnlyVisible) before the next try. Returns the skipped faces and
+    the errors.
 
     retry=False (models above the display budget, where one pass takes minutes): keep what the first pass meshed;
-    gmsh meshes the other faces before it reports the error, and the faces left without triangles are named."""
+    gmsh meshes the other faces before it reports the error, and the faces left without triangles are named.
+
+    per_circle (the tessellation's segments per turn; with retry, on more than one thread): the narrow faces
+    (narrow_faces) are meshed first on one thread and the others in parallel after them, and a parallel pass in which
+    gmsh re-split curves is done again on one thread (see ONE_D_REPAIR_MARK above)."""
     import gmsh
 
     skipped: set[int] = set()
     errors: list[str] = []
+    threads = int(gmsh.option.getNumber("General.NumThreads"))
+    guard = bool(retry and per_circle and threads > 1)
+    serial = set(narrow_faces(faces, per_circle)) if guard else set()
+    if serial and log is not None:
+        log(f"Display mesh: {len(serial)} narrow face(s) of {len(faces)} are meshed first, on one thread")
+    all_faces = gmsh.model.getEntities(2)
+    # faces of the model that were not asked for are not meshed (PR-D7: the wrap asks for the faces of its source
+    # only; the narrow end rings of the pilot duct, which lie between two bodies, are not among them and crashed
+    # the parallel pass all the same)
+    others = {t for _, t in all_faces} - set(faces)
+    hidden_before = [(2, t) for t in sorted(others) if not gmsh.model.getVisibility(2, t)]
+
+    def show(tags: set[int] | None) -> None:
+        """Mesh only `tags` (None: every face asked for) without the skipped faces."""
+        hidden = set(skipped) | others | (set(faces) - tags if tags is not None else set())
+        gmsh.option.setNumber("Mesh.MeshOnlyVisible", 1 if hidden else 0)
+        gmsh.model.setVisibility(all_faces, 1)
+        if hidden:
+            gmsh.model.setVisibility([(2, t) for t in sorted(hidden)], 0)
+
+    def one_pass(parallel: bool) -> bool:
+        """Mesh every face that is not skipped. True: a parallel pass in which gmsh re-split curves."""
+        if not guard:
+            show(None)
+            gmsh.model.mesh.generate(2)
+            return False
+        first = serial - skipped if parallel else None
+        gmsh.option.setNumber("General.NumThreads", 1)
+        if first is not None and not first:
+            pass                                    # no narrow face: one parallel pass
+        else:
+            show(first)
+            gmsh.model.mesh.generate(2)
+            if first is None or first >= set(faces) - skipped:
+                return False
+        gmsh.option.setNumber("General.NumThreads", threads)
+        gmsh.option.setNumber("Mesh.MeshOnlyEmpty", 1 if first else 0)
+        show(None)
+        gmsh.logger.start()
+        try:
+            gmsh.model.mesh.generate(2)
+        finally:
+            lines = gmsh.logger.get()
+            gmsh.logger.stop()
+            gmsh.option.setNumber("Mesh.MeshOnlyEmpty", 0)
+        return any(ONE_D_REPAIR_MARK in line for line in lines)
+
+    parallel = True
     try:
-        for _ in range(len(faces) + 1):
+        for _ in range(2 * len(faces) + 2):
             try:
-                gmsh.model.mesh.generate(2)
+                if one_pass(parallel):
+                    parallel = False
+                    if log is not None:
+                        log("Display mesh: gmsh re-split curves of a face during the parallel pass; meshing the faces "
+                            "again on one thread")
+                    gmsh.model.mesh.clear()
+                    continue
                 break
             except Exception as e:
                 errors.append(str(e))
@@ -506,12 +628,13 @@ def _generate_display_mesh(faces: list[int], retry: bool = True) -> tuple[set[in
                     break  # no face to blame: keep what was meshed
                 skipped.add(tag)
                 gmsh.model.mesh.clear()
-                gmsh.option.setNumber("Mesh.MeshOnlyVisible", 1)
-                gmsh.model.setVisibility([(2, tag)], 0)
     finally:
-        if skipped:
-            gmsh.model.setVisibility([(2, t) for t in sorted(skipped)], 1)
-            gmsh.option.setNumber("Mesh.MeshOnlyVisible", 0)
+        gmsh.option.setNumber("General.NumThreads", threads)
+        gmsh.option.setNumber("Mesh.MeshOnlyEmpty", 0)
+        gmsh.model.setVisibility(all_faces, 1)
+        if hidden_before:
+            gmsh.model.setVisibility(hidden_before, 0)
+        gmsh.option.setNumber("Mesh.MeshOnlyVisible", 0)
     return skipped, errors
 
 
@@ -532,6 +655,46 @@ def display_tessellation_sizes(diag: float, n_faces: int) -> dict[str, float]:
         return {"curvature": 40, "max_size": diag / 30, "min_size": diag / 1500}
     return {"curvature": max(8, round(40 / k ** 0.7)), "max_size": diag / 30,
             "min_size": diag / max(200.0, 1500.0 / k ** 0.83)}
+
+
+def _with_embedded_nodes(face: int, ntags, coords: np.ndarray, params) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The face's nodes (tags, xyz, uv) with those of the curves and points embedded in it appended; uv of the added
+    nodes from the face's parametrisation. Unchanged for a face with nothing embedded."""
+    import gmsh
+
+    ntags = np.asarray(ntags, dtype=np.int64)
+    params = np.asarray(params, dtype=np.float64)
+    try:
+        embedded = [(int(d), int(t)) for d, t in gmsh.model.mesh.getEmbedded(2, face) if d < 2]
+    except Exception:
+        return ntags, coords, params
+    if not embedded:
+        return ntags, coords, params
+    have = set(ntags.tolist())
+    add_tags: list[int] = []
+    add_xyz: list[np.ndarray] = []
+    for d, t in embedded:
+        try:
+            tags, xyz, _ = gmsh.model.mesh.getNodes(d, t, includeBoundary=True)
+        except Exception:
+            continue
+        xyz = np.asarray(xyz, dtype=np.float64).reshape(-1, 3)
+        for n, c in zip(np.asarray(tags, dtype=np.int64).tolist(), xyz):
+            if n not in have:
+                have.add(n)
+                add_tags.append(n)
+                add_xyz.append(c)
+    if not add_tags:
+        return ntags, coords, params
+    extra = np.asarray(add_xyz, dtype=np.float64)
+    try:
+        uv = np.asarray(gmsh.model.getParametrization(2, face, extra.ravel()), dtype=np.float64)
+        if uv.size != 2 * len(extra) or params.size != 2 * len(ntags):
+            raise ValueError
+        params = np.concatenate([params, uv])
+    except Exception:
+        params = np.zeros(0)    # no parametric normals for this face: tessellate() takes them from the triangles
+    return np.concatenate([ntags, np.asarray(add_tags, dtype=np.int64)]), np.concatenate([coords, extra]), params
 
 
 def tessellate(diag: float, warnings: list[str] | None = None, mesh_source: bool = False) -> tuple[dict[str, np.ndarray], dict]:
@@ -555,7 +718,8 @@ def tessellate(diag: float, warnings: list[str] | None = None, mesh_source: bool
     gmsh.option.setNumber("Mesh.Optimize", 0)
     errors: list[str] = []
     if not mesh_source:
-        _, errors = _generate_display_mesh(face_tags, retry=len(face_tags) <= DISPLAY_FULL_DETAIL_FACES)
+        _, errors = _generate_display_mesh(face_tags, retry=len(face_tags) <= DISPLAY_FULL_DETAIL_FACES,
+                                           per_circle=sizes["curvature"], log=ipc.log)
 
     positions, normals, indices, face_of_vertex = [], [], [], []
     face_ranges = []
@@ -572,13 +736,17 @@ def tessellate(diag: float, warnings: list[str] | None = None, mesh_source: bool
             missing.append(f)
             continue
         coords = np.asarray(coords, dtype=np.float64).reshape(-1, 3)
-        sorted_tags = np.sort(np.asarray(ntags, dtype=np.int64))
-        perm = np.argsort(np.asarray(ntags, dtype=np.int64))
         try:
             etypes, etags, enodes = gmsh.model.mesh.getElements(2, f)
         except Exception:
             missing.append(f)
             continue
+        if not mesh_source:
+            # curves and points that lie inside the face (internal edges of the B-Rep, embedded by gmsh): its triangles
+            # use their nodes too (PR-D7: the duct face that an end plane of a flange crosses was "not drawn")
+            ntags, coords, params = _with_embedded_nodes(f, ntags, coords, params)
+        sorted_tags = np.sort(np.asarray(ntags, dtype=np.int64))
+        perm = np.argsort(np.asarray(ntags, dtype=np.int64))
         tris = []
         for et, en in zip(etypes, enodes):
             en = np.asarray(en, dtype=np.int64)
@@ -773,12 +941,15 @@ def main(job_dir: str) -> None:
             gmsh.option.setNumber("General.NumThreads", 1)
             topo["warnings"].append("The display tessellation crashed with parallel surface meshing and was redone on one "
                                     "thread (slower). The geometry itself is not affected.")
-        large_display = len(topo["faces"]) > DISPLAY_FULL_DETAIL_FACES and notes.get("source_kind") != "mesh"
-        if large_display and not single and int(inp.get("threads", 2)) > 1:
+        # every CAD model on more than one thread announces the stage (PR-D7; before, only models above the display
+        # budget): a crash of gmsh's parallel surface meshing that the narrow-face pass of _generate_display_mesh did
+        # not prevent costs one relaunch on one thread instead of the import
+        announced = notes.get("source_kind") != "mesh" and not single and int(inp.get("threads", 2)) > 1
+        if announced:
             ipc.emit("stage", stage="display_tessellation", fallback="single_thread", budget_s=None)
         with stages("tessellate", "Tessellating for display"):
             buffers, meta = tessellate(topo["diagonal"], topo["warnings"], mesh_source=notes.get("source_kind") == "mesh")
-        if large_display and not single:
+        if announced:
             ipc.emit("stage", stage=None, fallback=None, budget_s=None)
         if notes.get("large_assembly") and len(buffers["positions"]):
             # tight box from the display triangles (their nodes lie on the faces) instead of tight_model_bbox

@@ -14,7 +14,7 @@ from pydantic import BaseModel
 
 from .. import pricing, store
 from ..config import max_tets_per_part, settings
-from ..jobs import manager
+from ..jobs import distinct_bodies, job_time_limit, manager
 from ..models import Estimate, Job, LedgerEntry, MeshSettings, MeshSummary, new_id, utcnow
 from ..worker.mesh_worker import EXPORTS
 from .projects import check_id
@@ -170,7 +170,9 @@ def create_mesh(pid: str, body: MeshRequest) -> Job:
         else:
             shutil.rmtree(out_dir, ignore_errors=True)
 
-    manager.start(job, "mesh0_mesher.worker.mesh_worker", store.jobs_dir(pid) / job.id, _payload(p, ms, out_dir, "mesh", name), done)
+    # an instanced job gets more time per distinct body (decision D5 b of the Wave D plan, jobs.job_time_limit)
+    manager.start(job, "mesh0_mesher.worker.mesh_worker", store.jobs_dir(pid) / job.id, _payload(p, ms, out_dir, "mesh", name), done,
+                  time_limit_s=job_time_limit(distinct_bodies(_topology(pid))))
     return job
 
 

@@ -183,11 +183,89 @@ def _kernel_read(path: str, ext: str, scale: float) -> Any:
     return shapes.scaled(shapes.read_cad(path, ext), scale)
 
 
+# Wave D PR-D7 (the import failure of fc_duct_square_round_transition, "Unknown model region with tag 1"): the
+# conformal merge of bodies that overlap (removeAllDuplicates / fragment, OpenCASCADE's general fuse) can return damaged
+# bodies and say nothing. On that duct the insulation solid contains the whole sheet body and both flanges cut into
+# it: the merge gives 13 bodies, one of them inside out (-172,444 mm3), and the sum of their volumes (10.53e6) is under
+# the volume of the insulation alone (11.21e6). A merged model is never smaller than its largest body and never larger
+# than the sum of its bodies, and no body has a negative volume: merge_damage checks exactly that, and load_geometry
+# then imports the file again with the bodies as the file has them (not merged), and says so.
+MERGE_VOLUME_TOLERANCE = 1e-3
+
+
+class MergeDamaged(Exception):
+    """The conformal merge returned bodies that cannot be right (merge_damage says what). interference: the result of
+    the interface checks made before the merge, when they ran (the second import reads the same bodies under the same
+    tags and does not repeat them)."""
+
+    def __init__(self, reason: str, interference: dict[str, Any] | None = None):
+        super().__init__(reason)
+        self.interference = interference
+
+
+def merge_damage(before: list[float], after: list[float], tolerance: float = MERGE_VOLUME_TOLERANCE) -> str | None:
+    """What is wrong with the bodies of a conformal merge, or None: `before` and `after` are the volumes of the
+    bodies before and after it. Nothing is judged when a body of the file itself has no positive volume."""
+    if not before or not after or min(before) <= 0:
+        return None
+    largest, total_before, total = max(before), sum(before), sum(after)
+    inside_out = [v for v in after if v < -tolerance * largest]
+    if inside_out:
+        return (f"{len(inside_out)} of the {len(after)} merged bodies {'is' if len(inside_out) == 1 else 'are'} inside out "
+                f"(volume {min(inside_out):.6g})")
+    if total < (1.0 - tolerance) * largest:
+        return (f"the merged bodies have a volume of {total:.6g} together, less than the largest body of the file alone "
+                f"({largest:.6g})")
+    if total > (1.0 + tolerance) * total_before:
+        return (f"the merged bodies have a volume of {total:.6g} together, more than the bodies of the file together "
+                f"({total_before:.6g})")
+    return None
+
+
+def merge_refused_warning(reason: str, bodies: int) -> str:
+    return (f"The {bodies} bodies of this file overlap in a way the conformal merge cannot resolve: {reason}. The "
+            "bodies were imported as the file has them, not merged: bodies that touch share no faces (their meshes "
+            "are not conformal there) and the overlaps are listed under Interfaces. Remove the overlap in CAD, or mesh "
+            "the bodies one at a time.")
+
+
+def _body_volumes() -> list[float]:
+    return [_occ_mass(3, t) for _, t in gmsh.model.getEntities(3)]
+
+
 def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_interfaces: bool = False,
                   operations: list[dict[str, Any]] | None = None,
                   stages: Stages | None = None, check_geometry: bool = False, route: dict[str, Any] | None = None,
                   prepared_dir: str | None = None, defer_gmsh: bool = False, threads: int = 1,
                   on_progress: Callable[[int, int, str], None] | None = None) -> dict[str, Any]:
+    """_load_geometry, and once more without the conformal merge when the merge returned damaged bodies (MergeDamaged,
+    PR-D7): notes["kernel"]["conformal"] = "refused" and "conformal_reason" then say so, the first warning explains
+    it, and a job routed by that report (route) skips the merge without trying it again."""
+    kw = dict(log=log, detect_interfaces=detect_interfaces, operations=operations, stages=stages, check_geometry=check_geometry,
+              route=route, prepared_dir=prepared_dir, defer_gmsh=defer_gmsh, threads=threads, on_progress=on_progress)
+    known = (route or {}).get("conformal") == "refused"
+    try:
+        notes = _load_geometry(path, healing, merge=not known, **kw)
+        reason = (route or {}).get("conformal_reason") if known else None
+    except MergeDamaged as e:
+        reason = str(e)
+        log(f"Conformal merge refused ({reason}); importing the bodies again as the file has them", "warning")
+        gmsh.clear()
+        notes = _load_geometry(path, healing, merge=False, interference=e.interference, **kw)
+    if reason is not None:
+        notes["kernel"].update(conformal="refused", conformal_reason=reason)
+        notes["warnings"].insert(0, merge_refused_warning(reason, len(gmsh.model.getEntities(3))))
+        if known:       # a job that reads the geometry by the report's route says it in its own log (jobs.MERGE_REFUSED_MARK)
+            log(notes["warnings"][0], "warning")
+    return notes
+
+
+def _load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_interfaces: bool = False,
+                   operations: list[dict[str, Any]] | None = None,
+                   stages: Stages | None = None, check_geometry: bool = False, route: dict[str, Any] | None = None,
+                   prepared_dir: str | None = None, defer_gmsh: bool = False, threads: int = 1,
+                   on_progress: Callable[[int, int, str], None] | None = None, merge: bool = True,
+                   interference: dict[str, Any] | None = None) -> dict[str, Any]:
     """Import CAD or mesh geometry into the current gmsh model. Returns import notes;
     notes["operations"] holds one status per replayed geometry operation (see operations.py).
 
@@ -453,12 +531,19 @@ def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_inter
                 vt_done = collapse_small_features(operations, scale, notes, log)
         if detect_interfaces and len(gmsh.model.getEntities(3)) > 1:
             # before removeAllDuplicates / fragment: both merge interfering bodies, which hides the overlap
-            check_interfaces(healing, notes, st, large)
+            if interference is not None:
+                notes["interference"] = interference   # checked by the first import of this file (MergeDamaged)
+            else:
+                check_interfaces(healing, notes, st, large)
         from .groups import active_groups, apply_groups
 
         groups = active_groups(healing) if nvol > 0 else []
         # large assemblies are not fragmented as a whole (> 48 min and 3.5 GB on 1,607 bodies); groups still are
         conformal = healing.conformal_assembly and (not large or healing.large_assembly_conformal)
+        if not merge and not groups:
+            conformal = False   # PR-D7: this file's merge returned damaged bodies (load_geometry), the bodies stay as they are
+        # volumes of the bodies before the merge, to judge its result (merge_damage); only where a merge will run
+        before = _body_volumes() if conformal and not groups and len(gmsh.model.getEntities(3)) > 1 else []
         if healing.remove_duplicates and healing.enabled and conformal and not groups:
             # removeAllDuplicates fragments everything: it would share faces across groups (each group's own fragment
             # removes the duplicates within it), share faces with conformal assembly off (F-14) and change the
@@ -466,6 +551,9 @@ def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_inter
             with st("duplicates", "Removing duplicate entities"):
                 gmsh.model.occ.removeAllDuplicates()
                 gmsh.model.occ.synchronize()
+            damage = merge_damage(before, _body_volumes())
+            if damage:
+                raise MergeDamaged(damage, notes.get("interference"))
         if operations:
             # before the conformal fragment, which then makes the new interfaces shared with touching bodies
             from .operations import apply_operations
@@ -498,6 +586,9 @@ def load_geometry(path: str, healing: HealingSettings, log=ipc.log, detect_inter
                 notes["fragmented"] = True
             except Exception as e:  # pragma: no cover - depends on geometry
                 notes["warnings"].append(f"Could not make assembly conformal: {e}")
+            damage = merge_damage(before, _body_volumes()) if notes.get("fragmented") else None
+            if damage:
+                raise MergeDamaged(damage, notes.get("interference"))
         if nvol != len(gmsh.model.getEntities(3)):
             log(f"Healing changed body count {nvol} -> {len(gmsh.model.getEntities(3))}")
         # drop free lower-dimensional entities that are not part of any body (stray points / curves)

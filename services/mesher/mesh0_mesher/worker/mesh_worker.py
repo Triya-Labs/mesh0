@@ -31,7 +31,7 @@ BLOSSOM_FALLBACK_WARNING = "Blossom quad recombination crashed; meshed with simp
 BLOSSOM_RETRY = "blossom_recombination_crash: remeshed with simple recombination"
 STAGE_LABELS = {"mesh_2d": "surface meshing", "mesh_3d": "volume meshing", "high_order": "quadratic element curving",
                 "recombination": "quad recombination", "inflation": "the inflation layers",
-                "repair_remesh": "the repair loop's re-mesh with a finer local size"}
+                "repair_remesh": "the repair loop's re-mesh with a finer local size", "wrap": "the watertight wrap"}
 # PR-C7: what a relaunch after a second crash runs with (crash_guard.ladder), as the summary's warnings and retries say it
 FALLBACK_NOTES = {
     crash_guard.ISOLATE: ("every body was meshed on its own in a child process (one thread, Delaunay)",
@@ -1442,7 +1442,13 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         ipc.result(estimate=est, seconds=round(time.time() - t_start, 3), warnings=warnings)
         return
     if gs.wrap:
+        # PR-D7 (finding C8-4): the wrap is a stage of the containment ladder. Its source is a surface mesh by gmsh, and
+        # a crash there ended the job with a bare signal (the pilot duct whose import crashed for the same reason,
+        # geometry_worker.ONE_D_REPAIR_MARK); now the job is relaunched once deterministically (one thread)
+        announce("wrap", None if runs_deterministic(gs) or crash_guard.DETERMINISTIC in crash_guard.used(crash_guard.fallbacks(inp))
+                 else crash_guard.DETERMINISTIC)
         settings, wrapped = wrap_stage.run(settings, notes, inp, body_names, diag, warnings, ipc.log, ipc.progress, out_dir)
+        announce(None)
         gs = settings.global_settings
 
     solid = gs.element_type in ("tetrahedral", "hexahedral")

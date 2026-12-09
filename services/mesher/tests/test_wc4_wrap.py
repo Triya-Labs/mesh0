@@ -357,7 +357,7 @@ def test_7_the_flag_is_off_unless_given_and_a_job_without_it_does_not_reach_the_
     # the mesh worker reaches the wrap through one switch, and every use of the wrapped body is behind it
     src = (ROOT / "mesh0_mesher" / "worker" / "mesh_worker.py").read_text()
     assert src.count("wrap_stage.run(") == 1 and src.count("wrap_stage.estimate(") == 1
-    assert "    if gs.wrap and mode == \"estimate\":" in src and "    if gs.wrap:\n        settings, wrapped = wrap_stage.run(" in src
+    assert "    if gs.wrap and mode == \"estimate\":" in src and "    if gs.wrap:\n" in src and "\n        settings, wrapped = wrap_stage.run(" in src
     assert "wrapped: wrap_stage.Wrapped | None = None" in src
 
 
@@ -446,7 +446,8 @@ def test_9_f01_fails_with_the_offer_then_wraps_through_the_job_manager(service, 
         assert d["category"] == "intersection" and d["wrap"] == {"offered": True, "reason": "volume_mesh_failed", "text": jobs_module.WRAP_OFFER_TEXT}
         assert service.get(f"/api/projects/{pid}/geometry/recipe").json()["steps"] == []
         # asked for: the estimate says it is of a wrap, the mesh is one
-        asked = {**settings, "global_settings": {**gs, "wrap": True}}
+        # (at fineness 0.25: at 0.0 the wrap keeps about three quarters of this part and is refused since PR-D7)
+        asked = {**settings, "global_settings": {**gs, "fineness": 0.25, "wrap": True}}
         e = wait(service, service.post(f"/api/projects/{pid}/estimate", json={"settings": asked}).json()["id"])
         assert e["status"] == "succeeded" and e["result"]["estimate"]["wrap"] is True and e["result"]["estimate"]["elements"] > 0
         assert any("Wrap and mesh is on" in x for x in e["result"]["estimate"]["warnings"])
@@ -457,7 +458,10 @@ def test_9_f01_fails_with_the_offer_then_wraps_through_the_job_manager(service, 
         w = s["wrap"]
         assert s["element_counts"] == {"C3D10": s["num_elements"]} and s["gates"]["verdict"] in ("pass", "warn")
         assert s["warnings"][0] == w["banner"] and w["volume_delta_percent"] is not None and w["distance"]["max"] > w["distance"]["mean"] > 0
-        assert w["reference"] == "volume of the CAD bodies" and w["midside"]["moved"] > 0 and w["units"] == "mm"
+        # PR-D7: the kernel counts the space behind the faces that cross as negative, and the banner says so
+        assert w["reference"] == "volume of the CAD bodies" and w["reference_exact"] is False and w["proposal"] is None
+        assert w["reference_note"].startswith("bodies of the source overlap or its faces cross") and w["reference_note"] in w["banner"]
+        assert w["source"]["cover"]["inside_out_nodes"] > 0 and w["midside"]["moved"] > 0 and w["units"] == "mm"
         assert any(x.startswith("Thin walls") for x in s["warnings"])                 # the wedge under the twisted corner
         out = tmp_path / "out"
         out.mkdir()
@@ -475,7 +479,7 @@ def test_9_f01_fails_with_the_offer_then_wraps_through_the_job_manager(service, 
         # the recipe of the project records the wrap, with what it did
         recipe = service.get(f"/api/projects/{pid}/geometry/recipe").json()
         steps = [x for x in recipe["steps"] if x["kind"] == "wrap"]
-        assert len(steps) == 1 and steps[0]["fineness"] == 0.0 and steps[0]["size"] is None
+        assert len(steps) == 1 and steps[0]["fineness"] == 0.25 and steps[0]["size"] is None
         numbers = steps[0]["outcome"]["numbers"]
         assert numbers["volume_delta_percent"] == pytest.approx(w["volume_delta_percent"]) and numbers["distance_max"] == pytest.approx(w["distance"]["max"])
         assert R.dump_recipe(R.parse_recipe(recipe)) == recipe

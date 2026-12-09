@@ -16,7 +16,7 @@ STEP body names from XDE, `NS_` named-selection tags from CAD, BRepCheck validit
 | --- | --- | --- | --- |
 | Web app / PWA | Vite 8, React 19, TS 6, zustand, r3f | `apps/web` | `npm run dev` (local engine), `VITE_BACKEND=server npm run dev` (proxies `/api` to `MESH0_API`, default `127.0.0.1:8000`), `npm run build` + `vite preview` (PWA with service worker) |
 | In-browser engine | TS port of the Python workers on `@loumalouomega/gmsh-wasm` 0.4.0 (**gmsh 5.0**, OCCT 7.8), one Web Worker per job, IndexedDB store | `apps/web/src/engine`, `apps/web/src/local` | inside the PWA; also runnable in Node (`tests/helpers.ts:newGmsh`) |
-| Meshing service | Python, FastAPI, **gmsh 4.15.2** (pip), NumPy, pydantic; one subprocess per job with JSON-lines IPC | `services/mesher` | `uvicorn mesh0_mesher.main:app`; env `MESH0_DATA_DIR`, `MESH0_MAX_THREADS`, `MESH0_JOB_TIMEOUT_S` (1800) |
+| Meshing service | Python, FastAPI, **gmsh 4.15.2** (pip), NumPy, pydantic; one subprocess per job with JSON-lines IPC | `services/mesher` | `uvicorn mesh0_mesher.main:app`; env `MESH0_DATA_DIR`, `MESH0_MAX_THREADS`, `MESH0_JOB_TIMEOUT_S` (unset: 1800 s, and 4 s more per distinct body of an instanced job up to 7200 s; set: that limit for every job) |
 | CI | `.github/workflows/ci.yml`: pytest, web typecheck/lint/build, engine parity (`npm test`), PWA e2e (Chromium online + offline) | | |
 
 Key architectural fact for the audit: `apps/web/src/lib/api.ts` exposes **one `Api` surface** with two

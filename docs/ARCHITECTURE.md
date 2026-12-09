@@ -58,13 +58,29 @@ own terminal log lines (`Info : Meshing 3D...`) are relayed and parsed by the se
    solid creation only when the file has no solids** (IGES, surface STEP) because sewing a multi-body solid
    model merges touching bodies into one shell and drops the solids.
 2. `removeAllDuplicates`, then `occ.fragment` of all bodies so touching bodies share faces → conformal
-   assembly meshes; stray lower-dimensional entities are removed.
+   assembly meshes; stray lower-dimensional entities are removed. **A merge that returns damaged bodies is refused**
+   (PR-D7, `geometry_io.merge_damage`): when a merged body is inside out, or the merged bodies together have less
+   volume than the largest body of the file alone or more than all of them together, the file is read again and the
+   bodies come in as the file has them, not merged. The first warning says so, the overlaps are listed under
+   Interfaces, and the report's `kernel.conformal = "refused"` (with `conformal_reason`) makes every later job that
+   reads the geometry by that route skip the merge. Measured on a pilot duct whose insulation body contains its
+   sheet body and cuts both flanges: OpenCASCADE's fragment gave a body of negative volume, and the mesh job ended
+   with "Unknown model region with tag 1".
 3. Topology: bodies (name from STEP labels, volume, area, bbox, centroid, faces, edges), faces (surface type,
    area, adjacent bodies/edges), edges (curve type, length), vertices.
 4. Small features relative to the bounding-box diagonal (default 0.4 %): short edges, small faces (< thr²),
    sliver faces (area/perimeter² < 0.006), tiny bodies (< thr³), each with a remediation hint.
 5. Display tessellation: curvature-adapted 2D mesh (40 elements per 2π, max size diag/30), per-face vertex
    arrays (so `faceId` is a vertex attribute), parametric normals oriented against the triangle winding.
+   **Narrow faces first, on one thread** (PR-D7, `geometry_worker.narrow_faces`): a face whose area is under
+   2π / (32 · elements per turn) of its perimeter squared (a ring or strip narrower than the chord error of its
+   own boundary) is meshed before the parallel pass, which then meshes only the empty faces. On such a face the
+   boundary polygon crosses itself, gmsh splits the 1D mesh of its curves again ("intersections in the 1D mesh") and
+   the other threads read those curves meanwhile: a pilot duct with 0.4 mm end rings 850 mm across crashed the
+   import with signal 11 in 4 of 9 runs. A parallel pass that logs that message anyway is thrown away and done
+   again on one thread, and the stage is announced for every CAD model on more than one thread, so a crash there
+   relaunches the import once on one thread. A face crossed by an internal edge is drawn with the nodes of the
+   curves embedded in it (it was "not tessellated" before).
 
 ### Geometry kernel (`geometry_kernel/`, Wave A)
 
@@ -251,7 +267,12 @@ write-back into the gmsh model.
   elements when it takes the mesh from elements that the gate fails to none, because FAIL is the verdict that stops
   the user; the report's message then says how many more elements carry a warning. Measured on the pilot suite's
   blower, whose 41 remaining elements stand on faces shared by its three bodies: 45 failing to 0, 200 warned to 529,
-  verdict FAIL to WARN. The bench reports three readings: `never_worse`, `never_worse_sum`, `never_worse_verdict`.
+  verdict FAIL to WARN. Since Wave D (decision D4, PR-D7) the row is graded as it is worded there, by
+  `repair/report.never_worse` on the gate counts of a deterministic pair: the failing count never higher, failing
+  plus warned never higher except where the finer re-mesh was kept and takes the mesh from FAIL to not FAIL, the
+  verdict never worse. The Wave C plan's first wording (failing not higher and warned not higher) is a reported
+  column, `as_first_worded`. On the 34 corpus parts that mesh both ways: 34 never worse (C02 by the exception),
+  33 as first worded.
 * **Last operator, one re-mesh (PR-C2).** When targets are left, the worker meshes the model once more with a
   finer size in a ball around each of them, on top of the job's own size fields (`mesh_worker._local_size_remesh`),
   runs the loop on the new mesh and keeps it under the rule above and the caps; otherwise the model is put back
@@ -338,6 +359,23 @@ follows a wrap of the source, not the source: sharp edges are rounded at about t
   the same numbers. Before the wrap runs, walls thinner than two elements are named by face (`thin_walls`): a wall
   thinner than the element size does not survive a wrap, and a wrap that comes out empty fails the job with the
   size that would do.
+* **Refused, not written (PR-D7).** A wrap that keeps under 90 % of the source's volume, or has over 110 % of it, is
+  not written: the job fails with the two volumes, the reason (walls thinner than two elements with their faces,
+  bodies wrapped as one, features under the element size) and a size to try (`wrap_stage.MIN_KEPT_VOLUME`,
+  `MAX_KEPT_VOLUME`, `refusal_message`). Judged where the source's volume is known: CAD bodies, or triangles that
+  close. Where the winding numbers on the wrap's grid show that the source covers space more than once or inside
+  out (`wrap.source.cover`: bodies that overlap, faces that cross), its volume is called approximate
+  (`reference_exact` false, `reference_note`) and the wrap is refused only on what still holds: under 90 % of the
+  volume divided by the most covers of one point, over 110 % only when nothing is inside out.
+* **A finer size is proposed (PR-D7).** Outside 1 % of a known volume, `wrap.proposal` gives the element size to
+  wrap with next: from the volume delta (the size times the square root of 0.5 % over the delta) and, where thin
+  walls were found, two elements across the thinnest; the finer of the two that stays under the part's cap, with
+  the element count it means. It is the second warning of the summary and a line on the page with a button that takes
+  the size for the next mesh. `wrap.distance.max_in_element_sizes` gives the largest distance in element sizes, also in the banner.
+* **Contained (PR-D7).** The wrap is a stage of the containment ladder (`announce("wrap", "deterministic")`): a
+  crash in it relaunches the job once on one thread, and a second crash fails the job with the stage's name. The
+  source tessellation meshes only the faces of the source, the narrow ones first on one thread (see the display
+  tessellation below `geometry_worker.narrow_faces`).
 * **The offer.** `jobs.wrap_offer` adds `diagnostics.wrap` to a **failed** mesh job when the volume mesher refused
   the surface (crossing or overlapping faces, boundary recovery, open volume) or a mesh file encloses no volume. The
   failure card shows it as a button; pressing it sets the flag and meshes again. No job sets the flag itself.
@@ -356,7 +394,8 @@ threads, in boundary recovery, in the Netgen optimiser). A signal never ends a m
   other model `other_surface_algorithm` (MeshAdapt, after a crash in the surface mesh) or `no_optimisation` (after
   a crash in the volume mesh). `inflation` has `without_layers`; `high_order` keeps PR-P2's `straighten` and
   `straight`; `repair_remesh` (the repair loop's re-mesh with a finer local size, a second meshing pass inside the
-  job) has `without_local_remesh`: the job as asked, the loop without that operator. No fallback is used twice and a job has at most `MAX_RELAUNCHES` (3) further launches, so a worker that
+  job) has `without_local_remesh`: the job as asked, the loop without that operator; `wrap` (the watertight wrap,
+  PR-D7) has `deterministic`. No fallback is used twice and a job has at most `MAX_RELAUNCHES` (3) further launches, so a worker that
   always crashes ends the job after the announced attempts with a message that names the stage and the retries.
 * **Forks (`crash_guard.in_child`).** A call that may crash runs in a fork of the worker: the child has the whole
   gmsh model copy on write, answers through a pickle file and leaves with `os._exit`; the parent reads the answer,
@@ -385,6 +424,12 @@ threads, in boundary recovery, in the Netgen optimiser). A signal never ends a m
   `attempts`, `fallbacks`, `path` (the fallback that produced the mesh, `isolated`, or `as_asked`), `isolated`
   (forks, crashes, seconds), `remeshed`, `unmeshed`, `unmeshed_bodies`. `summary.retries` and the warnings name each crash.
   The page shows a tile ("2nd attempt", or "N bodies without a mesh" with the names) on server meshes.
+
+* **The job's time limit (Wave D decision D5 b, PR-D7).** The watchdog kills a job at its limit, relaunches
+  included: `jobs.job_time_limit`. 30 minutes (`settings.job_timeout_s`) for a part and for every job that is not
+  instanced; an instanced job gets 4 s more per distinct body (`topology.instancing.prototypes`), at most 2 hours.
+  krc_actuator (313 distinct bodies, 17 to 24 minutes per attempt) gets 50.9 minutes. `MESH0_JOB_TIMEOUT_S`, when
+  set, is the limit of every job, as before (docker-compose no longer sets it).
 
 ### Mesh pipeline (`sizing.py`, `mesh_worker.py`)
 

@@ -45,8 +45,94 @@ ESTIMATE_PER_VOLUME = 5.5
 ESTIMATE_PER_AREA = 23.0
 
 
+# Wave D PR-D7 (findings C8-6 and C8-7 of the Wave C gate run):
+# a wrap that keeps less than this share of the source's volume is refused with the reason, and nothing is written
+# (two pilot assemblies and a thin duct wrapped to 23 %, 44 % and 41 % of their volume and still gave a mesh and a
+# deck). Judged where the source's volume is known: CAD bodies, or triangles that close
+MIN_KEPT_VOLUME = 0.90
+# ... and so is one with more than this share of it (not in the plan's wording, which names the loss only: the 1 mm
+# plate B01 comes out 16 % heavier at an element size of 2.6 mm, because a wall under an element thickens before it
+# vanishes; a closed gap or cavity reads the same way)
+MAX_KEPT_VOLUME = 1.10
+# outside this volume delta a finer element size is proposed (the pilot counts a wrapped model only inside it) ...
+VOLUME_LINE_PERCENT = 1.0
+# ... the size at which the delta should be this: a wrap rounds sharp edges at about the element size, so the volume
+# it loses goes with the square of the size
+PROPOSAL_TARGET_PERCENT = 0.5
+# the volume of the source counts space once for every body that covers it and inside-out space as negative; the
+# wrap counts what is inside once. Where the winding numbers on the wrap's grid say the two differ by more than this
+# share (bodies that overlap, faces that cross: repair/wrap.cover), the source's volume is called approximate and
+# the wrap is refused only on what still holds: under MIN_KEPT_VOLUME of the volume divided by the most covers of
+# one point (what is inside is at least that much), over MAX_KEPT_VOLUME only when nothing is inside out
+COVER_TOLERANCE = 0.01
+COVER_NOTE = "bodies of the source overlap or its faces cross, so its volume counts some space more than once or as negative"
+
+
 class WrapFailed(RuntimeError):
     """The wrap could not be made: the job fails with this message (no retry would change it)."""
+
+
+def propose_size(size: float, delta_percent: float | None, thin: list[dict[str, Any]], tetrahedra: int, cap: int | None,
+                 refused: bool = False) -> dict[str, Any] | None:
+    """The finer element size to wrap with next, or None when the wrap is inside VOLUME_LINE_PERCENT and not refused:
+    {"element_size", "now", "because", "estimated_elements", "over_cap"}. From the volume delta (size x
+    sqrt(PROPOSAL_TARGET_PERCENT / |delta|)) and, where walls thinner than two elements were found, from the thinnest
+    of them (two elements across it): the smaller of the two whose element count stays under the part's cap, or, when
+    neither does, the larger with "over_cap". The element count is this wrap's times the cube of the size ratio."""
+    outside = delta_percent is not None and abs(delta_percent) > VOLUME_LINE_PERCENT
+    if not outside and not refused:
+        return None
+    options: list[tuple[float, str]] = []
+    if delta_percent is not None and abs(delta_percent) > PROPOSAL_TARGET_PERCENT:
+        options.append((size * (PROPOSAL_TARGET_PERCENT / abs(delta_percent)) ** 0.5, "volume"))
+    if thin:
+        least = min(float(r["thickness"]) for r in thin)
+        if 0 < least / W.THIN_ELEMENTS < size:
+            options.append((least / W.THIN_ELEMENTS, "thin_walls"))
+    if not options:
+        return None
+    count = lambda h: int(round(tetrahedra * (size / h) ** 3))  # noqa: E731
+    fits = [o for o in options if cap is None or count(o[0]) <= cap]
+    best, because = min(fits) if fits else max(options)
+    return {"element_size": float(f"{best:.3g}"), "now": float(size), "because": because, "estimated_elements": count(best),
+            "over_cap": not fits}
+
+
+def proposal_text(p: dict[str, Any] | None, units: str, cap: int | None = None) -> str:
+    """The sentence that carries a proposal ("" for none)."""
+    if not p:
+        return ""
+    why = ("two elements across the thinnest wall" if p["because"] == "thin_walls"
+           else f"the volume a wrap is off by goes with the square of the element size; aimed at {PROPOSAL_TARGET_PERCENT:g} %")
+    text = (f"Try an element size of about {p['element_size']:.3g} {units} (now {p['now']:.3g}; {why}): about "
+            f"{p['estimated_elements']:,} elements")
+    if p["over_cap"]:
+        text += f", which is over the limit of {cap:,} per part" if cap else ", which is over the limit per part"
+    return text + "."
+
+
+def refusal_message(kept: float, volume: float, ref: float, ref_from: str, units: str, size: float, thin: list[dict[str, Any]],
+                    bodies: int, proposal: dict[str, Any] | None, cap: int | None, low: float = MIN_KEPT_VOLUME,
+                    high: float = MAX_KEPT_VOLUME) -> str:
+    """Why a wrap with under MIN_KEPT_VOLUME or over MAX_KEPT_VOLUME of the source's volume is not written, and what
+    to try. low / high: the limits used (wider for a source that covers space more than once, see COVER_TOLERANCE)."""
+    lost = kept < 1.0
+    if thin:
+        least = min(float(r["thickness"]) for r in thin)
+        shown = ", ".join(str(r["label"]) for r in thin[:8]) + (" ..." if len(thin) > 8 else "")
+        why = (f"Walls or gaps thinner than two elements (thinnest about {least:.3g} {units} at face{'s' if len(thin) != 1 else ''} "
+               f"{shown}; element size {size:.3g} {units}) are not resolved by a wrap: "
+               + ("such a wall vanishes." if lost else "such a wall comes out thicker, and a gap closes."))
+    elif bodies > 1:
+        why = (f"The {bodies} bodies are wrapped as one body, and what is smaller than an element ({size:.3g} {units}) is "
+               + ("not on the wrap." if lost else "filled."))
+    else:
+        why = f"Features smaller than the element size ({size:.3g} {units}) are " + ("not on the wrap." if lost else "filled.")
+    line = (f"under the {100.0 * low:.0f} % a wrap has to keep" + ("" if low == MIN_KEPT_VOLUME else " of a source whose bodies overlap") if lost
+            else f"over the {100.0 * high:.0f} % a wrap may have")
+    return (f"Wrap and mesh refused: the wrap has {100.0 * kept:.0f} % of the source's volume ({volume:.6g} against {ref:.6g}, "
+            f"the {ref_from}), {line}. {why} No mesh was written. "
+            + (proposal_text(proposal, units, cap) if proposal else "Use a smaller element size."))
 
 
 class Wrapped:
@@ -69,14 +155,28 @@ class Wrapped:
         delta = (r["volume"] - ref) / ref * 100.0 if ref > 0 else None
         r["volume_delta_percent"] = delta
         units = r["units"]
+        # PR-D7 (C8-7): the largest distance in element sizes, and a finer size when the volume is outside 1 %
+        size = float(r.get("element_size") or 0.0)
+        r["kept_volume"] = r["volume"] / ref if ref > 0 else None
+        in_sizes = r["distance"]["max"] / size if size > 0 else None
+        r["distance"]["max_in_element_sizes"] = in_sizes
+        r["proposal"] = (propose_size(size, delta, r.get("thin_walls") or [], int(r.get("tetrahedra") or 0), r.get("part_cap"))
+                         if size > 0 and r["reference_exact"] else None)
         r["banner"] = (
             "WRAPPED GEOMETRY: this mesh follows a watertight wrap of the source, not the source itself. Volume "
-            + (f"{delta:+.2f} % against the {r['reference']}" + ("" if r["reference_exact"] else " (approximate: the source does not close)")
+            + (f"{delta:+.2f} % against the {r['reference']}"
+               + ("" if r["reference_exact"] else f" (approximate: {r.get('reference_note') or 'the source does not close'})")
                if delta is not None else "delta not available (the source encloses no volume)")
-            + f"; largest distance from the source {r['distance']['max']:.3g} {units} (mean {r['distance']['mean']:.3g}). "
-            "Sharp edges are rounded at about the element size.")
+            + f"; largest distance from the source {r['distance']['max']:.3g} {units} ("
+            + (f"{in_sizes:.2g} element size{'' if f'{in_sizes:.2g}' == '1' else 's'}; " if in_sizes is not None else "")
+            + f"mean {r['distance']['mean']:.3g}). Sharp edges are rounded at about the element size.")
         warnings.insert(0, r["banner"])
         log(r["banner"], "warning")
+        if r["proposal"]:
+            text = (f"Wrap: the volume is {delta:+.2f} % off the source, outside {VOLUME_LINE_PERCENT:g} %. "
+                    + proposal_text(r["proposal"], units, r.get("part_cap")))
+            warnings.insert(1, text)
+            log(text, "warning")
 
     def _curve(self, high_order_summary: dict[str, Any] | None, warnings: list[str], log: Callable[..., None]) -> dict[str, Any]:
         from . import high_order
@@ -213,7 +313,7 @@ def source_triangles(faces: list[int], diag: float, mesh_source: bool, log: Call
         gmsh.option.setNumber("Mesh.MeshSizeExtendFromBoundary", 1)
         gmsh.option.setNumber("Mesh.Algorithm", 6)
         gmsh.option.setNumber("Mesh.ElementOrder", 1)
-        _, errors = _generate_display_mesh(faces, retry=len(faces) <= 2000)
+        _, errors = _generate_display_mesh(faces, retry=len(faces) <= 2000, per_circle=TESSELLATION_PER_CIRCLE, log=log)
         for e in errors[:5]:
             log(f"Wrap source: {e}", "warning")
     tags, coords, _ = gmsh.model.mesh.getNodes()
@@ -428,6 +528,19 @@ def run(settings: MeshSettings, notes: dict[str, Any], inp: dict[str, Any], body
     if not report["closed"]:
         raise WrapFailed(f"Wrap and mesh failed: the wrap is not a closed, manifold surface at this element size "
                          f"({report['skin_edges_not_used_twice']:,} edges where bodies touch along a line). Use a smaller element size.")
+    # PR-D7 (C8-6): a wrap that lost more than a tenth of a source whose volume is known is refused, with the reason
+    judged, ref_note, low, high = ref_exact, None, MIN_KEPT_VOLUME, MAX_KEPT_VOLUME
+    cover = report["source"].get("cover") or {}
+    ratio = cover.get("signed_ratio")
+    if ref_exact and ratio is not None and abs(ratio - 1.0) > COVER_TOLERANCE:
+        ref_exact, ref_note = False, COVER_NOTE
+        low = MIN_KEPT_VOLUME / max(int(cover.get("depth") or 1), 1)
+        high = MAX_KEPT_VOLUME if not cover.get("inside_out_nodes") else float("inf")
+    kept_volume = report["volume"] / ref if ref > 0 else None
+    if judged and kept_volume is not None and not low <= kept_volume <= high:
+        first = propose_size(hmax, (kept_volume - 1.0) * 100.0, report["thin_walls"], report["tetrahedra"], cap, refused=True)
+        raise WrapFailed(refusal_message(kept_volume, report["volume"], ref, ref_from, units, hmax, report["thin_walls"],
+                                         len(chosen), first, cap, low, high))
     progress(40, "wrap", "Wrap: writing the wrapped body")
     names_in = dict(body_names)
     tags, names, rows = _body_tags(res, owner, names_in)
@@ -440,12 +553,15 @@ def run(settings: MeshSettings, notes: dict[str, Any], inp: dict[str, Any], body
         notes.pop(key, None)
     delta = (report["volume"] - ref) / ref * 100.0 if ref > 0 else None
     report.update({
-        "asked": True, "reference_volume": ref, "reference": ref_from, "reference_exact": ref_exact,
+        "asked": True, "reference_volume": ref, "reference": ref_from, "reference_exact": ref_exact, "reference_note": ref_note,
         "volume_delta_percent": delta, "units": units, "source_kind": "mesh" if mesh_source else "cad",
         "faces": {"source": len(faces), "on_wrap": len(kept), "missing_from_source": missing, "between_bodies": between,
                   "not_on_wrap": sorted(set(faces) - kept - set(missing))},
         "bodies_rows": rows, "not_applied": aside, "seconds_stage": round(time.monotonic() - t0, 3),
+        "element_size": float(hmax), "kept_volume": kept_volume, "part_cap": cap,
+        "proposal": propose_size(hmax, delta, report["thin_walls"], report["tetrahedra"], cap) if ref_exact else None,
     })
+    report["distance"]["max_in_element_sizes"] = report["distance"]["max"] / hmax
     lost = report["faces"]["not_on_wrap"]
     if report["background_coarsened"]:
         warnings.append(f"Wrap: the element size {hmax:.3g} {units} is finer than a wrap resolves on this model; features under "

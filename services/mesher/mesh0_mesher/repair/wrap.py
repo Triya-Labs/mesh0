@@ -545,6 +545,19 @@ def signed_distance(points: np.ndarray, tree: WindingTree, nearest: Nearest, ban
     return np.where(w > INSIDE, -d, d), w, int(even.sum() + need.sum()), foot
 
 
+def cover(winding: np.ndarray) -> dict[str, Any]:
+    """How the source covers space, from the winding numbers at the nodes of the background grid: nodes inside (above
+    INSIDE), nodes covered twice or more (bodies that overlap, faces that cross), nodes inside out (-1 or less),
+    "depth" (the most covers of one node) and "signed_ratio": the sum of the whole winding numbers over the count of
+    inside nodes. The signed volume of the source (what a CAD kernel or the triangles' own sum gives) counts space
+    once per cover and inside-out space as negative; the wrap counts what is inside once. The ratio estimates signed
+    volume / inside volume, 1 for bodies that do not overlap; on a coarse grid it is rough (several percent)."""
+    k = np.rint(winding)
+    inside = int((winding > INSIDE).sum())
+    return {"inside_nodes": inside, "twice_nodes": int((k >= 2).sum()), "inside_out_nodes": int((k <= -1).sum()),
+            "depth": int(k.max()) if len(k) else 0, "signed_ratio": float(k.sum() / inside) if inside else None}
+
+
 def snap_to_source(xyz: np.ndarray, tets: np.ndarray, skin: np.ndarray, nearest: Nearest, reach: float, rounds: int = 3,
                    floor: float = MIN_SICN_AFTER_SNAP) -> dict[str, Any]:
     """Pull skin nodes onto the source surface where it is within `reach` (in place). A pull is made only when no
@@ -692,7 +705,8 @@ def wrap(xyz: np.ndarray, tris: np.ndarray, labels: np.ndarray | None, size: flo
     # background grid and the signed distance at its nodes
     t1 = time.monotonic()
     gx, gt, shape = kuhn_grid(lo - (2.0 + np.array(GRID_OFFSET)) * spacing, hi + 2.0 * spacing, spacing)
-    phi, _, evaluated, _ = signed_distance(gx, tree, nearest, BAND * spacing, shape, threads)
+    phi, wn, evaluated, _ = signed_distance(gx, tree, nearest, BAND * spacing, shape, threads)
+    source["cover"] = cover(wn)
     # The level set is cut only where inside meets outside: on the edges of tetrahedra with nodes on both sides.
     # Every other node is kept clear of 0: a sheet with the same side on both faces of it (an inner wall of
     # overlapping bodies, a face turned inside out) must not read as a boundary.
