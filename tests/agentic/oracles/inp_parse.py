@@ -16,7 +16,12 @@ NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_\-]*$")
 MODEL_KEYWORDS = {"HEADING", "NODE", "ELEMENT", "ELSET", "NSET", "SURFACE", "TIE", "MATERIAL", "ELASTIC", "DENSITY",
                   "SOLID SECTION", "SHELL SECTION", "BOUNDARY", "STEP", "STATIC", "CLOAD", "DLOAD", "NODE PRINT", "EL PRINT",
                   "NODE FILE", "EL FILE", "END STEP", "INCLUDE", "EQUATION", "CONTACT PAIR", "SURFACE INTERACTION",
-                  "AMPLITUDE", "ORIENTATION", "FREQUENCY", "BUCKLE", "CONTACT PRINT", "SPRING", "MASS", "BEAM SECTION"}
+                  "AMPLITUDE", "ORIENTATION", "FREQUENCY", "BUCKLE", "CONTACT PRINT", "SPRING", "MASS", "BEAM SECTION",
+                  # connections (Wave D PR-D6)
+                  "COUPLING", "KINEMATIC", "PRE-TENSION SECTION", "SURFACE BEHAVIOR", "FRICTION"}
+# element types that are connections, not mesh: a deck's mesh checks (ids, quality, counts, free nodes) do not see
+# them; they are checked on their own (inp_validate.check_connections). name -> node count
+CONNECTOR_TYPES = {"B31": 2, "SPRING2": 2}
 
 
 @dataclass
@@ -50,6 +55,12 @@ class Deck:
     errors: list[dict[str, Any]]                 # {line, message}
     long_lines: list[int]
     set_lines: dict[str, int] = field(default_factory=dict)
+    # connections (Wave D PR-D6): {"blocks": [ElementBlock of B31 / SPRING2], "node_ids", "coords": the nodes only they
+    # and the pre-tension sections use, "couplings": [{ref_node, surface, name, kind, dofs, line}], "pretension":
+    # [{element, node, normal, line}], "contact_pairs": [{interaction, type, slave, master, line}], "interactions":
+    # [names], "beam_sections": [{elset, material, section, line}], "springs": [{elset, orientation, dofs, stiffness,
+    # line}], "materials": [names], "orientations": [names]}. Empty lists for a deck without any
+    connections: dict[str, Any] = field(default_factory=dict)
 
     # --- lookups -------------------------------------------------------------------------------------------------
     def node_index(self) -> dict[int, int]:
@@ -146,6 +157,9 @@ def parse(path: str | Path) -> Deck:
     surfaces: dict[str, dict[str, Any]] = {}
     ties: list[dict[str, Any]] = []
     set_lines: dict[str, int] = {}
+    connector_blocks: list[ElementBlock] = []
+    cx: dict[str, Any] = {"couplings": [], "pretension": [], "contact_pairs": [], "interactions": [], "beam_sections": [],
+                            "springs": [], "materials": [], "orientations": []}
 
     def err(line: int, msg: str) -> None:
         errors.append({"line": line, "message": msg})
@@ -180,10 +194,10 @@ def parse(path: str | Path) -> Deck:
                 set_lines.setdefault("NSET:" + ns, kw.line)
         elif kw.name == "ELEMENT":
             etype = kw.params.get("TYPE", "").upper()
-            if etype not in ELEMENTS:
+            if etype not in ELEMENTS and etype not in CONNECTOR_TYPES:
                 err(kw.line, f"unknown element type '{etype}'")
                 continue
-            n = ELEMENTS[etype][1]
+            n = CONNECTOR_TYPES[etype] if etype in CONNECTOR_TYPES else ELEMENTS[etype][1]
             es = set_name(kw, "ELSET")
             ids, conn = [], []
             for ln, tok in kw.data:
@@ -197,7 +211,7 @@ def parse(path: str | Path) -> Deck:
                 ids.append(vals[0])
                 conn.append(vals[1:])
             blk = ElementBlock(etype, es, kw.line, np.asarray(ids, dtype=np.int64), np.asarray(conn, dtype=np.int64).reshape(-1, n))
-            blocks.append(blk)
+            (connector_blocks if etype in CONNECTOR_TYPES else blocks).append(blk)
             if es:
                 elsets.setdefault(es, []).extend(ids)
                 set_lines.setdefault("ELSET:" + es, kw.line)
@@ -269,6 +283,64 @@ def parse(path: str | Path) -> Deck:
             ties.append({"name": (name or "").upper(), "slave": s.upper(), "master": m.upper(), "line": kw.line, "params": kw.params})
         elif kw.name == "HEADING":
             pass
+        elif kw.name == "COUPLING":
+            try:
+                ref = int(kw.params.get("REF NODE", ""))
+            except ValueError:
+                err(kw.line, "*COUPLING without a numeric REF NODE=")
+                ref = -1
+            cx["couplings"].append({"ref_node": ref, "surface": kw.params.get("SURFACE", "").upper(), "name": kw.params.get("CONSTRAINT NAME", "").upper(),
+                                      "kind": None, "dofs": [], "line": kw.line})
+        elif kw.name == "KINEMATIC":
+            if not cx["couplings"] or cx["couplings"][-1]["kind"] is not None:
+                err(kw.line, "*KINEMATIC without a *COUPLING before it")
+            else:
+                dofs: list[int] = []
+                for ln, tok in kw.data:
+                    vals = _ints(tok)
+                    if vals is None or len(vals) not in (1, 2):
+                        err(ln, "*KINEMATIC line needs 'first dof[, last dof]'")
+                        continue
+                    dofs += list(range(vals[0], vals[-1] + 1))
+                cx["couplings"][-1].update(kind="KINEMATIC", dofs=dofs)
+        elif kw.name == "PRE-TENSION SECTION":
+            row: dict[str, Any] = {"element": None, "node": None, "surface": kw.params.get("SURFACE"), "normal": None, "line": kw.line}
+            for key, name in (("ELEMENT", "element"), ("NODE", "node")):
+                if key in kw.params:
+                    try:
+                        row[name] = int(kw.params[key])
+                    except ValueError:
+                        err(kw.line, f"*PRE-TENSION SECTION with a non-numeric {key}=")
+            if kw.data:
+                try:
+                    row["normal"] = [float(x) for x in kw.data[0][1][:3]]
+                except ValueError:
+                    err(kw.data[0][0], "non-numeric *PRE-TENSION SECTION normal")
+            cx["pretension"].append(row)
+        elif kw.name == "CONTACT PAIR":
+            if len(kw.data) != 1 or len(kw.data[0][1]) != 2:
+                err(kw.line, "*CONTACT PAIR needs exactly one data line 'slave, master'")
+                continue
+            cx["contact_pairs"].append({"interaction": kw.params.get("INTERACTION", "").upper(), "type": kw.params.get("TYPE", "").upper(),
+                                          "slave": kw.data[0][1][0].upper(), "master": kw.data[0][1][1].upper(), "line": kw.line})
+        elif kw.name == "SURFACE INTERACTION":
+            cx["interactions"].append(kw.params.get("NAME", "").upper())
+        elif kw.name == "BEAM SECTION":
+            cx["beam_sections"].append({"elset": kw.params.get("ELSET", "").upper(), "material": kw.params.get("MATERIAL", "").upper(),
+                                          "section": kw.params.get("SECTION", "").upper(), "line": kw.line})
+        elif kw.name == "SPRING":
+            vals = [tok for _, tok in kw.data]
+            stiff = None
+            try:
+                stiff = float(vals[1][0]) if len(vals) > 1 else None
+            except ValueError:
+                err(kw.line, "non-numeric *SPRING stiffness")
+            cx["springs"].append({"elset": kw.params.get("ELSET", "").upper(), "orientation": kw.params.get("ORIENTATION", "").upper() or None,
+                                    "dofs": _ints(vals[0]) if vals else None, "stiffness": stiff, "line": kw.line})
+        elif kw.name == "MATERIAL":
+            cx["materials"].append(kw.params.get("NAME", "").upper())
+        elif kw.name == "ORIENTATION":
+            cx["orientations"].append(kw.params.get("NAME", "").upper())
     # resolve element-set references inside element-based surfaces
     for name, s in surfaces.items():
         for ref, k in s["set_refs"]:
@@ -278,12 +350,25 @@ def parse(path: str | Path) -> Deck:
                 pass
             else:
                 errors.append({"line": s["line"], "message": f"*SURFACE {name} refers to unknown set '{ref}'"})
+    # connection nodes: used by connector elements or as pre-tension nodes, and by no mesh element. They leave the
+    # mesh's node list (so the mesh checks count and grade the mesh alone) and are kept with the connections
+    all_ids = np.asarray(node_ids, dtype=np.int64)
+    all_xyz = np.asarray(coords, dtype=np.float64).reshape(-1, 3)
+    own: set[int] = {int(v) for b in connector_blocks for v in b.conn.ravel()} | {int(p["node"]) for p in cx["pretension"] if p["node"] is not None}
+    own |= {int(c["ref_node"]) for c in cx["couplings"]}
+    if own:
+        in_mesh = set()
+        for b in blocks:
+            in_mesh.update(np.unique(b.conn).tolist())
+        own -= in_mesh
+    keep = ~np.isin(all_ids, np.fromiter(own, dtype=np.int64, count=len(own))) if own else np.ones(len(all_ids), dtype=bool)
+    cx.update(blocks=connector_blocks, node_ids=all_ids[~keep], coords=all_xyz[~keep])
     return Deck(
         path=str(path), keywords=kws,
-        node_ids=np.asarray(node_ids, dtype=np.int64),
-        coords=np.asarray(coords, dtype=np.float64).reshape(-1, 3),
+        node_ids=all_ids[keep],
+        coords=all_xyz[keep],
         blocks=blocks,
         elsets={k: np.asarray(v, dtype=np.int64) for k, v in elsets.items()},
         nsets={k: np.asarray(v, dtype=np.int64) for k, v in nsets.items()},
-        surfaces=surfaces, ties=ties, errors=errors, long_lines=long_lines, set_lines=set_lines,
+        surfaces=surfaces, ties=ties, errors=errors, long_lines=long_lines, set_lines=set_lines, connections=cx,
     )

@@ -52,7 +52,13 @@ def _clamp_threads(ms: MeshSettings) -> int:
 
 def _payload(p, ms: MeshSettings, out_dir: Path, mode: str, name: str) -> dict[str, Any]:
     topo = _topology(p.id)
+    extra: dict[str, Any] = {}
+    if ms.connections.active():
+        # connections (PR-D6): the mesh job resolves the accepted fasteners and the interface choices against what the
+        # import found, in the report's own tags (worker/connections.plan). Not sent when nothing is chosen
+        extra["connections"] = {"fasteners": topo.get("fasteners"), "interfaces": topo.get("interfaces") or []}
     return {
+        **extra,
         "source_path": str(store.geometry_dir(p.id) / f"source{p.geometry.format}"),
         "filename": p.geometry.filename, "settings": ms.model_dump(), "out_dir": str(out_dir), "mode": mode,
         "body_names": body_names(topo, ms), "mesh_name": name,
@@ -156,7 +162,7 @@ def create_mesh(pid: str, body: MeshRequest) -> Job:
                 geometry_hash=ghash, deterministic=s.get("deterministic"), threads_used=s.get("threads_used"),
                 algorithm_3d_used=s.get("algorithm_3d_used"), gmsh_version=s.get("gmsh_version"), retries=s.get("retries", []), high_order=s.get("high_order"), virtual_topology=s.get("virtual_topology"),
                 instancing=s.get("instancing"), hex=s.get("hex"), repair=s.get("repair"), containment=s.get("containment"),
-                wrap=s.get("wrap"),
+                wrap=s.get("wrap"), connections=s.get("connections"),
             )
             store.save_mesh_summary(summary)
             store.update_project(pid, lambda proj: proj.mesh_ids.append(mid))

@@ -24,6 +24,8 @@ Added in Wave C (still version 1, by the same rule):
 Added in Wave D (still version 1, by the same rule):
   midsurface      mesh thin-walled bodies as a shell on their mid-surface: the bodies, the walls found, and what the
                   kernel built with its mass delta (recorded by PR-D1, which builds the surface; meshed from PR-D3 on)
+  connections     idealise fasteners as pre-tensioned beam bolts (the fastener bodies leave the mesh) and write the
+                  interfaces between bodies as tie or contact (worker/connections.py, PR-D6)
 """
 from __future__ import annotations
 
@@ -36,7 +38,7 @@ from ..repair.spec import RepairMode, RepairSpec
 RECIPE_SCHEMA = "mesh0.prep-recipe"
 RECIPE_VERSION = 1
 STEP_KINDS = ("split", "defeature", "merge_faces", "collapse_edges", "instancing", "partition", "hex_method", "repair", "wrap",
-              "midsurface")
+              "midsurface", "connections")
 HEX_METHODS = ("auto", "sweep", "stacked", "revolve", "blocks", "subdivision", "tet")
 
 
@@ -337,8 +339,112 @@ def midsurface_step(step_id: str, name: str, enabled: bool, scale: float, bodies
                                               unresolved=unresolved))
 
 
+class ConnectionFasteners(_Strict):
+    """Fasteners idealised together (one row of the Connections panel, usually one size class). bolts: the bolt, screw
+    or stud body of each fastener; its washers, nut and insert are found again with it by the fastener analysis of the
+    import, so they are not listed. preload: the force in each bolt in newtons (None: the rule of the mesh job, 75 %
+    of the proof load of class 8.8 at the bolt's size)."""
+    id: str = Field(min_length=1)
+    name: str = ""
+    enabled: bool = True
+    bolts: list[Signature] = Field(min_length=1)
+    preload: float | None = Field(default=None, ge=0)
+
+    @field_validator("bolts")
+    @classmethod
+    def _bolts(cls, v: list[Signature]) -> list[Signature]:
+        if any(b.kind != "body" for b in v):
+            raise ValueError("every entry must be the signature of a body")
+        return v
+
+
+class ConnectionInterface(_Strict):
+    """How the interface between two bodies is written: tied, as contact (penalty, with the friction coefficient given
+    or the step's), or not at all."""
+    id: str = Field(min_length=1)
+    name: str = ""
+    enabled: bool = True
+    body_a: Signature
+    body_b: Signature
+    type: Literal["tie", "contact", "none"] = "contact"
+    friction: float | None = Field(default=None, ge=0)
+
+    @field_validator("body_a", "body_b")
+    @classmethod
+    def _body(cls, v: Signature) -> Signature:
+        if v.kind != "body":
+            raise ValueError("must be the signature of a body")
+        return v
+
+
+class ConnectionsStep(_Step):
+    """The connection manager of the mesh job (worker/connections.py, Wave D PR-D6). The geometry is not changed: the
+    fastener bodies are left out of the mesh by name and each fastener becomes a pre-tensioned beam bolt between
+    reference nodes coupled to its bearing faces; the interfaces are written as *TIE or *CONTACT PAIR. A replay on
+    revised CAD finds each bolt body again by signature (a moved bolt by its size and place) and the fastener analysis
+    of that import gives its bearing faces; a bolt that is no longer a recognised fastener is named with the reason
+    and stays in the mesh as a solid. The outcome's numbers are those of the latest mesh made with the step: bolts,
+    couplings, pretension_nodes, bodies_left_out, contact_pairs, ties, preload_total, removed_volume, not_idealised;
+    before a mesh: fasteners (bolts asked for) and recognised (those the import's fastener report has a group for)."""
+    kind: Literal["connections"] = "connections"
+    fasteners: list[ConnectionFasteners] = []
+    interfaces: list[ConnectionInterface] = []
+    interface_default: Literal["as_imported", "tie", "contact"] = "as_imported"   # for the interfaces not listed
+    friction: float = Field(default=0.0, ge=0)                                     # of contact with no coefficient of its own
+
+    @field_validator("fasteners", "interfaces")
+    @classmethod
+    def _ids(cls, rows: list[Any]) -> list[Any]:
+        seen: set[str] = set()
+        for row in rows:
+            if row.id in seen:
+                raise ValueError(f"id '{row.id}' is used twice")
+            seen.add(row.id)
+        return rows
+
+
+CONNECTION_NUMBERS = ("bolts", "couplings", "pretension_nodes", "bodies_left_out", "contact_pairs", "ties", "preload_total", "removed_volume",
+                      "not_idealised")
+
+
+def connections_step(scale: float, fasteners: list[ConnectionFasteners], interfaces: list[ConnectionInterface], interface_default: str,
+                     friction: float, fastener_report: dict[str, Any] | None = None, mesh_report: dict[str, Any] | None = None,
+                     unresolved: list[Signature] | None = None) -> ConnectionsStep:
+    """The recipe step of a project's connection choices. fastener_report: `fasteners` of the topology report (which
+    bolt bodies the import recognises); mesh_report: `connections` of the summary of the project's latest mesh made
+    with connections, recorded as the outcome when given; unresolved: bodies the choices name that this geometry no
+    longer has."""
+    unresolved = list(unresolved or [])
+    asked = [b for f in fasteners if f.enabled for b in f.bolts]
+    known = {int(g["bolt"]) for g in (fastener_report or {}).get("groups") or []}
+    recognised = sum(1 for b in asked if b.tag is not None and b.tag in known)
+    if mesh_report:
+        summary = mesh_report.get("summary") or {}
+        numbers = {k: float(summary[k]) for k in CONNECTION_NUMBERS if isinstance(summary.get(k), (int, float))}
+        reasons = [str(r.get("reason") or "") for r in mesh_report.get("not_idealised") or []] + [str(x) for x in mesh_report.get("not_applied") or []]
+        status = "applied" if not reasons and not unresolved else "partly_applied" if numbers.get("bolts") or numbers.get("contact_pairs") or numbers.get("ties") else "failed"
+        message = "; ".join(x for x in reasons if x)
+        engine = "gmsh"
+    else:
+        numbers = {"fasteners": float(len(asked)), "recognised": float(recognised)}
+        missing = len(asked) - recognised
+        if asked and (fastener_report or {}).get("status") != "done":
+            status, message = "skipped", "the fasteners of this geometry were not analysed"
+        elif missing or unresolved:
+            status = "partly_applied" if recognised or interfaces else "not_found" if asked else "partly_applied"
+            message = f"{missing} of {len(asked)} bolts are not recognised fasteners in this geometry" if missing else ""
+        else:
+            status, message = "applied", ""
+        engine = "ocp" if asked and fastener_report else ""
+    if unresolved:
+        message = "; ".join(x for x in (message, f"{len(unresolved)} bodies not found") if x)
+    return ConnectionsStep(id="connections", name="Connections", scale=scale, fasteners=fasteners, interfaces=interfaces,
+                           interface_default=interface_default, friction=friction,
+                           outcome=StepOutcome(status=status, message=message[:2000], engine=engine, numbers=numbers, unresolved=unresolved))
+
+
 Step = Annotated[Union[SplitStep, DefeatureStep, MergeFacesStep, CollapseEdgesStep, InstancingStep, PartitionStep,
-                       HexMethodStep, RepairStep, WrapStep, MidsurfaceStep],
+                       HexMethodStep, RepairStep, WrapStep, MidsurfaceStep, ConnectionsStep],
                  Field(discriminator="kind")]
 
 

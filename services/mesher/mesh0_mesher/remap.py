@@ -389,6 +389,71 @@ def remap_settings(settings: dict[str, Any], old_topo: dict[str, Any] | None, ne
         c["bodies"], c["unresolved"] = remap_refs("body_method", owner, c.get("bodies", []), c.get("unresolved", []))
         c["outdated"] = len(c["unresolved"]) > 0
 
+    # connections (Wave D PR-D6): the bolt of every accepted fastener group and the two bodies of every interface
+    # choice follow the geometry like any reference. A bolt that moved in revised CAD is not where its fingerprint
+    # says: it is taken up again as the nearest bolt of the same size among the fastener groups of the new import that
+    # no choice names yet, when one is clearly the nearest (a moved hole pattern replays its bolts)
+    conn = s.get("connections") or {}
+    if conn.get("fasteners"):
+        report = new_topo.get("fasteners") or {}
+        group_bolts = [int(g["bolt"]) for g in report.get("groups") or []] if report.get("status") == "done" else []
+        for c in conn["fasteners"]:
+            owner = {"id": c.get("id", ""), "name": c.get("name") or "Idealised fasteners"}
+            c["bolts"], c["unresolved"] = remap_refs("fastener", owner, c.get("bolts", []), c.get("unresolved", []))
+        taken = {int(r["tag"]) for c in conn["fasteners"] for r in c.get("bolts", [])}
+        for c in conn["fasteners"]:
+            owner = {"id": c.get("id", ""), "name": c.get("name") or "Idealised fasteners"}
+            still: list[dict[str, Any]] = []
+            for r in c.get("unresolved", []):
+                fp = r.get("fingerprint") or {}
+                size, centre = float(fp.get("size") or 0.0), fp.get("centroid") or []
+                near = []
+                for t in group_bolts:
+                    f = new.get(3, t)
+                    if t in taken or not f or len(centre) != 3 or len(f.get("centroid") or []) != 3:
+                        continue
+                    if size > 0 and abs(float(f.get("size") or 0.0) - size) <= SIZE_TOL * size:
+                        near.append((math.dist(f["centroid"], centre), t))
+                near.sort()
+                if near and (len(near) == 1 or near[0][0] < 0.5 * near[1][0]):
+                    t = near[0][1]
+                    taken.add(t)
+                    c["bolts"].append(_ref(3, t, new.get(3, t)))
+                    for it in reversed(items):   # the reference was reported as lost a moment ago: it is found
+                        if it["owner_kind"] == "fastener" and it["owner_id"] == owner["id"] and it["old_tag"] == int(r["tag"]) and it["new_tag"] is None:
+                            counts[it["status"]] -= 1
+                            counts["remapped"] += 1
+                            it.update(status="remapped", new_tag=t, candidates=[])
+                            break
+                    else:
+                        note("fastener", owner, 3, int(r["tag"]), "remapped", t, [])
+                else:
+                    still.append(r)
+            c["unresolved"] = still
+            c["outdated"] = len(still) > 0
+    for c in conn.get("interfaces") or []:
+        # a side that is lost stays in its field with the fingerprint it had (and in `unresolved`), so it comes back
+        # when a later geometry has the body again
+        owner = {"id": c.get("id", ""), "name": c.get("name") or "Interface"}
+        was_lost = {(int(r["dim"]), int(r["tag"])) for r in c.get("unresolved", [])}
+        lost: list[dict[str, Any]] = []
+        for key in ("body_a", "body_b"):
+            r = c.get(key)
+            if not r:
+                continue
+            tag = int(r["tag"])
+            again = (3, tag) in was_lost
+            fp = r.get("fingerprint") or (None if again else old.get(3, tag))
+            status, nts, cands = ("unmatched", [], []) if fp is None else resolve(3, tag, prior(3, fp))
+            if nts or not again:
+                note("interface", owner, 3, tag, status, nts[0] if nts else None, cands)
+            if nts:
+                c[key] = _ref(3, nts[0], new.get(3, nts[0]))
+            else:
+                c[key] = _ref(3, tag, prior(3, fp))
+                lost.append(c[key])
+        c["unresolved"], c["outdated"] = lost, len(lost) > 0
+
     # recorded cuts into sweepable blocks: the concave edges each cut is placed from again, and the body. A body that
     # changed (a hole moved) is not found by its own fingerprint, but it is the one body that has the cut's edges. A
     # cut whose body is gone is outdated (not applied: the job searches for cuts itself); one that lost only its
@@ -494,6 +559,15 @@ def with_fingerprints(settings: dict[str, Any], topo: dict[str, Any]) -> dict[st
     for c in settings.get("body_methods") or []:
         for r in c.get("bodies", []):
             fill(r)
+    conn = settings.get("connections") or {}
+    for c in conn.get("fasteners") or []:
+        for r in c.get("bolts", []):
+            fill(r)
+    for c in conn.get("interfaces") or []:
+        if not c.get("outdated"):
+            for key in ("body_a", "body_b"):
+                if c.get(key):
+                    fill(c[key])
     for c in settings.get("partitions") or []:
         if not c.get("outdated"):
             fill(c["body"])

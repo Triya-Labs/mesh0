@@ -566,6 +566,55 @@ class BodyMethodChoice(BaseModel):
     unresolved: list[EntityRef] = []
 
 
+class FastenerChoice(BaseModel):
+    """Fastener groups the user accepted for idealisation (Wave D PR-D6; the Prep Recipe step "connections"). Each
+    entry of `bolts` is the bolt, screw or stud body of one group of the import's fastener report
+    (`GeometryTopology.fasteners`): the mesh job leaves the group's bodies (bolt, nut, washers) out of the mesh and
+    writes a beam bolt in their place (worker/connections.py). `preload` is the force of each bolt of this choice in
+    newtons; None takes the rule of its size (connections.default_preload), and the deck says which one it was. A
+    group that holds nothing ("seated screw") is only left out. Nothing is idealised unless it is listed here. Not
+    part of the geometry hash: the imported geometry is the same either way."""
+    id: str = Field(default_factory=lambda: new_id("fst"))
+    name: str = ""
+    enabled: bool = True
+    bolts: list[EntityRef] = []
+    preload: float | None = Field(default=None, ge=0)
+    outdated: bool = False
+    unresolved: list[EntityRef] = []
+
+
+class InterfaceChoice(BaseModel):
+    """How two touching bodies that keep their own faces are joined in the deck (Wave D PR-D6): "tie" (*TIE, what the
+    deck writes today between share-topology groups), "contact" (*CONTACT PAIR with the named *SURFACE INTERACTION)
+    or "none" (nothing is written). `friction` is the coefficient of this pair; None takes the one of
+    ConnectionSettings. Bodies that share their nodes (a conformal import) have no such choice: the job says so."""
+    id: str = Field(default_factory=lambda: new_id("ifc"))
+    name: str = ""
+    enabled: bool = True
+    body_a: EntityRef
+    body_b: EntityRef
+    kind: Literal["tie", "contact", "none"] = "contact"
+    friction: float | None = Field(default=None, ge=0)
+    outdated: bool = False
+    unresolved: list[EntityRef] = []
+
+
+class ConnectionSettings(BaseModel):
+    """Connections of an assembly (Wave D PR-D6, worker/connections.py): accepted fasteners and the choice per
+    interface. `interface_default` acts on every interface without a choice of its own: "as_imported" writes what the
+    deck wrote before this setting existed (*TIE between share-topology groups, nothing elsewhere), "tie" and
+    "contact" join every pair of touching bodies that keep their own faces. With nothing in here the deck is bit for
+    bit the deck without connections."""
+    fasteners: list[FastenerChoice] = []
+    interfaces: list[InterfaceChoice] = []
+    interface_default: Literal["as_imported", "tie", "contact"] = "as_imported"
+    friction: float = Field(default=0.0, ge=0)   # coefficient of every contact pair without its own
+
+    def active(self) -> bool:
+        return (any(c.enabled and c.bolts for c in self.fasteners) or any(c.enabled for c in self.interfaces)
+                or self.interface_default != "as_imported")
+
+
 class PartitionChoice(BaseModel):
     """One recorded cut of a body into sweepable blocks (Wave B PR-B4; the Prep Recipe step "partition"). A hex job
     finds the cuts of a body with no sweep direction by itself; a recorded cut is applied instead of that search, so
@@ -609,6 +658,8 @@ class MeshSettings(BaseModel):
     partitions: list[PartitionChoice] = []
     # solid or shell per body (see BodyMethodChoice); empty: every body is a solid, as before Wave D
     body_methods: list[BodyMethodChoice] = []
+    # accepted fasteners and interface choices (see ConnectionSettings); empty: the deck is the deck without them
+    connections: ConnectionSettings = ConnectionSettings()
 
     def shell_bodies(self) -> list[int]:
         """The tags of the bodies set to "shell" (the later entry counts when two name a body), sorted."""
@@ -753,6 +804,14 @@ class MeshSummary(BaseModel):
     # "thin_walls": [{"label", "thickness", "share"}], "faces": {"source", "on_wrap", "not_on_wrap",
     # "missing_from_source"}, "source": {...}, "not_applied", "seconds"}. None for every other mesh
     wrap: dict[str, Any] | None = None
+    # connections (Wave D PR-D6, worker/connections.py), only for a mesh whose settings chose any: {"summary":
+    # {"bolts", "couplings", "pretension_nodes", "bodies_left_out", "left_out_only", "contact_pairs", "ties",
+    # "preload_total", "removed_volume"}, "bolts": [{"id", "group", "label", "kind", "body", "name", "diameter",
+    # "length", "preload", "preload_source", "stiffness", "nodes", "element", "ends": [{"side", "kind", "body",
+    # "surface", "faces", "area", "exact_area", "area_delta_percent", "method"}], "removed"}], "left_out": [{"tag",
+    # "name", "group", "volume"}], "not_idealised": [{"body", "name", "reason"}], "interfaces": [{"a", "b", "kind",
+    # "slave", "master", "friction", "was"}], "not_applied", "material", "interaction", "formula"}. None otherwise
+    connections: dict[str, Any] | None = None
 
 
 # --------------------------------------------------------------------------------------
@@ -772,7 +831,7 @@ class GeometryState(BaseModel):
 
 
 class MappingItem(BaseModel):
-    owner_kind: Literal["sizing", "inflation", "selection", "virtual", "bodies", "body_name", "operation", "body_group", "defeature", "instancing", "hex_method", "partition", "body_method"]
+    owner_kind: Literal["sizing", "inflation", "selection", "virtual", "bodies", "body_name", "operation", "body_group", "defeature", "instancing", "hex_method", "partition", "body_method", "fastener", "interface"]
     owner_id: str
     owner_name: str
     dim: int

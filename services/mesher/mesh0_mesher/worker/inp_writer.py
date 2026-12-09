@@ -76,7 +76,7 @@ def write_inp(path: str, *, heading: str, nodes: np.ndarray, blocks: list[dict[s
               surfaces: dict[str, list[tuple[int, int]]], units: str = "mm",
               ties: list[dict[str, Any]] | None = None,
               equations: list[list[tuple[int, float]]] | None = None,
-              comments: list[str] | None = None) -> dict[str, Any]:
+              comments: list[str] | None = None, connections: Any | None = None) -> dict[str, Any]:
     """
     nodes: (N,3) float, node id = row index + 1
     blocks: [{ccx: 'C3D10', conn: (E,n) int 1-based node ids in Abaqus order, elset: str, first_id: int}]
@@ -86,6 +86,10 @@ def write_inp(path: str, *, heading: str, nodes: np.ndarray, blocks: list[dict[s
     equations: [[(node id, coefficient), ...]] linear constraints, the first node is the dependent one; written for
         each of the 3 translational dofs
     comments: extra comment lines for the head of the deck (instanced meshing says how the mesh was made)
+    connections: the connection block of worker/connections.py (a Deck), or None. Its keyword lines (reference, cut and
+        pre-tension nodes, beam and spring elements, placeholder material and sections, couplings, pre-tension
+        sections, contact pairs) are written after the ties, naming the deck's surfaces as they were written; its
+        elements are numbered after the mesh's and are not in EALL
 
     Returns the element types left out, the element count and `names`: {kind: {name given: name written}}.
     """
@@ -159,5 +163,7 @@ def write_inp(path: str, *, heading: str, nodes: np.ndarray, blocks: list[dict[s
                     f.write(f"*EQUATION\n{len(terms)}\n")
                     cells = [f"{int(n)}, {dof}, {c:.17g}" for n, c in terms]
                     f.writelines(", ".join(cells[i:i + 4]) + "\n" for i in range(0, len(cells), 4))
+        if connections is not None:
+            f.writelines(line + "\n" for line in connections.lines(names["surface"]))
         f.write("** End of mesh. Material, steps and boundary conditions are appended by the solver setup.\n")
     return {"skipped_types": sorted(set(skipped)), "elements_written": total, "names": names}
