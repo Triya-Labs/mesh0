@@ -29,6 +29,16 @@ export interface WrapBanner {
   distance: string
   /** what else the wrap changed: thin walls, faces that are not on the wrap, settings not applied */
   notes: string[]
+  /** the finer element size the server proposes when the volume is outside 1 % (Wave D PR-D7); null inside it */
+  proposal: string | null
+}
+
+/** "Volume outside 1 %: try an element size of about 2.1 mm (now 3.4), about 180,000 elements." */
+export function wrapProposal(w: Pick<WrapReport, 'proposal' | 'units'>): string | null {
+  const p = w.proposal
+  if (!p) return null
+  const why = p.because === 'thin_walls' ? 'two elements across the thinnest wall' : 'the volume a wrap is off by goes with the square of the element size'
+  return `Volume outside 1 %: try an element size of about ${sig(p.element_size)} ${w.units} (now ${sig(p.now)}; ${why}), about ${p.estimated_elements.toLocaleString('en-US')} elements${p.over_cap ? ', which is over the limit per part' : ''}.`
 }
 
 /** The permanent banner of a wrapped mesh; null for every other mesh. */
@@ -49,8 +59,11 @@ export function wrapBanner(m: Pick<MeshSummary, 'wrap'> | null | undefined): Wra
     title: 'Wrapped geometry: the mesh follows a wrap of the source, not the source itself',
     volume: w.volume_delta_percent == null
       ? 'Volume delta not available (the source encloses no volume)'
-      : `Volume ${wrapDelta(w)} against the ${w.reference}${w.reference_exact ? '' : ' (approximate: the source does not close)'}`,
-    distance: `Largest distance from the source ${sig(w.distance.max)} ${w.units} (mean ${sig(w.distance.mean)})`,
+      : `Volume ${wrapDelta(w)} against the ${w.reference}${w.reference_exact ? '' : ` (approximate: ${w.reference_note ?? 'the source does not close'})`}`,
+    distance: w.distance.max_in_element_sizes == null
+      ? `Largest distance from the source ${sig(w.distance.max)} ${w.units} (mean ${sig(w.distance.mean)})`
+      : `Largest distance from the source ${sig(w.distance.max)} ${w.units} (${sig(w.distance.max_in_element_sizes, 2)} element sizes; mean ${sig(w.distance.mean)})`,
     notes,
+    proposal: wrapProposal(w),
   }
 }

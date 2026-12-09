@@ -7,6 +7,7 @@ services:
     volumes: ["mesh0-data:/data"]
     environment:
       MESH0_MAX_THREADS: "4"
-      MESH0_JOB_TIMEOUT_S: "1800"
+      # The job time limit is the service's own rule (30 minutes; an instanced job of a large assembly gets 4 s more
+      # per distinct body, at most 2 hours). Setting MESH0_JOB_TIMEOUT_S here makes every job take that number.
 volumes:
   mesh0-data:

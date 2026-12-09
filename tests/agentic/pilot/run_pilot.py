@@ -26,9 +26,12 @@ FAIL %, deck valid %, solve %, runtime, per category; gate C-PILOT of WAVE_C_PLA
 was made from the same file (sha256), at the same commit, with the same options; a model whose run was killed has no
 finished row and is run again. Without --resume every model is run again.
 
-Solver of the quick check (decision D4 b of the Wave C plan): CalculiX's direct solver up to 150,000 nodes, its
-iterative solver (ITERATIVE CHOLESKY) above. When that solver gives no answer in its time limit the other one gets
-one run; the row names the solver that answered and every attempt.
+Solver of the quick check. A deck of tetrahedra only (decision D5 a of the Wave D plan): CalculiX's direct solver
+first while its estimated memory (direct_memory_gb: from the nodes and how solid the part is) is under 12 GB, its
+iterative solver (ITERATIVE CHOLESKY) first otherwise. Any other deck (decision D4 b of the Wave C plan): the direct solver up to 150,000 nodes, the iterative one
+above. When the first solver gives no answer in its time limit the other one gets one run; the row names the solver
+that answered, the rule that chose the first one and every attempt. `--ccx-iterative-above N` puts every deck under
+the node rule with N.
 """
 from __future__ import annotations
 
@@ -56,6 +59,9 @@ SUITE_DIR = ROOT / "pilot-models" / "pilot-corpus"       # fetch_pilot_corpus.py
 SUITE_OUT = ROOT / "pilot-models" / "results" / "suite"
 SUITE_BASELINE = ROOT / "docs" / "qa-audit" / "raw" / "pilot_baseline.json"
 ITERATIVE_ABOVE_NODES = 150_000   # decision D4 (b): the iterative solver above this many nodes, the direct one below
+DIRECT_MEMORY_LIMIT_GB = 12       # decision D5 (a): a deck of tetrahedra takes the direct solver first under this estimate
+TET_TYPES = frozenset({"C3D4", "C3D10"})
+DIRECT_MEMORY_FIT = (1.25, 1.14, 0.77)   # direct_memory_gb: GB at 100,000 nodes, exponent of the nodes, exponent of the bulk
 STEP_RE = re.compile(r"\.(step|stp)$", re.I)
 
 
@@ -161,20 +167,66 @@ def validate_deck(row: dict) -> dict | None:
         return {"status": "error", "seconds": round(time.time() - t0, 2), "error": f"{type(e).__name__}: {e}"[:1500]}
 
 
-def solver_for(nodes: int, iterative_above: int = ITERATIVE_ABOVE_NODES) -> str | None:
-    """The equation solver of the quick check (Wave C decision D4 b): None = CalculiX's default direct solver, or
-    ITERATIVE CHOLESKY above `iterative_above` nodes (the direct solver needs minutes and gigabytes there)."""
-    return "ITERATIVE CHOLESKY" if nodes > iterative_above else None
+def direct_memory_gb(nodes: int, tetrahedra: float) -> float:
+    """Estimated peak memory (GB) of CalculiX's direct solver (SPOOLES, two threads) on a deck of `tetrahedra`
+    quadratic tetrahedra with `nodes` nodes: a * (nodes / 100,000) ** p * bulk ** q, with (a, p, q) =
+    DIRECT_MEMORY_FIT and bulk = tetrahedra / (nodes - 1.36 * tetrahedra), about the tetrahedra per triangle of the
+    skin (a mesh of C3D10 has about 1.36 nodes per element inside and one more per skin triangle).
+
+    Size alone does not say it: a thin-walled part of 145,797 nodes took 3.2 GB and a solid pulley of 150,006 took
+    11.4 GB. Fitted to the peak resident memory of 13 decks of the pilot suite (65,866 to 275,400 nodes, 2.9 to
+    12.4 GB, 4 vCPU; docs/DECISIONS.md): the estimate is 0.93 to 1.32 times what was measured. Near the limit it can
+    be wrong either way; the other solver then gets its run (solver_plan)."""
+    a, p, q = DIRECT_MEMORY_FIT
+    nodes, tetrahedra = max(float(nodes), 1.0), max(float(tetrahedra), 1.0)
+    skin = max(nodes - 1.36 * tetrahedra, 0.04 * nodes)
+    return a * (nodes / 1e5) ** p * (tetrahedra / skin) ** q
 
 
-def solver_plan(nodes: int, iterative_above: int = ITERATIVE_ABOVE_NODES) -> list[str | None]:
-    """The solvers of the quick check, in order: the one decision D4 (b) names for the deck's size, then the other.
+def tets_of(counts: dict[str, int] | None) -> float | None:
+    """For a deck whose elements are all tetrahedra (C3D4, C3D10; `counts`: elements per type), their number as
+    quadratic tetrahedra, else None: the decks decision D5 (a) speaks of. Eight C3D4 count as one C3D10 (a C3D10 cut
+    into eight has the same nodes)."""
+    counts = {k: int(v) for k, v in (counts or {}).items() if int(v) > 0}
+    if not counts or not set(counts) <= TET_TYPES:
+        return None
+    return counts.get("C3D10", 0) + counts.get("C3D4", 0) / 8.0
 
-    The second runs only when the first gives no answer (no_answer below). Measured on the pilot suite (PR-C5): above
-    150,000 nodes the iterative solver does not finish in 300 s on a mesh with slivers (SO-ARM base: 155,504 nodes,
-    worst SICN 0.000003) that the direct solver solves in 26 s; below, the direct solver passes 300 s on a deck the
-    iterative one could take. "CalculiX solves the deck" is true when either solver does, and the row names which."""
-    first = solver_for(nodes, iterative_above)
+
+def solver_for(nodes: int, iterative_above: int | None = ITERATIVE_ABOVE_NODES, tetrahedra: float | None = None,
+               memory_limit_gb: float = DIRECT_MEMORY_LIMIT_GB) -> str | None:
+    """The first equation solver of the quick check: None = CalculiX's default direct solver, or ITERATIVE CHOLESKY.
+
+    `tetrahedra` given (a deck of tetrahedra only, tets_of; Wave D decision D5 a): the direct solver while
+    direct_memory_gb is under `memory_limit_gb`, the iterative one otherwise. Any other deck (Wave C decision D4 b):
+    the iterative solver above `iterative_above` nodes (the direct solver needs minutes and gigabytes there)."""
+    if tetrahedra is not None:
+        return None if direct_memory_gb(nodes, tetrahedra) < memory_limit_gb else "ITERATIVE CHOLESKY"
+    return "ITERATIVE CHOLESKY" if nodes > (ITERATIVE_ABOVE_NODES if iterative_above is None else iterative_above) else None
+
+
+def solver_rule(nodes: int, iterative_above: int | None = ITERATIVE_ABOVE_NODES, tetrahedra: float | None = None,
+                memory_limit_gb: float = DIRECT_MEMORY_LIMIT_GB) -> str:
+    """Why solver_for chose as it did, for the row."""
+    if tetrahedra is not None:
+        est = direct_memory_gb(nodes, tetrahedra)
+        return (f"tetrahedra only, {nodes:,} nodes: the direct solver is estimated at {est:.1f} GB, "
+                + (f"under {memory_limit_gb:g} GB, so it runs first" if est < memory_limit_gb else f"not under {memory_limit_gb:g} GB, so the iterative solver runs first"))
+    above = ITERATIVE_ABOVE_NODES if iterative_above is None else iterative_above
+    return f"{nodes:,} nodes: the {'iterative' if nodes > above else 'direct'} solver runs first ({'above' if nodes > above else 'up to'} {above:,} nodes)"
+
+
+def solver_plan(nodes: int, iterative_above: int | None = ITERATIVE_ABOVE_NODES, tetrahedra: float | None = None,
+                memory_limit_gb: float = DIRECT_MEMORY_LIMIT_GB) -> list[str | None]:
+    """The solvers of the quick check, in order: the one solver_for names, then the other.
+
+    The second runs only when the first gives no answer (no_answer below). Measured on the pilot suite: by size alone
+    (PR-C5, decision D4 b) the iterative solver ran first above 150,000 nodes and answered 0 of 10 decks of tetrahedra
+    of 173,000 to 276,000 nodes in 300 s, where the direct one answered 9 in 58 to 271 s (Wave C gate run); it does not
+    finish on a mesh with slivers (SO-ARM base: 155,504 nodes, worst SICN 0.000003) that the direct solver solves in
+    26 s. So a deck of tetrahedra takes the direct solver first while it fits in memory (decision D5 a).
+    "CalculiX solves the deck" is true when either solver does, and the row names which."""
+    first = solver_for(nodes, iterative_above, tetrahedra, memory_limit_gb)
     return [first, None if first else "ITERATIVE CHOLESKY"]
 
 
@@ -184,7 +236,8 @@ def no_answer(attempt: dict) -> bool:
     return attempt["status"] == "timeout" or (attempt.get("exit") not in (0, None) and not attempt.get("errors"))
 
 
-DIRECT_FALLBACK_MEMORY_GB = 12   # address-space limit of a direct solve on a deck over the iterative threshold
+DIRECT_FALLBACK_MEMORY_GB = DIRECT_MEMORY_LIMIT_GB   # address-space limit of a direct solve of a deck of tetrahedra, and of
+#                                                     the direct solver as the second try on any other deck
 
 
 def _ccx_attempt(ccx: str, work: Path, text: str, solver: str | None, timeout_s: float, memory_gb: float | None) -> dict:
@@ -208,15 +261,18 @@ def _ccx_attempt(ccx: str, work: Path, text: str, solver: str | None, timeout_s:
     return {"solver": name, "status": "ran", "seconds": round(time.time() - t0, 2), "exit": p.returncode, "log": p.stdout + p.stderr}
 
 
-def ccx_quick(row: dict, out: Path, timeout_s: float, max_nodes: int, iterative_above: int = ITERATIVE_ABOVE_NODES) -> dict | None:
+def ccx_quick(row: dict, out: Path, timeout_s: float, max_nodes: int, iterative_above: int | None = None) -> dict | None:
     """A fast static ccx run on the exported deck: steel on every element, the nodes in the lowest 2 % of the z extent
     held, gravity along -z. It catches what the solver refuses (negative Jacobians, unknown keywords, bad *TIE,
     unrestrained bodies as a singular matrix) and reports its warnings; it is not an accuracy check.
 
-    The solver follows the deck's size (solver_plan): the direct solver up to `iterative_above` nodes, the iterative
-    one above; when that solver gives no answer in `timeout_s`, the other gets one run of the same length. The result
-    names the solver that answered and lists every attempt. The iterative solver does not stop at a singular matrix,
-    so with it a displacement larger than ten model diagonals is reported as a finding."""
+    The solver (solver_plan): a deck of tetrahedra only takes the direct solver first while its estimated memory is
+    under 12 GB and the iterative one otherwise (Wave D decision D5 a); any other deck takes the direct solver up to
+    150,000 nodes and the iterative one above (Wave C decision D4 b). A given `iterative_above` puts every deck under
+    the node rule with that number. When the first solver gives no answer in `timeout_s`, the other gets one run of
+    the same length. The result names the solver that answered, the rule and every attempt. The iterative solver does
+    not stop at a singular matrix, so with it a displacement larger than ten model diagonals is reported as a
+    finding."""
     mesh = row.get("mesh") or {}
     deck = mesh.get("deck")
     if not deck or not Path(deck).exists():
@@ -246,9 +302,15 @@ def ccx_quick(row: dict, out: Path, timeout_s: float, max_nodes: int, iterative_
              "*SOLID SECTION, ELSET=EALL, MATERIAL=PILOT_STEEL\n*BOUNDARY\nPILOT_FIX, 1, 3, 0.\n")
     t0 = time.time()
     attempts: list[dict] = []
-    for solver in solver_plan(nodes, iterative_above):
-        big_direct = solver is None and nodes > iterative_above
-        att = _ccx_attempt(ccx, work, text, solver, timeout_s, DIRECT_FALLBACK_MEMORY_GB if big_direct else None)
+    counts: dict[str, int] = {}
+    for b in d.blocks:
+        counts[b.type.upper()] = counts.get(b.type.upper(), 0) + len(b.conn)
+    tets = tets_of(counts) if iterative_above is None else None
+    above = ITERATIVE_ABOVE_NODES if iterative_above is None else iterative_above
+    rule = solver_rule(nodes, iterative_above, tets)
+    for solver in solver_plan(nodes, iterative_above, tets):
+        held = solver is None and (tets is not None or nodes > above)      # the estimate can be wrong: the direct solver is held to 12 GB
+        att = _ccx_attempt(ccx, work, text, solver, timeout_s, DIRECT_FALLBACK_MEMORY_GB if held else None)
         log = att.pop("log")
         att["errors"] = sorted({ln.strip() for ln in log.splitlines() if "*ERROR" in ln})
         attempts.append(att)
@@ -256,7 +318,7 @@ def ccx_quick(row: dict, out: Path, timeout_s: float, max_nodes: int, iterative_
             break
     tried = [{k: a[k] for k in ("solver", "status", "seconds", "exit")} for a in attempts]
     att = attempts[-1]
-    base = {"seconds": round(time.time() - t0, 2), "fixed_nodes": int(len(fixed)), "solver": att["solver"], "attempts": tried}
+    base = {"seconds": round(time.time() - t0, 2), "fixed_nodes": int(len(fixed)), "solver": att["solver"], "solver_rule": rule, "attempts": tried}
     if att["status"] == "timeout":
         return {"status": "timeout", **base, "reason": f"ccx did not finish in {timeout_s:.0f} s with " + " or ".join(f"the {a['solver']} solver" for a in tried)}
     (work / "ccx.log").write_text(log)
@@ -364,7 +426,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--stress-budget-s", type=int, default=300)
     ap.add_argument("--ccx-timeout-s", type=float, default=300.0)
     ap.add_argument("--ccx-max-nodes", type=int, default=400_000)
-    ap.add_argument("--ccx-iterative-above", type=int, default=ITERATIVE_ABOVE_NODES, help="nodes above which the quick check uses CalculiX's iterative solver")
+    ap.add_argument("--ccx-iterative-above", type=int, default=None,
+                    help="nodes above which the quick check takes CalculiX's iterative solver first, for every deck (default: decks of tetrahedra "
+                         f"by the direct solver's estimated memory, under {DIRECT_MEMORY_LIMIT_GB} GB direct first; other decks above {ITERATIVE_ABOVE_NODES:,} nodes)")
     ap.add_argument("--recipe", default="", help="comma-separated model ids that get a second row '<id>_recipe': the same model with the automatic "
                     "preparation recipe applied after import (text / logo defeature step, then the virtual-topology suggestion accepted)")
     ap.add_argument("--title", default="")

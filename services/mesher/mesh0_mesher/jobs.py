@@ -72,7 +72,7 @@ def blossom_failed_message(rc: int) -> str:
 MAX_RELAUNCHES = 3
 STAGE_LABELS = {"mesh_2d": "surface meshing", "mesh_3d": "volume meshing", "high_order": "quadratic element curving",
                 "display_tessellation": "the display tessellation", "inflation": "the inflation layers",
-                "repair_remesh": "the repair loop's re-mesh with a finer local size"}
+                "repair_remesh": "the repair loop's re-mesh with a finer local size", "wrap": "the watertight wrap"}
 FALLBACK_LABELS = {"straighten": "curved mid-side nodes and the invalid elements straightened (no optimiser)",
                    "straight": "straight mid-side nodes", "deterministic": "deterministic meshing (one thread, Delaunay)",
                    "single_thread": "surface meshing on one thread",
@@ -117,6 +117,39 @@ def wrap_offer(error: str | None, diagnostics: dict[str, Any], payload: dict[str
     return None
 
 
+# PR-D7: the bodies of the file overlap and came in unmerged (geometry_io.merge_refused_warning, which the worker
+# logs when it loads such a geometry). A volume mesh that then fails on crossing faces fails for that reason, and the
+# hint says so instead of the general one.
+MERGE_REFUSED_MARK = "overlap in a way the conformal merge cannot resolve"
+OVERLAP_HINT_CATEGORIES = ("intersection", "boundary_recovery")
+OVERLAP_HINT = ("The bodies of this file overlap (see the first warning of the import), so their surfaces cross where "
+                "they do. Remove the overlap in CAD, mesh the bodies one at a time, or use Wrap and mesh.")
+
+
+# Wave D decision D5 (b): the job time limit. 30 minutes (settings.job_timeout_s) for a part and for every job that is
+# not instanced; an instanced job (a large assembly meshed prototype by prototype) gets 4 s more per distinct body,
+# at most 2 hours in all: krc_actuator, 313 distinct bodies, needs 17 to 24 minutes per attempt and the limit covers a
+# relaunch (30 min + 313 x 4 s = 50.9 min). MESH0_JOB_TIMEOUT_S, when set, is the limit of every job as before.
+JOB_LIMIT_PER_DISTINCT_BODY_S = 4
+JOB_LIMIT_CAP_S = 7200
+
+
+def job_time_limit(distinct_bodies: int | None = None) -> int:
+    """Seconds a job may take: settings.job_timeout_s, plus JOB_LIMIT_PER_DISTINCT_BODY_S per distinct body of an
+    instanced job up to JOB_LIMIT_CAP_S. A limit set through the environment (or on the settings object) is taken as
+    it is."""
+    base = int(settings.job_timeout_s)
+    if "job_timeout_s" in settings.model_fields_set or not distinct_bodies or int(distinct_bodies) <= 0:
+        return base
+    return max(base, min(JOB_LIMIT_CAP_S, base + JOB_LIMIT_PER_DISTINCT_BODY_S * int(distinct_bodies)))
+
+
+def distinct_bodies(topology: dict[str, Any] | None) -> int | None:
+    """Distinct bodies (prototypes) of an instanced import from its topology report, None for any other geometry."""
+    inst = (topology or {}).get("instancing") or {}
+    return int(inst["prototypes"]) if inst.get("enabled") and inst.get("prototypes") else None
+
+
 class JobManager:
     def __init__(self) -> None:
         self.jobs: dict[str, Job] = {}
@@ -136,6 +169,7 @@ class JobManager:
         self.stage_timers: dict[str, threading.Timer] = {}
         self.overrun: dict[str, float] = {}  # job killed for overrunning its stage budget (budget in s)
         self.relaunched: dict[str, list[dict[str, Any]]] = {}  # job -> the fallbacks of its crash-guard relaunches
+        self.limits: dict[str, int] = {}  # job -> its time limit in s (job_time_limit; decision D5 b of Wave D)
         self.lock = threading.RLock()
 
     # ---- public ------------------------------------------------------------------------------
@@ -159,12 +193,17 @@ class JobManager:
         return jobs
 
     def start(self, job: Job, module: str, job_dir: Path, payload: dict[str, Any], on_done: Callable[[Job], None] | None = None,
-              on_ready: Callable[[Job], None] | None = None) -> Job:
-        """on_ready (Wave A PR-A2): called once, from the pump thread, when the worker sends a "ready" event: its output
+              on_ready: Callable[[Job], None] | None = None, time_limit_s: int | None = None) -> Job:
+        """time_limit_s: the job's time limit (job_time_limit); default settings.job_timeout_s.
+
+        on_ready (Wave A PR-A2): called once, from the pump thread, when the worker sends a "ready" event: its output
         can be used although the job goes on (a large assembly's geometry is ready, the interface checks follow). It
         gets a copy of the job whose result is the event's payload; afterwards job.result carries that payload with
         "geometry_ready": true until the final result replaces it."""
         job_dir.mkdir(parents=True, exist_ok=True)
+        limit = int(time_limit_s or settings.job_timeout_s)
+        with self.lock:
+            self.limits[job.id] = limit
         proc = self._spawn(job, module, job_dir, payload)
         self._evict()
         with self.lock:
@@ -181,7 +220,7 @@ class JobManager:
         threading.Thread(target=self._pump, args=(job, proc, job_dir), daemon=True).start()
         # watchdog: a worker that stops talking (e.g. stuck in a native call) is killed at the time limit; the limit
         # covers the whole job, a relaunch included
-        watchdog = threading.Timer(settings.job_timeout_s, self._timeout, args=(job,))
+        watchdog = threading.Timer(limit, self._timeout, args=(job,))
         watchdog.daemon = True
         watchdog.start()
         self.watchdogs[job.id] = watchdog
@@ -380,6 +419,7 @@ class JobManager:
     def _pump(self, job: Job, proc: subprocess.Popen, job_dir: Path) -> None:
         start = time.time()
         timed_out = False
+        limit = self.limits.get(job.id, settings.job_timeout_s)
         while True:
             assert proc.stdout is not None
             for raw in proc.stdout:
@@ -403,7 +443,7 @@ class JobManager:
                     self._bump(job)
                 if ready is not None:
                     self._ready(job, ready)
-                if time.time() - start > settings.job_timeout_s and proc.poll() is None:
+                if time.time() - start > limit and proc.poll() is None:
                     timed_out = True
                     proc.kill()
             rc = proc.wait()
@@ -426,6 +466,7 @@ class JobManager:
             self.overrun.pop(job.id, None)
             self._clear_stage(job.id)
             launch = self.launches.pop(job.id, None)
+            self.limits.pop(job.id, None)
             wd = self.watchdogs.pop(job.id, None)
             if wd:
                 wd.cancel()
@@ -440,7 +481,7 @@ class JobManager:
                 job.message = "Cancelled"
             elif timed_out:
                 job.status = "failed"
-                job.error = f"Job exceeded the {settings.job_timeout_s}s time limit"
+                job.error = f"Job exceeded the {limit}s time limit"
                 job.message = "Timed out"
             elif rc != 0 or job.error:
                 job.status = "failed"
@@ -458,6 +499,8 @@ class JobManager:
                     offer = wrap_offer(job.error, diag, launch[2] if launch else None)
                     if offer:
                         diag = {**diag, "wrap": offer}
+                    if diag.get("category") in OVERLAP_HINT_CATEGORIES and any(MERGE_REFUSED_MARK in l.text for l in job.log):
+                        diag = {**diag, "hint": OVERLAP_HINT, "overlapping_bodies": True}
                     job.result = {**(job.result or {}), "diagnostics": diag}
             else:
                 job.status = "succeeded"

@@ -1,0 +1,500 @@
+{
+ "from": "tests/agentic/pilot/bench_wave_c.py repair --all-corpus --runs 0 --table <this file>",
+ "commit": "PR-D7 work on main 24eff1d (all 68 decks byte for byte those of the Wave C gate run)",
+ "settings": "the product's defaults (C3D10, fineness 0.5), deterministic, repair off and auto",
+ "changed": [
+  "G03",
+  "I01",
+  "C02"
+ ],
+ "remesh_exception": [
+  "C02"
+ ],
+ "not_as_first_worded": [
+  "C02"
+ ],
+ "not_meshed_both_ways": [
+  "F01",
+  "F03",
+  "I02"
+ ],
+ "parts": {
+  "G03": {
+   "off": {
+    "failed": 108,
+    "warned": 0,
+    "verdict": "fail"
+   },
+   "auto": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "operators": [
+    {
+     "name": "collapse",
+     "kept": true
+    },
+    {
+     "name": "snap",
+     "kept": true
+    },
+    {
+     "name": "peel",
+     "kept": true
+    }
+   ]
+  },
+  "I01": {
+   "off": {
+    "failed": 161,
+    "warned": 1,
+    "verdict": "fail"
+   },
+   "auto": {
+    "failed": 0,
+    "warned": 1,
+    "verdict": "pass"
+   },
+   "operators": [
+    {
+     "name": "collapse",
+     "kept": true
+    },
+    {
+     "name": "snap",
+     "kept": true
+    },
+    {
+     "name": "peel",
+     "kept": true
+    }
+   ]
+  },
+  "A06": {
+   "off": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "auto": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "operators": []
+  },
+  "C04": {
+   "off": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "auto": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "operators": []
+  },
+  "A01": {
+   "off": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "auto": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "operators": []
+  },
+  "A02": {
+   "off": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "auto": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "operators": []
+  },
+  "A03": {
+   "off": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "auto": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "operators": []
+  },
+  "A04": {
+   "off": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "auto": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "operators": []
+  },
+  "A05": {
+   "off": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "auto": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "operators": []
+  },
+  "B01": {
+   "off": {
+    "failed": 0,
+    "warned": 137,
+    "verdict": "warn"
+   },
+   "auto": {
+    "failed": 0,
+    "warned": 137,
+    "verdict": "warn"
+   },
+   "operators": []
+  },
+  "B02": {
+   "off": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "auto": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "operators": []
+  },
+  "B03": {
+   "off": {
+    "failed": 0,
+    "warned": 133,
+    "verdict": "warn"
+   },
+   "auto": {
+    "failed": 0,
+    "warned": 133,
+    "verdict": "warn"
+   },
+   "operators": []
+  },
+  "B04": {
+   "off": {
+    "failed": 0,
+    "warned": 64,
+    "verdict": "warn"
+   },
+   "auto": {
+    "failed": 0,
+    "warned": 64,
+    "verdict": "warn"
+   },
+   "operators": []
+  },
+  "B05": {
+   "off": {
+    "failed": 0,
+    "warned": 1,
+    "verdict": "pass"
+   },
+   "auto": {
+    "failed": 0,
+    "warned": 1,
+    "verdict": "pass"
+   },
+   "operators": []
+  },
+  "C01": {
+   "off": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "auto": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "operators": []
+  },
+  "C02": {
+   "off": {
+    "failed": 1,
+    "warned": 4,
+    "verdict": "fail"
+   },
+   "auto": {
+    "failed": 0,
+    "warned": 6,
+    "verdict": "pass"
+   },
+   "operators": [
+    {
+     "name": "collapse",
+     "kept": false
+    },
+    {
+     "name": "local_size",
+     "kept": true
+    }
+   ]
+  },
+  "C03": {
+   "off": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "auto": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "operators": []
+  },
+  "C05": {
+   "off": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "auto": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "operators": []
+  },
+  "D01": {
+   "off": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "auto": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "operators": []
+  },
+  "D02": {
+   "off": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "auto": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "operators": []
+  },
+  "D03": {
+   "off": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "auto": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "operators": []
+  },
+  "D04": {
+   "off": {
+    "failed": 1,
+    "warned": 0,
+    "verdict": "fail"
+   },
+   "auto": {
+    "failed": 1,
+    "warned": 0,
+    "verdict": "fail"
+   },
+   "operators": []
+  },
+  "F02": {
+   "off": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "auto": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "operators": []
+  },
+  "F04": {
+   "off": {
+    "failed": 0,
+    "warned": 219,
+    "verdict": "warn"
+   },
+   "auto": {
+    "failed": 0,
+    "warned": 219,
+    "verdict": "warn"
+   },
+   "operators": []
+  },
+  "D06": {
+   "off": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "auto": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "operators": []
+  },
+  "G01": {
+   "off": {
+    "failed": 0,
+    "warned": 26,
+    "verdict": "warn"
+   },
+   "auto": {
+    "failed": 0,
+    "warned": 26,
+    "verdict": "warn"
+   },
+   "operators": []
+  },
+  "G02": {
+   "off": {
+    "failed": 0,
+    "warned": 6,
+    "verdict": "pass"
+   },
+   "auto": {
+    "failed": 0,
+    "warned": 6,
+    "verdict": "pass"
+   },
+   "operators": []
+  },
+  "H01": {
+   "off": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "auto": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "operators": []
+  },
+  "H02": {
+   "off": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "auto": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "operators": []
+  },
+  "H03": {
+   "off": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "auto": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "operators": []
+  },
+  "H04": {
+   "off": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "auto": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "operators": []
+  },
+  "H05": {
+   "off": {
+    "failed": 0,
+    "warned": 7,
+    "verdict": "warn"
+   },
+   "auto": {
+    "failed": 0,
+    "warned": 7,
+    "verdict": "warn"
+   },
+   "operators": []
+  },
+  "H06": {
+   "off": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "auto": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "operators": []
+  },
+  "H07": {
+   "off": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "auto": {
+    "failed": 0,
+    "warned": 0,
+    "verdict": "pass"
+   },
+   "operators": []
+  }
+ }
+}

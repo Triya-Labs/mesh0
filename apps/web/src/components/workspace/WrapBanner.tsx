@@ -37,6 +37,12 @@ export function WrapPanelNote({ meshId }: { meshId: string }) {
       <div className="text-fg-2">{b.volume}.</div>
       <div className="text-fg-2">{b.distance}.</div>
       {b.notes.map((n) => <div key={n} className="text-fg-3">{n}</div>)}
+      {b.proposal && mesh?.wrap?.proposal && (
+        <div className="flex flex-col gap-1" data-testid="wrap-proposal" data-element-size={mesh.wrap.proposal.element_size} data-over-cap={mesh.wrap.proposal.over_cap ? '1' : '0'}>
+          <div className="text-fg-2">{b.proposal}</div>
+          {!mesh.wrap.proposal.over_cap && <WrapUseSize size={mesh.wrap.proposal.element_size} units={mesh.wrap.units} />}
+        </div>
+      )}
       {on && <WrapSwitchOff className="self-start" />}
     </div>
   )
@@ -53,6 +59,13 @@ export function WrapOnNote() {
       <WrapSwitchOff />
     </div>
   )
+}
+
+/** One click takes the proposed element size for the next mesh (manual size mode; the wrap stays as it is set). */
+function WrapUseSize({ size, units }: { size: number; units: string }) {
+  const busy = useWorkspace(isBusy)
+  return <button className="btn-secondary btn-sm self-start" disabled={busy} data-testid="wrap-use-size" title="Sets the element size of the next mesh; generate again to wrap at that size"
+    onClick={() => useWorkspace.getState().updateGlobal({ size_mode: 'manual', max_size: size })}>Use {size} {units} for the next mesh</button>
 }
 
 function WrapSwitchOff({ className = '' }: { className?: string }) {

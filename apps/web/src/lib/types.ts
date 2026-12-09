@@ -892,6 +892,8 @@ export interface JobDiagnostics {
   hint: string
   /** the server offers "Wrap and mesh" for this failure (jobs.wrap_offer, PR-C4); absent = not offered */
   wrap?: WrapOffer
+  /** the bodies of the file overlap and came in unmerged (PR-D7): the hint says so; absent = not the case */
+  overlapping_bodies?: boolean
 }
 
 export interface WrapOffer {
@@ -899,6 +901,16 @@ export interface WrapOffer {
   /** open_surface: a mesh file whose surface does not close; volume_mesh_failed: the volume mesher failed on the bodies */
   reason: 'open_surface' | 'volume_mesh_failed'
   text: string
+}
+
+/** A finer element size proposed for a wrap whose volume is outside 1 % of its source (server, worker/wrap_stage.py
+ * propose_size). because: from the volume delta, or two elements across the thinnest wall. */
+export interface WrapProposal {
+  element_size: number
+  now: number
+  because: 'volume' | 'thin_walls' | (string & {})
+  estimated_elements: number
+  over_cap: boolean
 }
 
 /** What a wrapped mesh is, against its source (server, worker/wrap_stage.py, PR-C4); on `MeshSummary.wrap`. */
@@ -912,12 +924,20 @@ export interface WrapReport {
   reference_volume: number
   /** what the reference volume is ("volume of the CAD bodies", "volume enclosed by the source triangles") */
   reference: string
-  /** false: the source does not close, so its volume is approximate */
+  /** false: the source does not close, or its bodies overlap or its faces cross, so its volume is approximate */
   reference_exact: boolean
+  /** why the reference is approximate, when it is not that the source does not close (PR-D7) */
+  reference_note?: string | null
   /** (volume - reference_volume) / reference_volume in percent; null when the source encloses no volume */
   volume_delta_percent: number | null
-  /** distance of the wrap's surface from the source triangles */
-  distance: { max: number; mean: number; max_over_diagonal?: number }
+  /** distance of the wrap's surface from the source triangles; max_in_element_sizes: the largest distance over the
+   * wrap's element size (Wave D PR-D7) */
+  distance: { max: number; mean: number; max_over_diagonal?: number; max_in_element_sizes?: number }
+  /** element size the wrap ran with, and the share of the source's volume the wrap has (Wave D PR-D7) */
+  element_size?: number
+  kept_volume?: number | null
+  /** the finer element size to wrap with next, when the volume delta is outside 1 % (Wave D PR-D7); null inside it */
+  proposal?: WrapProposal | null
   tetrahedra: number
   bodies?: number
   /** source faces thinner than two elements, named before the wrap ran */

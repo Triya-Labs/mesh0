@@ -518,12 +518,14 @@ def test_5_an_instance_copy_equals_its_repaired_prototype(runs):
 def test_6_never_worse(runs, part):
     off, auto = runs[(part, "off")]["summary"]["gates"], runs[(part, "auto")]["summary"]["gates"]
     r = report_of(runs[(part, "auto")])
-    assert auto["failed_elements"] <= off["failed_elements"]
-    assert auto["failed_elements"] + auto["warned_elements"] <= off["failed_elements"] + off["warned_elements"]
+    # as worded in decision D4 of the Wave D plan (PR-D7): failing never higher, failing plus warned never higher except
+    # where the finer re-mesh takes the mesh from FAIL to not FAIL, verdict never worse
+    counts = lambda g: {"failed": g["failed_elements"], "warned": g["warned_elements"], "verdict": g["verdict"]}  # noqa: E731
+    graded = RR.never_worse(counts(off), counts(auto), r)
+    assert graded["ok"], graded
+    assert graded["remesh_exception"] or auto["failed_elements"] + auto["warned_elements"] <= off["failed_elements"] + off["warned_elements"]
     assert r["after"]["failing"] <= r["before"]["failing"]
     assert all(o["failing_after"] <= o["failing_before"] for o in r["operators"] if o["kept"])
-    order = ("pass", "warn", "fail")
-    assert order.index(auto["verdict"]) <= order.index(off["verdict"])
 
 
 def test_6_the_loop_counts_warnings_by_the_gates_own_limits():
