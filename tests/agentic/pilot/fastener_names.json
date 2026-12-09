@@ -1,0 +1,123 @@
+{
+ "about": "Ground truth of the fastener benchmark (tests/agentic/pilot/bench_fasteners.py; Wave D gate D-CONN, recognition rows): the product names of the three pilot assemblies that are fasteners, by kind, with the number of bodies that carry each name. Written by reading every distinct product name of each file (so101 53, odri 56, krc 53 names), not by the recogniser's name rules; a test keeps the rules in agreement with it. A name counts with or without the import's ' (n)' suffix. 'screw' covers screws, bolts and studs: the bodies the recall row counts. Spacers, bushes, bearings and shafts are not fasteners here.",
+ "source": "tests/agentic/pilot/pilot_suite.json (models so101_assembly, odri_biped_6dof, krc_actuator)",
+ "models": {
+  "so101_assembly": {
+   "bodies": 266,
+   "distinct_names": 53,
+   "fasteners": {
+    "screw": {
+     "Pan Head Screw DIN EN ISO 7045 - M3 x 6 - H Steel 4.6 Plain v1": 45,
+     "Type I Cross Recessed Fillister Head Tapping Screw ANSI B18.6.4 1-42 x 0.1875 Type AB Steel Grade 2 Plain v1": 22,
+     "Pan Head Screw DIN EN ISO 7045 - M2.5 x 4 - H Steel 4.6 Plain v1": 4,
+     "Type I Cross Recessed Fillister Head Tapping Screw ANSI B18.6.4 0-48 x 0.1875 Type AB Steel Grade 2 Plain v1": 2
+    },
+    "nut": {
+     "Hexagon Nut DIN 555 - M3 Steel 6 Plain v1": 1,
+     "Hexagon Nut DIN 934 - M3 x 0.5 Steel 6 Plain v1": 1
+    },
+    "standoff": {
+     "hexagonal_spacer_FF_M2.5_H06_HEX5_pass_through v1": 4
+    }
+   },
+   "counts": {
+    "screw": 73,
+    "nut": 2,
+    "standoff": 4
+   },
+   "not_fasteners_sample": [
+    "Base_SO101 v12",
+    "Moving_Jaw_SO101 v3",
+    "MOTOR-1723_3",
+    "金属舵盘（驱动） v2",
+    "WaveShare_Mounting_Plate_SO101 v4",
+    "User_Library-0603_SMD_Capacitor"
+   ]
+  },
+  "odri_biped_6dof": {
+   "bodies": 355,
+   "distinct_names": 56,
+   "fasteners": {
+    "screw": {
+     "fastener_shcs_m2.5_6": 34,
+     "fastener_shcs_m3_8": 24,
+     "fastener_fhs_m3_5": 24,
+     "fastener_shcs_m2.5_10": 14,
+     "fastener_fhs_m3_16_plastic": 12,
+     "fastener_fhs_m3_10": 12,
+     "fastener_shcs_m2.5_25": 4,
+     "fastener_shcs_m3_22": 4,
+     "fastener_shcs_m3_16": 4,
+     "fastener_shcs_m3_12": 4,
+     "fastener_shs_m2.5_12": 3,
+     "fastener_shcs_m2_5": 2,
+     "fastener_shcs_m2_20": 2,
+     "fastener_shcs_m2.5_20": 2
+    },
+    "washer": {
+     "fastener_washer_m2.5": 16,
+     "fasteners_m3_washer": 4
+    },
+    "nut": {
+     "fastener_locknut_m2.5": 2
+    },
+    "pin": {
+     "pin_5mm_28mm": 2
+    }
+   },
+   "counts": {
+    "screw": 145,
+    "washer": 20,
+    "nut": 2,
+    "pin": 2
+   },
+   "not_fasteners_sample": [
+    "bearing_8_4_2_sbn_MR84VA",
+    "bearing_32_25_4_sbn_61705RS",
+    "motor_antigravity_4004_custom_shaft",
+    "motor_antigravity_4004_brass_spacer",
+    "spacer_micro_driver_stack",
+    "transmission_belt_tensioner_roller",
+    "vicon_marker_10mm",
+    "transmission_pulley_at3_t10_motor"
+   ]
+  },
+  "krc_actuator": {
+   "bodies": 1607,
+   "distinct_names": 53,
+   "fasteners": {
+    "screw": {
+     "M3_17_21mm": 6,
+     "M3_45mm": 6,
+     "M3_16mm": 3,
+     "M3_8mm": 3,
+     "M3_30mm": 2,
+     "M3_5mm": 2
+    },
+    "insert": {
+     "insert_M3": 6,
+     "insert_M3_D5_L8": 3,
+     "insert_M3_D4_L5": 2
+    },
+    "pin": {
+     "pin_22mm": 10
+    }
+   },
+   "counts": {
+    "screw": 22,
+    "insert": 11,
+    "pin": 10
+   },
+   "not_fasteners_sample": [
+    "1-copper",
+    "64-copper",
+    "bush_5_3_5mm",
+    "bearing_23_17_4mm",
+    "eccentric shaft",
+    "PAD_1_1.5",
+    "magnet",
+    "ボード"
+   ]
+  }
+ }
+}

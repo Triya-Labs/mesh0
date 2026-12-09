@@ -252,6 +252,12 @@ class GeometryTopology(BaseModel):
     # "stacked", "revolve", "none": body counts}, "analysed", "not_analysed", "sweepable", "entities_not_listed",
     # "seconds", "engine", "api", "reason" when nothing was analysed}; the classes are in BodyInfo.sweep.
     sweep: dict[str, Any] | None = None
+    # Fasteners (Wave D PR-D5, geometry_kernel/fasteners.py through worker/fastener_report.py): the bodies that are
+    # bolts, screws, studs, nuts, washers or inserts by name or by shape ("candidates", each with its evidence), and the
+    # groups the context test pre-selects for the Connections panel ("groups": bolt + washers + nut, the clamped bodies,
+    # axis, shank radius, grip length, bearing rings). {"status": "done" | "not_analysed" | "checking", "summary",
+    # "groups", "candidates", ...}; None on reports written before this field. Nothing is idealised by the import.
+    fasteners: dict[str, Any] | None = None
 
 
 # --------------------------------------------------------------------------------------

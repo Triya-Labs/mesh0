@@ -26,11 +26,12 @@ from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopToo
 from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as _ShapeMap
 from OCP.collections import List_TopoDS_Shape, Sequence_TDF_Label
 from OCP.GCPnts import GCPnts_TangentialDeflection
-from OCP.gp import gp_Ax1, gp_Ax3, gp_Dir, gp_Pln, gp_Pnt, gp_Pnt2d, gp_Trsf, gp_Vec
+from OCP.gp import gp_Ax1, gp_Ax3, gp_Dir, gp_Lin, gp_Pln, gp_Pnt, gp_Pnt2d, gp_Trsf, gp_Vec
 from OCP.GProp import GProp_GProps
 from OCP.IFSelect import IFSelect_RetDone
 from OCP.IGESControl import IGESControl_Reader
 from OCP.IMeshTools import IMeshTools_MeshAlgoType, IMeshTools_Parameters
+from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
 from OCP.Interface import Interface_Static
 from OCP.Message import Message, Message_PrinterOStream
 from OCP.OSD import OSD_ThreadPool
@@ -53,7 +54,7 @@ from OCP.XCAFDoc import XCAFDoc_ColorTool, XCAFDoc_ColorType, XCAFDoc_DocumentTo
 
 __all__ = [
     "BOPAlgo_Builder", "BRepAlgoAPI_Common", "BRepAlgoAPI_Splitter", "List_TopoDS_Shape", "BRepBuilderAPI_MakeFace", "BRepClass3d_SolidClassifier", "TopAbs_OUT",
-    "gp_Ax1", "gp_Ax3", "gp_Dir", "gp_Pln",
+    "gp_Ax1", "gp_Ax3", "gp_Dir", "gp_Lin", "gp_Pln", "IntCurvesFace_ShapeIntersector",
     "BRepAdaptor_Curve", "BRepAdaptor_Curve2d", "BRepAdaptor_Surface", "BRepAlgoAPI_Check",
     "BRepAlgoAPI_Defeaturing", "BRepBndLib", "BRepBuilderAPI_MakeVertex",
     "BRepBuilderAPI_Transform", "BRepCheck_Analyzer", "BRepCheck_Shell", "BRepClass_FaceClassifier",

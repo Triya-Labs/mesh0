@@ -70,8 +70,8 @@ own terminal log lines (`Info : Meshing 3D...`) are relayed and parsed by the se
 
 The server is built around three engines with one direction of flow: the **geometry kernel** prepares the geometry,
 **gmsh** meshes it, **MMG** repairs the mesh (Wave C). The kernel is OpenCASCADE 8.0.1 through `cadquery-ocp-novtk`
-(pinned exactly). `KERNEL_API = 3` (Wave B PR-B1: sweep reports, recipe steps `partition` and `hex_method`; PR-B4: sweep class `blocks`); only plain
-data crosses the package boundary.
+(pinned exactly). `KERNEL_API = 4` (3, Wave B PR-B1: sweep reports, recipe steps `partition` and `hex_method`; PR-B4: sweep class `blocks`;
+4, Wave D: fastener candidates and groups, PR-D5); only plain data crosses the package boundary.
 
 | module | what it does | imports OCP |
 | --- | --- | --- |
@@ -92,6 +92,7 @@ data crosses the package boundary.
 | `sweep.py` | sweep class of a body (Wave B PR-B1): `one_to_one`, `stacked`, `revolve` or `none` with the reason and the faces in the way; axis, source / target / side faces, linking edges, cap levels | yes |
 | `arrangement.py` | plane section of a stacked or revolved body for the swept mesher (Wave B PR-B3): the fuse of its caps on one plane or its meridian section, as vertices, line / circle edges and faces in plane coordinates, with the body entity (or inside / outside) each lies on at every station of the sweep | yes |
 | `decompose.py` | MultiZone-lite (Wave B PR-B4): plane cuts at the straight concave edges of a body with no sweep direction, the search for the cuts that leave only sweepable pieces, the partition with shared faces (general fuse), and per block its sweep report, plane section and the place of its faces, edges and vertices on the body | yes |
+| `fasteners.py` | fastener recognition in assemblies (Wave D PR-D5): candidates by product name and by shape (bolt, pin, nut, washer, sleeve), the context test along the shank, groups (bolt or stud, washers, nut or insert, clamped bodies) with axis, shank radius, grip length and the faces the joint bears on; shapes judged once per prototype, context per instance, under a time budget | yes |
 
 * **Lazy import.** OCP costs 0.6 to 1 s and about 230 MB of resident memory per process. Modules that import it are
   imported at the point of use inside a worker; the FastAPI process and a gmsh-path import never load it
@@ -205,6 +206,25 @@ data crosses the package boundary.
     file is being imported and analyses the BREP at the end; the worker itself stays free of OCP on the default
     import. A failure or a time-out (30 s) never fails the import: the bodies then say why they were not analysed.
     Cost: none on imports that take longer than the kernel's load; small parts wait for it (about 0.5 s).
+* **Fasteners (Wave D PR-D5, `geometry_kernel/fasteners.py`, `worker/fastener_report.py`).** The topology report of an
+  assembly carries `fasteners`: candidates with three kinds of evidence kept apart, and the groups that are
+  pre-selected for the Connections panel. *Name*: the product name states a class (standard-part names, DIN / ISO
+  numbers, size names such as `M3_45mm`). *Shape*, once per prototype: the body is a solid of revolution as far as
+  its mass goes (centre of mass on one line of its round faces, equal transverse inertia, so a hexagon head or a
+  cross recess passes), and along that line a shank with a wider head (bolt), one radius (pin), or a ring (washer,
+  nut, sleeve). *Context*, per instance: from under the head the holes of other bodies around the shank must start at
+  the head (within 0.35 shank radii), follow one another without a gap, be narrower than what bears on them, and
+  belong to at least two bodies that are not washers; the shank may end in a nut, an insert (a ring seated in its
+  host), a hole at thread diameter, or in material with no hole drawn (found with one line cast per body). A headless
+  pin is a stud when a nut sits at its end and the same walk passes from under the nut. Shape alone is never enough:
+  bearings are rings and shafts are pins, and a ring seated in a bore is a bearing, not a nut. A screw by name or by
+  the drive in its head that sits in one body and clamps nothing is a group of its own kind (`seated_screw`,
+  `joint: false`): pre-selected to be left out, never a connection. Each joint carries its axis, shank radius, grip
+  length and the faces it bears on (a point of the ring must lie on the face, so on a conformal import the footprint
+  of the washer alone). The analysis only reports: no mesh, export or measure module reads it. On the default path it
+  runs in the helper process that already reads the model for the sweep classes; on the instanced path after
+  "geometry ready", beside the interface checks (`status: "checking"` until then). Times are `stage_seconds.fasteners`.
+  Benchmark: `tests/agentic/pilot/bench_fasteners.py` against the committed name list `fastener_names.json`.
 * **Why BREP and not a pointer.** gmsh links its own OpenCASCADE 7.8.1; passing an 8.0.1 shape through
   `importShapesNativePointer` would hand one library's objects to the other.
 * **Signatures.** A face's "normal" is its area-weighted mean outward normal, computed from the boundary loops

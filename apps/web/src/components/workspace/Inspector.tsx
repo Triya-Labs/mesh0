@@ -20,6 +20,7 @@ import { Badge, Collapsible, Field, NumberField, Row, Segmented, Select, Slider,
 import { EntityList } from './EntityList'
 import { selectionTotals } from '../../lib/scopedControls'
 import { InterfacesSection, MeasurePanel } from './Interfaces'
+import { ConnectionsSection } from './Connections'
 import { DefeaturePanel, fmtPercent } from './Defeature'
 import { VirtualTopologyPanel, VirtualTopologySuggestion } from './VirtualTopology'
 import { geometryOperations, isVirtualTopologyOp } from '../../lib/virtualTopology'
@@ -175,6 +176,7 @@ function GeometryPanel() {
         </button>
       )}
       <InterfacesSection topology={topology} />
+      <ConnectionsSection topology={topology} />
       <div className="mt-4">
         <div className="section-title mb-1.5">Suggested global sizing</div>
         <Row label="Max element size" value={`${fmtNum(topology.suggested.max_size)} ${topology.units}`} />

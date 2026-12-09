@@ -365,6 +365,7 @@ def topology_report(filename: str, fmt: str, healing: HealingSettings, notes: di
         "defeature": notes.get("defeature"),
         "virtual_topology": notes.get("virtual_topology"),
         "sweep": None,   # filled by the geometry job (worker/sweep_report.py) once the bodies have their sweep classes
+        "fasteners": None,   # filled by the geometry job (worker/fastener_report.py): candidates and pre-selected groups
     }
 
 
@@ -715,7 +716,7 @@ def main(job_dir: str) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     # Sweep classes of the bodies (Wave B PR-B1) come from the OCP kernel. A helper child starts loading it now,
     # before gmsh has a thread, so the import neither waits for the kernel nor carries its memory.
-    from . import sweep_report
+    from . import fastener_report, sweep_report
     from .geometry_io import CAD_FORMATS, detect_format
 
     sweep_helper = sweep_report.Helper() if detect_format(inp["source_path"]) in CAD_FORMATS else None
@@ -761,10 +762,11 @@ def main(job_dir: str) -> None:
         # the model changes
         with stages("sweep_export", "Writing the bodies for the sweep analysis (BREP)"):
             try:
-                sweep_job = sweep_report.GmshModelJob(topo, topo["diagonal"], notes, ipc.log, sweep_helper)
+                sweep_job = sweep_report.GmshModelJob(topo, topo["diagonal"], notes, ipc.log, sweep_helper, fasteners=True)
             except Exception as e:
                 sweep_job = None
                 topo["sweep"] = sweep_failed(topo["bodies"], e)
+                topo["fasteners"] = fastener_report.not_analysed("error", f"{type(e).__name__}: {e}")
         ipc.progress(55, "tessellate", "Tessellating for display")
         fb = inp.get("stage_fallback") or {}
         single = fb.get("stage") == "display_tessellation"
@@ -792,6 +794,8 @@ def main(job_dir: str) -> None:
                     topo["sweep"] = sweep_failed(topo["bodies"], e)
             log_sweep(topo["sweep"])
             sweep_timings(topo["sweep"], stages)
+            topo["fasteners"] = sweep_job.fasteners
+            fastener_timings(topo["fasteners"], sweep_job.fastener_seconds, stages)
         (out_dir / "tess.m0b").write_bytes(pack(buffers, meta))
         (out_dir / "topology.json").write_text(json.dumps(topo))
         ipc.progress(100, "done", "Geometry ready")
@@ -815,6 +819,19 @@ def log_sweep(summary: dict, where: str = "") -> None:
         ipc.log(f"Sweep classes: {c['one_to_one']} one-to-one, {c['stacked']} stacked, {c['revolve']} revolve, {c.get('blocks', 0)} in blocks, "
                 f"{c['none']} not sweepable" + (f", {summary['not_analysed']} not analysed" if summary["not_analysed"] else "")
                 + f" ({summary['seconds']:.2f} s{where})")
+
+
+def fastener_timings(report: dict | None, seconds: float, stages: Stages) -> None:
+    """Log the fastener report and put its time into the stage table (the report itself carries no times)."""
+    from . import fastener_report
+
+    line = fastener_report.log_line(report)
+    if line:
+        ipc.log(f"{line} ({seconds:.2f} s)")
+    elif report and report.get("code") == "error":
+        ipc.log(f"Fastener analysis failed: {report['reason']}", "warning")
+    if report and report.get("status") == "done":
+        stages.seconds["fasteners"] = round(seconds, 3)
 
 
 def sweep_timings(summary: dict, stages: Stages) -> None:
@@ -911,6 +928,10 @@ def instanced_job(inp: dict, healing: HealingSettings, notes: dict, stages: Stag
                                interfaces=([], []))
         topo["instancing"] = notes["instancing"]
         topo["interface_status"] = "checking" if many else "done"
+        from . import fastener_report
+
+        # found after "geometry ready", beside the interface checks: the time to geometry ready does not grow
+        topo["fasteners"] = fastener_report.checking() if many else fastener_report.not_analysed("single_body")
     with stages("sweep", "Finding sweepable bodies (prototypes, OCP kernel)"):
         from . import sweep_report
 
@@ -956,7 +977,9 @@ def instanced_job(inp: dict, healing: HealingSettings, notes: dict, stages: Stag
     del tess, buffers
     release_memory()
     # forked before gmsh starts its threads; the kernel check of the prototypes runs beside the interface checks
-    check_job = parallel.Background(lambda: instanced.check_prototypes(prep, names, budget_s=PROTOTYPE_CHECK_BUDGET_S))
+    slim_rows = {"bodies": [{"name": b["name"]} for b in topo["bodies"]]}
+    check_job = parallel.Background(lambda: (instanced.check_prototypes(prep, names, budget_s=PROTOTYPE_CHECK_BUDGET_S),
+                                             fastener_report.analyse_prototypes(prep, slim_rows) if many else None))
     known = len(notes["warnings"])
     failure: Exception | None = None
     interfaces: list[dict] = []
@@ -979,10 +1002,15 @@ def instanced_job(inp: dict, healing: HealingSettings, notes: dict, stages: Stag
         ipc.log(f"Interface checks failed: {type(e).__name__}: {e}", "error")
     with stages("kernel_check", "Checking the prototypes (BRepCheck, self-intersection)"):
         try:
-            report, check_warnings = check_job.result()
+            (report, check_warnings), found = check_job.result()
             notes["kernel"]["check"] = report
+            if found is not None:
+                topo["fasteners"] = found[0]
+                fastener_timings(found[0], found[1], stages)
         except Exception as e:
             check_warnings = [f"The kernel's validity check of the bodies did not finish ({type(e).__name__}: {e})."]
+            if many:
+                topo["fasteners"] = fastener_report.not_analysed("error", f"{type(e).__name__}: {e}")
     new_warnings = notes["warnings"][known:] + line_warnings + check_warnings
     if failure is not None:
         new_warnings.append(INTERFACES_NOT_FINISHED.format(why=f"{type(failure).__name__}: {failure}"))

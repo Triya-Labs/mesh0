@@ -11,6 +11,10 @@ gmsh log stream into the **Log** dock.
 * The **inspector** (right) shows file, units (read from the STEP header), bounding box, volume, area, counts,
   suggested global sizing and small-feature warnings. The **Issues** dock lists short edges, sliver/small
   faces and tiny bodies with a *Locate* button.
+* **Connections** (server mesher, assemblies): the geometry inspector lists the bolts, screws, studs, nuts and washers
+  the import found, grouped into joints, each with its evidence (name, shape, what it passes through). Screws that
+  hold nothing in the model and bodies that only look like fasteners are listed apart, with the reason. The list is
+  read-only: every body is still meshed.
 * **Healing & units** lets you change ShapeFix options and the small-feature threshold and re-import. Its Units section sets how the file's numbers are read (STEP: the unit the file declares, converted to mm; BREP/STL/OBJ: mm unless you pick another unit), the model unit (mm, or m for an SI deck) and an extra scale factor. The geometry panel shows the result, e.g. `mm (file in m, converted)`.
 * Selecting a body shows **mass properties**: pick a material or type a density to get mass and the inertia tensor about the centroid, in the deck's consistent unit set (mm-t or m-kg).
   Multi-body files are fragmented so touching bodies share faces (conformal meshes) unless you turn it off.

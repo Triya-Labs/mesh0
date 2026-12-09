@@ -1,11 +1,11 @@
 # Synthetic CAD corpus (QA audit lane 1A)
 
-44 deterministic geometries in nine tiers (plan: `docs/qa-audit/EXECUTION_PLAN.md` §2; tier G: `docs/qa-audit/WAVE_A_PLAN.md`;
-tier H: `docs/qa-audit/WAVE_B_PLAN.md`; tier I: `docs/qa-audit/WAVE_C_PLAN.md`), 60 files, 5.5 MB, with
+45 deterministic geometries in ten tiers (plan: `docs/qa-audit/EXECUTION_PLAN.md` §2; tier G: `docs/qa-audit/WAVE_A_PLAN.md`;
+tier H: `docs/qa-audit/WAVE_B_PLAN.md`; tier I: `docs/qa-audit/WAVE_C_PLAN.md`; tier J: `docs/qa-audit/WAVE_D_PLAN.md`), 61 files, 5.7 MB, with
 analytic ground truth in `manifest.json` (schema `manifest.schema.json`, conventions in `tests/agentic/README.md`).
 
 ```bash
-python3 tests/corpus/generate_corpus.py           # rewrite A/ … I/ and manifest.json
+python3 tests/corpus/generate_corpus.py           # rewrite A/ … J/ and manifest.json
 python3 tests/corpus/generate_corpus.py --check   # regenerate in a temp dir: every file must match its sha256
 python3 -m pytest -q tests/corpus                 # integrity tests (about 90 s), or tests/agentic/run.sh corpus
 ```
@@ -21,6 +21,7 @@ python3 -m pytest -q tests/corpus                 # integrity tests (about 90 s)
 | G commercial-parity Wave A | G01 plate with 12 bolts placed by the file (two of them turned over), 4 identical blocks written as separate solids (one at 37°), a mirrored bracket pair that must not be instanced, face names (`NS_fixed`, `NS_bolt_tips`, `NS_pad`, `datum_A`) and colours; G03 block with three strip faces 2 to 4 micron wide (step, chamfer, tangent sliver): fails the default mesh as imported, passes after virtual topology 2.0; G02 defeaturing fixture: two 1 mm holes (through, blind), a 12 mm hole, two 0.5 mm fillets, a 0.4 mm chamfer and three engraved glyphs, each with its closed-form volume in `truth.defeature` |
 | H hex sweep fixtures (Wave B) | H01 stepped shaft (stacked along X, 4 cap levels), H02 flange with a hub and 6 bolt holes (stacked), H03 L-bracket with holes in both legs and H04 T-bracket (not sweepable as one body: need the block partition of PR-B4), H05 plate with 3 ribs (stacked), H06 tapered ring (revolve), H07 plate with a round boss on a side wall (not sweepable: stays tets) |
 | I repair and wrap fixtures (Wave C) | I01 block whose wedge ends in a knife edge rounded at 0.011 mm (a strip face 0.03 mm wide, 420 mm long): every element on the strip fails the default mesh with `repair: "off"`; the repair loop collapses the short boundary edges and absorbs the strip face; I02 block whose top face, pocket ceiling and pocket floor overlap in one plane (a pocket of no depth: the volume mesher stops with "overlapping facets", as on the pilot's chess bishop; the wrap's volume is the block's); I03 block with a through hole as STL with three holes, a flipped patch and a doubled patch (`truth.stl`: the clean triangles' volume, what was removed, turned and doubled) |
+| J shells, fasteners and connections (Wave D) | J07 bolted flange pair: two flanges face to face, 8 M10 hexagon bolts (every second one put in from the other side) each with two washers and a nut, and one stud in a blind hole drawn at the stud's diameter with a nut on the other flange; 36 bodies, 6 distinct parts placed by the file, clearances of 1 mm on the radius (no sliver face, no short edge); `truth.fasteners`: the 9 joints with their parts, axis, shank radius, grip length and what bears on the flange |
 
 **How the truth is made.** Every solid is built from primitives with closed-form mass properties (`massprops.py`:
 prisms of rectangles, discs, quarter discs, sectors, polygons, fillet spandrels and triangles; spheres; tori; rigid motions), so volume,
