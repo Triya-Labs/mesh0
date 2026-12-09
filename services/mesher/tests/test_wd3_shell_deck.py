@@ -71,7 +71,12 @@ real = midsurface.build
 def build(solid, walls=None, budget_s=20.0):
     shape, report = real(solid, walls, budget_s)
     for f in report.get("faces") or []:
-        f["thickness_samples"] = [[x, y, 1.0, t0 + (t1 - t0) * x / length] for x in (0.0, 0.3 * length, length) for y in (0.0, 20.0)]
+        if len(sys.argv) > 5 and sys.argv[5] == "field":     # the linear field of PR-D2's general junctions
+            f["thickness"] = 0.5 * (t0 + t1)
+            f["thickness_field"] = {"kind": "linear", "point": [0.5 * length, 10.0, 1.0], "value": 0.5 * (t0 + t1), "gradient": [(t1 - t0) / length, 0.0, 0.0],
+                                    "min": min(t0, t1), "max": max(t0, t1)}
+        else:
+            f["thickness_samples"] = [[x, y, 1.0, t0 + (t1 - t0) * x / length] for x in (0.0, 0.3 * length, length) for y in (0.0, 20.0)]
     return shape, report
 midsurface.build = build
 from mesh0_mesher.worker import mesh_worker
@@ -246,6 +251,7 @@ def runs(tmp_path_factory) -> dict:
         job("J03", corpus("J03"), shell_settings(j03_tags), spec=j03_spec),
         job("strip", strip, shell_settings(strip_tags), spec=cantilever),
         job("taper", strip, shell_settings(strip_tags), spec=cantilever, script=[PLANTED_TAPER, str(TAPER[0]), str(TAPER[1]), str(L)]),
+        job("taper field", strip, shell_settings(strip_tags), script=[PLANTED_TAPER, str(TAPER[0]), str(TAPER[1]), str(L), "field"]),
         job("alg11 strip", strip, shell_settings(algorithm_2d="quasi_structured_quad")),
         job("alg11 no time", corpus("J01"), shell_settings(algorithm_2d="quasi_structured_quad"), env={"MESH0_SHELL_ALG11_BUDGET_S": ALG11_BUDGET_S}),
         job("alg11 deterministic", strip, shell_settings(algorithm_2d="quasi_structured_quad", deterministic=True)),
@@ -438,6 +444,12 @@ def test_4_a_planted_taper_gives_nodal_thickness_equal_to_the_field(runs):
     rep = inp_validate.validate({"inp": str(run["out"] / "mesh.inp"), "summary": run["summary"]})
     assert rep.status == "pass", [c for c in rep.checks if c["status"] == "fail"]
     assert rep.extra["stats"]["shell"]["nodal_thickness_nodes"] == len(nodal)
+    # the same wall given as the kernel's linear field (value at a point, gradient, range): the same cards
+    d2 = deck_of(runs["taper field"])
+    nodal2, index2 = inp_parse.nodal_thickness(d2), d2.node_index()
+    assert inp_parse.shell_sections(d2)[0]["nodal"] and sorted(nodal2) == sorted(d2.node_ids.tolist())
+    for n, got in nodal2.items():
+        assert got == pytest.approx(TAPER[0] + (TAPER[1] - TAPER[0]) * d2.coords[index2[n]][0] / L, abs=1e-9)
     # the tip of the tapered cantilever, by quadrature of M^2 / EI (Euler-Bernoulli, nu = 0), against CalculiX
     if run["ccx"] is None:
         pytest.skip("CalculiX (ccx) is not installed")

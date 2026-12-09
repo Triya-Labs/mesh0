@@ -165,8 +165,14 @@ def extract_in_kernel(path: str, rows: dict[str, list[dict[str, Any]]], diag: fl
         for f in d["faces"]:
             f["sides"] = {face_tag(int(o)): s for o, s in f["sides"].items()}
             f["origin_faces"] = [face_tag(int(o)) for o in f["origin_faces"]]
-            if "thickness_samples" in mid["faces"][f["index"] - 1]:    # a wall that tapers (PR-D2)
-                f["thickness_samples"] = [[float(x) for x in row] for row in mid["faces"][f["index"] - 1]["thickness_samples"]]
+            mid_row = mid["faces"][f["index"] - 1]
+            if mid_row.get("thickness_field"):      # a wall that tapers: the kernel's linear field (PR-D2)
+                field = mid_row["thickness_field"]
+                f["thickness_field"] = {"kind": field.get("kind", "linear"), "point": [float(x) for x in field["point"]], "value": float(field["value"]),
+                                        "gradient": [float(x) for x in field["gradient"]],
+                                        **{k: float(field[k]) for k in ("min", "max") if field.get(k) is not None}}
+            if "thickness_samples" in mid_row:      # or the thickness at points of the face
+                f["thickness_samples"] = [[float(x) for x in row] for row in mid_row["thickness_samples"]]
         edge_faces = {face_tag(int(o)): js for o, js in d["edge_faces"].items()}
         body_edges, body_vertices, edge_vertices = {}, {}, {}
         for k, js in d["body_edges"].items():
@@ -208,18 +214,33 @@ class Face:
         self.outer = int(row["outer"])
         self.point, self.normal = row["point"], row["normal"]
         self.samples = np.array(row["thickness_samples"], dtype=float) if row.get("thickness_samples") else None
+        field = row.get("thickness_field")
+        self.field = field if field and field.get("kind", "linear") == "linear" else None
         self.mesh_sign = 1          # the mesh normal against the kernel's normal (set by Plan.orient)
         self.rule = "frontal_quads"
 
     def tapers(self) -> bool:
+        """The wall of this face varies by more than NODAL_SPREAD: by the kernel's field (its range over the face, or
+        the slope the mesh will show) or by its samples."""
+        if self.field is not None:
+            lo, hi = self.field.get("min"), self.field.get("max")
+            if lo is not None and hi is not None:
+                return float(hi - lo) > NODAL_SPREAD * abs(float(self.field["value"]))
+            return float(np.linalg.norm(self.field["gradient"])) > 0.0
         if self.samples is None or len(self.samples) < 2:
             return False
         t = self.samples[:, 3]
         return float(t.max() - t.min()) > NODAL_SPREAD * float(abs(t).mean())
 
     def thickness_at(self, xyz: np.ndarray) -> np.ndarray:
-        """The wall thickness at points of the face: the linear field through the kernel's samples (least squares);
-        the nearest sample where the samples are not a linear field to 1e-6 of the thickness."""
+        """The wall thickness at points of the face. The kernel's linear field (value at a point and gradient, as
+        geometry_kernel.midsurface.thickness_at reads it; kept inside its range, since a node may lie a rounding
+        error outside the face), or the linear field through the kernel's samples (least squares; the nearest sample
+        where the samples are not a linear field to 1e-6 of the thickness)."""
+        if self.field is not None:
+            t = float(self.field["value"]) + (xyz - np.asarray(self.field["point"], dtype=float)) @ np.asarray(self.field["gradient"], dtype=float)
+            lo, hi = self.field.get("min"), self.field.get("max")
+            return np.clip(t, lo, hi) if lo is not None and hi is not None else t
         s = self.samples
         A = np.hstack([s[:, :3] - s[:, :3].mean(axis=0), np.ones((len(s), 1))])
         coef, *_ = np.linalg.lstsq(A, s[:, 3], rcond=None)

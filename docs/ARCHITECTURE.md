@@ -337,9 +337,10 @@ setting is "Shell" unless the user chose it, so every other deck is the one of b
   thickness. The mesh deck defines no material: the solver setup defines one under that name (CalculiX reads
   materials before sections wherever they stand). A wall whose thickness varies by more than 1 % gets
   `SHELL_<body>_N<k>` with `NODAL THICKNESS` and a `*NODAL THICKNESS` block. PR-D1 builds no such wall, so the
-  path is proven by a planted taper; a mid face of the kernel's report may carry
-  `thickness_samples: [[x, y, z, t], ...]` (PR-D2), read as a linear field by least squares, or by the nearest
-  sample when the samples are not linear.
+  path is proven by a planted taper. A mid face of the kernel's report states a taper as
+  `thickness_field` (`kind: linear`, the value at a `point`, the `gradient`, `min` and `max`: the form of the
+  general junctions of PR-D2), or as `thickness_samples: [[x, y, z, t], ...]`, read as a linear field by least
+  squares and by the nearest sample when the samples are not linear.
 * **Named selections.** A wall face gives a node set, an element set and a surface on the side of the shell that
   face is on (`S1` negative, `S2` positive side of the normal), so a pressure on the outside of the solid lands on
   the outside of the shell. A rim or a hole wall gives a node set and a surface of shell edges (`S3` to `S6`).
