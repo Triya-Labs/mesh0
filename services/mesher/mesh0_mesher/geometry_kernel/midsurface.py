@@ -1,10 +1,11 @@
 """Mid-surface of a sheet body: one stitched shell with a thickness per face, or a refusal with a named reason
-(KERNEL_API 4, Wave D PR-D1). Imports OCP: worker processes only.
+(KERNEL_API 5; Wave D PR-D1, general junctions PR-D2). Imports OCP: worker processes only.
 
-Scope of this version: bodies with one wall thickness whose walls meet at 90 degrees (an L, a T, a rib, a lip, an end
-plate), and bodies with a single wall pair of any surface type (a plate, a tube, a spherical cap). A body outside
-that scope is refused by name and stays a solid; nothing partial is ever returned. General junctions, several
-thicknesses and tapered walls are PR-D2.
+Two methods. The one in this file is exact for bodies with one wall thickness whose walls meet at 90 degrees (an L, a
+T, a rib, a lip, an end plate), and bodies with a single wall pair of any surface type (a plate, a tube, a spherical
+cap). A body it refuses for its junctions, its thicknesses or a taper goes to the general method (junctions.py: any
+angle, curved neighbours, bends, several thicknesses, tapers between two planes). A body neither takes is refused by
+name and stays a solid; nothing partial is ever returned.
 
 Method (thinwall.py finds the wall pairs first):
 
@@ -40,24 +41,28 @@ from . import _ocp as K
 from . import shapes, thinwall
 
 THICK_OVER_DIAGONAL = 0.03    # a wall above 3 % of the body's diagonal is not a shell wall
-THICK_OVER_RADIUS = 0.2       # nor is a curved wall thicker than a fifth of its mid radius
+THICK_OVER_RADIUS = 0.2       # nor is a curved wall thicker than a fifth of its mid radius,
+BEND_THICK_OVER_RADIUS = 1.6  # ... unless it is a bend between two walls: those carry the deflection as a shell up to here
+#                               (inner radius an eighth of the wall; CalculiX S8R against C3D20R within 0.6 %, PR-D2)
 PERPENDICULAR_TOL = 1e-6      # radians by which a junction may miss 90 degrees
 SMOOTH_TOL = 1e-4             # radians under which two faces continue each other across an edge (a bend line)
 MAX_VOLUME_MISMATCH = 0.05    # area x thickness of the shell against the volume of the solid
 LENGTH_TOL = 1e-7             # coincidence of points and edges, as a fraction of the body's diagonal
 FUZZY = 1e-8                  # fuzzy value of the booleans, as a fraction of the body's diagonal
 BUDGET_S = 20.0               # one body; a body that needs longer is refused with reason "budget"
+GENERAL_BUDGET_S = 20.0       # the general method on one body, after the rule for walls at 90 degrees refused it
 MAX_LISTED = 20
 
 REASONS = {
     "no_wall_pair": "the body is solid: no two of its faces are the opposite sides of a thin wall",
     "not_a_sheet": "the walls found are only a part of the body",
     "thick": "the wall is too thick for a shell against the size of the body",
-    "thick_for_curvature": "a curved wall is thicker than a fifth of its radius",
-    "variable_thickness": "the thickness of a wall varies (tapered walls are not supported yet)",
-    "several_thicknesses": "the body has walls of more than one thickness (not supported yet)",
-    "junction_not_supported": "walls meet at a junction that is not supported yet (not at 90 degrees, or along a curve "
-                              "this version cannot extend)",
+    "thick_for_curvature": "a curved wall is too thick against its own radius (a fifth of the radius; a bend between two walls "
+                           "may be as tight as an inner radius of an eighth of the wall)",
+    "variable_thickness": "the thickness of a wall varies, and the wall is not a taper between two planes",
+    "several_thicknesses": "the body has walls of more than one thickness, and they do not join as one shell",
+    "thickness_step": "two walls of different thickness meet with one side flush: their mid-surfaces run side by side and do not meet",
+    "junction_not_supported": "walls meet at a junction that is not supported (the mid-surface cannot be cut along it)",
     "attached_solid": "a wall runs into a part of the body that is not a wall (a boss or a thick region)",
     "overlap_failed": "the two sides of a wall could not be brought onto one mid-surface",
     "fuse_failed": "the pieces of the mid-surface could not be joined",
@@ -67,6 +72,9 @@ REASONS = {
     "budget": "the time budget of the mid-surface ran out",
     "error": "the mid-surface could not be built",
 }
+# refusals of the rule for walls at 90 degrees after which the general method (junctions.py, PR-D2) is tried
+GENERAL_AFTER = ("junction_not_supported", "several_thicknesses", "variable_thickness", "thick_for_curvature", "overlap_failed",
+                 "fuse_failed", "open_junction", "not_one_shell", "volume_mismatch")
 
 
 class Refusal(Exception):
@@ -613,37 +621,93 @@ def refused(code: str, faces: list[int] | None = None, **numbers: Any) -> dict[s
     """The report of a body without a mid-surface."""
     return {"status": "refused", "reason": {"code": code, "faces": list(faces or [])[:MAX_LISTED], "count": len(faces or []),
                                             "numbers": {k: float(v) for k, v in numbers.items() if isinstance(v, (int, float))}},
-            "faces": [], "face_count": 0, "edges": 0, "free_edges": 0, "junction_edges": 0, "area": 0.0, "thickness": None,
+            "method": None, "faces": [], "face_count": 0, "edges": 0, "free_edges": 0, "junction_edges": 0, "area": 0.0, "thickness": None,
             "thickness_table": [], "volume": None, "shell_volume": None, "mass_delta_percent": None, "edge_faces": [],
             "unpaired_faces": [], "pairs": 0, "strips": 0, "patches": 0}
 
 
-def build(solid: Any, walls: dict[str, Any] | None = None, budget_s: float = BUDGET_S) -> tuple[Any | None, dict[str, Any]]:
+def build(solid: Any, walls: dict[str, Any] | None = None, budget_s: float = BUDGET_S,
+          general_s: float | None = None) -> tuple[Any | None, dict[str, Any]]:
     """(the mid-surface of the body as a shape of faces, its report), or (None, the report of the refusal).
 
     walls: the body's wall report (thinwall.analyse_body); computed here when not given.
+    Two methods, in this order: the exact rule for walls of one thickness that meet at 90 degrees ("square", PR-D1,
+    within budget_s), and for a body that rule refuses for its junctions, its thicknesses or a taper the general
+    method ("general", junctions.py, PR-D2, within general_s; None: GENERAL_BUDGET_S; 0: not tried, the answer is
+    then the first method's alone and its reason says "general": "not_tried"). A body the first method takes comes
+    out exactly as it did before the second existed.
     Report: {"status": "shell" | "refused",
-     "reason": None | {"code" (a key of REASONS), "faces": faces of the body in the way, "count", "numbers"},
-     "faces": [{"index", "type", "thickness", "origin_faces": the faces of the body it lies between, "area"}],
+     "reason": None | {"code" (a key of REASONS), "faces": faces of the body in the way, "count", "numbers", "first":
+               the code of the square rule's refusal when the general method was tried after it},
+     "method": "square" | "general" | None,
+     "faces": [{"index", "type", "thickness" (on a tapered face: its mean), "origin_faces": the faces of the body it
+                lies between, "area", and on a tapered face "thickness_field": {"kind": "linear", "point", "value",
+                "gradient", "min", "max", "vertices": [{"point", "thickness"}]} (see thickness_at), on a bend tighter
+                than a fifth of its radius "bend": {"radius", "thickness_over_radius"}}],
      "face_count", "edges", "free_edges" (used by one face), "junction_edges" (used by three or more),
-     "area", "thickness" (the one wall thickness), "thickness_table": [{"thickness", "faces", "area"}],
+     "area", "thickness" (the one wall thickness; None when there are several or a taper), "thickness_table":
+     [{"thickness", "faces", "area", and "tapered": True on the row of a tapered wall (its thickness is the mean)}],
      "volume" (of the solid), "shell_volume" (sum of area x thickness), "mass_delta_percent" (shell against solid),
      "edge_faces", "unpaired_faces" (faces of the body without a partner: rims and hole walls, and all others),
-     "pairs", "strips", "patches", "seconds"}"""
+     "pairs", "strips", "patches", "seconds", "seconds_general" (of them, in the general method)}"""
     t0 = time.monotonic()
+    first: Refusal | None = None
     try:
         walls = walls or thinwall.analyse_body(solid)
         shape, report = _build(solid, walls, budget_s)
+        report["method"] = "square"
     except Refusal as r:
-        shape, report = None, refused(r.code, r.faces, **r.numbers)
-        if walls is not None:
-            report.update(volume=walls["volume"], edge_faces=list(walls["edge_faces"]), unpaired_faces=list(walls["unpaired_faces"]),
-                          pairs=len(walls["pairs"]))
+        first = r
+        shape, report = None, _refusal(r, walls)
     except Exception as e:   # OpenCASCADE raised: no shell, and the reason says so
         shape, report = None, refused("error")
         report["reason"]["detail"] = f"{type(e).__name__}: {e}"
+    report["seconds_general"] = 0.0
+    if first is not None and first.code in GENERAL_AFTER:
+        allowed = GENERAL_BUDGET_S if general_s is None else general_s
+        if allowed <= 0.0:
+            report["reason"]["general"] = "not_tried"
+        else:
+            shape, report = build_general(solid, walls, allowed, first=first.code)
     report["seconds"] = round(time.monotonic() - t0, 3)
     return shape, report
+
+
+def _refusal(r: Refusal, walls: dict[str, Any] | None) -> dict[str, Any]:
+    report = refused(r.code, r.faces, **r.numbers)
+    if walls is not None:
+        report.update(volume=walls["volume"], edge_faces=list(walls["edge_faces"]), unpaired_faces=list(walls["unpaired_faces"]),
+                      pairs=len(walls["pairs"]))
+    return report
+
+
+def build_general(solid: Any, walls: dict[str, Any], budget_s: float = GENERAL_BUDGET_S, first: str | None = None) -> tuple[Any | None, dict[str, Any]]:
+    """The general method alone (junctions.py), with the report of build(). first: the code the rule for walls at 90
+    degrees refused the body with, kept in the reason of a refusal."""
+    from . import junctions
+
+    t0 = time.monotonic()
+    try:
+        shape, report = junctions.build(solid, walls, budget_s)
+    except Refusal as r:
+        shape, report = None, _refusal(r, walls)
+    except Exception as e:
+        shape, report = None, refused("error")
+        report["reason"]["detail"] = f"{type(e).__name__}: {e}"
+    if first and report["reason"] is not None:
+        report["reason"]["first"] = first
+    report["seconds_general"] = report["seconds"] = round(time.monotonic() - t0, 3)
+    return shape, report
+
+
+def thickness_at(face_row: dict[str, Any], point: Any) -> float:
+    """The wall thickness of a face of the mid-surface at a point of it (a node of its mesh): the face's one thickness,
+    or the value of its linear field on a tapered face."""
+    field = face_row.get("thickness_field")
+    if not field:
+        return float(face_row["thickness"])
+    d = np.asarray(point, dtype=float) - np.array(field["point"], dtype=float)
+    return float(field["value"] + d @ np.array(field["gradient"], dtype=float))
 
 
 def brep_digest(shape: Any) -> str:

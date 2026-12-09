@@ -314,7 +314,7 @@ def test_2_the_report_of_an_import_carries_the_walls_in_its_own_tags(runs):
         assert all(set(f["origin_faces"]) <= faces and f["thickness"] == pytest.approx(t["thickness"], abs=1e-9) for f in shell["faces"])
         s = topo["thin_wall"]
         assert s["status"] == "done" and s["classes"] == {"sheet": 1, "mixed": 0, "solid": 0} and s["analysed"] == 1 and s["not_analysed"] == 0
-        assert s["shell_offered"] == 1 and s["shell_refused"] == 0 and s["api"] == KERNEL_API == 4 and s["engine"].startswith("ocp ")
+        assert s["shell_offered"] == 1 and s["shell_refused"] == 0 and s["api"] == KERNEL_API == 5 and s["engine"].startswith("ocp ")
         # times live in the stage table, so two imports of one file give the same report
         assert "seconds" not in s and 0.0 < topo["stats"]["stage_seconds"]["thin_wall"] < 2.0
     stl = runs[("topo", "D01 stl")]
@@ -430,11 +430,12 @@ def test_4_refused_by_name_and_nothing_built():
     a05 = solid_of("A05")
     shape, torus = midsurface.build(a05)
     assert shape is None and torus["status"] == "refused" and torus["reason"]["code"] == "no_wall_pair"
-    # a wall at 60 degrees: both walls are found, the junction is not supported yet
+    # a wall at 60 degrees: both walls are found, and the rule for walls at 90 degrees refuses the junction by name (the
+    # general method of PR-D2, left out here with general_s=0, builds it: test_wd2_junctions.py)
     solid = oblique_wall()
     walls = thinwall.analyse_body(solid)
     assert walls["class"] == "sheet" and walls["thickness"] == pytest.approx(2.0, abs=1e-9) and len(walls["pairs"]) >= 2
-    shape, oblique = midsurface.build(solid, walls)
+    shape, oblique = midsurface.build(solid, walls, general_s=0)
     assert shape is None and oblique["status"] == "refused" and oblique["reason"]["code"] == "junction_not_supported"
     assert oblique["reason"]["numbers"]["angle_degrees"] in (pytest.approx(60.0, abs=1e-6), pytest.approx(120.0, abs=1e-6)) and oblique["reason"]["faces"]
     # no partial shell: a refused report has no faces, no area, no thickness table
@@ -444,7 +445,7 @@ def test_4_refused_by_name_and_nothing_built():
     # the sentence the page shows names the reason
     entry = thinwall_report.entry(walls, oblique, lambda j: 100 + j)
     assert entry["shell"]["offered"] is False and entry["shell"]["status"] == "refused" and entry["shell"]["digest"] is None
-    assert "junction that is not supported yet" in entry["shell"]["reason"]["text"] and "60 degrees" in entry["shell"]["reason"]["text"].replace("120", "60")
+    assert "junction that is not supported" in entry["shell"]["reason"]["text"] and "60 degrees" in entry["shell"]["reason"]["text"].replace("120", "60")
     assert all(f > 100 for f in entry["shell"]["reason"]["faces"])
 
 

@@ -23,12 +23,13 @@ from OCP.BRepGProp import BRepGProp
 from OCP.BRepLProp import BRepLProp_SLProps
 from OCP.BRepMesh import BRepMesh_IncrementalMesh
 from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffsetShape
-from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism
+from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism, BRepPrimAPI_MakeRevol
 from OCP.BRepTools import BRepTools, BRepTools_ReShape, BRepTools_WireExplorer
 from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as _AncestorMap
 from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as _ShapeMap
 from OCP.collections import List_TopoDS_Shape, Sequence_TDF_Label
 from OCP.GCPnts import GCPnts_TangentialDeflection
+from OCP.Geom import Geom_OffsetSurface, Geom_Plane
 from OCP.GeomAPI import GeomAPI_ProjectPointOnSurf
 from OCP.gp import gp_Ax1, gp_Ax2, gp_Ax3, gp_Circ, gp_Cylinder, gp_Dir, gp_Lin, gp_Pln, gp_Pnt, gp_Pnt2d, gp_Trsf, gp_Vec
 from OCP.GProp import GProp_GProps
@@ -73,8 +74,8 @@ __all__ = [
     "TopExp_Explorer", "TopLoc_Location", "TopTools_FormatVersion", "TopoDS", "TopoDS_Compound", "TopoDS_Iterator",
     "TopoDS_Shape", "TopoDS_Wire", "XCAFDoc_ColorTool", "XCAFDoc_ColorType", "XCAFDoc_DocumentTool",
     "XCAFDoc_ShapeTool", "ancestor_map", "as_edge", "as_face", "as_shell", "as_solid", "as_vertex", "as_wire",
-    "BRepBuilderAPI_MakeEdge", "BRepBuilderAPI_MakePolygon", "BRepBuilderAPI_MakeWire", "BRepBuilderAPI_Sewing", "BRepOffsetAPI_MakeOffsetShape", "BRepPrimAPI_MakePrism",
-    "GeomAPI_ProjectPointOnSurf", "IntCurvesFace_ShapeIntersector", "ShapeUpgrade_UnifySameDomain", "gp_Ax2", "gp_Circ", "gp_Cylinder", "gp_Lin",
+    "BRepBuilderAPI_MakeEdge", "BRepBuilderAPI_MakePolygon", "BRepBuilderAPI_MakeWire", "BRepBuilderAPI_Sewing", "BRepOffsetAPI_MakeOffsetShape", "BRepPrimAPI_MakePrism", "BRepPrimAPI_MakeRevol",
+    "GeomAPI_ProjectPointOnSurf", "Geom_OffsetSurface", "Geom_Plane", "IntCurvesFace_ShapeIntersector", "ShapeUpgrade_UnifySameDomain", "gp_Ax2", "gp_Circ", "gp_Cylinder", "gp_Lin",
     "bbox_corners", "enum_name", "gp_Pnt", "gp_Pnt2d", "gp_Trsf", "gp_Vec", "occt_version", "ocp_version", "shape_map",
 ]
 

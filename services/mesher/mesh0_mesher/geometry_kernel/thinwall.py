@@ -1,5 +1,5 @@
 """Wall analysis: which faces of a body are the two sides of a thin wall, how thick the wall is, and whether the body
-as a whole is sheet-like (KERNEL_API 4, Wave D PR-D1). Imports OCP: worker processes only.
+as a whole is sheet-like (KERNEL_API 4, Wave D PR-D1; the pairs of bends: PR-D2, KERNEL_API 5). Imports OCP: worker processes only.
 
 Method. Points on a fixed lattice in each face's parameter domain (inside the trimmed region, on the exact surface,
 never on a display triangle) are sent into the body along the inward normal; the first face met is the opposite side.
@@ -186,7 +186,8 @@ def analyse_body(solid: Any, diag: float | None = None, max_rays: int = RAYS_PER
      "pairs": [{"faces": [a, b], "thickness", "spread" ((max - min) / thickness of the ray lengths; 0 for an exact
          pair), "exact": taken from the two surfaces, "surface": surface type of the pair or "Mixed", "area": overlap
          area (from the rays), "width": 2 x area / perimeter of the smaller face, "radius": mid radius of a curved
-         exact pair or None}], by face number,
+         exact pair or None, "bend": True on the cylinder pair of a bend between walls, which may be narrower than it
+         is thick}], by face number,
      "paired_share": area of the faces that is one side of a wall / area of the body,
      "wall_volume_share": sum of thickness x overlap area / volume,
      "wall_over_diagonal": largest wall thickness / diagonal (None without a wall),
@@ -233,6 +234,7 @@ def analyse_body(solid: Any, diag: float | None = None, max_rays: int = RAYS_PER
             hits.setdefault((f.index, g), []).append((float(w), float(d + off)))
 
     pairs: list[dict[str, Any]] = []
+    bends: list[dict[str, Any]] = []
     for (a, b) in sorted({(min(k), max(k)) for k in hits}):
         fa, fb = faces[a - 1], faces[b - 1]
         ab, ba = hits.get((a, b), []), hits.get((b, a), [])
@@ -252,19 +254,41 @@ def analyse_body(solid: Any, diag: float | None = None, max_rays: int = RAYS_PER
         t = exact[0] if exact is not None else median
         small = fa if fa.area <= fb.area else fb
         width = 2.0 * overlap / small.perimeter if small.perimeter > 0 else 0.0
-        if t <= 0.0 or t > THIN_RATIO * width:
+        if t <= 0.0:
             continue
-        pairs.append({"faces": [a, b], "thickness": float(t), "spread": 0.0 if exact is not None else float((dist.max() - dist.min()) / t),
-                      "exact": exact is not None, "surface": fa.type if fa.type == fb.type else "Mixed", "area": overlap,
-                      "width": float(width), "radius": None if exact is None or exact[1] is None else float(exact[1]),
-                      "_shares": (sa, sb)})
+        row = {"faces": [a, b], "thickness": float(t), "spread": 0.0 if exact is not None else float((dist.max() - dist.min()) / t),
+               "exact": exact is not None, "surface": fa.type if fa.type == fb.type else "Mixed", "area": overlap,
+               "width": float(width), "radius": None if exact is None or exact[1] is None else float(exact[1]),
+               "_shares": (sa, sb)}
+        if t <= THIN_RATIO * width:
+            pairs.append(row)
+        elif exact is not None and fa.type == "Cylinder":
+            bends.append(row)       # too narrow for a wall of its own: a bend, if walls of its thickness run into it
+
+    # a bend of sheet metal: the two coaxial cylinders between two walls. Its faces are narrower than the wall is thick
+    # at the usual radii, so the thin test above cannot see it; it is a wall when each of its two faces runs on into
+    # a side of a wall of the same thickness (or of another bend that does)
+    near = neighbours(solid)
+    while bends:
+        sides_of: dict[int, list[float]] = {}
+        for p in pairs:
+            for k in p["faces"]:
+                sides_of.setdefault(k, []).append(p["thickness"])
+        took = [p for p in bends if all(any(abs(t - p["thickness"]) <= 1e-6 * p["thickness"] for g in near[k] - set(p["faces"])
+                                            for t in sides_of.get(g, [])) for k in p["faces"])]
+        if not took:
+            break
+        for p in took:
+            p["bend"] = True
+        pairs += took
+        bends = [p for p in bends if not p.get("bend")]
+    pairs.sort(key=lambda p: p["faces"])
 
     paired: dict[int, float] = {}
     for p in pairs:
         (a, b), (sa, sb) = p["faces"], p.pop("_shares")
         paired[a] = paired.get(a, 0.0) + sa
         paired[b] = paired.get(b, 0.0) + sb
-    near = neighbours(solid)
     edge_faces = sorted(k for k in near if k not in paired and any(set(p["faces"]) <= near[k] for p in pairs))
     unpaired = sorted(k for k in near if k not in paired and k not in edge_faces)
 

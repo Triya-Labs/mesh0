@@ -1,7 +1,7 @@
 """Closed-form mass properties for the synthetic corpus (independent of gmsh / OpenCASCADE).
 
 Every solid of the corpus is built from primitives whose mass properties are known exactly: axis-aligned prisms of a
-planar section (rectangles, discs, quarter discs, right triangles), spheres and tori, combined by adding and subtracting
+planar section (rectangles, discs, quarter discs, right triangles), spheres, tori and flat-faced polyhedra, combined by adding and subtracting
 (CSG on disjoint or nested pieces) and moved by rigid transforms. Each primitive carries, for unit density,
 
     m = volume,  q = first moment  (integral of x dV),  S = second moment  (integral of x x^T dV), all about the origin,
@@ -216,3 +216,20 @@ def frustum_z(cx: float, cy: float, r0: float, r1: float, z0: float, z1: float) 
                   [m * cx * cy, sxx + m * cy * cy, cy * qz],
                   [cx * qz, cy * qz, szz]])
     return MP(m, q, S)
+
+
+def polyhedron(vertices: list[tuple[float, float, float]], faces: list[list[int]]) -> MP:
+    """A closed polyhedron with flat faces: `faces` lists the vertex numbers of each face counter-clockwise seen from
+    outside. Every face is fanned into triangles, and each triangle (a, b, c) spans a tetrahedron with the origin whose
+    volume V = a . (b x c) / 6 is signed; its first moment is V (a + b + c) / 4 and its second moment
+    V / 20 (a a^T + b b^T + c c^T + s s^T) with s = a + b + c. Exact for any origin."""
+    v = np.array(vertices, dtype=float)
+    out = zero()
+    for f in faces:
+        for i in range(1, len(f) - 1):
+            a, b, c = v[f[0]], v[f[i]], v[f[i + 1]]
+            vol = float(a @ np.cross(b, c)) / 6.0
+            s = a + b + c
+            out = out + MP(vol, vol * s / 4.0, vol / 20.0 * (np.outer(a, a) + np.outer(b, b) + np.outer(c, c) + np.outer(s, s)))
+    return out
+

@@ -2022,6 +2022,9 @@ SWEEP_CLASS: dict[str, dict[str, list[str]]] = {
     # two flanges (disc, hub, holes: stacked), 8 bolts (hexagon head on a round shank: stacked), 16 washers, 8 nuts,
     # the stud and its nut (one section from end to end)
     "J07": {"step": [_STK] * 2 + [_STK] * 8 + [_BOX] * 16 + [_BOX] * 8 + [_BOX] * 2},
+    # PR-D2: the plate is one outline drawn along y; the hopper has no sweep direction
+    "J04": {"step": [_BOX]},
+    "J05": {"step": ["none"]},
 }
 PRIMARY_KEYS = ("step", "brep", "step_v1")
 
@@ -2427,6 +2430,165 @@ def J07(w: Writer) -> dict:
                  features=["import.step", "import.assembly_instances", "connections.fasteners"])
 
 
+# ---- tier J, general junctions (Wave D PR-D2) ----
+def midsurface_truth_walls(volume: float, walls: list[dict], faces: int, free_edges: int, why: str, **more: Any) -> dict:
+    """truth.midsurface of a one-body sheet part with more than one wall thickness or a tapered wall, in closed form.
+    walls: [{"thickness" (of a tapered wall: its mean over its face), "area", "faces", and for a tapered wall "tapered":
+    True, "min", "max"}], thinnest first; the body's `thickness` is null. The shell's volume is the sum of area x
+    thickness. Never read back from the kernel; services/mesher/tests/test_wd2_junctions.py holds the kernel to it."""
+    area = sum(x["area"] for x in walls)
+    shell_volume = sum(x["area"] * x["thickness"] for x in walls)
+    return {"bodies": [{"class": "sheet", "thickness": None, "area": area, "faces": faces, "free_edges": free_edges, "shell_volume": shell_volume,
+                        "mass_delta_percent": 100.0 * (shell_volume - volume) / volume, "walls": walls, **more}],
+            "why": why}
+
+
+def J04(w: Writer) -> dict:
+    """Plate with a step in thickness and a tapered end, one outline in the (x, z) plane drawn 100 wide along y:
+
+    * x from 0 to 40: 2 thick, between z = -1 and z = 1;
+    * x from 40 to 80: 4 thick, between z = -2 and z = 2. The step is the same on both sides, so the two walls have one
+      mid-plane, z = 0, and the mid-surface is cut at the step with a thickness on each side;
+    * x from 80 to 140: tapered. The underside stays at z = -2, the top comes down from z = 2 to z = 0, so the wall goes
+      from 4 to 2. Its mid-surface is the plane that halves the angle between the top and the underside. The two planes
+      meet at x = 200, z = -2 under the angle alpha with tan(alpha) = 1 / 30; the mid-plane climbs from there at
+      alpha / 2 and reaches z = 0, the mid-plane of the 4 mm wall, at x_k = 200 - 2 / tan(alpha / 2) = 79.9667: the
+      kink of the mid-surface lies a thirtieth of a millimetre before the corner of the solid.
+
+    Thickness of the tapered wall at a point of its mid-plane with abscissa x, measured along the mid-plane's normal
+    (which is how a shell element carries it): t(x) = 2 (200 - x) tan(alpha / 2) / cos(alpha / 2); 4.00056 at the kink,
+    1.99972 at the end. The field is linear, so its mean over the face is its value at the middle of the face."""
+    W, X1, X2, X3, T1, T2 = 100.0, 40.0, 80.0, 140.0, 2.0, 4.0
+    outline = [(0, -T1 / 2), (X1, -T1 / 2), (X1, -T2 / 2), (X3, -T2 / 2), (X3, T2 / 2 - T1), (X2, T2 / 2), (X1, T2 / 2), (X1, T1 / 2), (0, T1 / 2)]
+    occ = model("J04")
+    pts = [occ.addPoint(x, 0, z) for x, z in outline]
+    loop = occ.addCurveLoop([occ.addLine(pts[i], pts[(i + 1) % len(pts)]) for i in range(len(pts))])
+    occ.extrude([(2, occ.addPlaneSurface([loop]))], 0, W, 0)
+    sync()
+    files = {"step": w.step("J/J04_stepped_tapered_plate.step")}
+    done()
+    # (u, v) of a prism along y are (x, z)
+    m = mp.prism(mp.polygon([(float(x), float(z)) for x, z in outline]), "y", 0, W)
+    slope = math.hypot(X3 - X2, T1)                      # length of the sloping top
+    perimeter = sum(math.dist(outline[i], outline[(i + 1) % len(outline)]) for i in range(len(outline)))
+    section = X1 * T1 + (X2 - X1) * T2 + (X3 - X2) * (T2 + T2 - T1) / 2
+    area = perimeter * W + 2 * section
+    apex = X2 + T2 * (X3 - X2) / T1                      # where the top of the taper meets the underside: x = 200
+    half = math.atan(T1 / (X3 - X2)) / 2                 # alpha / 2
+    xk = apex - (T2 / 2) / math.tan(half)
+
+    def t_at(x: float) -> float:
+        return 2 * (apex - x) * math.tan(half) / math.cos(half)
+
+    a_taper = (X3 - xk) / math.cos(half) * W
+    walls = [{"thickness": T1, "area": X1 * W, "faces": 1},
+             {"thickness": t_at((xk + X3) / 2), "area": a_taper, "faces": 1, "tapered": True, "min": t_at(X3), "max": t_at(xk)},
+             {"thickness": T2, "area": (xk - X1) * W, "faces": 1}]
+    loc = {"body": F(3, [60, 50, 0]), "thin_top": F(2, [20, 50, T1 / 2], [0, 0, 1]), "thin_underside": F(2, [20, 50, -T1 / 2], [0, 0, -1]),
+           "thick_top": F(2, [60, 50, T2 / 2], [0, 0, 1]), "underside": F(2, [60, 50, -T2 / 2], [0, 0, -1]),
+           "taper_top": F(2, [110, 50, T2 / 2 - T1 / 2], [T1 / slope, 0, (X3 - X2) / slope]),
+           "step_up": F(2, [X1, 50, (T1 + T2) / 4], [-1, 0, 0]), "thin_end": F(2, [0, 50, 0], [-1, 0, 0]), "taper_end": F(2, [X3, 50, -T1 / 2], [1, 0, 0])}
+    return entry("J04", "stepped_tapered_plate", files, bodies=[B(m, loc["body"], area, "plate")], area=area,
+                 topology=topo(1, 11, 27, 18), topology_source="occ", bbox=[0, 0, -T2 / 2, X3, W, T2 / 2], locators=loc,
+                 measurements=[{"name": "thin_thickness", "a": "thin_top", "b": "thin_underside", "distance": T1, "angle_deg": 0.0},
+                               {"name": "thick_thickness", "a": "thick_top", "b": "underside", "distance": T2, "angle_deg": 0.0}],
+                 midsurface=midsurface_truth_walls(
+                     m.volume, walls, 3, 8,
+                     "three faces: the 2 mm wall, the 4 mm wall as far as the kink, the tapered wall; free edges: the two "
+                     "ends and three stretches of each long side. The mid-surface is cut at the step, where the thickness "
+                     "changes on one mid-plane",
+                     taper={"apex_x": apex, "apex_z": -T2 / 2, "half_angle": half, "x_from": xk, "x_to": X3,
+                            "thickness": "2 (apex_x - x) tan(half_angle) / cos(half_angle) at the point of the mid-plane with abscissa x, along the mid-plane's normal"}),
+                 features=J_FEATURES)
+
+
+def J05(w: Writer) -> dict:
+    """Hopper with a round collar. Four flat walls 3 thick lean outwards from a floor 80 x 60: the two walls across x
+    at 60 degrees to the floor, the two across y at 75 degrees, 100 high (inside). The floor is 3 thick; the walls
+    stand on it at 120 and 105 degrees and meet each other along four slanting corners, none at 90 degrees. Through
+    the floor goes a hole of radius 15 with a collar under it: a tube 2 thick and 40 long, flush with the hole.
+
+    The outside of every wall is the inside moved out by the wall thickness, the top is cut level at z = 100, and the
+    underside of the floor is the plane z = -3 as far as the outsides of the walls. So the solid is the outer
+    polyhedron (z from -3 to 100) less the inner one (z from 0 to 100), plus the collar, less the bore.
+
+    Mid-surface: the floor's plane z = -1.5 between the mid-planes of the walls and around the collar's mid cylinder
+    (radius 16); each wall between the floor's mid-plane, the top and the mid-planes of its two neighbours (a
+    trapezoid whose corners are where three of these planes meet); the collar from its open end up to the floor's
+    mid-plane. Two wall thicknesses: 3 and 2."""
+    T, TC, A0, B0, H, RI, LC = 3.0, 2.0, 40.0, 30.0, 100.0, 15.0, 40.0
+    sx, sy = math.radians(60.0), math.radians(75.0)
+
+    def half(z: float, off: float) -> tuple[float, float]:
+        """Half sizes of the rectangle at height z of the walls' inside moved out by `off`."""
+        return A0 + z / math.tan(sx) + off / math.sin(sx), B0 + z / math.tan(sy) + off / math.sin(sy)
+
+    def corners(z0: float, z1: float, off: float) -> list[tuple[float, float, float]]:
+        return [(i * h[0], j * h[1], z) for z, h in ((z0, half(z0, off)), (z1, half(z1, off))) for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+
+    # the faces of such a frustum, counter-clockwise seen from outside: bottom, top, then the sides -y, +x, +y, -x
+    quads = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]]
+    occ = model("J05")
+
+    def frustum(c: list[tuple[float, float, float]]) -> int:
+        p = [occ.addPoint(*x) for x in c]
+        edge: dict[tuple[int, int], int] = {}
+
+        def line(i: int, j: int) -> int:
+            if (j, i) in edge:
+                return -edge[(j, i)]
+            edge[(i, j)] = occ.addLine(p[i], p[j])
+            return edge[(i, j)]
+
+        return occ.addVolume([occ.addSurfaceLoop([occ.addPlaneSurface([occ.addCurveLoop([line(q[k], q[(k + 1) % 4]) for k in range(4)])]) for q in quads])])
+
+    outer, inner = corners(-T, H, T), corners(0.0, H, 0.0)
+    body, _ = occ.cut([(3, frustum(outer))], [(3, frustum(inner))])
+    body, _ = occ.fuse(body, [(3, occ.addCylinder(0, 0, -T - LC, 0, 0, LC, RI + TC))])
+    occ.cut(body, [(3, occ.addCylinder(0, 0, -T - LC - 1, 0, 0, LC + T + 2, RI))])
+    sync()
+    files = {"step": w.step("J/J05_hopper_collar.step")}
+    done()
+
+    m = (mp.polyhedron(outer, quads) - mp.polyhedron(inner, quads) - mp.cylinder("z", 0, 0, RI, -T, 0)
+         + mp.cylinder("z", 0, 0, RI + TC, -T - LC, -T) - mp.cylinder("z", 0, 0, RI, -T - LC, -T))
+
+    def quad_area(c: list[tuple[float, float, float]], q: list[int]) -> float:
+        v = np.array([c[k] for k in q])
+        return 0.5 * float(np.linalg.norm(np.cross(v[2] - v[0], v[3] - v[1])))
+
+    ro = RI + TC
+    o_lo, o_hi, i_lo, i_hi = half(-T, T), half(H, T), half(0.0, 0.0), half(H, 0.0)
+    area = (sum(quad_area(outer, q) for q in quads[2:]) + sum(quad_area(inner, q) for q in quads[2:])     # walls: outsides, insides
+            + 4 * o_hi[0] * o_hi[1] - 4 * i_hi[0] * i_hi[1]                                               # the level top
+            + 4 * i_lo[0] * i_lo[1] - PI * RI * RI + 4 * o_lo[0] * o_lo[1] - PI * ro * ro                  # floor: inside, underside
+            + 2 * PI * ro * LC + 2 * PI * RI * (LC + T) + PI * (ro * ro - RI * RI))                       # collar: outside, bore, end
+    zb, rm = -T / 2, RI + TC / 2
+    mid = corners(zb, H, T / 2)                             # where the mid-planes of the walls meet the floor's mid-plane and the top
+    lo = half(zb, T / 2)
+    walls = [{"thickness": TC, "area": 2 * PI * rm * (LC + T / 2), "faces": 1},
+             {"thickness": T, "area": 4 * lo[0] * lo[1] - PI * rm * rm + sum(quad_area(mid, q) for q in quads[2:]), "faces": 5}]
+    nx, ny = (math.sin(sx), 0.0, -math.cos(sx)), (0.0, math.sin(sy), -math.cos(sy))       # outward normals of the walls +x and +y
+    px, py = half(50.0, 0.0)
+    loc = {"body": F(3, [0, 20, -T / 2]), "floor_inside": F(2, [0, 22, 0], [0, 0, 1]), "floor_underside": F(2, [0, 22, -T], [0, 0, -1]),
+           "wall_x_inside": F(2, [px, 0, 50], [-nx[0], 0, -nx[2]]), "wall_x_outside": F(2, [px + T * nx[0], 0, 50 + T * nx[2]], list(nx)),
+           "wall_y_inside": F(2, [0, py, 50], [0, -ny[1], -ny[2]]), "wall_y_outside": F(2, [0, py + T * ny[1], 50 + T * ny[2]], list(ny)),
+           "top": F(2, [0, i_hi[1] + T / math.sin(sy) / 2, H], [0, 0, 1]), "collar_outside": F(2, [ro, 0, -T - LC / 2], [1, 0, 0]),
+           "bore": F(2, [RI, 0, -T - LC / 2], [-1, 0, 0]), "collar_end": F(2, [rm, 0, -T - LC], [0, 0, -1])}
+    return entry("J05", "hopper_collar", files, bodies=[B(m, loc["body"], area, "hopper")], area=area,
+                 topology=topo(1, 14, 30, 20), topology_source="occ", bbox=[-o_hi[0], -o_hi[1], -T - LC, o_hi[0], o_hi[1], H], locators=loc,
+                 measurements=[{"name": "floor_thickness", "a": "floor_inside", "b": "floor_underside", "distance": T, "angle_deg": 0.0},
+                               {"name": "wall_x_thickness", "a": "wall_x_inside", "b": "wall_x_outside", "distance": T, "angle_deg": 0.0},
+                               {"name": "wall_y_thickness", "a": "wall_y_inside", "b": "wall_y_outside", "distance": T, "angle_deg": 0.0}],
+                 midsurface=midsurface_truth_walls(
+                     m.volume, walls, 6, 5,
+                     "the floor, four walls and the collar; free edges: the top of each wall and the open end of the collar. "
+                     "Walls meet the floor at 120 and 105 degrees and each other along slanting corners; the collar is 2 thick, the rest 3",
+                     junction_angles_deg={"wall_x_to_floor": 120.0, "wall_y_to_floor": 105.0,
+                                          "wall_x_to_wall_y": math.degrees(math.acos(-(nx[2] * ny[2])))}),
+                 features=J_FEATURES)
+
+
 GEOMETRIES: dict[str, Callable[[Writer], dict]] = {f.__name__: f for f in (
     A01, A02, A03, A04, A05, A06, B01, B02, B03, B04, B05, C01, C02, C03, C04, C05,
     D01, D02, D03, D04, D05, E01, E02, E03, E04, F01, F02, F03, F04, F05,
@@ -2438,7 +2600,8 @@ GEOMETRIES: dict[str, Callable[[Writer], dict]] = {f.__name__: f for f in (
     I01,                                  # tier I (Wave C): repair and wrap fixtures, generated last
     I02, I03,                             # wrap fixtures (PR-C4), after I01
     J01, J02, J03,                        # tier J (Wave D): thin-walled parts (PR-D1)
-    J07)}                                 # J07 bolted flange pair (PR-D5), written by the OCP kernel; generated last
+    J07,                                  # J07 bolted flange pair (PR-D5), written by the OCP kernel
+    J04, J05)}                            # general junctions (PR-D2): stepped and tapered plate, hopper; generated last
 
 
 # ================================================================================================
