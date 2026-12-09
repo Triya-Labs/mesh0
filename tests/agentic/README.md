@@ -44,6 +44,10 @@ Change this file only from the coordinating thread (integration branch `claude/p
   at density 1 (mm⁵); masses use 7850 (steel) and 2700 (aluminium) kg/m³.
 * `interfaces`: list of `{kind: contact|overlap, tied: bool, area, volume, bodies: [locator, locator]}`.
 * `remap`: `{counts: {kept, remapped, unmatched, ambiguous}, items: [{owner_name, dim?, status | [allowed statuses]}]}`.
+* `midsurface` (tier J, Wave D): `{bodies: [{class, thickness, area, faces, free_edges, shell_volume, mass_delta_percent}], why}`,
+  one entry per body in file order. `area` is the area of the mid-surface with every wall carried to the mid plane of
+  the wall it joins; `free_edges` counts the edges that belong to one face (ends of walls and holes; a full circle is
+  one edge); `shell_volume` is area × thickness and `mass_delta_percent` compares it with `truth.volume`.
 
 ### Locator format (used by manifest, settings files and every suite)
 

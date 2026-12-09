@@ -13,7 +13,8 @@ from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Curve2d, BRepAdaptor_Surface
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Check, BRepAlgoAPI_Common, BRepAlgoAPI_Defeaturing, BRepAlgoAPI_Splitter
 from OCP.BRepBndLib import BRepBndLib
-from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeVertex, BRepBuilderAPI_Transform
+from OCP.BRepBuilderAPI import (BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon, BRepBuilderAPI_MakeVertex,
+                                BRepBuilderAPI_MakeWire, BRepBuilderAPI_Sewing, BRepBuilderAPI_Transform)
 from OCP.BRepCheck import BRepCheck_Analyzer, BRepCheck_Shell
 from OCP.BRepClass import BRepClass_FaceClassifier
 from OCP.BRepClass3d import BRepClass3d_SolidClassifier
@@ -21,15 +22,19 @@ from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepGProp import BRepGProp
 from OCP.BRepLProp import BRepLProp_SLProps
 from OCP.BRepMesh import BRepMesh_IncrementalMesh
+from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeOffsetShape
+from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism
 from OCP.BRepTools import BRepTools, BRepTools_ReShape, BRepTools_WireExplorer
 from OCP.collections import IndexedDataMap_TopoDS_Shape_List_TopoDS_Shape_TopTools_ShapeMapHasher as _AncestorMap
 from OCP.collections import IndexedMap_TopoDS_Shape_TopTools_ShapeMapHasher as _ShapeMap
 from OCP.collections import List_TopoDS_Shape, Sequence_TDF_Label
 from OCP.GCPnts import GCPnts_TangentialDeflection
-from OCP.gp import gp_Ax1, gp_Ax3, gp_Dir, gp_Pln, gp_Pnt, gp_Pnt2d, gp_Trsf, gp_Vec
+from OCP.GeomAPI import GeomAPI_ProjectPointOnSurf
+from OCP.gp import gp_Ax1, gp_Ax2, gp_Ax3, gp_Circ, gp_Cylinder, gp_Dir, gp_Lin, gp_Pln, gp_Pnt, gp_Pnt2d, gp_Trsf, gp_Vec
 from OCP.GProp import GProp_GProps
 from OCP.IFSelect import IFSelect_RetDone
 from OCP.IGESControl import IGESControl_Reader
+from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
 from OCP.IMeshTools import IMeshTools_MeshAlgoType, IMeshTools_Parameters
 from OCP.Interface import Interface_Static
 from OCP.Message import Message, Message_PrinterOStream
@@ -37,6 +42,7 @@ from OCP.OSD import OSD_ThreadPool
 from OCP.Quantity import Quantity_Color, Quantity_TypeOfColor
 from OCP.ShapeAnalysis import ShapeAnalysis_Edge
 from OCP.ShapeFix import ShapeFix_Edge
+from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 from OCP.STEPCAFControl import STEPCAFControl_Reader, STEPCAFControl_Writer
 from OCP.STEPControl import STEPControl_Reader, STEPControl_StepModelType
 from OCP.TCollection import TCollection_ExtendedString
@@ -67,6 +73,8 @@ __all__ = [
     "TopExp_Explorer", "TopLoc_Location", "TopTools_FormatVersion", "TopoDS", "TopoDS_Compound", "TopoDS_Iterator",
     "TopoDS_Shape", "TopoDS_Wire", "XCAFDoc_ColorTool", "XCAFDoc_ColorType", "XCAFDoc_DocumentTool",
     "XCAFDoc_ShapeTool", "ancestor_map", "as_edge", "as_face", "as_shell", "as_solid", "as_vertex", "as_wire",
+    "BRepBuilderAPI_MakeEdge", "BRepBuilderAPI_MakePolygon", "BRepBuilderAPI_MakeWire", "BRepBuilderAPI_Sewing", "BRepOffsetAPI_MakeOffsetShape", "BRepPrimAPI_MakePrism",
+    "GeomAPI_ProjectPointOnSurf", "IntCurvesFace_ShapeIntersector", "ShapeUpgrade_UnifySameDomain", "gp_Ax2", "gp_Circ", "gp_Cylinder", "gp_Lin",
     "bbox_corners", "enum_name", "gp_Pnt", "gp_Pnt2d", "gp_Trsf", "gp_Vec", "occt_version", "ocp_version", "shape_map",
 ]
 

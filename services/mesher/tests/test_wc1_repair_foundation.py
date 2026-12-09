@@ -573,7 +573,7 @@ def test_6_every_wave_a_and_b_recipe_still_parses(name):
 
 def test_6_the_fixtures_cover_every_step_kind_before_wave_c():
     kinds = {s["kind"] for n in OLD_RECIPES if n.startswith("wave_b_") for s in json.loads((FIXTURES / n).read_text())["steps"]}
-    assert kinds == set(R.STEP_KINDS) - {"repair", "wrap"} and len([n for n in OLD_RECIPES if n.startswith("wave_a_")]) >= 2
+    assert kinds == set(R.STEP_KINDS) - {"repair", "wrap", "midsurface"} and len([n for n in OLD_RECIPES if n.startswith("wave_a_")]) >= 2
 
 
 def test_6_report_format():

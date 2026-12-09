@@ -12957,7 +12957,923 @@
     "mesh.failure_diagnosis",
     "mesh.wrap"
    ]
+  },
+  {
+   "id": "J01",
+   "slug": "enclosure_lip_holes",
+   "tier": "J",
+   "files": {
+    "step": {
+     "path": "J/J01_enclosure_lip_holes.step",
+     "sha256": "4c518d16af67bc614c921e41ddf3542101a963b7b9bc1d080923fb949ec97879",
+     "bytes": 51706
+    }
+   },
+   "source_unit": "mm",
+   "truth": {
+    "bodies": 1,
+    "volume": 43466.0442722,
+    "centroid": [
+     60.0780590947,
+     40.1063826204,
+     17.0133194403
+    ],
+    "inertia_unit_density": [
+     [
+      53223110.1705,
+      360.947727323,
+      55180.1428666
+     ],
+     [
+      360.947727323,
+      92242187.8597,
+      -13810.5055472
+     ],
+     [
+      55180.1428666,
+      -13810.5055472,
+      125149859.812
+     ]
+    ],
+    "mass_kg": {
+     "steel": 0.341208447537,
+     "aluminium": 0.117358319535
+    },
+    "area": 58778.3982538,
+    "bbox": [
+     -10.0,
+     -10.0,
+     0,
+     130.0,
+     90.0,
+     40.0
+    ],
+    "faces": 18,
+    "edges": 42,
+    "vertices": 28,
+    "body_list": [
+     {
+      "name": "enclosure",
+      "locator": {
+       "dim": 3,
+       "point": [
+        60.0,
+        40.0,
+        0.75
+       ]
+      },
+      "volume": 43466.0442722,
+      "centroid": [
+       60.0780590947,
+       40.1063826204,
+       17.0133194403
+      ],
+      "inertia_unit_density": [
+       [
+        53223110.1705,
+        360.947727323,
+        55180.1428666
+       ],
+       [
+        360.947727323,
+        92242187.8597,
+        -13810.5055472
+       ],
+       [
+        55180.1428666,
+        -13810.5055472,
+        125149859.812
+       ]
+      ],
+      "area": 58778.3982538
+     }
+    ],
+    "topology": {
+     "bodies": 1,
+     "faces": 18,
+     "edges": 42,
+     "vertices": 28
+    },
+    "interfaces": [],
+    "gaps": [],
+    "gaps_not_reported": [],
+    "small_features": {
+     "items": [],
+     "counts": {}
+    },
+    "measurements": [
+     {
+      "name": "floor_thickness",
+      "a": "floor_outside",
+      "b": "floor_inside",
+      "distance": 1.5,
+      "angle_deg": 0.0
+     },
+     {
+      "name": "wall_thickness",
+      "a": "wall_outside",
+      "b": "wall_inside",
+      "distance": 1.5,
+      "angle_deg": 0.0
+     },
+     {
+      "name": "lip_thickness",
+      "a": "lip_top",
+      "b": "lip_underside",
+      "distance": 1.5,
+      "angle_deg": 0.0
+     }
+    ],
+    "units": {
+     "source_unit": null,
+     "model_unit": "mm"
+    },
+    "remap": null,
+    "truth_source": {
+     "mass_properties": "analytic",
+     "area": "analytic",
+     "topology": "occ"
+    },
+    "midsurface": {
+     "bodies": [
+      {
+       "class": "sheet",
+       "thickness": 1.5,
+       "area": 28977.3628481,
+       "faces": 6,
+       "free_edges": 6,
+       "shell_volume": 43466.0442722,
+       "mass_delta_percent": 0.0
+      }
+     ],
+     "why": "floor, four walls and the lip; free edges: the four sides of the lip's rim and the two holes"
+    }
+   },
+   "locators": {
+    "body": {
+     "dim": 3,
+     "point": [
+      60.0,
+      40.0,
+      0.75
+     ]
+    },
+    "floor_outside": {
+     "dim": 2,
+     "point": [
+      80.0,
+      40.0,
+      0.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      -1.0
+     ]
+    },
+    "floor_inside": {
+     "dim": 2,
+     "point": [
+      80.0,
+      40.0,
+      1.5
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "wall_outside": {
+     "dim": 2,
+     "point": [
+      30.0,
+      0.0,
+      20.0
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "wall_inside": {
+     "dim": 2,
+     "point": [
+      30.0,
+      1.5,
+      20.0
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ]
+    },
+    "end_outside": {
+     "dim": 2,
+     "point": [
+      0.0,
+      40.0,
+      20.0
+     ],
+     "normal": [
+      -1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "lip_top": {
+     "dim": 2,
+     "point": [
+      -5.0,
+      40.0,
+      40.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "lip_underside": {
+     "dim": 2,
+     "point": [
+      -5.0,
+      40.0,
+      38.5
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      -1.0
+     ]
+    },
+    "lip_rim": {
+     "dim": 2,
+     "point": [
+      -10.0,
+      40.0,
+      39.25
+     ],
+     "normal": [
+      -1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "floor_hole": {
+     "dim": 2,
+     "point": [
+      46.0,
+      40.0,
+      0.75
+     ],
+     "normal": [
+      -1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "wall_hole": {
+     "dim": 2,
+     "point": [
+      65.0,
+      0.75,
+      20.0
+     ],
+     "normal": [
+      -1.0,
+      0.0,
+      0.0
+     ]
+    }
+   },
+   "tolerances": {
+    "volume_rel": 0.0001,
+    "area_rel": 0.001,
+    "centroid_abs_frac_diag": 1e-05,
+    "inertia_rel": 0.001,
+    "distance_abs": 0.0001,
+    "angle_deg": 0.05,
+    "mesh_volume_rel": {
+     "order1": 0.03,
+     "order2": 0.005
+    }
+   },
+   "mesh_expect": {
+    "should_mesh": true,
+    "hex_sweepable": true,
+    "proximity_rays": [],
+    "sweep_class": {
+     "step": [
+      "blocks"
+     ]
+    }
+   },
+   "budget_s": {
+    "server": 30,
+    "browser": 60
+   },
+   "features": [
+    "import.step",
+    "topology",
+    "mass",
+    "inertia",
+    "midsurface"
+   ]
+  },
+  {
+   "id": "J02",
+   "slug": "ribbed_bracket_holes",
+   "tier": "J",
+   "files": {
+    "step": {
+     "path": "J/J02_ribbed_bracket_holes.step",
+     "sha256": "cd1c2f16e8c847cb84f28d2bfb08c166804f230620b4d64adce52e21f83cb9b5",
+     "bytes": 54611
+    }
+   },
+   "source_unit": "mm",
+   "truth": {
+    "bodies": 1,
+    "volume": 38822.7876562,
+    "centroid": [
+     73.0746510792,
+     30.0,
+     18.9651126416
+    ],
+    "inertia_unit_density": [
+     [
+      31216735.9071,
+      0.0,
+      -15285139.4235
+     ],
+     [
+      0.0,
+      54176327.2882,
+      -3.72529029846e-09
+     ],
+     [
+      -15285139.4235,
+      -3.72529029846e-09,
+      45320766.5922
+     ]
+    ],
+    "mass_kg": {
+     "steel": 0.304758883101,
+     "aluminium": 0.104821526672
+    },
+    "area": 27373.1667332,
+    "bbox": [
+     0,
+     0,
+     0,
+     100.0,
+     60.0,
+     80.0
+    ],
+    "faces": 17,
+    "edges": 45,
+    "vertices": 30,
+    "body_list": [
+     {
+      "name": "bracket",
+      "locator": {
+       "dim": 3,
+       "point": [
+        10.0,
+        30.0,
+        1.5
+       ]
+      },
+      "volume": 38822.7876562,
+      "centroid": [
+       73.0746510792,
+       30.0,
+       18.9651126416
+      ],
+      "inertia_unit_density": [
+       [
+        31216735.9071,
+        0.0,
+        -15285139.4235
+       ],
+       [
+        0.0,
+        54176327.2882,
+        -3.72529029846e-09
+       ],
+       [
+        -15285139.4235,
+        -3.72529029846e-09,
+        45320766.5922
+       ]
+      ],
+      "area": 27373.1667332
+     }
+    ],
+    "topology": {
+     "bodies": 1,
+     "faces": 17,
+     "edges": 45,
+     "vertices": 30
+    },
+    "interfaces": [],
+    "gaps": [],
+    "gaps_not_reported": [],
+    "small_features": {
+     "items": [],
+     "counts": {}
+    },
+    "measurements": [
+     {
+      "name": "base_thickness",
+      "a": "base_underside",
+      "b": "base_top",
+      "distance": 3.0,
+      "angle_deg": 0.0
+     },
+     {
+      "name": "upright_thickness",
+      "a": "upright_outside",
+      "b": "upright_inside",
+      "distance": 3.0,
+      "angle_deg": 0.0
+     },
+     {
+      "name": "rib_thickness",
+      "a": "rib_1_side_a",
+      "b": "rib_1_side_b",
+      "distance": 3.0,
+      "angle_deg": 0.0
+     }
+    ],
+    "units": {
+     "source_unit": null,
+     "model_unit": "mm"
+    },
+    "remap": null,
+    "truth_source": {
+     "mass_properties": "analytic",
+     "area": "analytic",
+     "topology": "occ"
+    },
+    "midsurface": {
+     "bodies": [
+      {
+       "class": "sheet",
+       "thickness": 3.0,
+       "area": 13245.4292187,
+       "faces": 4,
+       "free_edges": 15,
+       "shell_volume": 39736.2876562,
+       "mass_delta_percent": 2.35299950145
+      }
+     ],
+     "why": "base, upright and two ribs; free edges: three sides of the base, three of the upright, the slope and the two short ends of each rib, and the three holes. The shell is heavier than the solid: every rib's foot is counted in the rib and in the wall it stands on"
+    }
+   },
+   "locators": {
+    "body": {
+     "dim": 3,
+     "point": [
+      10.0,
+      30.0,
+      1.5
+     ]
+    },
+    "base_underside": {
+     "dim": 2,
+     "point": [
+      10.0,
+      30.0,
+      0.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      -1.0
+     ]
+    },
+    "base_top": {
+     "dim": 2,
+     "point": [
+      10.0,
+      30.0,
+      3.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "upright_outside": {
+     "dim": 2,
+     "point": [
+      100.0,
+      30.0,
+      70.0
+     ],
+     "normal": [
+      1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "upright_inside": {
+     "dim": 2,
+     "point": [
+      97.0,
+      30.0,
+      70.0
+     ],
+     "normal": [
+      -1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "rib_1_side_a": {
+     "dim": 2,
+     "point": [
+      85.0,
+      13.5,
+      10.0
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "rib_1_side_b": {
+     "dim": 2,
+     "point": [
+      85.0,
+      16.5,
+      10.0
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ]
+    },
+    "rib_2_side_a": {
+     "dim": 2,
+     "point": [
+      85.0,
+      43.5,
+      10.0
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "base_end": {
+     "dim": 2,
+     "point": [
+      0.0,
+      30.0,
+      1.5
+     ],
+     "normal": [
+      -1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "upright_top": {
+     "dim": 2,
+     "point": [
+      98.5,
+      30.0,
+      80.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "base_hole_1": {
+     "dim": 2,
+     "point": [
+      29.0,
+      15.0,
+      1.5
+     ],
+     "normal": [
+      -1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "upright_hole": {
+     "dim": 2,
+     "point": [
+      98.5,
+      30.0,
+      50.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "tolerances": {
+    "volume_rel": 0.0001,
+    "area_rel": 0.001,
+    "centroid_abs_frac_diag": 1e-05,
+    "inertia_rel": 0.001,
+    "distance_abs": 0.0001,
+    "angle_deg": 0.05,
+    "mesh_volume_rel": {
+     "order1": 0.03,
+     "order2": 0.005
+    }
+   },
+   "mesh_expect": {
+    "should_mesh": true,
+    "hex_sweepable": true,
+    "proximity_rays": [],
+    "sweep_class": {
+     "step": [
+      "blocks"
+     ]
+    }
+   },
+   "budget_s": {
+    "server": 30,
+    "browser": 60
+   },
+   "features": [
+    "import.step",
+    "topology",
+    "mass",
+    "inertia",
+    "midsurface"
+   ]
+  },
+  {
+   "id": "J03",
+   "slug": "tube_end_plate",
+   "tier": "J",
+   "files": {
+    "step": {
+     "path": "J/J03_tube_end_plate.step",
+     "sha256": "29161fc864d3d5d241c231f9f3d6747a1b197fccdc256126d3a4a457854ff162",
+     "bytes": 9542
+    }
+   },
+   "source_unit": "mm",
+   "truth": {
+    "bodies": 1,
+    "volume": 140749.634066,
+    "centroid": [
+     0.0,
+     0.0,
+     89.3889112093
+    ],
+    "inertia_unit_density": [
+     [
+      717091287.511,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      717091287.511,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      332395585.536
+     ]
+    ],
+    "mass_kg": {
+     "steel": 1.10488462742,
+     "aluminium": 0.380024011979
+    },
+    "area": 141390.518967,
+    "bbox": [
+     -51.0,
+     -51.0,
+     0,
+     51.0,
+     51.0,
+     200.0
+    ],
+    "faces": 5,
+    "edges": 6,
+    "vertices": 4,
+    "body_list": [
+     {
+      "name": "tube",
+      "locator": {
+       "dim": 3,
+       "point": [
+        0.0,
+        -50.0,
+        100.0
+       ]
+      },
+      "volume": 140749.634066,
+      "centroid": [
+       0.0,
+       0.0,
+       89.3889112093
+      ],
+      "inertia_unit_density": [
+       [
+        717091287.511,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        717091287.511,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        332395585.536
+       ]
+      ],
+      "area": 141390.518967
+     }
+    ],
+    "topology": {
+     "bodies": 1,
+     "faces": 5,
+     "edges": 6,
+     "vertices": 4
+    },
+    "interfaces": [],
+    "gaps": [],
+    "gaps_not_reported": [],
+    "small_features": {
+     "items": [],
+     "counts": {}
+    },
+    "measurements": [
+     {
+      "name": "wall_thickness",
+      "a": "outer",
+      "b": "inner",
+      "distance": 2.0,
+      "angle_deg": 0.0
+     },
+     {
+      "name": "plate_thickness",
+      "a": "plate_outside",
+      "b": "plate_inside",
+      "distance": 2.0,
+      "angle_deg": 0.0
+     }
+    ],
+    "units": {
+     "source_unit": null,
+     "model_unit": "mm"
+    },
+    "remap": null,
+    "truth_source": {
+     "mass_properties": "analytic",
+     "area": "analytic",
+     "topology": "occ"
+    },
+    "midsurface": {
+     "bodies": [
+      {
+       "class": "sheet",
+       "thickness": 2.0,
+       "area": 70371.6754404,
+       "faces": 2,
+       "free_edges": 1,
+       "shell_volume": 140743.350881,
+       "mass_delta_percent": -0.00446408642479
+      }
+     ],
+     "why": "the tube at radius 50 and the end plate; the only free edge is the circle of the open end"
+    }
+   },
+   "locators": {
+    "body": {
+     "dim": 3,
+     "point": [
+      0.0,
+      -50.0,
+      100.0
+     ]
+    },
+    "outer": {
+     "dim": 2,
+     "point": [
+      0.0,
+      -51.0,
+      100.0
+     ],
+     "normal": [
+      0.0,
+      -1.0,
+      0.0
+     ]
+    },
+    "inner": {
+     "dim": 2,
+     "point": [
+      0.0,
+      -49.0,
+      100.0
+     ],
+     "normal": [
+      0.0,
+      1.0,
+      0.0
+     ]
+    },
+    "plate_outside": {
+     "dim": 2,
+     "point": [
+      10.0,
+      10.0,
+      0.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      -1.0
+     ]
+    },
+    "plate_inside": {
+     "dim": 2,
+     "point": [
+      10.0,
+      10.0,
+      2.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "open_end": {
+     "dim": 2,
+     "point": [
+      0.0,
+      -50.0,
+      200.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    }
+   },
+   "tolerances": {
+    "volume_rel": 0.0001,
+    "area_rel": 0.001,
+    "centroid_abs_frac_diag": 1e-05,
+    "inertia_rel": 0.001,
+    "distance_abs": 0.0001,
+    "angle_deg": 0.05,
+    "mesh_volume_rel": {
+     "order1": 0.03,
+     "order2": 0.005
+    }
+   },
+   "mesh_expect": {
+    "should_mesh": true,
+    "hex_sweepable": true,
+    "proximity_rays": [],
+    "sweep_class": {
+     "step": [
+      "stacked"
+     ]
+    }
+   },
+   "budget_s": {
+    "server": 30,
+    "browser": 60
+   },
+   "features": [
+    "import.step",
+    "topology",
+    "mass",
+    "inertia",
+    "midsurface"
+   ]
   }
  ],
- "total_bytes": 5540230
+ "total_bytes": 5656089
 }

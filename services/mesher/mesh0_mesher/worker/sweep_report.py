@@ -334,27 +334,34 @@ class GmshModelJob:
 
     def __init__(self, rows: dict[str, list[dict[str, Any]]], diag: float, notes: dict[str, Any], log: Any = None,
                  helper: Helper | None = None, budget_s: float = BUDGET_S, sections: bool = False,
-                 cuts: dict[int, list[dict[str, Any]]] | None = None, block_for: list[int] | None = None):
+                 cuts: dict[int, list[dict[str, Any]]] | None = None, block_for: list[int] | None = None, thin_wall: bool = False):
         """cuts (hex mesh jobs): {body tag: recorded cuts [{"point", "normal", "edges": edge tags}]} to apply instead of
         searching. block_for (hex mesh jobs): the bodies that touch another body: each also gets its section as a
-        block beside its neighbours (entry "block")."""
+        block beside its neighbours (entry "block"). thin_wall (the geometry job, Wave D PR-D1): the same pass also
+        analyses the walls of every body (worker/thinwall_report.py); finish() then gives every body row its
+        `thin_wall` entry and leaves the summary in `self.walls`."""
         self.bodies = rows["bodies"]
         self.log = log
         self.helper = helper
         self.request: dict[str, Any] | None = None
         self.early: dict[str, Any] | None = None
+        self.thin_wall = thin_wall
+        self.walls: dict[str, Any] | None = None
         t0 = time.monotonic()
         if notes.get("source_kind") != "cad":
             _all_not_analysed(self.bodies, "mesh_source")
             self.early = summarize(self.bodies, 0.0, "not_analysed", reason=NOT_ANALYSED["mesh_source"])
+            self._no_walls("mesh_source")
         elif not self.bodies:
             self.early = summarize(self.bodies, 0.0)
+            self._no_walls("error")
         else:
             from .. import geometry_kernel as gk
 
             if not gk.ocp_available():
                 _all_not_analysed(self.bodies, "no_kernel")
                 self.early = summarize(self.bodies, 0.0, "not_analysed", reason=NOT_ANALYSED["no_kernel"])
+                self._no_walls("no_kernel")
         if self.early is not None:
             if helper is not None:
                 helper.cancel()
@@ -380,6 +387,8 @@ class GmshModelJob:
                 "faces": [{k: f.get(k) for k in ("tag", "area", "centroid")} for f in rows["faces"]],
                 "edges": [{k: e.get(k) for k in ("tag", "length", "centroid")} for e in rows["edges"]]}
         self.request = {"path": path, "rows": slim, "diag": diag, "budget_s": budget_s, "export_s": time.monotonic() - t0}
+        if thin_wall:
+            self.request["thin_wall"] = True
         if sections:   # a hex mesh job: the plane sections the stacked and revolve sweeps start from
             self.request["sections"] = True
             if cuts:
@@ -388,8 +397,15 @@ class GmshModelJob:
                 self.request["block_for"] = sorted(int(b) for b in block_for)
         self.in_child = bool(helper is not None and helper.send(**self.request))
 
+    def _no_walls(self, code: str, detail: str = "") -> None:
+        if self.thin_wall:
+            from . import thinwall_report
+
+            self.walls = thinwall_report.none_analysed(self.bodies, code, detail)
+
     def _failed(self, detail: str) -> dict[str, Any]:
         _all_not_analysed(self.bodies, "handoff_failed", detail)
+        self._no_walls("handoff_failed", detail)
         if self.log:
             self.log(f"Sweep analysis skipped: {NOT_ANALYSED['handoff_failed']} ({detail}).", "warning")
         return summarize(self.bodies, 0.0, "not_analysed", reason=f"{NOT_ANALYSED['handoff_failed']} ({detail}).")
@@ -409,6 +425,11 @@ class GmshModelJob:
             _unlink(self.request["path"])
         for b in self.bodies:
             b["sweep"] = entries.get(b["tag"]) or not_analysed("body_not_found")
+        walls = summary.pop("thin_wall", None)
+        if self.thin_wall:
+            from . import thinwall_report
+
+            self.walls = thinwall_report.apply(self.bodies, walls)
         return {**summarize(self.bodies, summary["seconds"]), **{k: v for k, v in summary.items() if k != "seconds"},
                 "in_child_process": self.in_child}
 
@@ -423,7 +444,7 @@ def _unlink(path: str | None) -> None:
 
 def analyse_brep(path: str, rows: dict[str, list[dict[str, Any]]], diag: float, budget_s: float = BUDGET_S,
                  export_s: float = 0.0, sections: bool = False, cuts: dict[int, list[dict[str, Any]]] | None = None,
-                 block_for: list[int] | None = None) -> tuple[dict[int, dict[str, Any]], dict[str, Any]]:
+                 block_for: list[int] | None = None, thin_wall: bool = False) -> tuple[dict[int, dict[str, Any]], dict[str, Any]]:
     """Read the BREP export of the model with the kernel, analyse its bodies and put the result in the report's tags:
     ({body tag: sweep entry}, {"seconds", "engine", "read_seconds", "budget_s" when it ran out}). Loads OCP; no gmsh.
     sections (hex mesh jobs): every stacked or revolve body's entry also carries its plane section
@@ -431,10 +452,15 @@ def analyse_brep(path: str, rows: dict[str, list[dict[str, Any]]], diag: float, 
     A body without a sweep direction is searched for a partition into sweepable blocks (geometry_kernel/decompose.py,
     PR-B4; see partition_entry), inside PARTITION_BUDGET_S for all bodies together; cuts: recorded cuts per body tag
     to apply instead. block_for: bodies that also get their section as a block beside their neighbours ("block":
-    {"class", "axis", "section"} or "block_error")."""
+    {"class", "axis", "section"} or "block_error"). thin_wall: the walls of every body are analysed too, after its
+    sweep class and on a time budget of their own (worker/thinwall_report.py); the summary then carries "thin_wall":
+    {"entries": {body tag: thin_wall entry}, "seconds", "engine", "budget_s" when it ran out}."""
     t0 = time.monotonic()
     from ..geometry_kernel import _ocp as K
     from ..geometry_kernel import shapes, sweep
+    from . import thinwall_report
+
+    wall_jobs: list[tuple[int, Any, Any]] = []      # (body tag, solid, local face number -> report tag)
 
     bodies = rows["bodies"]
     shape = shapes.read_brep(path)
@@ -458,6 +484,22 @@ def analyse_brep(path: str, rows: dict[str, list[dict[str, Any]]], diag: float, 
             continue
         taken.add(tag)
         body = by_tag[tag]
+        if thin_wall:
+            w_faces = shapes.subshapes(solid, "face")
+            w_tags = sorted(body["face_tags"])
+            w_taken: set[int] = set()
+            w_map: dict[int, int | None] = {}
+
+            def wall_face_tag(j: int, w_faces=w_faces, w_tags=w_tags, w_taken=w_taken, w_map=w_map) -> int | None:
+                if j not in w_map:
+                    m = shapes.mass_properties(w_faces[j - 1], 2)
+                    guess = w_tags[j - 1] if len(w_tags) == len(w_faces) else None
+                    w_map[j] = face_finder.find(w_tags, guess, m["mass"], m["centroid"], w_taken)
+                    if w_map[j] is not None:
+                        w_taken.add(w_map[j])
+                return w_map[j]
+
+            wall_jobs.append((tag, solid, wall_face_tag))
         if out_of_time or time.monotonic() - t0 > budget_s:
             out_of_time = True
             entries[tag] = not_analysed("budget")
@@ -536,6 +578,11 @@ def analyse_brep(path: str, rows: dict[str, list[dict[str, Any]]], diag: float, 
         summary["partition_seconds"] = round(cut_seconds, 3)
     if out_of_time:
         summary["budget_s"] = budget_s
+    if thin_wall:
+        # after the sweep classes, on a budget of its own and in a child of its own (thinwall_report.run_contained):
+        # nothing that happens in the wall analysis can cost a body its sweep class
+        wall_entries, wall_summary = thinwall_report.run_contained(wall_jobs)
+        summary["thin_wall"] = {"entries": wall_entries, "engine": f"ocp {K.ocp_version()}", **wall_summary}
     return entries, summary
 
 

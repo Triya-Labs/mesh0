@@ -83,7 +83,7 @@ def parallel(a, b, tol: float = 1e-9) -> bool:
 
 # ---- 1. every corpus body gets the manifest class ----------------------------------------------------------------------
 def test_1_manifest_declares_every_part():
-    assert len(GEOMS) == 44 and all("sweep_class" in g["mesh_expect"] for g in GEOMS.values())
+    assert len(GEOMS) == 47 and all("sweep_class" in g["mesh_expect"] for g in GEOMS.values())
     for g in GEOMS.values():
         cad = {k for k in g["files"] if g["files"][k]["path"].lower().endswith((".step", ".stp", ".brep"))} - ({"step"} if g["id"] == "F05" else set())
         declared = g["mesh_expect"]["sweep_class"]
@@ -121,7 +121,7 @@ def test_1_the_report_of_a_job_carries_the_classes(tmp_path):
     assert [b["sweep"]["class"] for b in topo["bodies"]] == GEOMS["C04"]["mesh_expect"]["sweep_class"]["step"]
     s = topo["sweep"]
     assert s["status"] == "done" and s["classes"] == {"one_to_one": 3, "stacked": 0, "revolve": 0, "blocks": 0, "none": 0}
-    assert s["analysed"] == s["sweepable"] == 3 and s["not_analysed"] == 0 and s["entities_not_listed"] == 0 and s["api"] == KERNEL_API == 3
+    assert s["analysed"] == s["sweepable"] == 3 and s["not_analysed"] == 0 and s["entities_not_listed"] == 0 and s["api"] == KERNEL_API == 4
     # times live in the stage table, so two imports of one file give the same report
     assert not {"seconds", "read_seconds", "export_seconds"} & set(s) and topo["stats"]["stage_seconds"]["sweep_analysis"] < 1.0
     again = geometry_job(tmp_path, corpus("C04"), "again")

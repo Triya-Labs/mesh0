@@ -34,7 +34,7 @@
       "required": ["path", "sha256", "bytes"],
       "additionalProperties": false,
       "properties": {
-        "path": {"type": "string", "pattern": "^[A-I]/[A-I][0-9]{2}[._][A-Za-z0-9_.]+$"},
+        "path": {"type": "string", "pattern": "^[A-J]/[A-J][0-9]{2}[._][A-Za-z0-9_.]+$"},
         "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
         "bytes": {"type": "integer", "minimum": 0, "maximum": 3145728}
       }
@@ -89,9 +89,9 @@
       "required": ["id", "slug", "tier", "files", "source_unit", "truth", "locators", "tolerances", "mesh_expect", "budget_s", "features"],
       "additionalProperties": false,
       "properties": {
-        "id": {"type": "string", "pattern": "^[A-I][0-9]{2}$"},
+        "id": {"type": "string", "pattern": "^[A-J][0-9]{2}$"},
         "slug": {"type": "string", "pattern": "^[A-Za-z0-9_]+$"},
-        "tier": {"enum": ["A", "B", "C", "D", "E", "F", "G", "H", "I"]},
+        "tier": {"enum": ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"]},
         "files": {"type": "object", "minProperties": 1, "additionalProperties": {"$ref": "#/$defs/file"}},
         "source_unit": {"enum": ["mm", "cm", "m", "in", "ft"]},
         "locators": {"type": "object", "additionalProperties": {"$ref": "#/$defs/locator"}},
@@ -150,7 +150,16 @@
                                                 "expect": {"type": "array", "items": {"$ref": "#/$defs/remap_expect"}},
                                                 "counts": {"type": "object", "additionalProperties": {"type": "integer"}},
                                                 "items": {"type": "array", "items": {"type": "object", "required": ["owner_name", "status"]}}}}]},
-            "truth_source": {"type": "object", "required": ["mass_properties", "topology"]}
+            "truth_source": {"type": "object", "required": ["mass_properties", "topology"]},
+            "midsurface": {"type": "object", "required": ["bodies", "why"],
+                           "description": "Tier J (Wave D): the mid-surface of each body in closed form, from how the part is built.",
+                           "properties": {"bodies": {"type": "array", "minItems": 1, "items": {
+                             "type": "object", "required": ["class", "thickness", "area", "faces", "free_edges", "shell_volume", "mass_delta_percent"],
+                             "properties": {"class": {"enum": ["sheet", "mixed", "solid"]}, "thickness": {"type": "number", "exclusiveMinimum": 0},
+                                            "area": {"type": "number", "exclusiveMinimum": 0}, "faces": {"type": "integer", "minimum": 1},
+                                            "free_edges": {"type": "integer", "minimum": 0}, "shell_volume": {"type": "number", "exclusiveMinimum": 0},
+                                            "mass_delta_percent": {"type": "number"}}}},
+                                          "why": {"type": "string"}}}
           },
           "dependentRequired": {"volume": ["centroid", "inertia_unit_density", "mass_kg", "bodies"]}
         }
