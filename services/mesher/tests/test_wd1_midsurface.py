@@ -32,8 +32,10 @@ import hashlib
 import json
 import math
 import os
+import signal
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -325,13 +327,48 @@ def test_2_a_body_past_the_time_budget_says_so(sheets):
     that reason, never "solid" by default, and the summary counts it."""
     from mesh0_mesher.worker import thinwall_report
 
-    clock = thinwall_report.Clock(budget_s=0.0)
-    entry = clock.run(sheets["J03"]["solid"], lambda j: j)
-    assert entry["analysed"] is False and entry["summary"] == "not analysed" and entry["reason"]["code"] == "budget"
-    assert entry["shell"]["offered"] is False and entry["shell"]["status"] == "not_built" and entry["shell"]["reason"]["code"] == "budget"
-    assert clock.summary("ocp 8")["budget_s"] == 0.0 and thinwall_report.BUDGET_S == 10.0
-    counts = thinwall_report.summarize([{"tag": 1, "thin_wall": entry}])
-    assert (counts["analysed"], counts["not_analysed"], counts["shell_offered"], counts["shell_refused"]) == (0, 1, 0, 0)
+    entries, summary = thinwall_report.run_contained([(g, sheets[g]["solid"], lambda j: j) for g in SHEETS], budget_s=0.0)
+    assert summary["budget_s"] == 0.0 and thinwall_report.BUDGET_S == 10.0 and list(entries) == list(SHEETS)
+    for entry in entries.values():
+        assert entry["analysed"] is False and entry["summary"] == "not analysed" and entry["reason"]["code"] == "budget"
+        assert entry["shell"]["offered"] is False and entry["shell"]["status"] == "not_built" and entry["shell"]["reason"]["code"] == "budget"
+    counts = thinwall_report.summarize([{"tag": k, "thin_wall": e} for k, e in enumerate(entries.values())])
+    assert (counts["analysed"], counts["not_analysed"], counts["shell_offered"], counts["shell_refused"]) == (0, 3, 0, 0)
+
+
+def test_2_a_crash_or_a_hang_in_one_body_costs_only_that_body(sheets, monkeypatch):
+    """The kernel work runs in a child process that sends one entry per body. A body that ends the child (here: the
+    process is killed inside J02, as OpenCASCADE does on some bad geometry) is named, and the others are analysed in
+    a fresh child. A child that hangs inside a body is stopped after the budget and a grace time; what was done
+    before is kept."""
+    from mesh0_mesher.worker import thinwall_report as T
+
+    real = T.analyse_solid
+    j02 = sheets["J02"]["solid"]
+    jobs = [(g, sheets[g]["solid"], lambda j: j) for g in ("J03", "J02", "J01")]
+
+    def crashing(solid, seconds_left):
+        if solid is j02:
+            os.kill(os.getpid(), signal.SIGKILL)
+        return real(solid, seconds_left)
+
+    monkeypatch.setattr(T, "analyse_solid", crashing)
+    entries, summary = T.run_contained(jobs)
+    assert summary["crashed"] == 1 and "budget_s" not in summary and list(entries) == ["J03", "J02", "J01"]
+    assert entries["J02"]["analysed"] is False and entries["J02"]["reason"]["code"] == "crashed" and "left out" in entries["J02"]["reason"]["text"]
+    for g in ("J01", "J03"):
+        assert entries[g]["shell"]["offered"] and entries[g]["shell"]["free_edges"] == truth(g)["free_edges"]
+
+    def hanging(solid, seconds_left):
+        if solid is j02:
+            time.sleep(60.0)
+        return real(solid, seconds_left)
+
+    monkeypatch.setattr(T, "analyse_solid", hanging)
+    t0 = time.monotonic()
+    entries, summary = T.run_contained(jobs, budget_s=0.8, grace_s=0.2)
+    assert time.monotonic() - t0 < 3.0 and summary["budget_s"] == 0.8 and "crashed" not in summary
+    assert entries["J03"]["shell"]["offered"] and [entries[g]["reason"]["code"] for g in ("J02", "J01")] == ["budget", "budget"]
 
 
 # ---- 3. mass delta ---------------------------------------------------------------------------------------------------------

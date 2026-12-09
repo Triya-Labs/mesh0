@@ -460,8 +460,7 @@ def analyse_brep(path: str, rows: dict[str, list[dict[str, Any]]], diag: float, 
     from ..geometry_kernel import shapes, sweep
     from . import thinwall_report
 
-    wall_clock = thinwall_report.Clock()
-    wall_entries: dict[int, dict[str, Any]] = {}
+    wall_jobs: list[tuple[int, Any, Any]] = []      # (body tag, solid, local face number -> report tag)
 
     bodies = rows["bodies"]
     shape = shapes.read_brep(path)
@@ -491,7 +490,7 @@ def analyse_brep(path: str, rows: dict[str, list[dict[str, Any]]], diag: float, 
             w_taken: set[int] = set()
             w_map: dict[int, int | None] = {}
 
-            def wall_face_tag(j: int) -> int | None:
+            def wall_face_tag(j: int, w_faces=w_faces, w_tags=w_tags, w_taken=w_taken, w_map=w_map) -> int | None:
                 if j not in w_map:
                     m = shapes.mass_properties(w_faces[j - 1], 2)
                     guess = w_tags[j - 1] if len(w_tags) == len(w_faces) else None
@@ -500,9 +499,7 @@ def analyse_brep(path: str, rows: dict[str, list[dict[str, Any]]], diag: float, 
                         w_taken.add(w_map[j])
                 return w_map[j]
 
-            t_walls = time.monotonic()
-            wall_entries[tag] = wall_clock.run(solid, wall_face_tag)
-            t0 += time.monotonic() - t_walls     # the walls run on their own budget, not on the sweep's
+            wall_jobs.append((tag, solid, wall_face_tag))
         if out_of_time or time.monotonic() - t0 > budget_s:
             out_of_time = True
             entries[tag] = not_analysed("budget")
@@ -582,7 +579,10 @@ def analyse_brep(path: str, rows: dict[str, list[dict[str, Any]]], diag: float, 
     if out_of_time:
         summary["budget_s"] = budget_s
     if thin_wall:
-        summary["thin_wall"] = {"entries": wall_entries, **wall_clock.summary(f"ocp {K.ocp_version()}")}
+        # after the sweep classes, on a budget of its own and in a child of its own (thinwall_report.run_contained):
+        # nothing that happens in the wall analysis can cost a body its sweep class
+        wall_entries, wall_summary = thinwall_report.run_contained(wall_jobs)
+        summary["thin_wall"] = {"entries": wall_entries, "engine": f"ocp {K.ocp_version()}", **wall_summary}
     return entries, summary
 
 

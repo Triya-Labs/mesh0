@@ -11,14 +11,27 @@ Nothing here changes the model, and a failure never fails the import: the bodies
 "Shell offered" is the kernel's verdict that the mid-surface comes out as one stitched shell. Meshing it and writing a
 shell deck is PR-D3; until a body is set to "shell" every mesh and every deck is what it was.
 
+Containment (`run_contained`): the kernel work of all bodies runs in a forked child that sends one entry per body
+as it finishes. A body whose analysis ends that child (OpenCASCADE can stop a process on bad geometry) is named as
+such and the rest goes on in a fresh child; a child that overruns the budget is stopped and the bodies it did not
+reach say "budget". So neither a crash nor a hang in this analysis costs the import, the sweep classes or the
+other bodies.
+
 This module imports neither gmsh nor OCP at import time.
 """
 from __future__ import annotations
 
+import os
+import pickle
+import select
+import signal
+import struct
 import time
 from typing import Any
 
 BUDGET_S = 10.0          # wall analysis and mid-surfaces of all bodies of one import; bodies after that say "not analysed"
+GRACE_S = 5.0            # a child that is still inside one body this long after the budget is stopped
+MAX_CRASHES = 3          # bodies that may end the helper before the rest is left unanalysed
 CLASS_WORDS = {"sheet": "sheet", "mixed": "walls and solid parts", "solid": "solid"}
 NOT_ANALYSED = {
     "mesh_source": "This body comes from a mesh file, which has no CAD faces: wall analysis needs STEP, IGES or BREP geometry.",
@@ -26,6 +39,7 @@ NOT_ANALYSED = {
     "handoff_failed": "The geometry could not be passed to the OCP geometry kernel, so walls were not analysed",
     "body_not_found": "The OCP geometry kernel did not find this body again in the exported geometry, so its walls were not analysed.",
     "budget": "The time budget of the wall analysis ran out before this body.",
+    "crashed": "The wall analysis of this body stopped its helper process; the body was left out and the analysis went on with the others.",
     "error": "The wall analysis of this body failed",
 }
 
@@ -215,11 +229,118 @@ class Clock:
         finally:
             self.used += time.monotonic() - t0
 
-    def summary(self, engine: str) -> dict[str, Any]:
-        out: dict[str, Any] = {"seconds": round(self.used, 3), "engine": engine}
+    def summary(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"seconds": round(self.used, 3)}
         if self.ran_out:
             out["budget_s"] = self.budget_s
         return out
+
+
+def _child(todo: list[tuple[Any, Any, Any]], budget_s: float, grace_s: float) -> tuple[list[dict[str, Any]], str]:
+    """The entries of the first bodies of `todo`, computed in a forked child, and how the child ended: "done" (an
+    entry for every body), "crashed" (it ended before the body after the last entry was done) or "timeout" (it was
+    still inside that body `grace_s` after the budget, and was stopped)."""
+    r, w = os.pipe()
+    pid = os.fork()
+    if pid == 0:
+        code = 1
+        try:
+            os.close(r)
+            clock = Clock(budget_s)
+            with os.fdopen(w, "wb") as fh:
+                for _, solid, face_tag in todo:
+                    data = pickle.dumps(clock.run(solid, face_tag), protocol=pickle.HIGHEST_PROTOCOL)
+                    fh.write(struct.pack("<I", len(data)) + data)
+                    fh.flush()
+            code = 0
+        except BaseException:
+            pass
+        finally:
+            os._exit(code)
+    os.close(w)
+    deadline = time.monotonic() + budget_s + grace_s
+    buf = b""
+    timed_out = False
+    try:
+        while True:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                timed_out = True
+                break
+            ready, _, _ = select.select([r], [], [], min(left, 0.5))
+            if ready:
+                chunk = os.read(r, 1 << 16)
+                if not chunk:
+                    break
+                buf += chunk
+    finally:
+        os.close(r)
+    if timed_out:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+    _, status = os.waitpid(pid, 0)
+    got: list[dict[str, Any]] = []
+    at = 0
+    while len(buf) - at >= 4:
+        n = struct.unpack_from("<I", buf, at)[0]
+        if len(buf) - at - 4 < n:
+            break
+        try:
+            got.append(pickle.loads(buf[at + 4:at + 4 + n]))
+        except Exception:
+            break
+        at += 4 + n
+    got = got[:len(todo)]
+    if timed_out:
+        return got, "timeout"
+    return got, "done" if status == 0 and len(got) == len(todo) else "crashed"
+
+
+def run_contained(jobs: list[tuple[Any, Any, Any]], budget_s: float = BUDGET_S, grace_s: float = GRACE_S) -> tuple[dict[Any, dict[str, Any]], dict[str, Any]]:
+    """The `thin_wall` entry of every job (key, solid, face_tag(local) -> report tag or None), keyed by `key`, and
+    {"seconds", "budget_s" when the budget ran out, "crashed": bodies that ended a helper process}. The kernel work
+    runs in forked children (see the module text); where the platform cannot fork it runs here."""
+    from ..geometry_kernel import parallel
+
+    t0 = time.monotonic()
+    entries: dict[Any, dict[str, Any]] = {}
+    out: dict[str, Any] = {}
+    if not parallel.can_fork():
+        clock = Clock(budget_s)
+        for key, solid, face_tag in jobs:
+            entries[key] = clock.run(solid, face_tag)
+        return entries, clock.summary()
+    todo = list(jobs)
+    crashed = 0
+    ran_out = False
+    while todo:
+        left = budget_s - (time.monotonic() - t0)
+        if left <= 0 or crashed >= MAX_CRASHES:
+            for key, _, _ in todo:
+                entries[key] = not_analysed("budget") if left <= 0 else not_analysed("error", "the helper process stopped on several bodies; this one was not tried")
+            ran_out = ran_out or left <= 0
+            break
+        got, state = _child(todo, left, grace_s)
+        for (key, _, _), e in zip(todo, got):
+            entries[key] = e
+        todo = todo[len(got):]
+        if state == "timeout":
+            for key, _, _ in todo:
+                entries[key] = not_analysed("budget")
+            ran_out, todo = True, []
+        elif state == "crashed" and todo:
+            entries[todo[0][0]] = not_analysed("crashed")
+            crashed += 1
+            todo = todo[1:]
+    ran_out = ran_out or any(not e.get("analysed") and (e.get("reason") or {}).get("code") == "budget" for e in entries.values())
+    out["seconds"] = round(time.monotonic() - t0, 3)
+    if ran_out:
+        out["budget_s"] = budget_s
+    if crashed:
+        out["crashed"] = crashed
+    return entries, out
 
 
 def analyse_prototypes(prep: Any, rows: dict[str, list[dict[str, Any]]], budget_s: float = BUDGET_S) -> dict[str, Any]:
@@ -228,28 +349,34 @@ def analyse_prototypes(prep: Any, rows: dict[str, list[dict[str, Any]]], budget_
     an entry depends on where the instance sits. Returns the summary."""
     from ..geometry_kernel import _ocp as K
 
-    clock = Clock(budget_s)
-    reports: dict[int, Any] = {}
-    for p, solid in prep.proto_shapes.items():
-        if clock.ran_out or clock.used >= clock.budget_s:
-            clock.ran_out = True
-            reports[p] = "budget"
-            continue
-        t0 = time.monotonic()
-        try:
-            reports[p] = analyse_solid(solid, clock.budget_s - clock.used)
-        except Exception as e:
-            reports[p] = e
-        clock.used += time.monotonic() - t0
+    # per prototype an entry in the prototype's local face numbers; every instance then shifts it to its own tags
+    protos = list(prep.proto_shapes.items())
+    local, clock = run_contained([(p, solid, lambda j: j) for p, solid in protos], budget_s)
     fo = prep.offsets["face"]
     for i, p in enumerate(prep.proto):
-        body = rows["bodies"][i]
-        report = reports[p]
-        if isinstance(report, str):
-            body["thin_wall"] = not_analysed(report)
-        elif isinstance(report, Exception):
-            body["thin_wall"] = not_analysed("error", f"{type(report).__name__}: {report}")
-        else:
-            f0 = int(fo[i])
-            body["thin_wall"] = entry(report[0], report[1], lambda j, f0=f0: f0 + j, report[2])
-    return summarize(rows["bodies"], prototypes=len(reports), **clock.summary(f"ocp {K.ocp_version()}"))
+        rows["bodies"][i]["thin_wall"] = shifted(local[p], int(fo[i])) if p in local else not_analysed("body_not_found")
+    return summarize(rows["bodies"], prototypes=len(protos), engine=f"ocp {K.ocp_version()}", **clock)
+
+
+def shifted(entry: dict[str, Any], offset: int) -> dict[str, Any]:
+    """A copy of an entry written in local face numbers (1, 2, ...) in the tags of a body whose faces start after
+    `offset`."""
+    if not entry.get("analysed"):
+        return {**entry, "reason": dict(entry["reason"]), "shell": {**entry["shell"], "reason": dict(entry["shell"]["reason"])}}
+    move = lambda faces: [offset + int(j) for j in faces]     # noqa: E731
+
+    def reason(r: dict[str, Any] | None) -> dict[str, Any] | None:
+        return None if r is None else {**r, "faces": move(r["faces"])}
+
+    out = {**entry, "pairs": [{**p, "faces": move(p["faces"])} for p in entry["pairs"]], "edge_faces": move(entry["edge_faces"]),
+           "unpaired_faces": move(entry["unpaired_faces"]), "reason": reason(entry["reason"])}
+    shell = entry["shell"]
+    out["shell"] = {**shell, "faces": [{**f, "origin_faces": move(f["origin_faces"])} for f in shell["faces"]], "reason": reason(shell["reason"])}
+    # the sentences name faces by tag: written again for this body
+    from ..geometry_kernel import midsurface, thinwall
+
+    if out["reason"] is not None:
+        out["reason"]["text"] = reason_words(out["reason"], thinwall.REASONS)
+    if out["shell"]["reason"] is not None:
+        out["shell"]["reason"]["text"] = reason_words(out["shell"]["reason"], midsurface.REASONS)
+    return out

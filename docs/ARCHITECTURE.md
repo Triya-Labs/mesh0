@@ -255,6 +255,11 @@ mesh job gives the mesh and the deck it gave before.
   `shell`: `offered`, the mid-surface's numbers and a digest of its BREP, or the reason. `GeometryTopology.thin_wall`
   holds the counts. The whole analysis has a budget of 10 s per import; bodies past it say "not analysed". Its time
   is in `stats.stage_seconds.thin_wall`, so two imports give the same report.
+* **Contained** (`thinwall_report.run_contained`). The kernel work of the walls runs after the sweep classes, in a
+  forked child that sends one entry per body as it finishes. A body that ends the child is reported as such
+  ("crashed") and a fresh child goes on with the rest (at most three times); a child still inside one body 5 s
+  after the budget is stopped and the bodies it did not reach say "budget". A crash or a hang in this analysis
+  therefore costs neither the import nor the sweep classes nor the other bodies.
 * **Settings and recipe.** `MeshSettings.body_methods` records "shell" or "solid" per body (references follow a
   replaced geometry like every other control). The project's Prep Recipe gets a `midsurface` step per "shell"
   choice: the bodies by signature, the walls built, and an outcome with the numbers above, or the reason per body.

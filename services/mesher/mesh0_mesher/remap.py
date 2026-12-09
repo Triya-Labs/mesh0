@@ -72,6 +72,12 @@ def fingerprint_of(topo: dict[str, Any], dim: int, tag: int) -> dict[str, Any] |
     return _Index(topo).get(dim, tag)
 
 
+def fingerprints(topo: dict[str, Any] | None, dim: int) -> dict[int, dict[str, Any]]:
+    """The fingerprint of every entity of one dimension, by tag, in one pass (fingerprint_of indexes the whole report
+    for every call, which is minutes for a choice on every body of a large assembly)."""
+    return {int(e["tag"]): _entity_fingerprint(dim, e) for e in (topo or {}).get(_LISTS[dim], [])}
+
+
 def match_fingerprint(topo: dict[str, Any], dim: int, fp: dict[str, Any] | None) -> int | None:
     """The tag of the one entity of `topo` that a fingerprint describes (type compared loosely, so a fingerprint
     written by the kernel fits); None when there is none or more than one."""
