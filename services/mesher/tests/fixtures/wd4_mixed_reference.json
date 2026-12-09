@@ -1,0 +1,111 @@
+{
+ "written_by": "tests/agentic/pilot/bench_wave_d.py shell --only J06 --write-mixed-reference",
+ "commit": "4904c9a",
+ "rule": "all-solid reference (structured C3D20R) at two sizes, every reading within 0.5 % (decision D1)",
+ "parts": {
+  "J06": {
+   "case": {
+    "shell": [
+     "plate"
+    ],
+    "fixed": [
+     "frame_back"
+    ],
+    "load": [
+     "boss_top"
+    ],
+    "force": [
+     0.0,
+     0.0,
+     -100.0
+    ],
+    "reference_sizes": [
+     [
+      2.0,
+      2
+     ],
+     [
+      1.5,
+      2
+     ]
+    ],
+    "probes": {
+     "tip": [
+      160,
+      30,
+      3
+     ],
+     "plate_mid": [
+      80,
+      30,
+      0
+     ],
+     "boss_top": [
+      120,
+      30,
+      18
+     ]
+    },
+    "gauges": {
+     "plate_top": [
+      [
+       40,
+       30,
+       3
+      ],
+      4.0
+     ],
+     "plate_under": [
+      [
+       80,
+       30,
+       0
+      ],
+      4.0
+     ]
+    }
+   },
+   "elements": "C3D20R (structured)",
+   "converged": true,
+   "meshes": [
+    {
+     "size": 2.0,
+     "layers": 2,
+     "element_counts": {
+      "C3D20R": 10400
+     },
+     "nodes": 53061
+    },
+    {
+     "size": 1.5,
+     "layers": 2,
+     "element_counts": {
+      "C3D20R": 23772
+     },
+     "nodes": 116391
+    }
+   ],
+   "change": {
+    "tip": -0.001247938941270954,
+    "plate_mid": -0.0017468412627623664,
+    "boss_top": -0.0013600637853644626,
+    "plate_top": -0.0005010076289988508,
+    "plate_under": 0.0005183281742848767
+   },
+   "values": {
+    "tip": 3.005103750248435,
+    "plate_mid": 1.046933126828059,
+    "boss_top": 2.0476304040768682,
+    "plate_top": 82.84526367981447,
+    "plate_under": 43.458337902874476
+   },
+   "mixed_error_default_mesh": {
+    "tip": -0.009740337613457606,
+    "plate_mid": -0.01457580762948596,
+    "boss_top": -0.011099713070240158,
+    "plate_top": -0.0020632693083231235,
+    "plate_under": 0.0026272043348571916
+   }
+  }
+ }
+}

@@ -57,6 +57,11 @@ def _payload(p, ms: MeshSettings, out_dir: Path, mode: str, name: str) -> dict[s
         # connections (PR-D6): the mesh job resolves the accepted fasteners and the interface choices against what the
         # import found, in the report's own tags (worker/connections.plan). Not sent when nothing is chosen
         extra["connections"] = {"fasteners": topo.get("fasteners"), "interfaces": topo.get("interfaces") or []}
+    offered = [int(b["tag"]) for b in topo.get("bodies", [])
+               if ((b.get("thin_wall") or {}).get("shell") or {}).get("offered") and ((b.get("thin_wall") or {}).get("shell") or {}).get("status") == "shell"]
+    if offered:
+        # PR-D4 (C8-6): the bodies the import offers as shells, for the offer on a failed volume mesh (jobs.shell_offer)
+        extra["shell_offered"] = offered
     return {
         **extra,
         "source_path": str(store.geometry_dir(p.id) / f"source{p.geometry.format}"),

@@ -440,6 +440,7 @@ def test_7_shell_decks_of_j04_and_j05_carry_the_thickness_of_every_wall(runs):
 
 
 def test_corpus_files_of_this_pr_are_listed():
-    assert json.loads((CORPUS / "manifest.json").read_text())["geometries"][-2]["id"] == "J04" and list(GEOMS)[-1] == "J05"       # appended last
+    ids = [g["id"] for g in json.loads((CORPUS / "manifest.json").read_text())["geometries"]]
+    assert ids[ids.index("J04") + 1] == "J05" and ids.index("J04") >= len(ids) - 3 and list(GEOMS).index("J05") == list(GEOMS).index("J04") + 1   # appended last (J06 of PR-D4 after them)
     assert [GEOMS[g]["files"]["step"]["path"] for g in GENERAL] == ["J/J04_stepped_tapered_plate.step", "J/J05_hopper_collar.step"]
     assert isinstance(Path(CORPUS / GEOMS["J04"]["files"]["step"]["path"]).stat().st_size, int)

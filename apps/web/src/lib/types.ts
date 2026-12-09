@@ -955,8 +955,18 @@ export interface JobDiagnostics {
   hint: string
   /** the server offers "Wrap and mesh" for this failure (jobs.wrap_offer, PR-C4); absent = not offered */
   wrap?: WrapOffer
+  /** the server offers shells for the thin bodies of this failure instead of the wrap (jobs.shell_offer, PR-D4); absent = not offered */
+  shell?: ShellOffer
   /** the bodies of the file overlap and came in unmerged (PR-D7): the hint says so; absent = not the case */
   overlapping_bodies?: boolean
+}
+
+export interface ShellOffer {
+  offered: boolean
+  reason: 'open_surface' | 'volume_mesh_failed'
+  /** the bodies to set to "Shell": thin bodies the import offers a mid-surface for, meshed as solids by the failed job */
+  bodies: number[]
+  text: string
 }
 
 export interface WrapOffer {
@@ -1139,6 +1149,29 @@ export interface MeshShell {
   selections: { name: string; nodes: number; elements: number; surface: string[]; unresolved: number }[]
   nodal_thickness_nodes: number
   seconds?: Record<string, number>
+  /** PR-D4: shells beside solids (or shells of an instanced import) in one deck */
+  mixed?: boolean
+  solid_bodies?: number
+  /** every place a shell body touched another body, tied or not (with the reason) */
+  interfaces?: ShellInterface[]
+  ties?: number
+  /** shell bodies that carry the mesh of an identical body, copied after meshing */
+  copied?: { bodies: number; nodes: number; elements: number }
+}
+
+export interface ShellInterface {
+  shell: number
+  shell_name: string
+  other: number
+  other_name: string
+  kind: 'edge_to_solid' | 'face_to_solid' | 'edge_to_face' | 'face_to_face' | 'edge_to_edge' | (string & {})
+  faces: number[]
+  tied: boolean
+  tie: string | null
+  reason: string | null
+  slave_faces?: number
+  master_faces?: number
+  gap?: number
 }
 
 /** A body the meshing engine failed on (server, large assemblies): left out of the mesh with the bodies that would have
@@ -1350,7 +1383,7 @@ export interface Estimate {
   /** the estimate is of a wrapped mesh (server, PR-C4): a rough count */
   wrap?: boolean
   /** the estimate is of a shell mesh on mid-surfaces (server, PR-D3): the quad mesh was made, the counts are exact */
-  shell?: { bodies: number; faces: number } | null
+  shell?: { bodies: number; faces: number; mixed?: boolean } | null
 }
 
 export interface Sample { id: string; name: string; file: string; description: string; difficulty: string; size_bytes: number }

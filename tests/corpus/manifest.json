@@ -16619,7 +16619,373 @@
     "inertia",
     "midsurface"
    ]
+  },
+  {
+   "id": "J06",
+   "slug": "plate_frame_boss",
+   "tier": "J",
+   "files": {
+    "step": {
+     "path": "J/J06_plate_frame_boss.step",
+     "sha256": "4de34bb425e37d9d5cc005ef23a45af562788dd6ec0a7bf3d6fdb2fbea3ad487",
+     "bytes": 48415
+    }
+   },
+   "source_unit": "mm",
+   "truth": {
+    "bodies": 3,
+    "volume": 71600.0,
+    "centroid": [
+     37.094972067,
+     30.0,
+     2.25418994413
+    ],
+    "inertia_unit_density": [
+     [
+      30668307.0764,
+      1.49011611938e-08,
+      -4476871.50838
+     ],
+     [
+      1.49011611938e-08,
+      240944061.266,
+      0.0
+     ],
+     [
+      -4476871.50838,
+      0.0,
+      267209087.523
+     ]
+    ],
+    "mass_kg": {
+     "steel": 0.56206,
+     "aluminium": 0.19332
+    },
+    "area": 30320.0,
+    "bbox": [
+     -20,
+     -10,
+     -10,
+     160,
+     70,
+     18
+    ],
+    "body_list": [
+     {
+      "name": "frame",
+      "locator": {
+       "dim": 3,
+       "point": [
+        -10.0,
+        30.0,
+        0.0
+       ]
+      },
+      "volume": 36800.0,
+      "centroid": [
+       -10.0,
+       30.0,
+       1.5
+      ],
+      "inertia_unit_density": [
+       [
+        21248933.3333,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        2848933.33333,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        20853333.3333
+       ]
+      ],
+      "area": 7800.0
+     },
+     {
+      "name": "plate",
+      "locator": {
+       "dim": 3,
+       "point": [
+        80.0,
+        30.0,
+        1.5
+       ]
+      },
+      "volume": 28800.0,
+      "centroid": [
+       80.0,
+       30.0,
+       1.5
+      ],
+      "inertia_unit_density": [
+       [
+        8661600.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        61461600.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        70080000.0
+       ]
+      ],
+      "area": 20520.0
+     },
+     {
+      "name": "boss",
+      "locator": {
+       "dim": 3,
+       "point": [
+        120.0,
+        30.0,
+        10.0
+       ]
+      },
+      "volume": 6000.0,
+      "centroid": [
+       120.0,
+       30.0,
+       10.5
+      ],
+      "inertia_unit_density": [
+       [
+        312500.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        312500.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        400000.0
+       ]
+      ],
+      "area": 2000.0
+     }
+    ],
+    "topology": null,
+    "interfaces": [
+     {
+      "kind": "contact",
+      "tied": false,
+      "a": "frame",
+      "b": "plate",
+      "area": 180.0,
+      "bodies": [
+       {
+        "dim": 3,
+        "point": [
+         -10.0,
+         30.0,
+         0.0
+        ]
+       },
+       {
+        "dim": 3,
+        "point": [
+         80.0,
+         30.0,
+         1.5
+        ]
+       }
+      ]
+     },
+     {
+      "kind": "contact",
+      "tied": false,
+      "a": "plate",
+      "b": "boss",
+      "area": 400.0,
+      "bodies": [
+       {
+        "dim": 3,
+        "point": [
+         80.0,
+         30.0,
+         1.5
+        ]
+       },
+       {
+        "dim": 3,
+        "point": [
+         120.0,
+         30.0,
+         10.0
+        ]
+       }
+      ]
+     }
+    ],
+    "gaps": [],
+    "gaps_not_reported": [],
+    "small_features": {
+     "items": [],
+     "counts": {}
+    },
+    "measurements": [
+     {
+      "name": "plate_thickness",
+      "a": "plate_top",
+      "b": "plate_underside",
+      "distance": 3.0,
+      "angle_deg": 0.0
+     }
+    ],
+    "units": {
+     "source_unit": null,
+     "model_unit": "mm"
+    },
+    "remap": null,
+    "truth_source": {
+     "mass_properties": "analytic",
+     "area": "analytic",
+     "topology": "occ"
+    },
+    "notes": "PR-D4 mixed model: the plate as a shell (edge tied to the frame, top side tied to the boss), frame and boss solid; graded against the all-solid reference held at frame_back with a load on boss_top"
+   },
+   "locators": {
+    "frame": {
+     "dim": 3,
+     "point": [
+      -10.0,
+      30.0,
+      0.0
+     ]
+    },
+    "plate": {
+     "dim": 3,
+     "point": [
+      80.0,
+      30.0,
+      1.5
+     ]
+    },
+    "boss": {
+     "dim": 3,
+     "point": [
+      120.0,
+      30.0,
+      10.0
+     ]
+    },
+    "frame_back": {
+     "dim": 2,
+     "point": [
+      -20.0,
+      30.0,
+      0.0
+     ],
+     "normal": [
+      -1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "boss_top": {
+     "dim": 2,
+     "point": [
+      120.0,
+      30.0,
+      18.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "plate_top": {
+     "dim": 2,
+     "point": [
+      60.0,
+      30.0,
+      3.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "plate_underside": {
+     "dim": 2,
+     "point": [
+      60.0,
+      30.0,
+      0.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      -1.0
+     ]
+    },
+    "plate_tip": {
+     "dim": 2,
+     "point": [
+      160.0,
+      30.0,
+      1.5
+     ],
+     "normal": [
+      1.0,
+      0.0,
+      0.0
+     ]
+    }
+   },
+   "tolerances": {
+    "volume_rel": 0.0001,
+    "area_rel": 0.001,
+    "centroid_abs_frac_diag": 1e-05,
+    "inertia_rel": 0.001,
+    "distance_abs": 0.0001,
+    "angle_deg": 0.05,
+    "mesh_volume_rel": {
+     "order1": 0.03,
+     "order2": 0.005
+    }
+   },
+   "mesh_expect": {
+    "should_mesh": true,
+    "hex_sweepable": true,
+    "proximity_rays": [],
+    "sweep_class": {
+     "step": [
+      "one_to_one",
+      "one_to_one",
+      "one_to_one"
+     ]
+    }
+   },
+   "budget_s": {
+    "server": 30,
+    "browser": 60
+   },
+   "features": [
+    "import.step",
+    "mass",
+    "interfaces.contact",
+    "midsurface",
+    "mesh.shell",
+    "mesh.mixed",
+    "export.tie"
+   ]
   }
  ],
- "total_bytes": 5922940
+ "total_bytes": 5971355
 }

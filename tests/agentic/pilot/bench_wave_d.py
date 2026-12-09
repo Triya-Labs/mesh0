@@ -55,7 +55,14 @@ body set to "Shell", a named selection on the held face and one on the loaded fa
                 end and loaded at the other, either way round, deflects within 2 % of the closed form (the beam
                 integral of the solid's own outline, nu = 0). One run with default settings and one deterministic
                 run. Held at the end of the taper CalculiX 2.21 prints a wrong total reaction (J04_REACTION_NOT_READ)
-  shell to solid (J06)   PR-D4: not built
+  shell to solid (J06)   PR-D4: J06, a 3 mm plate welded to a solid frame and carrying a solid boss, with the plate a
+                shell (its edge tied to the frame, its top side to the boss) and the rest solids: mesh and deck as
+                above, every interface of the shell tied, every tie continuous (the tie oracle of ccx_check), and the
+                probes and gauges within 2 % of the all-solid reference (the three boxes as a structured C3D20R mesh at
+                two sizes, converged within 0.5 %). 5 runs with default settings and one deterministic run
+
+`--ducts <files>` (reported, PR-D4): each pilot duct meshed as it is and with every body the import offers as a shell
+set to "Shell" (frames and flanges stay solids), each deck through inp_validate and the pilot's quick CalculiX check.
 
 `--control` adds the open box of the accuracy row at two wall thicknesses (reported); `--write-reference <file>`
 writes the cases and the converged references (the fixture of services/mesher/tests/test_wd3_shell_deck.py).
@@ -319,7 +326,7 @@ def mid_bench(argv: list[str]) -> int:
 
 # ---- D-SHELL (PR-D3; the thickness row on J04 since PR-D2; the shell-to-solid row comes with PR-D4) --------------------
 SHELL_PARTS = ["J01", "J02", "J03"]
-SHELL_NOT_BUILT = {"shell_to_solid": "J06: shells beside solids with their ties (PR-D4)"}
+SHELL_NOT_BUILT: dict[str, str] = {}
 ACCURACY_REL = 0.02        # shell against the solid reference, every probe and gauge (decision D1)
 REFERENCE_REL = 0.005      # the solid reference at two sizes: converged when every reading changes by no more
 QUAD_MIN = 0.90
@@ -462,8 +469,10 @@ def solid_reference(svc: B.Service, pid: str, case: dict[str, Any], tags: dict[s
 
 def shell_run(svc: B.Service, path: Path, case: dict[str, Any], locators: dict[str, Any], reference: dict[str, float] | None, out: Path,
               gs: dict[str, Any], timeout: float, material: dict[str, float] | None = None) -> dict[str, Any]:
-    """One run as a user makes it: import, every body set to "Shell", the two named selections, a mesh job. Graded on
-    the rows of D-SHELL: mesh, deck and, with a reference, accuracy."""
+    """One run as a user makes it: import, every body set to "Shell" (or the bodies of the case's "shell" locators: the
+    others stay solids, PR-D4), the two named selections, a mesh job. Graded on the rows of D-SHELL: mesh, deck and,
+    with a reference, accuracy. A mixed model's deck counts only when every interface of a shell is tied and every
+    tie is continuous (the tie oracle of ccx_check)."""
     _, _, _, inp_validate = B.oracles()
     imp = svc.import_file(path, timeout)
     run: dict[str, Any] = {"import": imp["job"]["status"], "mesh": False, "deck": False, "accuracy": None if reference is None else False, "why": []}
@@ -472,8 +481,10 @@ def shell_run(svc: B.Service, path: Path, case: dict[str, Any], locators: dict[s
         if topo is None:
             run["why"].append(f"import: {str(imp['job'].get('error'))[:200]}")
             return run
-        tags = face_tags(svc, imp["pid"], topo, {n: locators[n] for n in case["fixed"] + case["load"]})
-        res = B.mesh_job(svc, imp["pid"], gs, out, timeout=timeout, **case_settings(case, tags, [b["tag"] for b in topo["bodies"]]))
+        named = case["fixed"] + case["load"] + list(case.get("shell") or [])
+        tags = face_tags(svc, imp["pid"], topo, {n: locators[n] for n in named})
+        shells = [tags[n] for n in case["shell"]] if case.get("shell") else [b["tag"] for b in topo["bodies"]]
+        res = B.mesh_job(svc, imp["pid"], gs, out, timeout=timeout, **case_settings(case, tags, shells))
         run.update(job=res["status"], seconds=round(res["seconds"], 2))
         if res["status"] != "succeeded":
             run["why"].append(f"mesh job: {res['error'][:200]}")
@@ -482,6 +493,7 @@ def shell_run(svc: B.Service, path: Path, case: dict[str, Any], locators: dict[s
         sh = s.get("shell") or {}
         run.update(element_counts=s["element_counts"], nodes=s["num_nodes"], verdict=(s.get("gates") or {}).get("verdict"), warnings=s["warnings"],
                    quad_fraction=sh.get("quad_fraction"), face_rules=sh.get("face_rules"), normals=sh.get("normals"),
+                   interfaces=[{k: r.get(k) for k in ("shell_name", "other_name", "kind", "tied", "tie", "reason")} for r in sh.get("interfaces") or []],
                    selections=sh.get("selections"), stage_seconds=sh.get("seconds"),
                    mass_delta_percent=[b.get("mass_delta_percent") for b in sh.get("bodies") or []],
                    sha256=__import__("hashlib").sha256(res["inp"].read_bytes()).hexdigest())
@@ -499,9 +511,11 @@ def shell_run(svc: B.Service, path: Path, case: dict[str, Any], locators: dict[s
         sol = case_solve(res["inp"], case, out / "ccx", material, reference)
         run.update(ccx=sol["status"], values=sol["values"])
         solved = bool(sol.get("solved")) and not [f for f in sol["failed"] if not f.startswith(("probe[", "gauge["))]
-        run["deck"] = val.status == "pass" and solved
+        untied = [r for r in sh.get("interfaces") or [] if not r.get("tied")]
+        run["deck"] = val.status == "pass" and solved and not untied
         if not run["deck"]:
-            run["why"].append(f"deck: inp_validate {failed or val.status}; CalculiX {sol['failed'] or sol['status']}")
+            run["why"].append(f"deck: inp_validate {failed or val.status}; CalculiX {sol['failed'] or sol['status']}"
+                              + (f"; not tied: {[(r['shell_name'], r['other_name'], r['kind']) for r in untied]}" if untied else ""))
         if reference is not None and sol["values"]:
             run["error"] = {k: sol["values"][k] / reference[k] - 1.0 for k in reference if k in sol["values"]}
             run["accuracy"] = len(run["error"]) == len(reference) and all(abs(v) <= ACCURACY_REL for v in run["error"].values())
@@ -511,6 +525,167 @@ def shell_run(svc: B.Service, path: Path, case: dict[str, Any], locators: dict[s
         return run
     finally:
         svc.drop(imp["pid"])
+
+
+# ---- shell to solid (PR-D4) ------------------------------------------------------------------------------------------
+# J06: the plate a shell, the frame and the boss solids; held at the back of the frame, 100 N down on the boss. The
+# reference is the all-solid part as a structured C3D20R mesh of its three boxes (decision D1: swept C3D20R, proven
+# converged): "reference_sizes" are (in-plane element size, layers across the plate). Probes on the solid's surfaces
+# (the shell's deck is read in 3D, OUTPUT=3D), gauges 13 plate thicknesses from the frame and 9 from the boss.
+MIXED_CASES: dict[str, dict[str, Any]] = {
+    "J06": {"shell": ["plate"], "fixed": ["frame_back"], "load": ["boss_top"], "force": [0.0, 0.0, -100.0],
+            "reference_sizes": [[2.0, 2], [1.5, 2]],
+            "probes": {"tip": [160, 30, 3], "plate_mid": [80, 30, 0], "boss_top": [120, 30, 18]},
+            "gauges": {"plate_top": [[40, 30, 3], 4.0], "plate_under": [[80, 30, 0], 4.0]}},
+}
+# C3D20R node order as offsets on the lattice of corner and mid-side points; element faces S1..S6 by (axis, side)
+_HEX20 = [(0, 0, 0), (2, 0, 0), (2, 2, 0), (0, 2, 0), (0, 0, 2), (2, 0, 2), (2, 2, 2), (0, 2, 2), (1, 0, 0), (2, 1, 0), (1, 2, 0), (0, 1, 0),
+          (1, 0, 2), (2, 1, 2), (1, 2, 2), (0, 1, 2), (0, 0, 1), (2, 0, 1), (2, 2, 1), (0, 2, 1)]
+_HEX_FACE = {(2, -1): 1, (2, 1): 2, (1, -1): 3, (0, 1): 4, (1, 1): 5, (0, -1): 6}
+
+
+def structured_deck(path: Path, boxes: list[tuple[float, ...]], h: float, layers: dict[tuple[int, float, float], int],
+                    surfaces: dict[str, tuple[int, float, int]]) -> dict[str, int]:
+    """A conformal C3D20R deck of a union of axis-aligned boxes (x, y, z, dx, dy, dz): one lattice through every box
+    side, steps of at most h (an interval in `layers`, (axis, from, to), gets that many), a cell kept where its centre
+    is inside a box. surfaces: name -> (axis, value, side): the element faces on that plane on the side -1 (low) or +1
+    (high) of their element. Returns {"elements", "nodes"}."""
+    import math
+
+    lines = []
+    for ax in range(3):
+        v = sorted({b[ax] for b in boxes} | {b[ax] + b[ax + 3] for b in boxes})
+        pts = [v[0]]
+        for lo, hi in zip(v, v[1:]):
+            n = layers.get((ax, lo, hi)) or max(1, math.ceil((hi - lo) / h - 1e-9))
+            pts += [lo + (hi - lo) * (i + 1) / n for i in range(n)]
+        full = [pts[0]]
+        for a, b in zip(pts, pts[1:]):
+            full += [(a + b) / 2, b]
+        lines.append(full)
+    cells = [(i, j, k) for i in range(0, len(lines[0]) - 2, 2) for j in range(0, len(lines[1]) - 2, 2) for k in range(0, len(lines[2]) - 2, 2)
+             if any(all(b[a] <= lines[a][(i, j, k)[a] + 1] <= b[a] + b[a + 3] for a in range(3)) for b in boxes)]
+    used: dict[tuple[int, int, int], int] = {}
+    conn = []
+    for i, j, k in cells:
+        conn.append([used.setdefault((i + di, j + dj, k + dk), len(used) + 1) for di, dj, dk in _HEX20])
+    with open(path, "w") as f:
+        f.write("*HEADING\nStructured C3D20R reference (tests/agentic/pilot/bench_wave_d.py)\n*NODE, NSET=NALL\n")
+        for (i, j, k), n in sorted(used.items(), key=lambda kv: kv[1]):
+            f.write(f"{n}, {lines[0][i]:.12g}, {lines[1][j]:.12g}, {lines[2][k]:.12g}\n")
+        f.write("*ELEMENT, TYPE=C3D20R, ELSET=EALL\n")
+        for e, row in enumerate(conn, start=1):
+            f.write(f"{e}, " + ", ".join(map(str, row[:15])) + ",\n" + ", ".join(map(str, row[15:])) + "\n")
+        for name, (ax, value, side) in surfaces.items():
+            f.write(f"*SURFACE, NAME={name.upper()}, TYPE=ELEMENT\n")
+            for e, c in enumerate(cells, start=1):
+                if abs(lines[ax][c[ax] + (2 if side > 0 else 0)] - value) < 1e-9:
+                    f.write(f"{e}, S{_HEX_FACE[(ax, side)]}\n")
+    return {"elements": len(cells), "nodes": len(used)}
+
+
+def j06_boxes() -> list[tuple[float, ...]]:
+    sys.path.insert(0, str(CORPUS))
+    import generate_corpus as G                       # the boxes the corpus part is built from
+
+    return [G.J06_FRAME, G.J06_PLATE, G.J06_BOSS]
+
+
+def mixed_reference(gid: str, case: dict[str, Any], out: Path) -> dict[str, Any]:
+    """The all-solid reference of a mixed case: the structured C3D20R deck at the case's two sizes, solved by
+    ccx_check with the same selections; converged when no reading changes by more than REFERENCE_REL."""
+    boxes = j06_boxes()
+    frame, _, boss = boxes
+    surfaces = {"fixed": (0, frame[0], -1), "load": (2, boss[2] + boss[5], 1)}
+    ref: dict[str, Any] = {"elements": "C3D20R (structured)", "meshes": [], "converged": False, "values": None}
+    for h, layers in case["reference_sizes"]:
+        d = out / f"structured_{h:g}_{layers}"
+        d.mkdir(parents=True, exist_ok=True)
+        counts = structured_deck(d / "reference.inp", boxes, h, {(2, 0.0, 3.0): int(layers)}, surfaces)
+        sol = case_solve(d / "reference.inp", case, d / "ccx")
+        ref["meshes"].append({"size": h, "layers": layers, "element_counts": {"C3D20R": counts["elements"]}, "nodes": counts["nodes"],
+                              "ccx": sol["status"], "failed": sol["failed"], "values": sol["values"]})
+        if sol["status"] != "pass":
+            return ref
+    coarse, fine = ref["meshes"][-2]["values"], ref["meshes"][-1]["values"]
+    change = {k: coarse[k] / fine[k] - 1.0 for k in fine}
+    ref.update(values=fine, change=change, converged=all(abs(v) <= REFERENCE_REL for v in change.values()))
+    return ref
+
+
+def mixed_rows(svc: B.Service, geoms: dict[str, Any], out: Path, timeout: float, runs: int) -> list[dict[str, Any]]:
+    """The row "shell to solid" of D-SHELL (PR-D4): J06 with the plate a shell beside the solid frame and boss, `runs`
+    normal runs and one deterministic run; each must mesh (quads, verdict), give a deck that inp_validate passes and
+    CalculiX solves with every shell interface tied and every tie continuous, and read within ACCURACY_REL of the
+    all-solid reference."""
+    parts = []
+    for gid, case in MIXED_CASES.items():
+        g = geoms[gid]
+        ref = mixed_reference(gid, case, out / "decks" / gid / "reference")
+        values = ref["values"] if ref["converged"] else None
+        part: dict[str, Any] = {"part": gid, "case": case, "reference": ref, "runs": []}
+        for i in range(max(1, runs) + 1):
+            det = i >= max(1, runs)
+            run = shell_run(svc, CORPUS / g["files"]["step"]["path"], case, g["locators"], values, out / "decks" / gid / f"run_{i}",
+                            {"deterministic": True} if det else {}, timeout)
+            run["deterministic"] = det
+            part["runs"].append(run)
+        part["gates"] = {k: all(r[k] is True for r in part["runs"]) for k in ("accuracy", "mesh", "deck")}
+        parts.append(part)
+    return parts
+
+
+def duct_rows(svc: B.Service, files: list[Path], out: Path, timeout: float, ccx_timeout: float) -> list[dict[str, Any]]:
+    """The pilot ducts (reported): imported with default settings, every body the import offers as a shell set to
+    "Shell", the rest (frames, flanges) solids, one mesh job with default settings; the deck through inp_validate and
+    the pilot's quick CalculiX check (held at the bottom, gravity). Compared with the same model meshed as it is."""
+    _, _, _, inp_validate = B.oracles()
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import run_pilot as P
+
+    rows = []
+    for path in files:
+        row: dict[str, Any] = {"model": path.stem}
+        imp = svc.import_file(path, timeout)
+        try:
+            topo = imp["topology"]
+            if topo is None:
+                row.update(status="import failed", why=str(imp["job"].get("error"))[:300])
+                rows.append(row)
+                continue
+            bodies = topo["bodies"]
+            offered = [b["tag"] for b in bodies if ((b.get("thin_wall") or {}).get("shell") or {}).get("offered")]
+            row.update(bodies=len(bodies), sheet=sum(1 for b in bodies if (b.get("thin_wall") or {}).get("class") == "sheet"), offered=len(offered))
+            for label, chosen in (("as_is", []), ("shells", offered)):
+                st: dict[str, Any] = {}
+                if chosen:
+                    st["body_methods"] = [{"id": "shell", "method": "shell", "bodies": [{"dim": 3, "tag": t} for t in chosen]}]
+                elif label == "shells":
+                    row[label] = {"job": "nothing offered"}
+                    continue
+                res = B.mesh_job(svc, imp["pid"], {}, out / "ducts" / path.stem / label, timeout=timeout, **st)
+                r: dict[str, Any] = {"job": res["status"], "seconds": round(res["seconds"], 1)}
+                row[label] = r
+                if res["status"] != "succeeded":
+                    r["why"] = (res.get("error") or "")[:300]
+                    continue
+                s = res["summary"]
+                sh = s.get("shell") or {}
+                r.update(element_counts=s["element_counts"], nodes=s["num_nodes"], verdict=(s.get("gates") or {}).get("verdict"),
+                         shell_bodies=len(sh.get("bodies") or []), solid_bodies=sh.get("solid_bodies"), ties=sh.get("ties"),
+                         interfaces={k: sum(1 for x in sh.get("interfaces") or [] if x["kind"] == k and x["tied"]) for k in
+                                     sorted({x["kind"] for x in sh.get("interfaces") or []})},
+                         not_tied=[{k: x.get(k) for k in ("shell_name", "other_name", "kind", "reason")} for x in sh.get("interfaces") or [] if not x["tied"]],
+                         warnings=[w[:200] for w in s["warnings"]][:8])
+                val = inp_validate.validate({"inp": str(res["inp"]), "summary": s, "expect": {}})
+                r["inp_validate"] = val.status
+                r["inp_validate_failed"] = [c["name"] for c in val.checks if c["status"] == "fail"]
+                q = P.ccx_quick({"id": f"{path.stem}_{label}", "mesh": {"deck": str(res["inp"]), "nodes": s["num_nodes"]}}, out / "ducts", ccx_timeout, 2_000_000)
+                r["ccx"] = {k: (q or {}).get(k) for k in ("status", "solver", "seconds", "errors", "findings", "max_displacement", "reason")}
+        finally:
+            svc.drop(imp["pid"])
+        rows.append(row)
+    return rows
 
 
 def strip_oracle(svc: B.Service, out: Path, timeout: float) -> dict[str, Any]:
@@ -690,10 +865,18 @@ def shell_bench(argv: list[str]) -> int:
     ap.add_argument("--control", action="store_true", help="also run the open-box control of the accuracy row (about 4 minutes)")
     ap.add_argument("--write-reference", type=Path, default=None,
                     help="write the cases and the converged references as JSON (the fixture test_wd3_shell_deck.py reads)")
+    ap.add_argument("--write-mixed-reference", type=Path, default=None,
+                    help="write the mixed cases (J06) and their all-solid references as JSON (the fixture test_wd4_mixed.py reads)")
+    ap.add_argument("--ducts", type=Path, nargs="*", default=[], help="pilot ducts to mesh with their sheet bodies as shells (reported)")
+    ap.add_argument("--ccx-timeout", type=float, default=600.0, help="seconds for the quick CalculiX check of a duct deck")
     a = ap.parse_args(argv)
     out = a.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     reference_file = a.write_reference.resolve() if a.write_reference is not None else None     # the service changes directory
+    mixed_file = a.write_mixed_reference.resolve() if a.write_mixed_reference is not None else None
+    duct_files = [f.resolve() for f in a.ducts]
+    mixed: list[dict[str, Any]] = []
+    ducts: list[dict[str, Any]] = []
     ccx_check, _, _, _ = B.oracles()
     if not ccx_check.find_ccx():
         print("D-SHELL needs CalculiX (ccx), which is not installed")
@@ -761,6 +944,29 @@ def shell_bench(argv: list[str]) -> int:
                   + ", ".join(f"held at {h} {c['tip']} of {c['reference']:.6g} (ratio {c['ratio']}{', not read: ' + ', '.join(c['failed']) if c['failed'] else ''})"
                               for h, c in (r0.get("cases") or {}).items())
                   + f" (gate {100.0 * ACCURACY_REL:g} %)" + "".join(f"; {w}" for r in thickness["runs"] for w in r["why"][:2]), flush=True)
+        if not only or "J06" in only:
+            mixed = mixed_rows(svc, geoms, out, a.timeout, a.runs)
+            for part in mixed:
+                ref = part["reference"]
+                print(f"{part['part']:4s} reference: {ref['elements']} at sizes {part['case']['reference_sizes']}, finest "
+                      f"{sum((ref['meshes'][-1].get('element_counts') or {}).values()):,} elements; "
+                      + (f"largest change from the coarser one {100.0 * max(abs(v) for v in ref['change'].values()):.2f} % "
+                         f"({'converged' if ref['converged'] else 'NOT converged'})" if ref.get("values") else "NOT made"), flush=True)
+                first = part["runs"][0]
+                print(f"{part['part']:4s} shell beside solids: {first.get('element_counts')}, interfaces "
+                      f"{[(r['kind'], r['tie'] or r['reason']) for r in first.get('interfaces') or []]}; against the reference: "
+                      + ", ".join(f"{k} {100.0 * v:+.2f} %" for k, v in (first.get("error") or {}).items()), flush=True)
+                n = len(part["runs"])
+                print(f"{part['part']:4s} " + ", ".join(f"{k} {sum(1 for r in part['runs'] if r[k] is True)} of {n}" for k in ("accuracy", "mesh", "deck"))
+                      + (f"; first failure: {next(r['why'] for r in part['runs'] if r['why'])[:2]}" if any(r["why"] for r in part["runs"]) else ""), flush=True)
+        if duct_files:
+            ducts = duct_rows(svc, duct_files, out, a.timeout, a.ccx_timeout)
+            for r in ducts:
+                sh, plain = r.get("shells") or {}, r.get("as_is") or {}
+                print(f"duct {r['model']}: {r.get('bodies')} bodies, {r.get('offered')} offered as shells; as it is: {plain.get('job')} "
+                      f"{(plain.get('ccx') or {}).get('status', '')}; with shells: {sh.get('job')} {sh.get('element_counts', '')} "
+                      f"ties {sh.get('interfaces', '')} not tied {len(sh.get('not_tied') or [])}, inp_validate {sh.get('inp_validate')}, "
+                      f"CalculiX {(sh.get('ccx') or {}).get('status')}" + (f"; {sh['why'][:160]}" if sh.get("why") else ""), flush=True)
         if a.control:
             reported["control"] = control_rows(svc, out / "decks", a.timeout)
             for r in reported["control"]:
@@ -774,11 +980,13 @@ def shell_bench(argv: list[str]) -> int:
         rows["oracle"] = [] if oracle["status"] == "pass" else ["strip"]
     if thickness is not None:
         rows["thickness"] = [] if thickness["status"] == "pass" else ["J04"]
+    if mixed:
+        rows["shell_to_solid"] = [p["part"] for p in mixed if not all(p["gates"].values())]
     failed = sorted({x for v in rows.values() for x in v})
     result = {"benchmark": "wave-d shell", "commit": B.commit(), "runs_per_part": {"normal": a.runs, "deterministic": 1},
               "limits": {"accuracy_rel": ACCURACY_REL, "reference_rel": REFERENCE_REL, "quad_min": QUAD_MIN, "oracle_rel": ORACLE_REL},
               "gate": {"rows": {k: {"failed": v} for k, v in rows.items()}, "failed": failed, "not_built": SHELL_NOT_BUILT},
-              "parts": parts, "oracle": oracle, "thickness": thickness, "reported": reported}
+              "parts": parts, "oracle": oracle, "thickness": thickness, "mixed": mixed, "ducts": ducts, "reported": reported}
     (out / "bench_wave_d_shell.json").write_text(json.dumps(result, indent=1, default=str) + "\n")
     if reference_file is not None:
         fixture = {"written_by": "tests/agentic/pilot/bench_wave_d.py shell --write-reference", "commit": B.commit(),
@@ -789,8 +997,17 @@ def shell_bench(argv: list[str]) -> int:
                                          "shell_error_default_mesh": p["runs"][0].get("error")} for p in parts}}
         reference_file.parent.mkdir(parents=True, exist_ok=True)
         reference_file.write_text(json.dumps(fixture, indent=1) + "\n")
+    if mixed_file is not None and mixed:
+        fixture = {"written_by": "tests/agentic/pilot/bench_wave_d.py shell --only J06 --write-mixed-reference", "commit": B.commit(),
+                   "rule": f"all-solid reference (structured C3D20R) at two sizes, every reading within {100.0 * REFERENCE_REL:g} % (decision D1)",
+                   "parts": {p["part"]: {"case": p["case"], "elements": p["reference"]["elements"], "converged": p["reference"]["converged"],
+                                         "meshes": [{k: m.get(k) for k in ("size", "layers", "element_counts", "nodes")} for m in p["reference"]["meshes"]],
+                                         "change": p["reference"].get("change"), "values": p["reference"]["values"],
+                                         "mixed_error_default_mesh": p["runs"][0].get("error")} for p in mixed}}
+        mixed_file.parent.mkdir(parents=True, exist_ok=True)
+        mixed_file.write_text(json.dumps(fixture, indent=1) + "\n")
     print("D-SHELL: " + "; ".join(f"{k} {'passes' if not v else 'FAILS on ' + ', '.join(v)}" for k, v in rows.items())
-          + f"; not built yet: {', '.join(SHELL_NOT_BUILT)}; {out / 'bench_wave_d_shell.json'}")
+          + (f"; not built yet: {', '.join(SHELL_NOT_BUILT)}" if SHELL_NOT_BUILT else "") + f"; {out / 'bench_wave_d_shell.json'}")
     return 1 if failed else 0
 
 

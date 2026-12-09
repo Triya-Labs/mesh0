@@ -2025,6 +2025,8 @@ SWEEP_CLASS: dict[str, dict[str, list[str]]] = {
     # PR-D2: the plate is one outline drawn along y; the hopper has no sweep direction
     "J04": {"step": [_BOX]},
     "J05": {"step": ["none"]},
+    # PR-D4: three boxes (frame, plate, boss)
+    "J06": {"step": [_BOX] * 3},
 }
 PRIMARY_KEYS = ("step", "brep", "step_v1")
 
@@ -2589,6 +2591,48 @@ def J05(w: Writer) -> dict:
                  features=J_FEATURES)
 
 
+# ---- tier J, shells beside solids (Wave D PR-D4) ----
+J06_FRAME = (-20.0, -10.0, -10.0, 20.0, 80.0, 23.0)   # x, y, z, dx, dy, dz of each box
+J06_PLATE = (0.0, 0.0, 0.0, 160.0, 60.0, 3.0)
+J06_BOSS = (110.0, 20.0, 3.0, 20.0, 20.0, 15.0)
+
+
+def J06(w: Writer) -> dict:
+    """A thin plate welded to a thick frame and carrying a thick boss: three bodies in one file. The plate (160 x 60,
+    3 thick) stands out of the face x = 0 of the frame (a block 20 x 80 x 23) with its end face on it, and the boss
+    (20 x 20 x 15) sits on the plate's top near its free end. Imported conformal, the plate shares its end face with
+    the frame and the square under the boss with the boss. As a mixed model the plate is a shell: its edge is tied to
+    the frame's face, its top side to the boss. The all-solid reference of decision D1 is a structured C3D20R mesh of
+    the three boxes (tests/agentic/pilot/bench_wave_d.py, fixture wd4_mixed_reference.json)."""
+    occ = model("J06")
+    for b in (J06_FRAME, J06_PLATE, J06_BOSS):
+        occ.addBox(*b)
+    sync()
+    files = {"step": w.step("J/J06_plate_frame_boss.step")}
+    done()
+    frame, plate, boss = (mp.box(*b) for b in (J06_FRAME, J06_PLATE, J06_BOSS))
+
+    def box_area(b: tuple[float, ...]) -> float:
+        return 2 * (b[3] * b[4] + b[3] * b[5] + b[4] * b[5])
+
+    loc = {"frame": F(3, [-10, 30, 0]), "plate": F(3, [80, 30, 1.5]), "boss": F(3, [120, 30, 10]),
+           "frame_back": F(2, [-20, 30, 0], [-1, 0, 0]), "boss_top": F(2, [120, 30, 18], [0, 0, 1]),
+           "plate_top": F(2, [60, 30, 3], [0, 0, 1]), "plate_underside": F(2, [60, 30, 0], [0, 0, -1]),
+           "plate_tip": F(2, [160, 30, 1.5], [1, 0, 0])}
+    t = J06_PLATE[5]
+    return entry("J06", "plate_frame_boss", files,
+                 bodies=[B(frame, loc["frame"], box_area(J06_FRAME), "frame"), B(plate, loc["plate"], box_area(J06_PLATE), "plate"),
+                         B(boss, loc["boss"], box_area(J06_BOSS), "boss")],
+                 area=sum(box_area(b) for b in (J06_FRAME, J06_PLATE, J06_BOSS)),
+                 topology=None, topology_source="occ", bbox=[-20, -10, -10, 160, 70, 18], locators=loc,
+                 interfaces=[{"kind": "contact", "a": "frame", "b": "plate", "area": J06_PLATE[4] * t},
+                             {"kind": "contact", "a": "plate", "b": "boss", "area": J06_BOSS[3] * J06_BOSS[4]}],
+                 measurements=[{"name": "plate_thickness", "a": "plate_top", "b": "plate_underside", "distance": t, "angle_deg": 0.0}],
+                 notes="PR-D4 mixed model: the plate as a shell (edge tied to the frame, top side tied to the boss), frame and boss "
+                       "solid; graded against the all-solid reference held at frame_back with a load on boss_top",
+                 features=["import.step", "mass", "interfaces.contact", "midsurface", "mesh.shell", "mesh.mixed", "export.tie"])
+
+
 GEOMETRIES: dict[str, Callable[[Writer], dict]] = {f.__name__: f for f in (
     A01, A02, A03, A04, A05, A06, B01, B02, B03, B04, B05, C01, C02, C03, C04, C05,
     D01, D02, D03, D04, D05, E01, E02, E03, E04, F01, F02, F03, F04, F05,
@@ -2601,7 +2645,8 @@ GEOMETRIES: dict[str, Callable[[Writer], dict]] = {f.__name__: f for f in (
     I02, I03,                             # wrap fixtures (PR-C4), after I01
     J01, J02, J03,                        # tier J (Wave D): thin-walled parts (PR-D1)
     J07,                                  # J07 bolted flange pair (PR-D5), written by the OCP kernel
-    J04, J05)}                            # general junctions (PR-D2): stepped and tapered plate, hopper; generated last
+    J04, J05,                             # general junctions (PR-D2): stepped and tapered plate, hopper
+    J06)}                                 # shells beside solids (PR-D4): plate, frame and boss; generated last
 
 
 # ================================================================================================

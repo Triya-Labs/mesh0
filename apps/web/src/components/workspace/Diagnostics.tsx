@@ -1,7 +1,9 @@
-import { AlertOctagon, ChevronDown, Crosshair, Package, RotateCcw } from 'lucide-react'
+import { AlertOctagon, ChevronDown, Crosshair, Layers, Package, RotateCcw } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { isLocal } from '../../lib/api'
 import type { Algorithm3D, EntityRef, Job, JobDiagnostics } from '../../lib/types'
+import { fingerprintOf } from '../../engine/remap'
+import { shellOfferOnFailure, withShells } from '../../lib/shell'
 import { wrapOffer } from '../../lib/wrap'
 import { isBusy, regenerateAfterNextGeometry, useWorkspace, type SelectionMode } from '../../store/workspace'
 
@@ -160,6 +162,18 @@ export function DiagnosticsCard({ job }: { job: Job }) {
     useWorkspace.getState().updateGlobal({ wrap: true })
     await useWorkspace.getState().generateMesh()
   }
+  // shells for the thin bodies (server, PR-D4): offered instead of the wrap when the failed job meshed thin bodies as solids
+  const shells = shellOfferOnFailure(d, isLocal)
+  const shellAndMesh = async () => {
+    const topology = useWorkspace.getState().topology
+    if (!topology || !shells) return
+    useWorkspace.setState((s) => ({
+      settings: { ...s.settings, body_methods: withShells(s.settings, shells.bodies.map((tag) => ({ dim: 3, tag, fingerprint: fingerprintOf(topology, 3, tag) }))) },
+      settingsDirty: true, estimateStale: true,
+    }))
+    await useWorkspace.getState().saveSettings()
+    await useWorkspace.getState().generateMesh()
+  }
   return (
     <div className="mx-3 mt-2 p-2.5 rounded-md border border-danger/30 bg-danger-soft flex flex-col gap-2 text-[12px] shrink-0 max-h-[75%] overflow-y-auto" data-testid="diagnostics-card" ref={ref}>
       <div className="flex gap-2.5">
@@ -169,11 +183,13 @@ export function DiagnosticsCard({ job }: { job: Job }) {
           <div className="text-fg-3">{d.hint}</div>
           {where.length > 0 && <div className="flex flex-wrap gap-1">{where.map((w) => <span key={w} className="chip mono">{w}</span>)}{d.entities.length > 8 && <span className="chip">+{d.entities.length - 8}</span>}</div>}
           {wrap && <div className="text-fg-3 pt-1 mt-0.5 border-t border-danger/20" data-testid="diagnostics-wrap" data-reason={wrap.reason}><span data-testid="diagnostics-wrap-text">{wrap.text}</span></div>}
+          {shells && <div className="text-fg-3 pt-1 mt-0.5 border-t border-danger/20" data-testid="diagnostics-shell" data-reason={shells.reason} data-bodies={shells.bodies.join(',')}><span data-testid="diagnostics-shell-text">{shells.text}</span></div>}
         </div>
         <div className="flex flex-col gap-1.5 shrink-0 items-end">
           <button className="btn-secondary btn-sm" disabled={!hasTopology || (!d.entities.length && !d.point)} onClick={() => locate(d)} title="Select and frame the failing entities" data-testid="diagnostics-locate"><Crosshair size={11} /> Locate</button>
           <button className="btn-primary btn-sm" disabled={busy} onClick={() => setMenu(!menu)} aria-haspopup="menu" aria-expanded={menu} data-testid="diagnostics-retry"><RotateCcw size={11} /> Retry <ChevronDown size={11} className={menu ? 'rotate-180' : ''} /></button>
           {wrap && <button className="btn-secondary btn-sm whitespace-nowrap" disabled={busy || !hasTopology} onClick={() => void wrapAndMesh()} title={wrap.text} data-testid="diagnostics-wrap-button"><Package size={11} /> Wrap and mesh</button>}
+          {shells && <button className="btn-secondary btn-sm whitespace-nowrap" disabled={busy || !hasTopology} onClick={() => void shellAndMesh()} title={shells.text} data-testid="diagnostics-shell-button"><Layers size={11} /> Mesh thin bodies as shells</button>}
         </div>
       </div>
       {menu && (
