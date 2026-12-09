@@ -48,6 +48,10 @@ Change this file only from the coordinating thread (integration branch `claude/p
   one entry per body in file order. `area` is the area of the mid-surface with every wall carried to the mid plane of
   the wall it joins; `free_edges` counts the edges that belong to one face (ends of walls and holes; a full circle is
   one edge); `shell_volume` is area × thickness and `mass_delta_percent` compares it with `truth.volume`.
+  A body with more than one wall thickness or a tapered wall (J04, J05; PR-D2) has `thickness: null` and `walls: [{thickness,
+  area, faces, tapered?, min?, max?}]`, thinnest first (a tapered wall by the mean of its thickness, which is its value at
+  the middle of its face); `shell_volume` is the sum of area × thickness. J04 also gives `taper`, the closed form of the
+  thickness along the tapered wall's mid-plane.
 * `fasteners` (J07, Wave D): `{order, groups: [{kind, bolt, nut, washers, clamped, threaded, axis: {point, direction},
   shank_radius, grip_length, head_side, bearing_outer_radius, thread_length?}], counts, not_fasteners, conventions,
   reach}`. Bodies are locator keys and `order` lists them as the file writes them. The axis point is the centre of the

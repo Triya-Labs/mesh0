@@ -30,6 +30,9 @@ import time
 from typing import Any
 
 BUDGET_S = 10.0          # wall analysis and mid-surfaces of all bodies of one import; bodies after that say "not analysed"
+GENERAL_BUDGET_S = 15.0  # on top of it, the general mid-surface method (PR-D2) on the bodies the 90 degree rule refuses for
+#                          their junctions; it has its own allowance so that it never costs another body its wall class.
+#                          Bodies after it keep their class and say that the time budget of the mid-surface ran out
 GRACE_S = 5.0            # a child that is still inside one body this long after the budget is stopped
 MAX_CRASHES = 3          # bodies that may end the helper before the rest is left unanalysed
 CLASS_WORDS = {"sheet": "sheet", "mixed": "walls and solid parts", "solid": "solid"}
@@ -71,7 +74,10 @@ def reason_words(reason: dict[str, Any], texts: dict[str, str]) -> str:
     if reason["code"] == "thick" and "thickness" in n:
         parts.append(f"wall {_g(n['thickness'])} is {_g(100.0 * n['wall_over_diagonal'])} % of the diagonal; the limit is {_g(100.0 * n['limit'])} %")
     elif reason["code"] == "thick_for_curvature" and "radius" in n:
-        parts.append(f"wall {_g(n['thickness'])} at radius {_g(n['radius'])}")
+        parts.append(f"wall {_g(n['thickness'])} at radius {_g(n['radius'])}"
+                     + (f"; the limit of a bend is {_g(n['limit'])} x the radius" if n.get("bend") else ""))
+    elif reason["code"] == "open_junction" and "x" in n:
+        parts.append(f"near ({_g(n['x'])}, {_g(n['y'])}, {_g(n['z'])})")
     elif reason["code"] == "variable_thickness" and "spread" in n:
         parts.append(f"it varies by {_g(100.0 * n['spread'])} %")
     elif reason["code"] == "several_thicknesses" and "thinnest" in n:
@@ -92,7 +98,7 @@ def reason_words(reason: dict[str, Any], texts: dict[str, str]) -> str:
 
 def no_shell(code: str, text: str) -> dict[str, Any]:
     return {"offered": False, "status": "not_built", "reason": {"code": code, "text": text, "faces": [], "count": 0, "numbers": {}},
-            "faces": [], "face_count": 0, "edges": 0, "free_edges": 0, "junction_edges": 0, "area": 0.0, "thickness": None,
+            "method": None, "faces": [], "face_count": 0, "edges": 0, "free_edges": 0, "junction_edges": 0, "area": 0.0, "thickness": None,
             "thickness_table": [], "volume": None, "shell_volume": None, "mass_delta_percent": None, "digest": None}
 
 
@@ -122,7 +128,7 @@ def entry(walls: dict[str, Any], mid: dict[str, Any] | None, face_tag: Any, dige
     pairs = []
     for p in walls["pairs"]:
         faces = tags(p["faces"])
-        pairs.append({**{k: p[k] for k in ("thickness", "spread", "exact", "surface", "area", "width", "radius")}, "faces": faces})
+        pairs.append({**{k: p[k] for k in ("thickness", "spread", "exact", "surface", "area", "width", "radius", "bend") if k in p}, "faces": faces})
     out = {k: walls[k] for k in ("class", "analysed", "thickness", "walls", "paired_share", "wall_volume_share", "wall_over_diagonal")}
     out["pairs"] = pairs
     out["edge_faces"] = tags(walls["edge_faces"])
@@ -139,14 +145,19 @@ def entry(walls: dict[str, Any], mid: dict[str, Any] | None, face_tag: Any, dige
         r["text"] = reason_words(r, midsurface.REASONS)
         shell = {**no_shell(code, r["text"]), "status": "refused", "reason": r}
     else:
-        shell = {k: mid[k] for k in ("status", "face_count", "edges", "free_edges", "junction_edges", "area", "thickness", "thickness_table",
-                                     "volume", "shell_volume", "mass_delta_percent")}
+        shell = {k: mid[k] for k in ("status", "method", "face_count", "edges", "free_edges", "junction_edges", "area", "thickness",
+                                     "thickness_table", "volume", "shell_volume", "mass_delta_percent")}
         shell["offered"] = mid["status"] == "shell"
-        shell["faces"] = [{**{k: f[k] for k in ("index", "type", "thickness", "area")}, "origin_faces": tags(f["origin_faces"])} for f in mid["faces"]]
+        # a tapered face carries its thickness field, a tight bend its radius (general method, PR-D2); the points of a
+        # field are in the coordinates of the shape that was analysed (the prototype's own on the instanced path)
+        shell["faces"] = [{**{k: f[k] for k in ("index", "type", "thickness", "area", "thickness_field", "bend") if k in f},
+                           "origin_faces": tags(f["origin_faces"])} for f in mid["faces"]]
         shell["reason"] = None
         if mid.get("reason"):
             r = mid["reason"]
             shell["reason"] = {"code": r["code"], "faces": tags(r["faces"]), "count": r["count"], "numbers": r.get("numbers") or {}}
+            if r.get("first"):
+                shell["reason"]["first"] = r["first"]
             if r.get("detail"):
                 shell["reason"]["detail"] = r["detail"]
             shell["reason"]["text"] = reason_words(shell["reason"], midsurface.REASONS)
@@ -159,14 +170,33 @@ def entry(walls: dict[str, Any], mid: dict[str, Any] | None, face_tag: Any, dige
 
 def analyse_solid(solid: Any, seconds_left: float) -> tuple[dict[str, Any], dict[str, Any] | None, str | None]:
     """(wall report, mid-surface report or None for a body that is not a sheet, digest of the mid-surface or None),
-    all in the kernel's local numbers. Loads OCP."""
+    all in the kernel's local numbers, by the rule for walls at 90 degrees alone: a body that rule refuses for its
+    junctions says so with "general": "not_tried" in its reason, and analyse_general goes on from there. Loads OCP."""
     from ..geometry_kernel import midsurface, thinwall
 
     walls = thinwall.analyse_body(solid)
     if walls["class"] != "sheet":
         return walls, None, None
-    shape, mid = midsurface.build(solid, walls, budget_s=max(0.5, min(midsurface.BUDGET_S, seconds_left)))
+    shape, mid = midsurface.build(solid, walls, budget_s=max(0.5, min(midsurface.BUDGET_S, seconds_left)), general_s=0.0)
     return walls, mid, (midsurface.brep_digest(shape) if shape is not None else None)
+
+
+def analyse_general(solid: Any, walls: dict[str, Any], first: str, seconds_left: float) -> tuple[dict[str, Any], str | None]:
+    """(mid-surface report, digest or None) of the general method (PR-D2) for a body analyse_solid left to it."""
+    from ..geometry_kernel import midsurface
+
+    shape, mid = midsurface.build_general(solid, walls, max(0.5, min(midsurface.GENERAL_BUDGET_S, seconds_left)), first=first)
+    return mid, (midsurface.brep_digest(shape) if shape is not None else None)
+
+
+def waiting(mid: dict[str, Any], code: str, seconds: float, detail: str = "") -> dict[str, Any]:
+    """The mid-surface report of a body the general method did not finish: refused for the time budget (or `code`),
+    with what the rule for walls at 90 degrees said as "first"."""
+    r = mid["reason"]
+    reason = {"code": code, "faces": list(r["faces"]), "count": r["count"], "numbers": {"seconds": float(seconds)}, "first": r["code"]}
+    if detail:
+        reason["detail"] = detail
+    return {**mid, "reason": reason}
 
 
 def summarize(bodies: list[dict[str, Any]], status: str = "done", **extra: Any) -> dict[str, Any]:
@@ -209,99 +239,168 @@ def apply(bodies: list[dict[str, Any]], got: dict[str, Any] | None) -> dict[str,
 
 
 class Clock:
-    """Shares BUDGET_S among the bodies of one import."""
+    """Shares BUDGET_S among the bodies of one import, and GENERAL_BUDGET_S among those that need the general
+    mid-surface method; the time of that method counts against its own allowance only.
 
-    def __init__(self, budget_s: float = BUDGET_S):
+    tell: called with ("general_start", the body's entry should the method not come back) before the general method
+    starts on a body and with ("general_end", seconds) after it: the parent of a helper process follows the two clocks
+    with it."""
+
+    def __init__(self, budget_s: float = BUDGET_S, general_s: float = GENERAL_BUDGET_S, tell: Any = None):
         self.budget_s = budget_s
+        self.general_s = general_s
         self.used = 0.0
+        self.general_used = 0.0
         self.ran_out = False
+        self.general_ran_out = False
+        self.tell = tell or (lambda *a: None)
 
     def run(self, solid: Any, face_tag: Any) -> dict[str, Any]:
         if self.ran_out or self.used >= self.budget_s:
             self.ran_out = True
             return not_analysed("budget")
         t0 = time.monotonic()
+        general = 0.0
         try:
             walls, mid, digest = analyse_solid(solid, self.budget_s - self.used)
+            if mid is not None and mid["status"] == "refused" and mid["reason"].get("general") == "not_tried":
+                left = self.general_s - self.general_used
+                held = entry(walls, waiting(mid, "budget", self.general_s), face_tag, None)
+                if left <= 0.0:      # the body does not say "junction not supported": it was not tried
+                    self.general_ran_out = True
+                    return held
+                self.tell("general_start", held)
+                t1 = time.monotonic()
+                try:
+                    mid, digest = analyse_general(solid, walls, mid["reason"]["code"], left)
+                finally:
+                    general = time.monotonic() - t1
+                    self.tell("general_end", general)
+                if mid["status"] == "refused" and mid["reason"]["code"] == "budget":
+                    self.general_ran_out = True
             return entry(walls, mid, face_tag, digest)
         except Exception as e:   # one body must not cost the others their class
             return not_analysed("error", f"{type(e).__name__}: {e}")
         finally:
-            self.used += time.monotonic() - t0
+            self.general_used += general
+            self.used += time.monotonic() - t0 - general
 
     def summary(self) -> dict[str, Any]:
-        out: dict[str, Any] = {"seconds": round(self.used, 3)}
+        out: dict[str, Any] = {"seconds": round(self.used + self.general_used, 3)}
+        if self.general_used:
+            out["seconds_general"] = round(self.general_used, 3)
         if self.ran_out:
             out["budget_s"] = self.budget_s
+        if self.general_ran_out:
+            out["general_budget_s"] = self.general_s
         return out
 
 
-def _child(todo: list[tuple[Any, Any, Any]], budget_s: float, grace_s: float) -> tuple[list[dict[str, Any]], str]:
-    """The entries of the first bodies of `todo`, computed in a forked child, and how the child ended: "done" (an
-    entry for every body), "crashed" (it ended before the body after the last entry was done) or "timeout" (it was
-    still inside that body `grace_s` after the budget, and was stopped)."""
+def _child(todo: list[tuple[Any, Any, Any]], budget_s: float, grace_s: float, general_s: float = 0.0) -> tuple[list[dict[str, Any]], str, dict[str, Any]]:
+    """The entries of the first bodies of `todo`, computed in a forked child, how the child ended, and {"general":
+    seconds the general mid-surface method took in it, "general_ran_out"}.
+
+    Ends: "done" (an entry for every body), "crashed" (it ended before the body after the last entry was done),
+    "timeout" (it was still inside that body `grace_s` after the budget, and was stopped); "general_crashed" and
+    "general_timeout": the same inside the general method on a body, whose entry is then the last one returned: its
+    walls as analysed, its shell refused."""
     r, w = os.pipe()
     pid = os.fork()
     if pid == 0:
         code = 1
         try:
             os.close(r)
-            clock = Clock(budget_s)
             with os.fdopen(w, "wb") as fh:
-                for _, solid, face_tag in todo:
-                    data = pickle.dumps(clock.run(solid, face_tag), protocol=pickle.HIGHEST_PROTOCOL)
+                def send(*message: Any) -> None:
+                    data = pickle.dumps(message, protocol=pickle.HIGHEST_PROTOCOL)
                     fh.write(struct.pack("<I", len(data)) + data)
                     fh.flush()
+
+                clock = Clock(budget_s, general_s, tell=send)
+                for _, solid, face_tag in todo:
+                    send("entry", clock.run(solid, face_tag), clock.general_ran_out)
             code = 0
         except BaseException:
             pass
         finally:
             os._exit(code)
     os.close(w)
-    deadline = time.monotonic() + budget_s + grace_s
+    start = time.monotonic()
     buf = b""
-    timed_out = False
+    at = 0
+    got: list[dict[str, Any]] = []
+    held: dict[str, Any] | None = None       # the entry of the body the general method is on
+    since = 0.0                              # ... and when it started
+    general = 0.0
+    ran_out = False
+    state = ""
     try:
         while True:
-            left = deadline - time.monotonic()
-            if left <= 0:
-                timed_out = True
+            now = time.monotonic()
+            running = now - since if held is not None else 0.0
+            if now - start - general - running > budget_s + grace_s:
+                state = "timeout"
                 break
-            ready, _, _ = select.select([r], [], [], min(left, 0.5))
-            if ready:
-                chunk = os.read(r, 1 << 16)
-                if not chunk:
+            if held is not None and general + running > general_s + grace_s:
+                state = "general_timeout"
+                break
+            ready, _, _ = select.select([r], [], [], 0.05 if held is not None else 0.25)
+            if not ready:
+                continue
+            chunk = os.read(r, 1 << 16)
+            if not chunk:
+                break
+            buf += chunk
+            while len(buf) - at >= 4:
+                n = struct.unpack_from("<I", buf, at)[0]
+                if len(buf) - at - 4 < n:
                     break
-                buf += chunk
+                try:
+                    message = pickle.loads(buf[at + 4:at + 4 + n])
+                except Exception:
+                    message = ("broken",)
+                at += 4 + n
+                if message[0] == "entry" and len(got) < len(todo):
+                    got.append(message[1])
+                    ran_out = ran_out or bool(message[2])
+                elif message[0] == "general_start":
+                    held, since = message[1], time.monotonic()
+                elif message[0] == "general_end" and held is not None:
+                    general += time.monotonic() - since
+                    held = None
     finally:
         os.close(r)
-    if timed_out:
+    if state:
         try:
             os.kill(pid, signal.SIGKILL)
         except OSError:
             pass
     _, status = os.waitpid(pid, 0)
-    got: list[dict[str, Any]] = []
-    at = 0
-    while len(buf) - at >= 4:
-        n = struct.unpack_from("<I", buf, at)[0]
-        if len(buf) - at - 4 < n:
-            break
-        try:
-            got.append(pickle.loads(buf[at + 4:at + 4 + n]))
-        except Exception:
-            break
-        at += 4 + n
-    got = got[:len(todo)]
-    if timed_out:
-        return got, "timeout"
-    return got, "done" if status == 0 and len(got) == len(todo) else "crashed"
+    if held is not None and len(got) < len(todo):
+        general += time.monotonic() - since
+        if state == "general_timeout":
+            got.append(held)
+            ran_out = True
+        else:        # the child ended inside the general method
+            state = "general_crashed"
+            shell = held["shell"]
+            reason = {**shell["reason"], "code": "error", "numbers": {},
+                      "detail": "the general method stopped its helper process on this body; the body stays a solid"}
+            from ..geometry_kernel import midsurface
+
+            reason["text"] = reason_words(reason, midsurface.REASONS)
+            got.append({**held, "shell": {**shell, "reason": reason}})
+    if not state:
+        state = "done" if status == 0 and len(got) == len(todo) else "crashed"
+    return got, state, {"general": general, "general_ran_out": ran_out}
 
 
-def run_contained(jobs: list[tuple[Any, Any, Any]], budget_s: float = BUDGET_S, grace_s: float = GRACE_S) -> tuple[dict[Any, dict[str, Any]], dict[str, Any]]:
+def run_contained(jobs: list[tuple[Any, Any, Any]], budget_s: float = BUDGET_S, grace_s: float = GRACE_S,
+                  general_s: float = GENERAL_BUDGET_S) -> tuple[dict[Any, dict[str, Any]], dict[str, Any]]:
     """The `thin_wall` entry of every job (key, solid, face_tag(local) -> report tag or None), keyed by `key`, and
-    {"seconds", "budget_s" when the budget ran out, "crashed": bodies that ended a helper process}. The kernel work
-    runs in forked children (see the module text); where the platform cannot fork it runs here."""
+    {"seconds", "seconds_general" (of them, the general mid-surface method), "budget_s" when the budget ran out,
+    "general_budget_s" when that of the general method did, "crashed": bodies that ended a helper process}. The kernel
+    work runs in forked children (see the module text); where the platform cannot fork it runs here."""
     from ..geometry_kernel import parallel, shapes
 
     t0 = time.monotonic()
@@ -312,21 +411,24 @@ def run_contained(jobs: list[tuple[Any, Any, Any]], budget_s: float = BUDGET_S, 
     faces = [shapes.count(solid, "face") for _, solid, _ in jobs]
     jobs = [jobs[i] for i in sorted(range(len(jobs)), key=lambda i: (faces[i], i))]
     if not parallel.can_fork():
-        clock = Clock(budget_s)
+        clock = Clock(budget_s, general_s)
         for key, solid, face_tag in jobs:
             entries[key] = clock.run(solid, face_tag)
         return entries, clock.summary()
     todo = list(jobs)
     crashed = 0
-    ran_out = False
+    ran_out = general_ran_out = False
+    general = 0.0
     while todo:
-        left = budget_s - (time.monotonic() - t0)
+        left = budget_s - (time.monotonic() - t0 - general)      # the general method runs on its own allowance
         if left <= 0 or crashed >= MAX_CRASHES:
             for key, _, _ in todo:
                 entries[key] = not_analysed("budget") if left <= 0 else not_analysed("error", "the helper process stopped on several bodies; this one was not tried")
             ran_out = ran_out or left <= 0
             break
-        got, state = _child(todo, left, grace_s)
+        got, state, info = _child(todo, left, grace_s, max(0.0, general_s - general))
+        general += info["general"]
+        general_ran_out = general_ran_out or info["general_ran_out"]
         for (key, _, _), e in zip(todo, got):
             entries[key] = e
         todo = todo[len(got):]
@@ -334,14 +436,22 @@ def run_contained(jobs: list[tuple[Any, Any, Any]], budget_s: float = BUDGET_S, 
             for key, _, _ in todo:
                 entries[key] = not_analysed("budget")
             ran_out, todo = True, []
+        elif state == "general_timeout":
+            general = max(general, general_s)      # nothing is left of it: the bodies after this one are not tried
+        elif state == "general_crashed":
+            crashed += 1
         elif state == "crashed" and todo:
             entries[todo[0][0]] = not_analysed("crashed")
             crashed += 1
             todo = todo[1:]
     ran_out = ran_out or any(not e.get("analysed") and (e.get("reason") or {}).get("code") == "budget" for e in entries.values())
     out["seconds"] = round(time.monotonic() - t0, 3)
+    if general:
+        out["seconds_general"] = round(general, 3)
     if ran_out:
         out["budget_s"] = budget_s
+    if general_ran_out:
+        out["general_budget_s"] = general_s
     if crashed:
         out["crashed"] = crashed
     return entries, out

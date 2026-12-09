@@ -86,9 +86,9 @@ own terminal log lines (`Info : Meshing 3D...`) are relayed and parsed by the se
 
 The server is built around three engines with one direction of flow: the **geometry kernel** prepares the geometry,
 **gmsh** meshes it, **MMG** repairs the mesh (Wave C). The kernel is OpenCASCADE 8.0.1 through `cadquery-ocp-novtk`
-(pinned exactly). `KERNEL_API = 4` (Wave B PR-B1: sweep reports, recipe steps `partition` and `hex_method`; PR-B4: sweep class `blocks`;
+(pinned exactly). `KERNEL_API = 5` (Wave B PR-B1: sweep reports, recipe steps `partition` and `hex_method`; PR-B4: sweep class `blocks`;
 Wave D PR-D1: wall reports, mid-surfaces, recipe step `midsurface`; PR-D5: fastener candidates and groups; PR-D3: the map
-from a body to its mid-surface, same number); only plain
+from a body to its mid-surface; PR-D2, number 5: mid-surfaces by the general method, with thickness fields and bends); only plain
 data crosses the package boundary.
 
 | module | what it does | imports OCP |
@@ -111,7 +111,8 @@ data crosses the package boundary.
 | `arrangement.py` | plane section of a stacked or revolved body for the swept mesher (Wave B PR-B3): the fuse of its caps on one plane or its meridian section, as vertices, line / circle edges and faces in plane coordinates, with the body entity (or inside / outside) each lies on at every station of the sweep | yes |
 | `decompose.py` | MultiZone-lite (Wave B PR-B4): plane cuts at the straight concave edges of a body with no sweep direction, the search for the cuts that leave only sweepable pieces, the partition with shared faces (general fuse), and per block its sweep report, plane section and the place of its faces, edges and vertices on the body | yes |
 | `thinwall.py` | walls of a body (Wave D PR-D1): pairs of opposite faces found by inward rays from a fixed lattice on the exact surface, the exact distance of each pair, and the class `sheet`, `mixed` or `solid` with the reason and the faces without a partner | yes |
-| `midsurface.py` | mid-surface of a sheet body (Wave D PR-D1): each wall pair moved half the wall inward and overlapped, junction strips and corner patches where walls meet at 90 degrees, one general fuse, sewing, and the checks (one connected shell, every free edge expected, origin faces, mass delta); any other body is refused by the name of the reason and nothing is built | yes |
+| `midsurface.py` | mid-surface of a sheet body (Wave D PR-D1): each wall pair moved half the wall inward and overlapped, junction strips and corner patches where walls meet at 90 degrees, one general fuse, sewing, and the checks (one connected shell, every free edge expected, origin faces, mass delta); a body this rule refuses for its junctions goes to `junctions.py`; any other body is refused by the name of the reason and nothing is built | yes |
+| `junctions.py` | mid-surface by the general method (Wave D PR-D2): walls at any angle and against curved neighbours, bends, several wall thicknesses, tapers between two planes. Each wall pair gives a face of its own mid-surface a little larger than the wall, cut by the body's rims; one general fuse splits the faces where they cross, and a fragment is kept when it holds points of its wall. Same checks and the same report as `midsurface.py`, plus a thickness field on a tapered face | yes |
 | `shell_map.py` | what the shell mesher needs of a mid-surface beside its faces (Wave D PR-D3): the size and centre of every face, edge and vertex in kernel order (the proof that gmsh numbers them alike), the side of each mid face its origin faces lie on and which is the larger, and where the body's other entities went (a rim or hole wall becomes mid edges, an edge the mid edge half a wall away, a vertex the nearest mid vertex) | yes |
 | `fasteners.py` | fastener recognition in assemblies (Wave D PR-D5): candidates by product name and by shape (bolt, pin, nut, washer, sleeve), the context test along the shank, groups (bolt or stud, washers, nut or insert, clamped bodies) with axis, shank radius, grip length and the faces the joint bears on; shapes judged once per prototype, context per instance, under a time budget | yes |
 
@@ -253,7 +254,7 @@ data crosses the package boundary.
   which the tests use as the invariant. A body's `shape_key` holds only what a rigid motion keeps, plus a chirality
   number that flips under a mirror; equal keys are a candidate for instancing, never a proof.
 
-### Thin walls and mid-surfaces (`geometry_kernel/thinwall.py`, `midsurface.py`, Wave D PR-D1)
+### Thin walls and mid-surfaces (`geometry_kernel/thinwall.py`, `midsurface.py`, `junctions.py`, Wave D PR-D1 and PR-D2)
 
 Every import says for every body whether it is made of thin walls, and whether it can be meshed as a shell on its
 mid-surface. PR-D1 builds the surface and reports it; a mesh job uses it only for the bodies set to "Shell" (next
@@ -366,6 +367,51 @@ setting is "Shell" unless the user chose it, so every other deck is the one of b
   +2.3 % at 106; J01 and J02 are in that range (+2.5 to +4.3 % at the probes). A strip in bending matches beam
   theory to 0.004 % and the tube J03 is within 1 % of its solid, so the elements, sections and loads are right;
   the difference is the idealisation. `bench_wave_d.py shell` measures it; the gate reading is PR-D8's.
+
+**General junctions (`junctions.py`, PR-D2).** `midsurface.build` tries the rule above first, so a body it takes
+(J01, J02, J03) comes out byte for byte as before. A body it refuses for its junctions, its thicknesses or a taper
+goes to the general method, which answers in the same form (`method: "general"` in the report; `"square"` for the
+rule above).
+
+* **A mid-surface per wall.** The surface of one side moved half the wall into the body: a plane, cylinder, cone,
+  sphere or torus where the side is one, an offset surface otherwise (of the side whose own surface reaches further
+  past the face). A tapered pair of planes gets the plane that halves their angle, and a linear thickness field
+  measured along that plane's normal, which is how a shell element carries thickness.
+* **Pieces.** The piece of a wall is a face of that surface a little larger than the wall, and at every junction
+  line as much larger as it takes to reach the neighbour's mid-surface. It is cut by the faces of the body next to
+  the wall that are not sides of a wall (rims, holes; on a free-form wall by the whole surface of the rim), at bend
+  lines and at a step in thickness on one mid-surface (the edge swept through the wall), and at the tip of a junction
+  line that ends on a rim (square to the line where the neighbour runs on, as at the end of a rib; along the rim
+  where both walls end there).
+* **One fuse, then a test per fragment.** `BOPAlgo_Builder` splits all pieces where they cross (pair order, not
+  parallel). A fragment is kept when points of a fixed low-discrepancy sequence in it have both sides of the pair
+  straight across at half the wall, on the side faces themselves; what lies past a neighbour's mid-surface has none
+  and is dropped. Sewing and unifying follow as above; faces of one surface with two thicknesses stay apart.
+* **Checks, or nothing.** One connected shell; every free edge on a face of the body that is not the side of a wall
+  or on a tip cut; no face with two thicknesses; area times thickness within 5 % of the volume. New named refusals:
+  `thickness_step` (a step with one side flush: the two mid-surfaces run side by side and do not meet). A refusal
+  keeps the code of the first rule as `first`.
+* **Free-form walls.** OpenCASCADE finds the line where two offset surfaces cross at one fuzzy value and misses it
+  at another, so a body with a free-form wall is tried at 1e-6, 1e-8 and 1e-7 of the diagonal until it stitches.
+  Such a body takes 4 to 6 s (the pilot's square-to-round transitions), a body of planes and cylinders 0.02 to 0.5 s.
+* **Thin against its own curve.** A curved wall thicker than a fifth of its mid radius is refused by name
+  (`thick_for_curvature`), as before, with one exception: a bend between two walls. `thinwall.py` now pairs the two
+  coaxial cylinders of a bend although they are narrower than the wall is thick (pair `bend: true`), when each runs
+  on into a side of a wall of the same thickness. The general method takes a bend up to a wall of 1.6 times the mid
+  radius (inner radius an eighth of the wall): CalculiX S8R shells on the mid-surface of an L strip stay within 0.6 %
+  of converged C3D20R solids in deflection over that whole range. The face of a bend tighter than a fifth says so
+  (`bend: {radius, thickness_over_radius}`), because stress inside such a bend is not a shell result.
+* **Budget.** The general method has an allowance of its own, 15 s per import (`GENERAL_BUDGET_S`), so that it never
+  costs another body its wall class; the helper's parent follows the two clocks. A body it does not reach keeps its
+  class and its walls and says that the time budget ran out (`first`: what the rule above said); a hang is stopped
+  when the allowance is used up and a crash is contained, each at the cost of that one body's shell.
+* **Report.** `thickness` is null for a body with several thicknesses or a taper; `thickness_table` has one row per
+  thickness (`tapered: true` on the row of a taper, by its mean); a tapered face carries `thickness_field`
+  (`kind: "linear"`, a point, the value there, the gradient, min, max and the value at every vertex;
+  `midsurface.thickness_at(face_row, point)` evaluates it for a node). The faces of one row carry the row's number
+  exactly, so the shell job (PR-D3) writes one section per wall thickness; a tapered face gets its nodes on a
+  `*NODAL THICKNESS` card from the field (J04: 747 nodes within 2e-9 of the closed form; as a cantilever held at
+  either end within 0.1 % of the beam integral of its outline, `bench_wave_d.py shell --only J04`).
 
 ### Repair engine (`repair/`, Wave C)
 

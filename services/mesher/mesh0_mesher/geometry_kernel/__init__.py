@@ -4,7 +4,7 @@
 Rules of this package (docs/DECISIONS.md, "Geometry kernel"):
 
 * `_ocp.py` is the only module that imports OCP. It, and every module here that imports it (shapes, signature, check,
-  handoff, assembly, instancing, topology, tessellate, sweep, arrangement, decompose, thinwall, midsurface, fasteners), may only be
+  handoff, assembly, instancing, topology, tessellate, sweep, arrangement, decompose, thinwall, midsurface, junctions, fasteners), may only be
   imported inside a worker process, at the point of
   use. Importing OCP costs 0.6 to 1 s and about 230 MB of resident memory, so the FastAPI process must never do it.
   This file, `recipe.py` and `parallel.py` are free of OCP and safe to import anywhere.
@@ -22,7 +22,9 @@ from typing import Any
 # 3 (Wave B PR-B4): a body's sweep entry can be of class "blocks", with its partition (decompose.py)
 # 4 (Wave D PR-D1): wall reports (thinwall.py) and mid-surfaces (midsurface.py); the recipe gains the midsurface step kind
 #   (Wave D PR-D5, the same number): fastener candidates and groups (fasteners.py)
-KERNEL_API = 4
+# 5 (Wave D PR-D2): mid-surfaces by the general method (junctions.py): a report has a method, a thickness table with
+#   tapered rows, faces with a thickness field or a bend note, and `thickness` None for a body with several
+KERNEL_API = 5
 # the exact distribution the kernel is written against (services/mesher/requirements.txt)
 OCP_DISTRIBUTION = "cadquery-ocp-novtk"
 OCP_VERSION = "8.0.1.1.0"
