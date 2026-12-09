@@ -94,8 +94,14 @@ object on stdin and writing one JSON object on stdout:
 { "oracle": "inp_validate", "status": "pass" | "fail" | "skip", "checks": [ { "name": "...", "status": "pass|fail|skip", "expected": ..., "actual": ..., "detail": "..." } ] }
 ```
 
-Modules: `geometry` (topology report vs manifest truth), `inp_validate` (deck structure, winding, sets, ties),
-`ccx_check` (append material/BC/load, run ccx with timeout; `skip` if ccx is absent, never `pass`), `mesh_metrics`
+Modules: `geometry` (topology report vs manifest truth), `inp_validate` (deck structure, winding, sets, ties, and
+since PR-D6 the connection rows `connections.*`: beams with a section and two distinct nodes, couplings on surfaces
+that exist and are not empty, every dependent node constrained once, every pre-tension node used once and off the
+coupling reference nodes, contact pairs on two different surfaces; beam and spring elements and their nodes are kept
+apart from the mesh, so the mesh rows grade the mesh alone),
+`ccx_check` (append material/BC/load, run ccx with timeout; `skip` if ccx is absent, never `pass`), `bolt_check`
+(a deck with beam bolts: the preload step, then the bolts locked and an optional load; every bolt at its preload,
+the contact pairs carrying the sum, no singular matrix; `skip` without ccx), `mesh_metrics`
 (from `.msh`: volume sum, Jacobians, cells across a locator ray, min edge), `parity` (two driver results → diff),
 `locate` (locators → tags). Each has unit tests in `tests/agentic/oracles/tests/` runnable with `pytest`.
 

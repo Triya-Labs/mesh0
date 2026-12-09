@@ -247,6 +247,31 @@ data crosses the package boundary.
   runs in the helper process that already reads the model for the sweep classes; on the instanced path after
   "geometry ready", beside the interface checks (`status: "checking"` until then). Times are `stage_seconds.fasteners`.
   Benchmark: `tests/agentic/pilot/bench_fasteners.py` against the committed name list `fastener_names.json`.
+* **Connections (Wave D PR-D6, `worker/connections.py`).** Nothing is idealised until the user asks:
+  `MeshSettings.connections` holds the accepted fasteners (each row a list of bolt bodies, with an optional preload)
+  and one choice per interface (tie, contact, none). A mesh job with accepted rows reads the fastener groups of the
+  import, leaves the bodies of each accepted group out of the mesh (by name, in the report and in the deck header),
+  and writes after the element sets one block of connectors per bolt: reference node A at the centre of the head
+  ring and B at the nut ring (or on the wall of a threaded hole), each tied to the nodes of its ring by `*COUPLING`
+  + `*KINEMATIC` on dofs 1 to 3; a cut node M on A; one B31 from B to M with `*BEAM SECTION, SECTION=CIRC` of the
+  shank and `*PRE-TENSION SECTION, ELEMENT=`; three SPRING2 elements from M to A with the shank's axial and shear
+  stiffness in the bolt's own `*ORIENTATION`; two `*EQUATION`s that keep M on B across the axis. The beam is kept
+  off the coupling nodes because CalculiX removes a pre-tensioned B31 and writes a linear constraint between its
+  nodes, which cannot share a node with the nonlinear constraint of a coupling once a contact pair is in the model
+  (matrix found to be singular). The bolt is therefore pin-ended: it carries tension and shear, no bending. Rings on
+  a conformal import are the washers' footprint faces; where a ring is not a face of its own (bodies that keep their
+  faces), the elements with their centre in the ring are taken and the mesh is refined there. An interface between
+  bodies that keep their own faces becomes `*TIE` or `*CONTACT PAIR` with the named `*SURFACE INTERACTION`
+  `MESH0_CONTACT` (linear pressure-overclosure, friction when asked); a pair that shares its nodes cannot be a
+  contact and the report says so. The fastener material `MESH0_FASTENER_STEEL` and the interaction are placeholders
+  the solver setup replaces. No load is written: the deck ends with a commented table of pre-tension nodes and
+  preloads (75 % of the proof load of property class 8.8 unless typed), and a note that locking the bolts with
+  `*BOUNDARY, FIXED` needs a nonlinear step. The summary's `connections` block repeats all of it (bolts, nodes,
+  stiffness, ring areas against the exact ring, bodies left out, what was not applied and why). Settings follow a
+  replaced geometry by fingerprint, a moved bolt by the nearest free bolt of its size; the recipe step `connections`
+  replays them. The deck validator checks the block (`connections.*` rows); `tests/agentic/oracles/bolt_check.py`
+  solves the preload step and a locked step in CalculiX and reads each bolt's force. Benchmark:
+  `tests/agentic/pilot/bench_connections.py`.
 * **Why BREP and not a pointer.** gmsh links its own OpenCASCADE 7.8.1; passing an 8.0.1 shape through
   `importShapesNativePointer` would hand one library's objects to the other.
 * **Signatures.** A face's "normal" is its area-weighted mean outward normal, computed from the boundary loops

@@ -8,8 +8,10 @@ Input (stdin JSON):
         "order": 1 | 2, "hex_formulation": "default" | "full" | "reduced" | "incompatible",
         "ties": 2,                                     # number of *TIE
         "volume": 1e6, "body_volumes": {"BODY_MAIN": 1e6}, "volume_rel": 0.03,
-        "mesh_only": true,                             # no *STEP / *MATERIAL in a mesh0 export (default true)
-        "shell_area": 28977.36, "shell_area_rel": 0.005, "min_quad_fraction": 0.9      # shell decks (Wave D)
+        "mesh_only": true,                             # no *STEP / *MATERIAL in a mesh0 export (default true); the
+                                                       # placeholder material of beam bolts is the one exception
+        "shell_area": 28977.36, "shell_area_rel": 0.005, "min_quad_fraction": 0.9,     # shell decks (Wave D)
+        "connections": {"bolts": 9, "couplings": 18, "pretension": 9, "contact_pairs": 1}   # counts of the connection block
       },
       "thresholds": {...},                             # override gate thresholds (elements.THRESHOLDS)
       "quality": true,                                 # recompute metrics and grade QUALITY_FAIL / QUALITY_WARN
@@ -93,7 +95,11 @@ def check_order(r: Report, d: Deck, mesh_only: bool) -> None:
                 if s.upper() not in seen_surf:
                     problems.append(f"*TIE at line {k.line} uses surface {s} before it is defined")
     if mesh_only:
-        extra = sorted({n for n in names if n in ("STEP", "MATERIAL", "BOUNDARY", "STATIC", "CLOAD")})
+        # a material that only the sections of connection beams name is part of the connection block (PR-D6), the
+        # least a beam cannot exist without; any other material is analysis data
+        c = d.connections
+        placeholder = bool(c.get("blocks")) and bool(c.get("materials")) and set(c["materials"]) <= {b["material"] for b in c["beam_sections"]}
+        extra = sorted({n for n in names if n in ("STEP", "MATERIAL", "BOUNDARY", "STATIC", "CLOAD") and not (n == "MATERIAL" and placeholder)})
         if extra:
             problems.append(f"mesh export contains analysis keywords {extra}")
     r.check("keyword_order", not problems, [], problems[:LIST_MAX])
@@ -109,10 +115,16 @@ def check_ids(r: Report, d: Deck, t: E.ElementTable) -> None:
     missing = sorted({int(v) for b in d.blocks for v in np.unique(b.conn) if int(v) not in known})
     r.check("connectivity_refs", not missing, 0, len(missing), f"element nodes not defined in *NODE: {missing[:LIST_MAX]}")
     # every set member exists
-    bad = {n: int(np.sum(~np.isin(v, t.ids))) for n, v in d.elsets.items()}
+    cx = getattr(d, "connections", None) or {}
+    elem_ids, node_ids = t.ids, d.node_ids
+    if cx.get("blocks"):  # connector elements (beams, springs) and their nodes are members of sets too
+        elem_ids = np.concatenate([t.ids] + [np.asarray(b.ids) for b in cx["blocks"]])
+    if len(cx.get("node_ids", [])):
+        node_ids = np.concatenate([d.node_ids, np.asarray(cx["node_ids"])])
+    bad = {n: int(np.sum(~np.isin(v, elem_ids))) for n, v in d.elsets.items()}
     bad = {n: k for n, k in bad.items() if k}
     r.check("elset_members_exist", not bad, {}, bad)
-    badn = {n: int(np.sum(~np.isin(v, d.node_ids))) for n, v in d.nsets.items()}
+    badn = {n: int(np.sum(~np.isin(v, node_ids))) for n, v in d.nsets.items()}
     badn = {n: k for n, k in badn.items() if k}
     r.check("nset_members_exist", not badn, {}, badn)
 
@@ -191,7 +203,8 @@ def check_quality(r: Report, d: Deck, t: E.ElementTable, summary: dict | None, t
 def _tie_node_set(d: Deck, t: E.ElementTable) -> np.ndarray:
     lookup = d.element_lookup()
     parts = []
-    for tie in d.ties:
+    # contact pairs (PR-D6) keep their two faces separate on purpose, like ties
+    for tie in list(d.ties) + list((getattr(d, "connections", None) or {}).get("contact_pairs") or []):
         for nm in (tie["slave"], tie["master"]):
             s = d.surfaces.get(nm)
             if s and s["type"] == "ELEMENT":
@@ -208,9 +221,27 @@ def check_nodes(r: Report, d: Deck, t: E.ElementTable, summary: dict | None) -> 
     tol = max(float(np.linalg.norm(span)), 1e-300) * 1e-9
     dup = dup_outside = on_ties = 0
     if len(d.coords):
-        keys = np.floor(d.coords / tol + 0.5).astype(np.int64)
-        _, inv, cnt = np.unique(keys, axis=0, return_inverse=True, return_counts=True)
+        # eight grids, half a cell apart along each axis, joined: a pair of coincident nodes that a cell boundary of
+        # one grid separates (the two meshes of a tied or contact interface place their edge nodes apart by round-off)
+        # shares a cell in another
+        label = np.arange(len(d.coords), dtype=np.int64)
+        cells = []
+        for sx in (0.5, 0.0):
+            for sy in (0.5, 0.0):
+                for sz in (0.5, 0.0):
+                    keys = np.floor(d.coords / tol + np.array([sx, sy, sz])).astype(np.int64)
+                    cells.append(np.unique(keys, axis=0, return_inverse=True)[1].ravel())
+        changed = True
+        while changed:
+            changed = False
+            for inv in cells:
+                low = np.full(int(inv.max()) + 1, len(label), dtype=np.int64)
+                np.minimum.at(low, inv, label)
+                if not np.array_equal(low[inv], label):
+                    label, changed = low[inv], True
+        _, inv, cnt = np.unique(label, return_inverse=True, return_counts=True)
         inv = inv.ravel()
+        keys = label
         dup = int(len(keys) - len(cnt))
         on_tie = np.zeros(len(keys), dtype=bool)
         on_tie[_tie_node_set(d, t)] = True
@@ -350,6 +381,163 @@ def check_surfaces_and_ties(r: Report, d: Deck, t: E.ElementTable, expect: dict[
         tie_rows.append({"name": name, "slave": tie["slave"], "master": tie["master"], "slave_faces": ns, "master_faces": nm,
                          "slave_area": area(stris), "master_area": area(mtris), "max_distance": float(dist.max()), "tol": tol})
     r.extra.setdefault("stats", {})["ties"] = tie_rows
+
+
+def check_connections(r: Report, d: Deck, t: E.ElementTable, expect: dict[str, Any]) -> None:
+    """The connection block of a deck (Wave D PR-D6): beam bolts, couplings, pre-tension sections, contact pairs.
+    Nothing is checked, and no row is written, for a deck without any of them (unless counts are expected)."""
+    c = d.connections
+    want = expect.get("connections")
+    blocks = c.get("blocks") or []
+    if not (blocks or c.get("couplings") or c.get("pretension") or c.get("contact_pairs") or want):
+        return
+    mesh_nodes = set(d.node_ids.tolist())
+    own = {int(n): xyz for n, xyz in zip(c["node_ids"].tolist(), c["coords"])}
+    known = mesh_nodes | set(own)
+    xyz_of = dict(own)
+    index = d.node_index()
+    beams = {int(e): row for b in blocks if b.type == "B31" for e, row in zip(b.ids.tolist(), b.conn.tolist())}
+    springs = {int(e): row for b in blocks if b.type == "SPRING2" for e, row in zip(b.ids.tolist(), b.conn.tolist())}
+    ids = [int(e) for b in blocks for e in b.ids.tolist()]
+    clash = sorted(set(ids) & set(t.ids.tolist())) + sorted({e for e in ids if ids.count(e) > 1})
+    r.check("connections.element_ids", not clash, "ids of their own", clash[:LIST_MAX], "connection elements are numbered after the mesh")
+    missing = sorted({int(n) for row in list(beams.values()) + list(springs.values()) for n in row if int(n) not in known})
+    r.check("connections.node_refs", not missing, 0, missing[:LIST_MAX], "every node of a beam or a spring is defined")
+
+    def pos(n: int) -> np.ndarray | None:
+        if n in xyz_of:
+            return np.asarray(xyz_of[n])
+        return d.coords[index[n]] if n in index else None
+
+    # beams: a section, two distinct nodes, a length
+    sectioned = set()
+    for bs in c["beam_sections"]:
+        sectioned |= set(d.elsets.get(bs["elset"], np.zeros(0, dtype=np.int64)).tolist())
+    bad = []
+    for e, (n1, n2) in beams.items():
+        p1, p2 = pos(int(n1)), pos(int(n2))
+        if e not in sectioned:
+            bad.append(f"beam {e}: no *BEAM SECTION")
+        elif n1 == n2 or p1 is None or p2 is None or float(np.linalg.norm(p1 - p2)) <= 0.0:
+            bad.append(f"beam {e}: its two nodes are one node or one point")
+    r.check("connections.beams", not bad, "a section and two distinct nodes each", bad[:LIST_MAX], f"{len(beams)} beam(s)")
+    no_mat = [bs["elset"] for bs in c["beam_sections"] if bs["material"] not in c["materials"]]
+    r.check("connections.beam_material", not no_mat, "every beam section names a material of the deck", no_mat[:LIST_MAX])
+    # springs: a *SPRING card with a stiffness, an orientation that exists
+    sprung: dict[int, dict[str, Any]] = {}
+    for sp in c["springs"]:
+        for e in d.elsets.get(sp["elset"], np.zeros(0, dtype=np.int64)).tolist():
+            sprung[int(e)] = sp
+    bad = [f"spring {e}: no *SPRING" for e in springs if e not in sprung]
+    bad += [f"*SPRING {sp['elset']}: no positive stiffness" for sp in c["springs"] if not sp["stiffness"] or sp["stiffness"] <= 0]
+    bad += [f"*SPRING {sp['elset']}: orientation {sp['orientation']} is not defined" for sp in c["springs"]
+            if sp["orientation"] and sp["orientation"] not in c["orientations"]]
+    r.check("connections.springs", not bad, "a *SPRING card with a stiffness each", bad[:LIST_MAX], f"{len(springs)} spring(s)")
+    # couplings: the surface exists and holds faces, the reference node exists, kinematic on dofs 1 to 3, and no node
+    # is the dependent of two constraints (two couplings, or a coupling and the slave side of a tie)
+    lookup = d.element_lookup()
+    bad = []
+    owner: dict[int, str] = {}
+    twice: list[str] = []
+    tie_slaves: set[int] = set()
+    for tie in d.ties:
+        s = d.surfaces.get(tie["slave"])
+        if s:
+            for e, f in s["faces"]:
+                if e in lookup:
+                    tie_slaves.update(_face_node_ids(d, lookup, e, f))
+    for cp in c["couplings"]:
+        s = d.surfaces.get(cp["surface"])
+        if cp["ref_node"] not in known:
+            bad.append(f"coupling {cp['name']}: reference node {cp['ref_node']} is not defined")
+        if not s or not s["faces"]:
+            bad.append(f"coupling {cp['name']}: surface {cp['surface']} does not exist or is empty")
+            continue
+        if cp["kind"] != "KINEMATIC" or cp["dofs"] != [1, 2, 3]:
+            bad.append(f"coupling {cp['name']}: not *KINEMATIC on dofs 1 to 3 (CalculiX 2.21 takes no other)")
+        nodes: set[int] = set()
+        for e, f in s["faces"]:
+            if e not in lookup:
+                bad.append(f"coupling {cp['name']}: element {e} of its surface is not in the mesh")
+                break
+            nodes.update(_face_node_ids(d, lookup, e, f))
+        for n in nodes:
+            if n in owner and owner[n] != cp["name"]:
+                twice.append(f"node {n}: coupled by {owner[n]} and {cp['name']}")
+            owner[n] = cp["name"]
+        hit = sorted(nodes & tie_slaves)
+        if hit:
+            twice.append(f"coupling {cp['name']}: {len(hit)} node(s) are also on the slave side of a tie, e.g. {hit[:3]}")
+    r.check("connections.couplings", not bad, "surface with faces, reference node, kinematic 1 to 3", bad[:LIST_MAX], f"{len(c['couplings'])} coupling(s)")
+    r.check("connections.dependent_once", not twice, "no node constrained twice", twice[:LIST_MAX])
+    # pre-tension sections: on a beam of the block, a node of its own used once and by no element, and not on the
+    # reference node of a coupling (CalculiX 2.21: the two kinds of constraint on one node end in a singular matrix
+    # once a contact pair is in the model)
+    refs = {cp["ref_node"] for cp in c["couplings"]}
+    used_by_elements = {int(n) for row in list(beams.values()) + list(springs.values()) for n in row}
+    bad = []
+    seen_nodes: dict[int, int] = {}
+    seen_elems: dict[int, int] = {}
+    for pt in c["pretension"]:
+        if pt["element"] is None or pt["element"] not in beams:
+            bad.append(f"line {pt['line']}: ELEMENT={pt['element']} is not a B31 of the connection block")
+            continue
+        if pt["node"] is None or pt["node"] not in known:
+            bad.append(f"line {pt['line']}: pre-tension node {pt['node']} is not defined")
+            continue
+        seen_nodes[pt["node"]] = seen_nodes.get(pt["node"], 0) + 1
+        seen_elems[pt["element"]] = seen_elems.get(pt["element"], 0) + 1
+        if pt["node"] in used_by_elements or pt["node"] in mesh_nodes or pt["node"] in refs:
+            bad.append(f"line {pt['line']}: pre-tension node {pt['node']} is also a node of the model")
+        nrm = pt["normal"]
+        if not nrm or abs(float(np.linalg.norm(nrm)) - 1.0) > 1e-6:
+            bad.append(f"line {pt['line']}: the normal is not a unit vector")
+        else:
+            p1, p2 = pos(int(beams[pt["element"]][0])), pos(int(beams[pt["element"]][1]))
+            if p1 is not None and p2 is not None and float(np.linalg.norm(p2 - p1)) > 0:
+                along = float(np.dot((p2 - p1) / np.linalg.norm(p2 - p1), nrm))
+                if along < 1.0 - 1e-6:
+                    bad.append(f"line {pt['line']}: the normal does not run along the beam from its first node to its second ({along:.6f})")
+        both = [n for n in beams[pt["element"]] if int(n) in refs]
+        if len(both) == 2:
+            bad.append(f"line {pt['line']}: both nodes of the pre-tensioned beam are coupling reference nodes")
+    bad += [f"pre-tension node {n} is used by {k} sections" for n, k in seen_nodes.items() if k != 1]
+    bad += [f"beam {e} has {k} pre-tension sections" for e, k in seen_elems.items() if k != 1]
+    r.check("connections.pretension", not bad, "a beam and a node of its own each, off the coupling nodes", bad[:LIST_MAX],
+            f"{len(c['pretension'])} pre-tension section(s)")
+    # contact pairs: two different surfaces that exist and hold faces, an interaction that is defined
+    bad = []
+    for cpair in c["contact_pairs"]:
+        a_, b_ = d.surfaces.get(cpair["slave"]), d.surfaces.get(cpair["master"])
+        if cpair["slave"] == cpair["master"]:
+            bad.append(f"line {cpair['line']}: slave and master are the same surface {cpair['slave']}")
+        elif not a_ or not b_ or not a_["faces"] or not b_["faces"]:
+            bad.append(f"line {cpair['line']}: surface {cpair['slave'] if not a_ or not a_['faces'] else cpair['master']} does not exist or is empty")
+        elif {e for e, _ in a_["faces"]} & {e for e, _ in b_["faces"]}:
+            bad.append(f"line {cpair['line']}: the two surfaces share elements")
+        if cpair["interaction"] not in c["interactions"]:
+            bad.append(f"line {cpair['line']}: *SURFACE INTERACTION {cpair['interaction']} is not defined")
+    r.check("connections.contact_pairs", not bad, "two different surfaces and a defined interaction each", bad[:LIST_MAX],
+            f"{len(c['contact_pairs'])} contact pair(s)")
+    counts = {"bolts": len(c["pretension"]), "couplings": len(c["couplings"]), "pretension": len(seen_nodes), "contact_pairs": len(c["contact_pairs"]),
+              "beams": len(beams), "springs": len(springs)}
+    r.extra.setdefault("stats", {})["connections"] = counts
+    if want:
+        got = {k: counts.get(k) for k in want}
+        r.check("connections.counts", got == {k: int(v) for k, v in want.items()}, want, got)
+
+
+def _face_node_ids(d: Deck, lookup: dict, eid: int, k: int) -> list[int]:
+    """The node ids of face Sk of a solid element (corners and mid-side nodes)."""
+    from .common import ELEMENTS as _EL, FACE_MIDS as _FM, FACES as _F
+
+    bi, row = lookup[eid]
+    blk = d.blocks[bi]
+    fam, n, _, dim = _EL[blk.type]
+    if dim != 3 or k < 1 or k > len(_F[fam]):
+        return []
+    local = list(_F[fam][k - 1]) + list(_FM.get((fam, n), [()] * len(_F[fam]))[k - 1])
+    return [int(blk.conn[row, i]) for i in local]
 
 
 def check_bodies(r: Report, d: Deck, t: E.ElementTable, expect: dict[str, Any]) -> None:
@@ -536,6 +724,7 @@ def validate(args: dict[str, Any]) -> Report:
         check_quality(r, d, t, summary, args.get("thresholds"))
     check_nodes(r, d, t, summary)
     check_surfaces_and_ties(r, d, t, expect, args.get("tie_tol"))
+    check_connections(r, d, t, expect)
     check_bodies(r, d, t, expect)
     check_shells(r, d, t, expect)
     if summary:

@@ -584,7 +584,7 @@ def test_6_every_wave_a_b_and_c_recipe_still_parses(name):
 def test_6_the_fixtures_cover_every_step_kind_before_wave_d():
     assert {n[:6] for n in OLD_RECIPES} == {"wave_a", "wave_b", "wave_c"}
     kinds = {s["kind"] for n in OLD_RECIPES if n.startswith("wave_c_") for s in json.loads((FIXTURES / n).read_text())["steps"]}
-    assert kinds == set(R.STEP_KINDS) - {"midsurface"}
+    assert kinds == set(R.STEP_KINDS) - {"midsurface", "connections"}
 
 
 # ---- 7. nothing changes by default ------------------------------------------------------------------------------------------------

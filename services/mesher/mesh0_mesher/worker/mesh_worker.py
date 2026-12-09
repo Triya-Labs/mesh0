@@ -17,7 +17,7 @@ from typing import Any
 import numpy as np
 
 from ..models import GlobalMeshSettings, MeshSettings
-from . import crash_guard, hex_sweep, high_order, instancing, intersect, ipc, part_cap, repair_stage, shell_mesh, wrap_stage
+from . import connections, crash_guard, hex_sweep, high_order, instancing, intersect, ipc, part_cap, repair_stage, shell_mesh, wrap_stage
 from .binary import pack
 from .elements import CCX_SUPPORTED, FAMILY, GMSH_TYPES, PYRAMID_TYPES, WEDGE_QUADS, bilinear_centre_equation, diagonal_rotation, face_centre_equation, face_keys, hash_keys, hex_formulation_warning, solver_type, split_pyramids_centre, split_pyramids_quadratic, to_abaqus, unsupported_types
 from .geometry_io import init_gmsh, load_geometry, model_bbox
@@ -391,22 +391,26 @@ def _physical_groups(settings: MeshSettings, body_names: dict[int, str], replace
 
 def _tie_surfaces(ties: list[dict[str, Any]], face_elements: dict[int, np.ndarray], groups: dict[str, Any],
                   surfaces: dict[str, list[tuple[int, int]]], dim: int, warnings: list[str],
-                  elem_body: np.ndarray | None = None) -> list[dict[str, Any]]:
+                  elem_body: np.ndarray | None = None, kind: str = "tie") -> list[dict[str, Any]]:
     """A *SURFACE for each side of every tied interface (touching bodies of different share-topology groups, and a
     swept body with each neighbour) and the *TIE that joins them. The slave is the side with the smaller area; for
     equal areas, the finer mesh. A tie marked "shared" (worker/hex_sweep.py) names faces that both bodies use: such a
-    face carries the element faces of both, and elem_body (element -> index in groups["bodies"]) tells them apart."""
+    face carries the element faces of both, and elem_body (element -> index in groups["bodies"]) tells them apart.
+    kind "contact" (worker/connections.py): the same two surfaces per interface, named CONTACT<k>_SLAVE / _MASTER, for
+    a *CONTACT PAIR; nothing is said about ties then. Every row carries "index", its place in `ties`."""
     import gmsh
 
     if not ties:
         return []
     if dim != 3:
-        warnings.append("Tied interfaces between body groups need a volume mesh; no *TIE was written.")
+        warnings.append("Tied interfaces between body groups need a volume mesh; no *TIE was written." if kind == "tie" else
+                        "Contact between bodies needs a volume mesh; no *CONTACT PAIR was written.")
         return []
+    prefix, word = ("TIE", "Tie") if kind == "tie" else ("CONTACT", "Contact")
     name_of = {g["tag"]: g["name"] for g in groups["bodies"]}
     index_of = {g["tag"]: bi for bi, g in enumerate(groups["bodies"])}
     out: list[dict[str, Any]] = []
-    for t in ties:
+    for ti, t in enumerate(ties):
         sides = []
         for body, faces in ((t["a"], t["faces_a"]), (t["b"], t["faces_b"])):
             fl = [face_elements[f] for f in faces if f in face_elements]
@@ -429,13 +433,18 @@ def _tie_surfaces(ties: list[dict[str, Any]], face_elements: dict[int, np.ndarra
         else:
             slave, master = (a, b) if a["area"] < b["area"] else (b, a)
         k = len(out) + 1
-        surfaces[f"TIE{k}_SLAVE"] = slave["faces"]
-        surfaces[f"TIE{k}_MASTER"] = master["faces"]
+        surfaces[f"{prefix}{k}_SLAVE"] = slave["faces"]
+        surfaces[f"{prefix}{k}_MASTER"] = master["faces"]
         ns, nm = name_of.get(slave["body"], f"Body {slave['body']}"), name_of.get(master["body"], f"Body {master['body']}")
-        why = "a swept body and its neighbour (no shared nodes)" if t.get("shared") else "bodies in different share-topology groups"
-        out.append({"name": f"TIE{k}", "slave": f"TIE{k}_SLAVE", "master": f"TIE{k}_MASTER", "shared": bool(t.get("shared")),
-                    "comment": f"Tie {k}: {ns} (slave) to {nm} (master), {why}"})
-    if out:
+        if t.get("shared"):
+            why = "a swept body and its neighbour (no shared nodes)"
+        elif t.get("why"):
+            why = t["why"]      # worker/connections.py: an interface the user chose to tie or to put in contact
+        else:
+            why = "bodies in different share-topology groups"
+        out.append({"name": f"{prefix}{k}", "slave": f"{prefix}{k}_SLAVE", "master": f"{prefix}{k}_MASTER", "shared": bool(t.get("shared")),
+                    "comment": f"{word} {k}: {ns} (slave) to {nm} (master), {why}", "index": ti})
+    if out and kind == "tie":
         n_sw = sum(1 for o in out if o["shared"])
         ipc.log(f"Tied interfaces: {len(out)} *TIE" + (f" ({n_sw} between a swept body and a neighbour)" if n_sw else " between body groups"))
     return out
@@ -1451,6 +1460,22 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         announce(None)
         gs = settings.global_settings
 
+    # connections (Wave D PR-D6): only when the settings accept a fastener or choose an interface. The accepted
+    # fastener bodies leave the bodies to mesh here, by name; the bolts that replace them are written into the deck
+    conn_plan: connections.Plan | None = None
+    if settings.connections.active():
+        if wrapped is not None:
+            warnings.append("Connections are not written for a wrapped mesh: the wrap is one body, its fasteners and interfaces are gone.")
+        elif settings.shell_bodies():
+            # a bolt couples to rings of solid element faces and a contact pair to faces of solids: shells beside
+            # solids and their interfaces are PR-D4. Nothing is left out, so no body goes missing without its bolt
+            warnings.append("Connections are not written in a job with bodies set to Shell: the fasteners stay bodies of the mesh and the "
+                            "interfaces stay as imported. Idealise the fasteners in a job that meshes the bodies as solids.")
+        else:
+            conn_plan = _plan_connections(settings, inp, body_names, warnings)
+            if conn_plan is not None:
+                settings = conn_plan.apply(settings, [int(t) for _, t in gmsh.model.getEntities(3)])
+
     solid = gs.element_type in ("tetrahedral", "hexahedral")
     if solid and notes.get("source_kind") == "mesh" and not gmsh.model.getEntities(3):
         # D05 (D3): a triangle-mesh import without a closed volume cannot give a solid deck; CAD surface models keep
@@ -2017,11 +2042,26 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
     all_ties = list(notes.get("ties") or []) + (sweep.ties if sweep is not None else [])
     if shell is not None:
         all_ties = []       # the ties of the import name faces of the solids; shells beside other bodies are PR-D4
+    contact_ties: list[dict[str, Any]] = []
+    interface_rows: list[dict[str, Any]] = []
+    if conn_plan is not None:   # which interfaces are tied, put in contact or left alone (worker/connections.py)
+        all_ties, contact_ties, interface_rows = conn_plan.interface_kinds(all_ties)
     ties = _tie_surfaces(all_ties, face_elements, groups, surfaces, dim, warnings, elem_body)
+    conn_deck: connections.Deck | None = None
+    if conn_plan is not None and dim == 3:
+        contacts = _tie_surfaces(contact_ties, face_elements, groups, surfaces, dim, warnings, elem_body, kind="contact")
+        for c in contacts:
+            c["friction"] = contact_ties[c["index"]].get("friction")
+            contact_ties[c["index"]]["row"]["written"] = True
+        conn_deck = conn_plan.build(coords, blocks, face_elements, elem_body, {g["tag"]: bi for bi, g in enumerate(groups["bodies"])},
+                                    first, avoid=[surfaces[t["slave"]] for t in ties], contacts=contacts,
+                                    interface_rows=interface_rows, tie_count=len(ties))
+        surfaces.update(conn_deck.surfaces)
     if hex_summary is not None and sweep is not None and sweep.ties:
         hex_summary["ties"] = sum(1 for t in ties if t["shared"])
     # node gates after the ties are known: coincident nodes of tied surfaces are separate on purpose (F-1)
-    gate_rows += node_checks(coords, [b["conn"] for b in blocks], diag, _tie_nodes(all_ties, lut) if ties else None)
+    joined = all_ties + contact_ties if conn_deck is not None and conn_deck.contacts else all_ties
+    gate_rows += node_checks(coords, [b["conn"] for b in blocks], diag, _tie_nodes(joined, lut) if ties or joined is not all_ties else None)
     if unmeshed:   # PR-C7: a mesh that leaves bodies out because the engine failed on them is never PASS or WARN
         gate_rows.append(crash_guard.unmeshed_gate_row(sum(len(r["bodies"]) for r in unmeshed)))
     gates = gate_summary(gate_status, gate_rows)
@@ -2041,11 +2081,15 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
                      nodes=coords, blocks=inp_blocks, node_sets=node_sets, element_sets=elsets, surfaces=surfaces,
                      units=settings.healing.target_unit, ties=ties,
                      comments=_deck_comments(inst, guard) + (wrapped.deck_comments() if wrapped is not None else [])
-                     + (shell_deck["comments"] if shell_deck is not None else []),
+                     + (conn_deck.comments() if conn_deck is not None else [])
+                     + (shell_deck["comments"] if shell_deck is not None else []), connections=conn_deck,
                      equations=[[(int(_ids(lut, n)) + 1, c) for n, c in eq] for eq in pyramid_equations],
                      shell_sections=shell_deck["sections"] if shell_deck is not None else None,
                      nodal_thickness=shell_deck["nodal_thickness"] if shell_deck is not None else None)
     exports.append("inp")
+    conn_report = conn_deck.report(info["names"]["surface"]) if conn_deck is not None else None
+    if conn_report is not None:
+        warnings += conn_plan.not_applied + connections.report_warnings(conn_report)
     warnings += solver_name_warnings(info["names"], groups)
     if info["skipped_types"]:
         raise RuntimeError(f"Element types not supported by CalculiX were left out of the .inp: {', '.join(info['skipped_types'])}")
@@ -2104,6 +2148,8 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
             "path": "isolated" if isolated else next((f["fallback"] for f in reversed(stage_fbs)), "as_asked"),
             "isolated": isolated, "remeshed": remeshed, "unmeshed": unmeshed,
             "unmeshed_bodies": sum(len(r["bodies"]) for r in unmeshed)}
+    if conn_report is not None:         # only when the settings chose connections (PR-D6): bolts, bodies left out, interfaces
+        summary["connections"] = conn_report
     if wrapped is not None:             # only when the job asked for a wrap (PR-C4): volume delta, distance, thin walls
         summary["wrap"] = wrapped.report
         summary["algorithm_3d_used"] = "mmg_levelset"
@@ -2165,6 +2211,28 @@ def _plan_instancing(settings: MeshSettings, notes: dict[str, Any], diag: float)
                 f"{'its' if len(bodies) == 1 else 'their'} own ({why}): {', '.join(map(str, bodies[:12]))}"
                 f"{' ...' if len(bodies) > 12 else ''}", "info" if why == instancing.REASON_UNIQUE or why.startswith(instancing.REASON_REGION) else "warning")
     return p, None
+
+
+def _plan_connections(settings: MeshSettings, inp: dict[str, Any], body_names: dict[int, str], warnings: list[str]) -> connections.Plan | None:
+    """The connection plan of this job (worker/connections.plan) on the model as imported: volumes of the bodies that
+    leave the mesh and the reach of the bearing faces are read from the model here."""
+    import gmsh
+
+    def volume_of(tag: int) -> float | None:
+        try:
+            return float(gmsh.model.occ.getMass(3, tag))
+        except Exception:
+            return None
+
+    def face_reach(face: int, centre: list[float]) -> float | None:
+        try:
+            bb = gmsh.model.getBoundingBox(2, face)
+        except Exception:
+            return None
+        return float(max(math.dist(centre, (x, y, z)) for x in (bb[0], bb[3]) for y in (bb[1], bb[4]) for z in (bb[2], bb[5])))
+
+    return connections.plan(settings, inp.get("connections"), _body_labels(body_names), warnings, units=settings.healing.target_unit,
+                            volume_of=volume_of, face_reach=face_reach, log=ipc.log)
 
 
 def _deck_comments(inst: instancing.Plan | None, guard: dict[str, Any] | None = None) -> list[str]:

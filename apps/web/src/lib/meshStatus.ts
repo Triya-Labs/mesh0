@@ -4,6 +4,7 @@ import type { EntityRef, Job, MeshSettings, MeshSummary } from './types.ts'
 import { geometryOperations, operationMeshKey } from './virtualTopology.ts'
 import { bodyMethods } from './hexMesh.ts'
 import { recordedCutsKey } from './sweep.ts'
+import { connectionsKey } from './connections.ts'
 import { shellBodies } from './shell.ts'
 
 export interface MeshStaleness {
@@ -55,6 +56,8 @@ function meshingKey(s: MeshSettings, withGeometry: boolean) {
     shell_bodies: shellBodies(s),
     // settings saved before PR-B4 have no entry: hex jobs search the cuts themselves
     partitions: sorted(recordedCutsKey(s)),
+    // settings saved before PR-D6 have no entry: nothing idealised, interfaces as imported
+    connections: connectionsKey(s),
     body_names: sorted((s.body_names ?? []).filter((b) => !b.outdated).map((b) => [b.entity.tag, b.name])),
     geometry: withGeometry ? { healing: s.healing, operations: sorted(geometryOperations(s).filter((o) => o.enabled).map(operationMeshKey)) } : null,
   }
@@ -72,6 +75,7 @@ const AREAS: [keyof ReturnType<typeof meshingKey>, string][] = [
   ['hex_methods', 'The mesh method of single bodies changed'],
   ['shell_bodies', 'The bodies meshed as shells changed'],
   ['partitions', 'The recorded cuts into blocks changed'],
+  ['connections', 'Connections changed (idealised fasteners, preloads or interfaces)'],
   ['body_names', 'Body names changed'],
   ['geometry', 'Healing or geometry operations changed'],
 ]

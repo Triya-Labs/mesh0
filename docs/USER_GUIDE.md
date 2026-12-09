@@ -24,8 +24,13 @@ gmsh log stream into the **Log** dock.
   matters.
 * **Connections** (server mesher, assemblies): the geometry inspector lists the bolts, screws, studs, nuts and washers
   the import found, grouped into joints, each with its evidence (name, shape, what it passes through). Screws that
-  hold nothing in the model and bodies that only look like fasteners are listed apart, with the reason. The list is
-  read-only: every body is still meshed.
+  hold nothing in the model and bodies that only look like fasteners are listed apart, with the reason. Nothing is
+  idealised until you ask. Tick the rows and press **Idealise selected**: the next mesh leaves the bodies of those
+  fasteners out and the deck gets a pre-tensioned beam bolt for each, coupled to the faces it bears on. The preload is
+  one number per size (empty: 75 % of the proof load of class 8.8, shown next to the field). **Interfaces in the
+  deck** says how touching bodies are joined: tie, contact (penalty, with a friction coefficient) or nothing. Bodies
+  that share their nodes are one mesh and have no choice; for contact give each side its own body group under Healing
+  & units, or switch the conformal assembly off. The mesh panel and the head of the deck say what was taken out.
 * **Healing & units** lets you change ShapeFix options and the small-feature threshold and re-import. Its Units section sets how the file's numbers are read (STEP: the unit the file declares, converted to mm; BREP/STL/OBJ: mm unless you pick another unit), the model unit (mm, or m for an SI deck) and an extra scale factor. The geometry panel shows the result, e.g. `mm (file in m, converted)`.
 * Selecting a body shows **mass properties**: pick a material or type a density to get mass and the inertia tensor about the centroid, in the deck's consistent unit set (mm-t or m-kg).
   Multi-body files are fragmented so touching bodies share faces (conformal meshes) unless you turn it off.

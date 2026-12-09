@@ -21,6 +21,7 @@ import { EntityList } from './EntityList'
 import { selectionTotals } from '../../lib/scopedControls'
 import { InterfacesSection, MeasurePanel } from './Interfaces'
 import { ConnectionsSection } from './Connections'
+import { meshConnectionsLine } from '../../lib/connections'
 import { DefeaturePanel, fmtPercent } from './Defeature'
 import { VirtualTopologyPanel, VirtualTopologySuggestion } from './VirtualTopology'
 import { geometryOperations, isVirtualTopologyOp } from '../../lib/virtualTopology'
@@ -1168,6 +1169,7 @@ function MeshPanel({ id }: { id: string }) {
   const hexLine = isLocal ? null : meshHexLine(m, fmtInt)
   const containment = isLocal ? null : containmentLine(m, fmtInt)
   const repairLine = isLocal ? null : meshRepairLine(m, fmtInt)
+  const connectionsLine = isLocal ? null : meshConnectionsLine(m, fmtInt)
   const shellLine = isLocal ? null : meshShellLine(m, (v) => fmtNum(v))
   return (
     <div>
@@ -1197,6 +1199,14 @@ function MeshPanel({ id }: { id: string }) {
           {containment && <div data-testid="mesh-containment" data-attempts={m.containment?.attempts} data-path={m.containment?.path} data-unmeshed={m.containment?.unmeshed_bodies ?? 0} title={[...unmeshedLines(m, fmtInt), ...remeshedLines(m)].join('\n') || 'The meshing engine crashed on an earlier attempt; this mesh comes from the automatic retry named here.'}><Stat label={m.containment?.unmeshed_bodies ? 'Not meshed' : (m.containment?.attempts ?? 1) > 1 ? 'Meshing attempts' : 'Second try'} value={containment.value} sub={containment.sub} /></div>}
           {isLocal ? <Stat label="Runtime" value={fmtDuration(m.wall_seconds)} sub={`meshing ${fmtDuration(m.mesh_seconds ?? 0)} · free`} /> : <Stat label="Cost" value={fmtCredits(m.cost_credits)} sub={m.metered_credits != null && m.cost_credits > m.metered_credits ? `min. applied · metered ${fmtCredits(m.metered_credits)}` : `${m.wall_seconds.toFixed(1)} s × ${m.cpu_cores} cores`} />}
         </div>
+        {connectionsLine && (
+          <div className="p-2 rounded-md border border-line-1 bg-bg-1 text-[12px]" data-testid="mesh-connections" data-bolts={m.connections?.summary.bolts} data-left-out={m.connections?.summary.bodies_left_out}
+            data-contact-pairs={m.connections?.summary.contact_pairs} data-preload-total={m.connections?.summary.preload_total}
+            title="Idealised fasteners are pre-tensioned beam bolts between the faces they bear on; their bodies are not in this mesh. The deck names every bolt, its preload and the bodies it replaces.">
+            <div className="font-medium mb-0.5">Connections</div>
+            <div className="text-fg-2">{connectionsLine}</div>
+          </div>
+        )}
         {m.warnings.length > 0 && <div className="flex flex-col gap-1">{m.warnings.map((w, i) => <div key={i} className="text-[11.5px] text-warning flex gap-1.5"><AlertTriangle size={12} className="shrink-0 mt-0.5" />{w}</div>)}</div>}
         <div>
           <div className="section-title mb-1.5">Display</div>

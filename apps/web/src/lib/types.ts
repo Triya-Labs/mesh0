@@ -857,6 +857,39 @@ export interface PartitionChoice { id: string; name?: string; enabled?: boolean;
  * body, the later one counts. */
 export interface BodyMethodChoice { id?: string; name?: string; enabled?: boolean; method: 'solid' | 'shell'; bodies: EntityRef[]; outdated?: boolean; unresolved?: EntityRef[] }
 
+/** Fasteners accepted for idealisation (server, Wave D PR-D6; the Prep Recipe step "connections"): each entry of
+ * `bolts` is the bolt, screw or stud body of one group of the import's fastener report. The mesh job leaves the
+ * group's bodies out and writes a pre-tensioned beam bolt in their place. preload in newtons; null = the rule of the
+ * bolt's size. */
+export interface FastenerChoice { id: string; name?: string; enabled?: boolean; bolts: EntityRef[]; preload?: number | null; outdated?: boolean; unresolved?: EntityRef[] }
+export type InterfaceKind = 'tie' | 'contact' | 'none'
+/** How two touching bodies that keep their own faces are joined in the deck (server, PR-D6). */
+export interface InterfaceChoice { id: string; name?: string; enabled?: boolean; body_a: EntityRef; body_b: EntityRef; kind: InterfaceKind; friction?: number | null; outdated?: boolean; unresolved?: EntityRef[] }
+export interface ConnectionSettings {
+  fasteners: FastenerChoice[]
+  interfaces: InterfaceChoice[]
+  /** for interfaces without a choice of their own; 'as_imported' = ties between share-topology groups, as before */
+  interface_default?: 'as_imported' | 'tie' | 'contact'
+  /** friction coefficient of contact pairs without their own */
+  friction?: number
+}
+
+/** What a mesh job made of the connection choices (server, PR-D6): `MeshSummary.connections`. */
+export interface ConnectionReportBolt {
+  id: number; group: number; label: string; kind: FastenerGroupKind; body: number; name: string
+  diameter: number; length: number; preload: number; preload_source: 'user' | 'rule'
+  removed: { tag: number; name: string; group: number; volume: number | null }[]
+}
+export interface ConnectionReport {
+  summary: { bolts: number; couplings: number; pretension_nodes: number; bodies_left_out: number; left_out_only: number; contact_pairs: number; ties: number; preload_total: number; removed_volume: number; not_idealised: number }
+  bolts: ConnectionReportBolt[]
+  left_out: { tag: number; name: string; group: number; volume: number | null }[]
+  not_idealised: { body: number; name: string; code: string; reason: string }[]
+  interfaces: { a: number; b: number; kind: InterfaceKind; was: InterfaceKind; friction: number | null; chosen: boolean; written?: boolean; names: string[] }[]
+  not_applied: string[]
+  units: string
+}
+
 export interface MeshSettings {
   global_settings: GlobalMeshSettings
   healing: HealingSettings
@@ -880,6 +913,8 @@ export interface MeshSettings {
   partitions?: PartitionChoice[]
   /** server only (Wave D PR-D1); absent = every body is meshed as a solid */
   body_methods?: BodyMethodChoice[]
+  /** server only (Wave D PR-D6); absent = no fastener is idealised and the interfaces are written as imported */
+  connections?: ConnectionSettings
 }
 
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
@@ -1059,6 +1094,8 @@ export interface MeshSummary {
   containment?: MeshContainment | null
   /** the mesh is of a watertight wrap of the geometry (server, PR-C4): volume delta and distance from the source; absent on every other mesh */
   wrap?: WrapReport | null
+  /** beam bolts, bodies left out and interfaces written by the connection manager (server, PR-D6); absent when nothing was chosen */
+  connections?: ConnectionReport | null
   /** the mesh is a shell mesh on mid-surfaces (server, Wave D PR-D3): walls, mass delta, quad share; absent on every other mesh */
   shell?: MeshShell | null
 }
@@ -1212,7 +1249,7 @@ export interface GeometryState {
 
 export type MappingStatus = 'kept' | 'remapped' | 'unmatched' | 'ambiguous'
 export interface MappingItem {
-  owner_kind: 'sizing' | 'inflation' | 'selection' | 'virtual' | 'bodies' | 'body_name' | 'operation' | 'body_group' | 'defeature' | 'instancing' | 'hex_method' | 'partition' | 'body_method'
+  owner_kind: 'sizing' | 'inflation' | 'selection' | 'virtual' | 'bodies' | 'body_name' | 'operation' | 'body_group' | 'defeature' | 'instancing' | 'hex_method' | 'partition' | 'body_method' | 'fastener' | 'interface'
   owner_id: string
   owner_name: string
   dim: number

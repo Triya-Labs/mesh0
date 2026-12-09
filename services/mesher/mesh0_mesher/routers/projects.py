@@ -505,6 +505,36 @@ def prep_recipe(pid: str) -> dict[str, Any]:
             lost = [x for x in (body_signature(e, False) for e in c.unresolved) if x is not None]
             if found or lost:
                 steps.append(R.midsurface_step(c.id, c.name, c.enabled, float(topo.get("scale_applied") or 1.0), found, lost))
+    # connections (Wave D PR-D6): the accepted fasteners (each bolt body by signature) and the interface choices, with
+    # the outcome of the project's latest mesh made with them
+    cs = p.mesh_settings.connections
+    if cs.active():
+        conn_fp = fingerprints(topo, 3) if topo else {}
+
+        def conn_signature(e: Any, known: bool = True) -> Any:
+            fp = e.fingerprint.model_dump() if e.fingerprint is not None else (conn_fp.get(int(e.tag)) if known else None)
+            if e.dim != 3 or not fp:
+                return None
+            return R.Signature(kind="body", type=fp.get("type") or "Solid", size=abs(fp["size"]), centroid=list(fp["centroid"]),
+                               bbox=list(fp.get("bbox") or []) or None, tag=(e.tag or None) if known else None)
+
+        lost: list[Any] = []
+        rows_f, rows_i = [], []
+        for c in cs.fasteners:
+            bolts = [x for x in (conn_signature(e) for e in c.bolts) if x is not None]
+            lost += [x for x in (conn_signature(e, False) for e in c.unresolved) if x is not None]
+            if bolts:
+                rows_f.append(R.ConnectionFasteners(id=c.id, name=c.name, enabled=c.enabled, bolts=bolts, preload=c.preload))
+        for c in cs.interfaces:
+            gone = {(u.dim, u.tag) for u in c.unresolved}
+            a, b = (conn_signature(e, (e.dim, e.tag) not in gone) for e in (c.body_a, c.body_b))
+            lost += [x for x, e in ((a, c.body_a), (b, c.body_b)) if x is not None and (e.dim, e.tag) in gone]
+            if a is not None and b is not None:
+                rows_i.append(R.ConnectionInterface(id=c.id, name=c.name, enabled=c.enabled, body_a=a, body_b=b, type=c.kind, friction=c.friction))
+        made = [m for m in store.list_mesh_summaries(pid) if m.connections]
+        latest_conn = max(made, key=lambda m: m.created_at).connections if made else None
+        steps.append(R.connections_step(float(topo.get("scale_applied") or 1.0), rows_f, rows_i, cs.interface_default, cs.friction,
+                                        topo.get("fasteners"), latest_conn, lost))
     # the repair stage of the mesh job (PR-C2): its mode and contract, with the outcome of the project's latest mesh.
     # Written once the project has a mesh with a repair report, or settings other than the defaults
     gs = p.mesh_settings.global_settings
