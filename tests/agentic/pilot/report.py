@@ -463,6 +463,7 @@ MISSION_CATEGORIES = ("casting", "sheet_metal", "bracket", "impeller", "bolted_a
 GATE_MODELS, GATE_PER_CATEGORY = 30, 3
 GATE_SOLVABLE, GATE_FAIL = 0.90, 0.05     # decision D2: at least 90 % solvable, at most 5 % with verdict FAIL
 WRAP_VOLUME_LIMIT = 1.0                   # decision D2: a wrapped model counts only under 1 % volume delta (percent)
+SHELL_MASS_LIMIT = 1.0                    # Wave D decision D3: a shell body counts only under 1 % mass delta (percent)
 
 
 def bench_row(row: dict) -> dict:
@@ -482,7 +483,10 @@ def bench_row(row: dict) -> dict:
     wrapped = wrap is not None
     wrap_delta = _g(wrap, "volume_delta_percent") if wrapped else None
     wrap_ok = not wrapped or (wrap_delta is not None and abs(wrap_delta) < WRAP_VOLUME_LIMIT)
-    solvable = bool(deck_valid and solved and wrap_ok)
+    shell = mesh.get("shell") if meshed else None
+    shell_deltas = [b.get("mass_delta_percent") for b in (shell or {}).get("bodies") or []]
+    shell_ok = all(d is not None and abs(d) < SHELL_MASS_LIMIT for d in shell_deltas)
+    solvable = bool(deck_valid and solved and wrap_ok and shell_ok)
     why = ""
     if not imported:
         why = f"import {imp.get('status') or 'did not run'}: {imp.get('error') or row.get('fatal') or ''}"
@@ -495,6 +499,8 @@ def bench_row(row: dict) -> dict:
         why = f"ccx {cx.get('status') or 'did not run'}: " + ("; ".join((cx.get("findings") or []) + (cx.get("errors") or [])[:2]) or cx.get("reason") or "")
     elif not wrap_ok:
         why = f"wrapped with a volume delta of {wrap_delta} % (limit {WRAP_VOLUME_LIMIT} %)"
+    elif not shell_ok:
+        why = f"shell bodies with a mass delta of {shell_deltas} % (limit {SHELL_MASS_LIMIT} % each)"
     elif verdict == "fail":
         why = "verdict FAIL: " + ", ".join(f"{g['id']} {g['count']}" for g in mesh.get("gate_rules") or [] if g.get("level") == "fail")
     if row.get("capped"):
@@ -510,6 +516,8 @@ def bench_row(row: dict) -> dict:
         # every mesh summary carries a repair report (PR-C1); "repaired" is true only when an operator's result was kept
         "repaired": bool(meshed and (mesh.get("repair") or {}).get("changed")), "repair_status": (mesh.get("repair") or {}).get("status") if meshed else None,
         "wrapped": wrapped, "wrap_volume_delta_percent": wrap_delta,
+        "shelled": bool(shell_deltas), "shell_mass_delta_percent": shell_deltas or None,
+        "offers": [o.get("step") for o in row.get("offers") or []] or None,
         "seconds": {"import": imp.get("wall_seconds"), "mesh": mesh.get("wall_seconds"), "ccx": cx.get("seconds"),
                     "total": round((row.get("session_seconds") or 0) + (cx.get("seconds") or 0) + (iv.get("seconds") or 0), 1)},
         "peak_rss_mb": mesh.get("peak_rss_mb"), "why": " ".join(str(why).split())[:300],
@@ -564,7 +572,7 @@ def benchmark(data: dict, baseline: dict | None = None) -> dict:
     out = {
         "benchmark": "pilot suite" if is_suite else "pilot run", "commit": data.get("git"), "generated_at": data.get("generated_at"), "folder": data.get("folder"),
         "settings_changed": _g(data, "options", "set", default=[]), "cpu_count": os.cpu_count(),
-        "definitions": {"solvable": "imports, meshes, the deck passes inp_validate and CalculiX solves it (a wrapped model only under 1 % volume delta)",
+        "definitions": {"solvable": "imports, meshes, the deck passes inp_validate and CalculiX solves it (a wrapped model only under 1 % volume delta, a shell body only under 1 % mass delta)",
                         "fail": "the mesh has verdict FAIL", "percent": "of all models of the row", "runtime": "session + deck checks, seconds, one job at a time"},
         "gate": gate, "total": total, "by_category": by_cat,
         "rescued": [r["id"] for r in rows if r["rescued"]], "lost": [r["id"] for r in rows if r["lost"]],

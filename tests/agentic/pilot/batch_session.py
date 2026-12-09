@@ -130,6 +130,12 @@ def mesh_metrics(m: dict[str, Any]) -> dict[str, Any]:
     for k in ("repair", "wrap"):
         if m.get(k) is not None:
             out[k] = m[k]
+    sh = m.get("shell")
+    if sh is not None:   # Wave D: the shell bodies and their mass delta (decision D3 counts a shell only under 1 %)
+        out["shell"] = {"mixed": sh.get("mixed"), "quad_fraction": sh.get("quad_fraction"), "ties": sh.get("ties"),
+                        "bodies": [{k: b.get(k) for k in ("tag", "name", "thickness", "elements", "mass_delta_percent")} for b in sh.get("bodies") or []]}
+    if m.get("connections") is not None:
+        out["connections"] = {"summary": (m["connections"] or {}).get("summary")}
     return out
 
 
@@ -163,6 +169,100 @@ def log_lines(job: dict[str, Any] | None, levels: tuple[str, ...] = ("warning", 
     return [ln["text"] for ln in (job or {}).get("log") or [] if ln.get("level") in levels][-40:]
 
 
+def run_mesh(svc: Any, pid: str, settings: dict[str, Any], data_dir: Path, decks: Path, mid: str, budget: float, tag: str = "") -> dict[str, Any]:
+    """One mesh job with these settings through the job manager: the row's `mesh` object (status, metrics, deck)."""
+    mesh: dict[str, Any] = {}
+    probe = RssProbe(str(data_dir), "mesh0_mesher.worker.mesh_worker").start()
+    tm = time.time()
+    job = None
+    try:
+        r = svc.client.post(f"/api/projects/{pid}/meshes", json={"name": "pilot" + tag, "settings": settings})
+        if r.status_code >= 400:
+            mesh["status"], mesh["error"] = "rejected", r.text[:2000]
+        else:
+            job = svc.wait(r.json()["id"], budget)
+            if job["status"] != "timeout":   # the job with its log (wait returns the last poll)
+                job = svc.client.get(f"/api/jobs/{r.json()['id']}").json()
+    except Exception as e:  # noqa: BLE001  the service itself broke: a finding of this model
+        mesh["error"] = f"{type(e).__name__}: {e}"[:2000]
+    mesh["peak_rss_mb"] = probe.stop()
+    mesh["wall_seconds"] = round(time.time() - tm, 2)
+    if job is not None:
+        mesh["status"] = job["status"]
+        mesh["log_warnings"] = log_lines(job)
+        if job["status"] != "succeeded":
+            mesh["error"] = job.get("error") or mesh.get("error")
+            mesh["diagnostics"] = (job.get("result") or {}).get("diagnostics")
+            mesh["retries"] = [t for t in log_lines(job, ("info", "warning")) if re.search("retr", t, re.I)]
+    mesh.setdefault("status", "error")
+    mesh_id = (job.get("result") or {}).get("mesh_id") if job and job["status"] == "succeeded" else None
+    if mesh_id:
+        summary = svc.client.get(f"/api/projects/{pid}/meshes/{mesh_id}").json()
+        mesh.update(mesh_metrics(summary))
+        (decks / f"{mid}{tag}.summary.json").write_text(json.dumps(summary))
+        try:
+            r = svc.client.get(f"/api/projects/{pid}/meshes/{mesh_id}/export/inp")
+            if r.status_code >= 400:
+                raise RuntimeError(f"export {r.status_code}: {r.text[:500]}")
+            (decks / f"{mid}{tag}.inp").write_bytes(r.content)
+            mesh["deck"] = str(decks / f"{mid}{tag}.inp")
+            mesh["deck_bytes"] = len(r.content)
+        except Exception as e:  # noqa: BLE001
+            mesh["deck_error"] = f"{type(e).__name__}: {e}"[:2000]
+    return mesh
+
+
+MAX_OFFER_JOBS = 4
+
+
+def accept_offers(svc: Any, pid: str, topo: dict[str, Any], settings: dict[str, Any], R: dict[str, Any], data_dir: Path, decks: Path,
+                  mid: str, budget: float, flush: Any) -> None:
+    """Decision D3 of the Wave D plan: a model counts when its deck comes from steps the product itself offers and one
+    click accepts. After a failed default mesh the offers are taken in the order the product makes them, each on the
+    settings of the job before it: "Idealise selected" when the import pre-selected fastener groups (the Connections
+    panel's one click), "Mesh the thin bodies as shells" (`diagnostics.shell`, PR-D4), "Wrap and mesh"
+    (`diagnostics.wrap`, PR-C4) and, on a wrapped mesh outside 1 % of the volume, "Use <size> for the next mesh"
+    (`wrap.proposal`, PR-D7). The last job becomes the row's `mesh`; the default job stays as `mesh_default`, every
+    job is listed in `offers`. A model whose default mesh succeeded takes no step."""
+    if (R.get("mesh") or {}).get("status") == "succeeded":
+        return
+    steps: list[dict[str, Any]] = []
+    R["offers"] = steps
+    R["mesh_default"] = R["mesh"]
+    cur = json.loads(json.dumps(settings))
+    last = R["mesh"]
+    groups = [g for g in (topo.get("fasteners") or {}).get("groups") or [] if g.get("preselected")]
+    idealised = False
+    for k in range(MAX_OFFER_JOBS):
+        diag = last.get("diagnostics") or {}
+        step = None
+        if groups and not idealised:
+            by_kind: dict[str, list[dict[str, Any]]] = {}
+            for g in groups:
+                by_kind.setdefault(g["kind"], []).append({"dim": 3, "tag": g["bolt"]})
+            cur["connections"] = {**(cur.get("connections") or {}), "fasteners": [{"id": f"fst_{k2}", "name": k2, "bolts": v} for k2, v in by_kind.items()]}
+            idealised, step = True, {"step": "idealise", "groups": len(groups)}
+        elif (diag.get("shell") or {}).get("offered"):
+            bodies = [int(t) for t in diag["shell"].get("bodies") or []]
+            cur["body_methods"] = [*(cur.get("body_methods") or []), {"id": "offer_shell", "method": "shell", "bodies": [{"dim": 3, "tag": t} for t in bodies]}]
+            step = {"step": "shell", "bodies": len(bodies)}
+        elif (diag.get("wrap") or {}).get("offered"):
+            cur["global_settings"] = {**cur["global_settings"], "wrap": True}
+            step = {"step": "wrap"}
+        elif last.get("status") == "succeeded" and (last.get("wrap") or {}).get("proposal") and not any(s["step"] == "wrap_size" for s in steps):
+            p = last["wrap"]["proposal"]
+            cur["global_settings"] = {**cur["global_settings"], "size_mode": "manual", "max_size": p["element_size"]}
+            step = {"step": "wrap_size", "element_size": p["element_size"]}
+        if step is None:
+            break
+        last = run_mesh(svc, pid, cur, data_dir, decks, mid, budget, tag=f"_offer{k + 1}")
+        step.update(status=last.get("status"), error=(last.get("error") or "")[:300] or None, verdict=last.get("verdict"),
+                    wrap_volume_delta_percent=(last.get("wrap") or {}).get("volume_delta_percent"))
+        steps.append(step)
+        R["mesh"] = {**last, "settings": "after offers: " + ", ".join(s["step"] for s in steps)}
+        flush()
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--file", type=Path, required=True)
@@ -172,6 +272,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--mesh-budget-s", type=float, default=600)
     ap.add_argument("--set", action="append", default=[], metavar="KEY=VALUE")
     ap.add_argument("--keep-data", action="store_true", help="keep the service's data directory of this model")
+    ap.add_argument("--accept-offers", action="store_true", help="after a failed default mesh, take the steps the product offers (decision D3 of the Wave D plan)")
     a = ap.parse_args(argv)
     f = a.file.resolve()
     mid = a.id or re.sub(r"\.(step|stp)$", "", f.name, flags=re.I)
@@ -214,49 +315,16 @@ def main(argv: list[str] | None = None) -> int:
         # 2. the pilot's default mesh
         if topo is not None:
             pid = res["pid"]
-            mesh: dict[str, Any] = {"settings": "tetrahedral, order 2 (C3D10), fineness 0.5, automatic sizes"}
-            R["mesh"] = mesh
             settings = svc.client.get(f"/api/projects/{pid}/mesh-settings").json()
             settings["global_settings"] = {**settings["global_settings"], **DEFAULT_MESH}
             apply_set(settings, sets)
-            probe = RssProbe(str(data_dir), "mesh0_mesher.worker.mesh_worker").start()
-            tm = time.time()
-            job = None
-            try:
-                r = svc.client.post(f"/api/projects/{pid}/meshes", json={"name": "pilot", "settings": settings})
-                if r.status_code >= 400:
-                    mesh["status"], mesh["error"] = "rejected", r.text[:2000]
-                else:
-                    job = svc.wait(r.json()["id"], a.mesh_budget_s)
-                    if job["status"] != "timeout":   # the job with its log (wait returns the last poll)
-                        job = svc.client.get(f"/api/jobs/{r.json()['id']}").json()
-            except Exception as e:  # noqa: BLE001  the service itself broke: a finding of this model
-                mesh["error"] = f"{type(e).__name__}: {e}"[:2000]
-            mesh["peak_rss_mb"] = probe.stop()
-            mesh["wall_seconds"] = round(time.time() - tm, 2)
-            if job is not None:
-                mesh["status"] = job["status"]
-                mesh["log_warnings"] = log_lines(job)
-                if job["status"] != "succeeded":
-                    mesh["error"] = job.get("error") or mesh.get("error")
-                    mesh["diagnostics"] = (job.get("result") or {}).get("diagnostics")
-                    mesh["retries"] = [t for t in log_lines(job, ("info", "warning")) if re.search("retr", t, re.I)]
-            mesh.setdefault("status", "error")
+            mesh = run_mesh(svc, pid, settings, data_dir, decks, mid, a.mesh_budget_s)
+            mesh["settings"] = "tetrahedral, order 2 (C3D10), fineness 0.5, automatic sizes"
+            R["mesh"] = mesh
             flush()
-            mesh_id = (job.get("result") or {}).get("mesh_id") if job and job["status"] == "succeeded" else None
-            if mesh_id:
-                summary = svc.client.get(f"/api/projects/{pid}/meshes/{mesh_id}").json()
-                mesh.update(mesh_metrics(summary))
-                (decks / f"{mid}.summary.json").write_text(json.dumps(summary))
-                try:
-                    r = svc.client.get(f"/api/projects/{pid}/meshes/{mesh_id}/export/inp")
-                    if r.status_code >= 400:
-                        raise RuntimeError(f"export {r.status_code}: {r.text[:500]}")
-                    (decks / f"{mid}.inp").write_bytes(r.content)
-                    mesh["deck"] = str(decks / f"{mid}.inp")
-                    mesh["deck_bytes"] = len(r.content)
-                except Exception as e:  # noqa: BLE001
-                    mesh["deck_error"] = f"{type(e).__name__}: {e}"[:2000]
+            # 3. (--accept-offers, decision D3 of the Wave D plan) the steps the product offers, each taken with one click
+            if a.accept_offers:
+                accept_offers(svc, pid, topo, settings, R, data_dir, decks, mid, a.mesh_budget_s, flush)
         R["finished_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         R["complete"] = True
     except Exception as e:  # noqa: BLE001
