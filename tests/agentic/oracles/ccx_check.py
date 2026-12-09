@@ -29,8 +29,10 @@ shell mesher writes them for a named selection; {"nset": NAME} the nodes (for `f
 (`fixed`) or the shell elements whose nodes all lie on it (`load`).
 
 Shell against solid (decision D1 of WAVE_D_PLAN.md), optional for any deck:
-      "probes": [{"name": "tip", "point": [x, y, z]}],                 # displacement magnitude at the nearest node
-      "gauges": [{"name": "wall", "point": [x, y, z], "radius": 4.0}], # mean von Mises stress of the nodes in the ball
+      "probes": [{"name": "tip", "point": [x, y, z]}],                 # displacement magnitude at the point
+      "gauges": [{"name": "wall", "point": [x, y, z], "radius": 4.0}], # von Mises stress at the point
+Both are read from an affine least-squares fit through the nearest nodes (`fit_at`: at least FIT_NODES, and every node
+within the gauge's radius), never from the nearest node, whose distance to the point changes with the mesh.
       "reference": {"probes": {"tip": 0.1234}, "gauges": {"wall": 56.7}, "rel": 0.02}
 The values read are in the report's extra ("probes", "gauges"); with a reference every one of them is a check
 `probe[name]` / `gauge[name]` within `rel`. The reference is the caller's: this oracle does not judge whether it is

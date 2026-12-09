@@ -1655,6 +1655,10 @@ def _run(inp: dict[str, Any], settings: MeshSettings, mode: str, out_dir: Path, 
         est["hmax"], est["hmin"] = sizes["hmax"], sizes["hmin"]
         if shell is not None:
             est["shell"] = {"bodies": len(shell.bodies), "faces": len(shell.faces)}
+            # the shell mesh is this surface mesh: its own nodes, and for quadratic elements one more per element edge
+            # (edges = nodes + elements - Euler characteristic, which is small against both)
+            linear = int(len(gmsh.model.mesh.getNodes()[0]))
+            est["nodes"] = linear if gs.element_order == 1 else 2 * linear + int(est["elements"])
         if want_volume:
             try:
                 part_cap.check_surface(cap_tets, gs.element_order, gs.element_type, sizes["hmax"], sizes["effective_min"],

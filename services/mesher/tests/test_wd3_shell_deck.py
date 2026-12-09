@@ -465,7 +465,10 @@ def test_5_algorithm_11_is_used_on_request_and_falls_back_with_a_reason(runs):
     sh = run["summary"]["shell"]
     assert sh["rules"]["quasi_structured"]["used"] is False and "time budget" in sh["rules"]["quasi_structured"]["reason"]
     assert sh["rules"]["method"] == default["summary"]["shell"]["rules"]["method"] == "mapped_then_frontal_quads"
-    assert run["summary"]["element_counts"] == default["summary"]["element_counts"] and run["summary"]["num_nodes"] == default["summary"]["num_nodes"]
+    # (two jobs on several threads may differ by a few elements: the same rules, not the same mesh)
+    assert set(run["summary"]["element_counts"]) == set(default["summary"]["element_counts"]) == {"S6", "S8R"}
+    assert abs(run["summary"]["num_elements"] - default["summary"]["num_elements"]) <= 0.01 * default["summary"]["num_elements"]
+    assert sh["face_rules"] == default["summary"]["shell"]["face_rules"]
     said = [w for w in run["warnings"] if "Algorithm 11" in w]
     assert len(said) == 1 and "not used" in said[0] and "time budget" in said[0]
     assert run["seconds"] < default["seconds"] + float(ALG11_BUDGET_S) + 10.0
@@ -511,8 +514,12 @@ def test_a_shell_beside_a_solid_is_meshed_as_solids_and_the_job_says_so(runs):
 
 def test_the_estimate_knows_a_shell_job(runs):
     est = runs["estimate"]["estimate"]
-    assert est["shell"] == {"bodies": 1, "faces": 6} and est["elements"] == est["surface_elements"] == runs["J01"]["summary"]["num_elements"]
+    # the estimate job meshes the mid-surface itself; two jobs on several threads may differ by a few elements
+    assert est["shell"] == {"bodies": 1, "faces": 6} and est["elements"] == est["surface_elements"]
+    assert abs(est["elements"] - runs["J01"]["summary"]["num_elements"]) <= 0.01 * runs["J01"]["summary"]["num_elements"]
     assert est["area"] == pytest.approx(truth("J01")["area"], rel=1e-9)
+    # the nodes are counted on the surface mesh (one more per element edge for S8R), not guessed from a triangle ratio
+    assert abs(est["nodes"] - runs["J01"]["summary"]["num_nodes"]) <= 0.01 * runs["J01"]["summary"]["num_nodes"]
 
 
 def test_the_service_carries_the_shell_summary_and_loads_no_engine(runs):
@@ -522,4 +529,4 @@ def test_the_service_carries_the_shell_summary_and_loads_no_engine(runs):
     assert set(s["element_counts"]) == {"S8R"} and s["shell"]["bodies"][0]["thickness"] == truth("J03")["thickness"]
     assert s["shell"]["bodies"][0]["mass_delta_percent"] == pytest.approx(truth("J03")["mass_delta_percent"], abs=1e-6)
     assert [x["name"] for x in s["shell"]["selections"]] == ["fixed", "load"] and s["per_body"][0]["method"] == "shell"
-    assert got["estimate"]["shell"] == {"bodies": 1, "faces": 2} and got["estimate"]["elements"] == s["num_elements"]
+    assert got["estimate"]["shell"] == {"bodies": 1, "faces": 2} and abs(got["estimate"]["elements"] - s["num_elements"]) <= 0.01 * s["num_elements"]

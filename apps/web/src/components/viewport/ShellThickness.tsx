@@ -27,12 +27,11 @@ export function ShellThickness({ mesh }: { mesh: MeshBuffers }) {
     return g
   }, [positions])
   useEffect(() => () => geometry?.dispose(), [geometry])
-  const material = useMemo(() => new THREE.MeshBasicMaterial({ color: COLORS.meshSkin, transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false }), [])
-  useEffect(() => () => material.dispose(), [material])
-  useEffect(() => {
-    material.clippingPlanes = clipPlane ? [new THREE.Plane(new THREE.Vector3(-clipPlane.x, -clipPlane.y, -clipPlane.z), -clipPlane.w)] : []
-    material.needsUpdate = true
-  }, [material, clipPlane])
+  const planes = useMemo(() => (clipPlane ? [new THREE.Plane(new THREE.Vector3(-clipPlane.x, -clipPlane.y, -clipPlane.z), -clipPlane.w)] : []), [clipPlane])
   if (!geometry || !on) return null
-  return <mesh geometry={geometry} material={material} frustumCulled={false} raycast={noRaycast} renderOrder={2} />
+  return (
+    <mesh geometry={geometry} frustumCulled={false} raycast={noRaycast} renderOrder={2}>
+      <meshBasicMaterial key={planes.length} color={COLORS.meshSkin} transparent opacity={0.32} side={THREE.DoubleSide} depthWrite={false} clippingPlanes={planes} />
+    </mesh>
+  )
 }

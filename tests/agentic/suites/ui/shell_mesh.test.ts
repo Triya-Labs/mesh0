@@ -79,15 +79,16 @@ T('ui/server/shell/J01', async () => {
     await waitStore(page, `(s) => !s.settingsDirty`)
     const saved = (await s.driver.getSettings(L.pid) as unknown as { body_methods?: { method: string; bodies: { tag: number }[] }[] }).body_methods ?? []
     const note = await page.locator(tid('body-shell-note')).count()
+    const chip = clean(await page.locator(tid('generate-element')).textContent())      // the Generate card names the shell element
     const expected = { before: { value: 'solid', thickness: truth.thickness, faces: truth.faces, mass_delta: truth.mass_delta_percent },
       table: [{ thickness: truth.thickness, faces: truth.faces, area: truth.area }], mass_says: 'of the solid', edges_says: `${truth.faces} faces · ${truth.free_edges} free edges`,
-      saved: [{ method: 'shell', bodies: [body] }], note: 0 }
+      saved: [{ method: 'shell', bodies: [body] }], note: 0, generate_card: 'S8R' }
     const ok = before.value === 'solid' && before.thickness === truth.thickness && before.faces === truth.faces && Math.abs(before.mass_delta - truth.mass_delta_percent) < 1e-6
       && table.length === 1 && table[0].thickness === truth.thickness && table[0].faces === truth.faces && Math.abs(table[0].area - truth.area) / truth.area < 1e-6
       && mass.includes('of the solid') && edges.includes(expected.edges_says)
-      && saved.length === 1 && saved[0].method === 'shell' && saved[0].bodies.map((b) => b.tag).join() === String(body) && note === 0
+      && saved.length === 1 && saved[0].method === 'shell' && saved[0].bodies.map((b) => b.tag).join() === String(body) && note === 0 && chip === 'S8R'
       && JSON.stringify(await chosen()) === JSON.stringify([{ method: 'shell', enabled: true, bodies: [body] }])
-    return { status: ok ? 'pass' : 'fail', expected, actual: { before, table, mass, edges, saved, note }, evidence: [ev1, await shot(page, 'server-J01-shell-chosen')] }
+    return { status: ok ? 'pass' : 'fail', expected, actual: { before, table, mass, edges, saved, note, generate_card: chip }, evidence: [ev1, await shot(page, 'server-J01-shell-chosen')] }
   })
 
   // the mesh: shell elements on the mid-surface, the wall in the section, the tile of the mesh panel and the statistics row
