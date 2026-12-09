@@ -377,6 +377,12 @@ def remap_settings(settings: dict[str, Any], old_topo: dict[str, Any] | None, ne
         h["bodies"], h["unresolved"] = remap_refs("hex_method", owner, h.get("bodies", []), h.get("unresolved", []))
         h["outdated"] = len(h["unresolved"]) > 0
 
+    # solid or shell per body (Wave D) follows the geometry the same way
+    for c in s.get("body_methods") or []:
+        owner = {"id": c.get("id", ""), "name": c.get("name") or ("Shell on bodies" if c.get("method") == "shell" else "Solid on bodies")}
+        c["bodies"], c["unresolved"] = remap_refs("body_method", owner, c.get("bodies", []), c.get("unresolved", []))
+        c["outdated"] = len(c["unresolved"]) > 0
+
     # recorded cuts into sweepable blocks: the concave edges each cut is placed from again, and the body. A body that
     # changed (a hole moved) is not found by its own fingerprint, but it is the one body that has the cut's edges. A
     # cut whose body is gone is outdated (not applied: the job searches for cuts itself); one that lost only its
@@ -478,6 +484,9 @@ def with_fingerprints(settings: dict[str, Any], topo: dict[str, Any]) -> dict[st
         fill(r)
     for h in settings.get("hex_methods") or []:
         for r in h.get("bodies", []):
+            fill(r)
+    for c in settings.get("body_methods") or []:
+        for r in c.get("bodies", []):
             fill(r)
     for c in settings.get("partitions") or []:
         if not c.get("outdated"):

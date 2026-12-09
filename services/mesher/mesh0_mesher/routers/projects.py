@@ -472,6 +472,21 @@ def prep_recipe(pid: str) -> dict[str, Any]:
         steps.append(R.PartitionStep(id=c.id, name=c.name or "Cut into blocks", enabled=c.enabled, scale=float(topo.get("scale_applied") or 1.0),
                                      body=body, point=list(c.point), normal=list(c.normal),
                                      edges=[s for s in (signature(e, "edge") for e in c.edges if e.dim == 1) if s is not None]))
+    # bodies set to "Shell" (Wave D PR-D1): each choice with the walls and the mid-surface the import built for its
+    # bodies (the topology report's `thin_wall` entries); a body that is not a sheet is named with its reason
+    walls_of = {int(b["tag"]): b for b in topo.get("bodies") or []}
+    for c in p.mesh_settings.body_methods:
+        if c.method != "shell":
+            continue
+        found = []
+        for e in c.bodies:
+            sig = signature(e, "body") if e.dim == 3 else None
+            row = walls_of.get(int(e.tag))
+            if sig is not None and row is not None:
+                found.append((sig, str(row.get("name") or f"Body {e.tag}"), row.get("thin_wall")))
+        lost = [x for x in (signature(e, "body") for e in c.unresolved if e.dim == 3 and e.fingerprint is not None) if x is not None]
+        if found or lost:
+            steps.append(R.midsurface_step(c.id, c.name, c.enabled, float(topo.get("scale_applied") or 1.0), found, lost))
     # the repair stage of the mesh job (PR-C2): its mode and contract, with the outcome of the project's latest mesh.
     # Written once the project has a mesh with a repair report, or settings other than the defaults
     gs = p.mesh_settings.global_settings

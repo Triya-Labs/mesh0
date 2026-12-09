@@ -1,6 +1,7 @@
 # Wave D implementation plan: mid-surface shells, shell decks, fasteners and connections
 
-Status: **proposed, waiting for Shubham's approval** (plan-first gate of the commercial-parity program, 3/4/6/5 to
+Status: **approved by Shubham on 2026-12-09 06:43 UTC** ("Approve as recommended": decisions D1 to D5 as recommended,
+corpus tier J and the frontal-quad default shell mesher with them; plan-first gate of the commercial-parity program, 3/4/6/5 to
 7/8/8/8; the scorecard stands at 5.5 / 5.5 / 7.5 / 7 after Wave C). Decisions D1 to D5 are in section 8.
 Baseline `main` = `a0b9daf` (Wave C closed at 17 of 19 gate rows, PRs 88 to 96). This PR changes documents only.
 
