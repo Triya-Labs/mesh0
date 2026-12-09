@@ -155,7 +155,8 @@
                            "description": "Tier J (Wave D): the mid-surface of each body in closed form, from how the part is built.",
                            "properties": {"bodies": {"type": "array", "minItems": 1, "items": {
                              "type": "object", "required": ["class", "thickness", "area", "faces", "free_edges", "shell_volume", "mass_delta_percent"],
-                             "properties": {"class": {"enum": ["sheet", "mixed", "solid"]}, "thickness": {"type": "number", "exclusiveMinimum": 0},
+                             "properties": {"class": {"enum": ["sheet", "mixed", "solid"]}, "thickness": {"type": ["number", "null"], "exclusiveMinimum": 0},
+                                            "walls": {"type": "array", "minItems": 1, "items": {"type": "object", "required": ["thickness", "area", "faces"]}},
                                             "area": {"type": "number", "exclusiveMinimum": 0}, "faces": {"type": "integer", "minimum": 1},
                                             "free_edges": {"type": "integer", "minimum": 0}, "shell_volume": {"type": "number", "exclusiveMinimum": 0},
                                             "mass_delta_percent": {"type": "number"}}}},

@@ -15957,7 +15957,669 @@
     "import.assembly_instances",
     "connections.fasteners"
    ]
+  },
+  {
+   "id": "J04",
+   "slug": "stepped_tapered_plate",
+   "tier": "J",
+   "files": {
+    "step": {
+     "path": "J/J04_stepped_tapered_plate.step",
+     "sha256": "1fbd5fce69c22fd8409ba95d698131521a357ef08f74fb17abf881f2a7345b53",
+     "bytes": 32818
+    }
+   },
+   "source_unit": "mm",
+   "truth": {
+    "bodies": 1,
+    "volume": 42000.0,
+    "centroid": [
+     72.380952381,
+     50.0,
+     -0.190476190476
+    ],
+    "inertia_unit_density": [
+     [
+      35042476.1905,
+      0.0,
+      360952.380952
+     ],
+     [
+      0.0,
+      54004380.9524,
+      0.0
+     ],
+     [
+      360952.380952,
+      0.0,
+      88961904.7619
+     ]
+    ],
+    "mass_kg": {
+     "steel": 0.3297,
+     "aluminium": 0.1134
+    },
+    "area": 29443.3324079,
+    "bbox": [
+     0,
+     0,
+     -2.0,
+     140.0,
+     100.0,
+     2.0
+    ],
+    "faces": 11,
+    "edges": 27,
+    "vertices": 18,
+    "body_list": [
+     {
+      "name": "plate",
+      "locator": {
+       "dim": 3,
+       "point": [
+        60.0,
+        50.0,
+        0.0
+       ]
+      },
+      "volume": 42000.0,
+      "centroid": [
+       72.380952381,
+       50.0,
+       -0.190476190476
+      ],
+      "inertia_unit_density": [
+       [
+        35042476.1905,
+        0.0,
+        360952.380952
+       ],
+       [
+        0.0,
+        54004380.9524,
+        0.0
+       ],
+       [
+        360952.380952,
+        0.0,
+        88961904.7619
+       ]
+      ],
+      "area": 29443.3324079
+     }
+    ],
+    "topology": {
+     "bodies": 1,
+     "faces": 11,
+     "edges": 27,
+     "vertices": 18
+    },
+    "interfaces": [],
+    "gaps": [],
+    "gaps_not_reported": [],
+    "small_features": {
+     "items": [],
+     "counts": {}
+    },
+    "measurements": [
+     {
+      "name": "thin_thickness",
+      "a": "thin_top",
+      "b": "thin_underside",
+      "distance": 2.0,
+      "angle_deg": 0.0
+     },
+     {
+      "name": "thick_thickness",
+      "a": "thick_top",
+      "b": "underside",
+      "distance": 4.0,
+      "angle_deg": 0.0
+     }
+    ],
+    "units": {
+     "source_unit": null,
+     "model_unit": "mm"
+    },
+    "remap": null,
+    "truth_source": {
+     "mass_properties": "analytic",
+     "area": "analytic",
+     "topology": "occ"
+    },
+    "midsurface": {
+     "bodies": [
+      {
+       "class": "sheet",
+       "thickness": null,
+       "area": 14000.8332754,
+       "faces": 3,
+       "free_edges": 8,
+       "shell_volume": 42000.0004624,
+       "mass_delta_percent": 1.10106917592e-06,
+       "walls": [
+        {
+         "thickness": 2.0,
+         "area": 4000.0,
+         "faces": 1
+        },
+        {
+         "thickness": 3.00013874435,
+         "area": 6004.16568336,
+         "faces": 1,
+         "tapered": true,
+         "min": 1.9997222801,
+         "max": 4.0005552086
+        },
+        {
+         "thickness": 4.0,
+         "area": 3996.66759208,
+         "faces": 1
+        }
+       ],
+       "taper": {
+        "apex_x": 200.0,
+        "apex_z": -2.0,
+        "half_angle": 0.0166604979391,
+        "x_from": 79.9666759208,
+        "x_to": 140.0,
+        "thickness": "2 (apex_x - x) tan(half_angle) / cos(half_angle) at the point of the mid-plane with abscissa x, along the mid-plane's normal"
+       }
+      }
+     ],
+     "why": "three faces: the 2 mm wall, the 4 mm wall as far as the kink, the tapered wall; free edges: the two ends and three stretches of each long side. The mid-surface is cut at the step, where the thickness changes on one mid-plane"
+    }
+   },
+   "locators": {
+    "body": {
+     "dim": 3,
+     "point": [
+      60.0,
+      50.0,
+      0.0
+     ]
+    },
+    "thin_top": {
+     "dim": 2,
+     "point": [
+      20.0,
+      50.0,
+      1.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "thin_underside": {
+     "dim": 2,
+     "point": [
+      20.0,
+      50.0,
+      -1.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      -1.0
+     ]
+    },
+    "thick_top": {
+     "dim": 2,
+     "point": [
+      60.0,
+      50.0,
+      2.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "underside": {
+     "dim": 2,
+     "point": [
+      60.0,
+      50.0,
+      -2.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      -1.0
+     ]
+    },
+    "taper_top": {
+     "dim": 2,
+     "point": [
+      110.0,
+      50.0,
+      1.0
+     ],
+     "normal": [
+      0.0333148302326,
+      0.0,
+      0.999444906979
+     ]
+    },
+    "step_up": {
+     "dim": 2,
+     "point": [
+      40.0,
+      50.0,
+      1.5
+     ],
+     "normal": [
+      -1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "thin_end": {
+     "dim": 2,
+     "point": [
+      0.0,
+      50.0,
+      0.0
+     ],
+     "normal": [
+      -1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "taper_end": {
+     "dim": 2,
+     "point": [
+      140.0,
+      50.0,
+      -1.0
+     ],
+     "normal": [
+      1.0,
+      0.0,
+      0.0
+     ]
+    }
+   },
+   "tolerances": {
+    "volume_rel": 0.0001,
+    "area_rel": 0.001,
+    "centroid_abs_frac_diag": 1e-05,
+    "inertia_rel": 0.001,
+    "distance_abs": 0.0001,
+    "angle_deg": 0.05,
+    "mesh_volume_rel": {
+     "order1": 0.03,
+     "order2": 0.005
+    }
+   },
+   "mesh_expect": {
+    "should_mesh": true,
+    "hex_sweepable": true,
+    "proximity_rays": [],
+    "sweep_class": {
+     "step": [
+      "one_to_one"
+     ]
+    }
+   },
+   "budget_s": {
+    "server": 30,
+    "browser": 60
+   },
+   "features": [
+    "import.step",
+    "topology",
+    "mass",
+    "inertia",
+    "midsurface"
+   ]
+  },
+  {
+   "id": "J05",
+   "slug": "hopper_collar",
+   "tier": "J",
+   "files": {
+    "step": {
+     "path": "J/J05_hopper_collar.step",
+     "sha256": "9bde677c2f5fe857243b6819bd8f6a1f9fbb3f8d035de7d8bda80659ffea26dc",
+     "bytes": 40903
+    }
+   },
+   "source_unit": "mm",
+   "truth": {
+    "bodies": 1,
+    "volume": 172633.897382,
+    "centroid": [
+     2.15791357026e-14,
+     -1.1463915842e-14,
+     47.500360654
+    ],
+    "inertia_unit_density": [
+     [
+      456184344.602,
+      -2.98023223877e-08,
+      -1.50872913547e-07
+     ],
+     [
+      -2.98023223877e-08,
+      740961578.239,
+      8.85331384933e-08
+     ],
+     [
+      -1.50872913547e-07,
+      8.85331384933e-08,
+      784050900.51
+     ]
+    ],
+    "mass_kg": {
+     "steel": 1.35517609445,
+     "aluminium": 0.46611152293
+    },
+    "area": 120125.599948,
+    "bbox": [
+     -101.199128534,
+     -59.9007477843,
+     -43.0,
+     101.199128534,
+     59.9007477843,
+     100.0
+    ],
+    "faces": 14,
+    "edges": 30,
+    "vertices": 20,
+    "body_list": [
+     {
+      "name": "hopper",
+      "locator": {
+       "dim": 3,
+       "point": [
+        0.0,
+        20.0,
+        -1.5
+       ]
+      },
+      "volume": 172633.897382,
+      "centroid": [
+       2.15791357026e-14,
+       -1.1463915842e-14,
+       47.500360654
+      ],
+      "inertia_unit_density": [
+       [
+        456184344.602,
+        -2.98023223877e-08,
+        -1.50872913547e-07
+       ],
+       [
+        -2.98023223877e-08,
+        740961578.239,
+        8.85331384933e-08
+       ],
+       [
+        -1.50872913547e-07,
+        8.85331384933e-08,
+        784050900.51
+       ]
+      ],
+      "area": 120125.599948
+     }
+    ],
+    "topology": {
+     "bodies": 1,
+     "faces": 14,
+     "edges": 30,
+     "vertices": 20
+    },
+    "interfaces": [],
+    "gaps": [],
+    "gaps_not_reported": [],
+    "small_features": {
+     "items": [],
+     "counts": {}
+    },
+    "measurements": [
+     {
+      "name": "floor_thickness",
+      "a": "floor_inside",
+      "b": "floor_underside",
+      "distance": 3.0,
+      "angle_deg": 0.0
+     },
+     {
+      "name": "wall_x_thickness",
+      "a": "wall_x_inside",
+      "b": "wall_x_outside",
+      "distance": 3.0,
+      "angle_deg": 0.0
+     },
+     {
+      "name": "wall_y_thickness",
+      "a": "wall_y_inside",
+      "b": "wall_y_outside",
+      "distance": 3.0,
+      "angle_deg": 0.0
+     }
+    ],
+    "units": {
+     "source_unit": null,
+     "model_unit": "mm"
+    },
+    "remap": null,
+    "truth_source": {
+     "mass_properties": "analytic",
+     "area": "analytic",
+     "topology": "occ"
+    },
+    "midsurface": {
+     "bodies": [
+      {
+       "class": "sheet",
+       "thickness": null,
+       "area": 58931.3114251,
+       "faces": 6,
+       "free_edges": 5,
+       "shell_volume": 172621.899231,
+       "mass_delta_percent": -0.00695005458291,
+       "walls": [
+        {
+         "thickness": 2.0,
+         "area": 4172.03504397,
+         "faces": 1
+        },
+        {
+         "thickness": 3.0,
+         "area": 54759.2763812,
+         "faces": 5
+        }
+       ],
+       "junction_angles_deg": {
+        "wall_x_to_floor": 120.0,
+        "wall_y_to_floor": 105.0,
+        "wall_x_to_wall_y": 97.4354722261
+       }
+      }
+     ],
+     "why": "the floor, four walls and the collar; free edges: the top of each wall and the open end of the collar. Walls meet the floor at 120 and 105 degrees and each other along slanting corners; the collar is 2 thick, the rest 3"
+    }
+   },
+   "locators": {
+    "body": {
+     "dim": 3,
+     "point": [
+      0.0,
+      20.0,
+      -1.5
+     ]
+    },
+    "floor_inside": {
+     "dim": 2,
+     "point": [
+      0.0,
+      22.0,
+      0.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "floor_underside": {
+     "dim": 2,
+     "point": [
+      0.0,
+      22.0,
+      -3.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      -1.0
+     ]
+    },
+    "wall_x_inside": {
+     "dim": 2,
+     "point": [
+      68.8675134595,
+      0.0,
+      50.0
+     ],
+     "normal": [
+      -0.866025403784,
+      0.0,
+      0.5
+     ]
+    },
+    "wall_x_outside": {
+     "dim": 2,
+     "point": [
+      71.4655896708,
+      0.0,
+      48.5
+     ],
+     "normal": [
+      0.866025403784,
+      0.0,
+      -0.5
+     ]
+    },
+    "wall_y_inside": {
+     "dim": 2,
+     "point": [
+      0.0,
+      43.3974596216,
+      50.0
+     ],
+     "normal": [
+      0.0,
+      -0.965925826289,
+      0.258819045103
+     ]
+    },
+    "wall_y_outside": {
+     "dim": 2,
+     "point": [
+      0.0,
+      46.2952371004,
+      49.2235428647
+     ],
+     "normal": [
+      0.0,
+      0.965925826289,
+      -0.258819045103
+     ]
+    },
+    "top": {
+     "dim": 2,
+     "point": [
+      0.0,
+      58.3478335137,
+      100.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      1.0
+     ]
+    },
+    "collar_outside": {
+     "dim": 2,
+     "point": [
+      17.0,
+      0.0,
+      -23.0
+     ],
+     "normal": [
+      1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "bore": {
+     "dim": 2,
+     "point": [
+      15.0,
+      0.0,
+      -23.0
+     ],
+     "normal": [
+      -1.0,
+      0.0,
+      0.0
+     ]
+    },
+    "collar_end": {
+     "dim": 2,
+     "point": [
+      16.0,
+      0.0,
+      -43.0
+     ],
+     "normal": [
+      0.0,
+      0.0,
+      -1.0
+     ]
+    }
+   },
+   "tolerances": {
+    "volume_rel": 0.0001,
+    "area_rel": 0.001,
+    "centroid_abs_frac_diag": 1e-05,
+    "inertia_rel": 0.001,
+    "distance_abs": 0.0001,
+    "angle_deg": 0.05,
+    "mesh_volume_rel": {
+     "order1": 0.03,
+     "order2": 0.005
+    }
+   },
+   "mesh_expect": {
+    "should_mesh": true,
+    "hex_sweepable": false,
+    "proximity_rays": [],
+    "sweep_class": {
+     "step": [
+      "none"
+     ]
+    }
+   },
+   "budget_s": {
+    "server": 30,
+    "browser": 60
+   },
+   "features": [
+    "import.step",
+    "topology",
+    "mass",
+    "inertia",
+    "midsurface"
+   ]
   }
  ],
- "total_bytes": 5849219
+ "total_bytes": 5922940
 }

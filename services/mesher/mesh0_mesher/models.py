@@ -141,6 +141,11 @@ class BodyInfo(BaseModel):
     # "type", "thickness", "area", "origin_faces": the faces of the body it lies between}], "face_count", "edges",
     # "free_edges", "junction_edges", "area", "thickness", "thickness_table", "shell_volume", "mass_delta_percent"
     # (area x thickness against the solid's volume), "digest": sha256 of the mid-surface as BREP}}.
+    # Since PR-D2 (general junctions): shell "method" ("square": one thickness, walls at 90 degrees; "general": any
+    # angle, curved neighbours, bends, several thicknesses, tapers), "thickness" None when the body has several or a
+    # taper, thickness_table rows with "tapered", a tapered face with "thickness_field" {"kind": "linear", "point",
+    # "value", "gradient", "min", "max", "vertices": [{"point", "thickness"}]}, a tight bend with "bend" {"radius",
+    # "thickness_over_radius"}, a pair of a bend with "bend": True, a reason with "first" (what the 90 degree rule said).
     # A report only: nothing is meshed as a shell unless the body is set to "shell". None: imported before PR-D1.
     thin_wall: dict[str, Any] | None = None
 
@@ -267,8 +272,9 @@ class GeometryTopology(BaseModel):
     sweep: dict[str, Any] | None = None
     # Wall analysis of the bodies (Wave D PR-D1): {"status": "done" | "not_analysed", "classes": {"sheet", "mixed",
     # "solid": body counts}, "analysed", "not_analysed", "shell_offered", "shell_refused", "entities_not_listed",
-    # "engine", "api", "budget_s" when the time ran out, "reason" when nothing was analysed}; the walls are in
-    # BodyInfo.thin_wall.
+    # "engine", "api", "budget_s" when the time ran out, "seconds_general" and "general_budget_s" (the general
+    # mid-surface method and whether its own allowance ran out, PR-D2), "reason" when nothing was analysed}; the walls
+    # are in BodyInfo.thin_wall.
     thin_wall: dict[str, Any] | None = None
     # Fasteners (Wave D PR-D5, geometry_kernel/fasteners.py through worker/fastener_report.py): the bodies that are
     # bolts, screws, studs, nuts, washers or inserts by name or by shape ("candidates", each with its evidence), and the

@@ -116,7 +116,11 @@ export interface BodyInfo {
 }
 
 /** A reason of the wall report: the code, the sentence to show, and the faces it names (report tags). */
-export interface ThinWallReason { code: string; text?: string; faces: number[]; count: number; numbers?: Record<string, number>; detail?: string }
+export interface ThinWallReason {
+  code: string; text?: string; faces: number[]; count: number; numbers?: Record<string, number>; detail?: string
+  /** the reason of the rule for walls at 90 degrees, when the general method was tried after it (PR-D2) */
+  first?: string
+}
 
 /** What the wall analysis found for one body (server, Wave D PR-D1): 'sheet' = made of walls, 'mixed' = walls and
  * solid parts, 'solid' = no walls. `shell` says whether the body can be meshed as a shell on its mid-surface
@@ -131,7 +135,9 @@ export interface ThinWallInfo {
   thickness?: number | null
   walls?: { thickness: number; spread: number; pairs: number; area: number; exact: boolean }[]
   /** pairs of opposite faces (report tags) with the measured distance between them */
-  pairs?: { faces: number[]; thickness: number; spread: number; exact: boolean; surface: string; area: number; width: number; radius: number | null }[]
+  pairs?: { faces: number[]; thickness: number; spread: number; exact: boolean; surface: string; area: number; width: number; radius: number | null
+    /** the cylinder pair of a bend between two walls (PR-D2) */
+    bend?: boolean }[]
   paired_share?: number | null
   wall_volume_share?: number | null
   wall_over_diagonal?: number | null
@@ -146,14 +152,27 @@ export interface ThinWallInfo {
     offered: boolean
     status: 'shell' | 'refused' | 'not_built'
     reason?: ThinWallReason | null
-    faces?: { index: number; type: string; thickness: number; area: number; origin_faces: number[] }[]
+    /** which method built it (PR-D2): 'square' = walls of one thickness at 90 degrees, 'general' = any angle, curved
+     * neighbours, bends, several thicknesses, tapers */
+    method?: 'square' | 'general' | null
+    faces?: {
+      index: number; type: string
+      /** the wall thickness of the face; on a tapered face its mean */
+      thickness: number
+      area: number; origin_faces: number[]
+      /** a tapered face: thickness = value + gradient . (x - point), and its value at every vertex of the face */
+      thickness_field?: { kind: 'linear'; point: number[]; value: number; gradient: number[]; min: number; max: number
+        vertices: { point: number[]; thickness: number }[] }
+      /** a bend tighter than a fifth of its radius: deflection is a shell result there, stress in the bend is not */
+      bend?: { radius: number; thickness_over_radius: number }
+    }[]
     face_count?: number
     edges?: number
     free_edges?: number
     junction_edges?: number
     area?: number
     thickness?: number | null
-    thickness_table?: { thickness: number; faces: number; area: number }[]
+    thickness_table?: { thickness: number; faces: number; area: number; tapered?: boolean }[]
     volume?: number | null
     shell_volume?: number | null
     /** mass of the shell (area x thickness) against the solid, percent */
@@ -175,6 +194,9 @@ export interface ThinWallSummary {
   engine?: string
   prototypes?: number
   budget_s?: number
+  /** the general mid-surface method ran out of its own allowance (PR-D2); seconds_general is what it took */
+  general_budget_s?: number
+  seconds_general?: number
   reason?: string
 }
 
