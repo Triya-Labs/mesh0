@@ -200,13 +200,18 @@ Not through, and what each offered step did:
 |---|---|---|
 | krc_actuator | Idealise selected (22 groups) | per-part cap: one board body is estimated at 1.6 M tetrahedra (cap 500,000) |
 | so101_assembly | Idealise (73 groups), shells (1 body), wrap | the volume mesher's "1D mesh is not a closed loop" with and without the bolts; the wrap refused (44 % of the volume) |
-| odri_biped_6dof | Idealise (145 groups) | TBD-ODRI |
+| odri_biped_6dof | Idealise (145 groups), shells (18 bodies), wrap | with the bolts idealised "PLC Error" (in the 600 s run the job ran out of the pilot's budget; at 1,800 s it fails on its own); shells: "overlapping facets"; wrap refused (23 % of the volume) |
 | fc_duct_circular_bend_reduction | shells (3 bodies), wrap | "overlapping facets" (the insulation, refused as a shell, overlaps the sheet); wrap refused (35 %) |
 | fc_duct_extended_rect_bend | shells (3 bodies), wrap | "overlapping facets" (the frame, refused as a shell); wrap refused (76 %) |
 | fc_duct_radius_elbow_transition | shells (2 bodies) | **meshes now** (5,018 C3D10 + 796 shells, 4 ties), but one solid tetrahedron is inverted: verdict FAIL and CalculiX stops on "nonpositive jacobian". In the shell benchmark's own run of the same job it solved: the volume mesh differs between runs |
 | fc_duct_square_round_transition | shells (4 bodies) | **meshes and CalculiX solves**, but `inp_validate` fails `shell_thickness_vs_curvature`: a bend of t / R 1.03, which the general junction rule (to 1.6) let through (reading 4) |
-| fc_kfl08 | shells (14 cage bodies), wrap | shells: "embedded edge node on the seam edge" (the default failure); wrap: TBD-KFL |
-| fc_kp08 | none offered | TBD-KP |
+| fc_kfl08 | shells (14 cage bodies), wrap | shells: "embedded edge node on the seam edge" (the default failure); wrap (in the 600 s run it ran out of the pilot's budget; at 1,800 s): -3.87 % at the default size, -1.66 % at the proposed 0.644 mm (310,638 elements, 465,053 nodes: over the pilot's 400,000-node solver limit); the next proposal, 0.354 mm, is over the part cap |
+| fc_kp08 | shells (14 cage bodies), wrap, wrap size | default: no mesh in 600 s; at 1,800 s the surface mesher crashes (signal 11) after 2 retries (23 min). Shells: crash in quad recombination (Blossom and simple). Wrap: -4.44 %, then **-0.71 % at the proposed size**, valid deck, but 615,332 nodes is over the pilot's 400,000-node solver limit, so it is not counted as solved |
+
+The three models whose offered step ran into the pilot's 600 s mesh budget (`odri_biped_6dof`, `fc_kfl08`, `fc_kp08`)
+were run again with the product's own 30-minute job limit (`--mesh-budget-s 1800`); the table gives that run. None
+comes through: the nearest is `fc_kp08`, whose wrap is inside 1 % but whose deck is too large for the pilot's quick
+check.
 
 So the 90 % row misses by 3 models with the best reading this wave allows. The two sheet-metal ducts that now mesh as
 shells fail on a quality rule and a validator rule, not on the shell route itself; the three bolted assemblies fail in
