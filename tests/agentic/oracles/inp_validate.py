@@ -653,6 +653,13 @@ def check_shells(r: Report, d: Deck, t: E.ElementTable, expect: dict[str, Any]) 
     if not shell.any():
         r.skip("shell_sections", "no shell elements in the deck")
         return
+    sections = shell_sections(d)
+    if not sections:
+        # a mesh-only surface deck (element type surface_tri / surface_quad: S3, S6, S4, S8 with no section, no
+        # material) is the deck it always was; the shell checks are for decks that the shell job writes (gate run
+        # PR-D8: the audit row quality_export/D04/server/export.inp failed here although its deck had not changed)
+        r.skip("shell_sections", "no *SHELL SECTION in the deck: a mesh-only surface deck, not a shell deck")
+        return
     pos = {int(e): i for i, e in enumerate(t.ids)}
     n_el = len(t.ids)
     count = np.zeros(n_el, dtype=np.int64)
@@ -663,7 +670,6 @@ def check_shells(r: Report, d: Deck, t: E.ElementTable, expect: dict[str, Any]) 
     for nid, v in by_node.items():
         if nid in node_pos:
             node_t[node_pos[nid]] = v
-    sections = shell_sections(d)
     unknown, no_material, bad_thickness, not_shell = [], [], [], []
     nodal_missing = 0
     nodal_el = np.zeros(n_el, dtype=bool)

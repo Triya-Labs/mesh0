@@ -121,6 +121,8 @@ def run_session(mid: str, f: Path, out: Path, a: argparse.Namespace, recipe: boo
                "--import-budget-s", str(a.import_budget_s), "--mesh-budget-s", str(a.mesh_budget_s)]
         for kv in a.set:
             cmd += ["--set", kv]
+        if a.accept_offers:
+            cmd.append("--accept-offers")
     else:
         cmd = ["node", str(HERE / "pilot_session.ts"), "--file", str(f), "--id", mid, "--out", str(out),
                "--import-budget-s", str(a.import_budget_s), "--mesh-budget-s", str(a.mesh_budget_s), "--stress-budget-s", str(a.stress_budget_s)]
@@ -391,7 +393,7 @@ def file_sha256(f: Path) -> str:
 
 def row_key(f: Path, a: argparse.Namespace, recipe: bool, commit: str | None) -> dict:
     """What a finished row was made from: a row is taken over by --resume only when all of this is the same."""
-    opts = {k: getattr(a, k) for k in ("batch", "try_hex", "try_shell", "try_inflation", "import_budget_s", "mesh_budget_s", "ccx_timeout_s", "ccx_max_nodes", "ccx_iterative_above", "cap_min")}
+    opts = {k: getattr(a, k) for k in ("batch", "try_hex", "try_shell", "try_inflation", "import_budget_s", "mesh_budget_s", "ccx_timeout_s", "ccx_max_nodes", "ccx_iterative_above", "cap_min", "accept_offers")}
     return {"sha256": file_sha256(f), "commit": commit, "recipe": recipe, "set": sorted(a.set), "options": opts}
 
 
@@ -446,6 +448,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--baseline", type=Path, default=None, help="a pilot_benchmark.json to compare with (the 'rescued' column)")
     ap.add_argument("--no-fetch", action="store_true", help="with --suite: do not fetch, run what is in the folder")
     ap.add_argument("--gate", action="store_true", help="batch mode: exit 1 when gate C-PILOT does not pass (the default is to report it)")
+    ap.add_argument("--accept-offers", action="store_true", help="batch mode: after a failed default mesh take the steps the product offers, one click each "
+                    "(fastener idealisation, shells for thin bodies, the wrap and its proposed size; decision D3 of the Wave D plan)")
     ap.add_argument("--try-hex", action="store_true")
     ap.add_argument("--try-shell", action="store_true")
     ap.add_argument("--try-inflation", action="store_true")
